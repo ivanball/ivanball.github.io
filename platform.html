@@ -301,7 +301,7 @@
           </div>
           <div class="card">
             <h3>Clean Architecture</h3>
-            <p class="mb-0">Source dependencies point inward toward a framework-free domain; the application layer defines ports and infrastructure implements the adapters. Enforced twice: a compile-time MSBuild layer guard and shared NetArchTest fitness functions.</p>
+            <p class="mb-0">Source dependencies point inward toward a framework-free domain; the application layer defines ports and infrastructure implements the adapters. Enforced twice: a compile-time MSBuild layer guard and a shared library of architecture fitness tests.</p>
           </div>
           <div class="card">
             <h3>CQRS</h3>
@@ -362,8 +362,70 @@
       </div>
     </section>
 
+    <!-- Failure modes. Each claim is checked against MMCA.Common source; the file:line citations live in
+         the header comment of Media/cleavestack-promo/motion/closed.html and in the linked articles. -->
+    <section class="section section--alt" id="failure-modes">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Production that protects itself</p>
+          <h2>Failure modes, closed in code</h2>
+          <p>The failures most teams meet in production, each closed by a framework type rather than a checklist, and each walked through in an article.</p>
+        </div>
+        <div class="grid grid--2">
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Ambiguous commit</li></ul>
+            <h3>No blind retry</h3>
+            <p>A lost commit acknowledgement is taken out of the retry path and surfaces as a <code>TransactionCommitAmbiguousException</code>, so a commit whose outcome is unknown is never run twice.</p>
+            <p class="mb-0"><a href="articles/transactional-outbox-dotnet.html">The transactional outbox in .NET 10 →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Lost update</li></ul>
+            <h3>412, not an overwrite</h3>
+            <p>Guarded updates (<code>[SupportsIfMatch]</code> and the CRUD base update) turn a stale row version into 412 Precondition Failed and a missing <code>If-Match</code> into 428.</p>
+            <p class="mb-0"><a href="articles/optimistic-concurrency-rowversion.html">Optimistic concurrency with a required If-Match →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">SQL injection</li></ul>
+            <h3>Concatenation won't compile</h3>
+            <p><code>IRawSqlQueryExecutor</code> takes a <code>FormattableString</code> only, and <code>RawSqlConventionTestsBase</code> bans the string-taking EF raw-SQL methods in module code.</p>
+            <p class="mb-0"><a href="articles/generic-entity-controllers.html">Generic entity controllers and the dynamic query contract →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Duplicate request</li></ul>
+            <h3>A retry replays, never repeats</h3>
+            <p><code>IdempotencyFilter</code> caches the first response for an <code>Idempotency-Key</code> and replays it, under a distributed lock across replicas; <code>EfInboxStore</code> skips a redelivered message; a convention test makes every POST declare <code>[Idempotent]</code> or <code>[NonIdempotent]</code>.</p>
+            <p class="mb-0"><a href="articles/idempotency-attribute.html">Idempotency in one attribute →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Probe cascade</li></ul>
+            <h3>No restart, no total outage</h3>
+            <p><code>HealthCheckTags</code> splits Live, Ready and Optional: liveness runs only the self check, so a database outage never restarts a healthy app, and the Redis and RabbitMQ checks stay out of readiness, so a cache or broker outage never takes every replica out of rotation.</p>
+            <p class="mb-0"><a href="articles/aspire-one-command.html">Aspire: one command brings up the whole app →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Error drift</li></ul>
+            <h3>Errors are a contract</h3>
+            <p><code>GlobalExceptionHandler</code> and the Result-error mapping return RFC 9457 Problem Details on every failure, guarded by <code>ProblemDetailsContractTestsBase</code>; <code>ErrorCatalogTestsBase</code> keeps each error code unique and prefixed by its module.</p>
+            <p class="mb-0"><a href="articles/problem-details-http-grpc.html">Problem Details across HTTP and gRPC →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">Erasure</li></ul>
+            <h3>Deleted means signed out</h3>
+            <p><code>SoftDeletedUserMiddleware</code>, in the shared pipeline, refuses a deleted user's token with 401 on its very next request instead of honoring it until it expires.</p>
+            <p class="mb-0"><a href="articles/soft-delete-vs-erasure.html">Soft-delete vs the right to erasure →</a></p>
+          </div>
+          <div class="card">
+            <ul class="tags"><li class="tag tag--accent">AI tooling</li></ul>
+            <h3>No hidden instructions</h3>
+            <p>The MCP endpoint refuses to start when a tool description carries hidden text (format characters, tag characters, HTML comments), checked by <code>ToolDescriptionInspector</code>.</p>
+            <p class="mb-0"><a href="articles/app-as-mcp-server.html">Your app as an MCP server →</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Scorecard -->
-    <section class="section section--alt">
+    <section class="section">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Graded honestly</p>
@@ -423,7 +485,7 @@
     </section>
 
     <!-- ADRs -->
-    <section class="section">
+    <section class="section section--alt">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Why, not just what</p>
@@ -593,7 +655,7 @@
     </section>
 
     <!-- Reference library -->
-    <section class="section section--alt">
+    <section class="section">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Read the source of truth</p>
@@ -617,7 +679,7 @@
     </section>
 
     <!-- Start here -->
-    <section class="section">
+    <section class="section section--alt">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Start here</p>

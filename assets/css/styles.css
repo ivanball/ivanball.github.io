@@ -223,6 +223,8 @@ a.card, .card--link, .meter-card, .doc-toc a { text-decoration: none; }
 
 img { max-width: 100%; height: auto; display: block; }
 code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
+/* a long framework type name (TransactionCommitAmbiguousException) must wrap inside a phone-width card */
+.card code { overflow-wrap: anywhere; }
 
 :focus-visible {
   outline: 3px solid var(--accent);
@@ -897,10 +899,13 @@ a.meter-card:hover .meter-title strong { color: var(--accent); }
 }
 
 /* ----- ADR rows ----- */
-.adr-list { display: grid; gap: 0.55rem; }
+/* minmax(0, ...) on both grids: a grid track defaults to min-width auto, so one long unbroken word in a
+   summary would widen every row past a 390px viewport */
+.adr-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.55rem; }
 .adr {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.85rem;
   align-items: baseline;
   padding: 0.65rem 0.9rem;
