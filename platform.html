@@ -37,11 +37,11 @@
     "@type": "SoftwareSourceCode",
     "name": "MMCA",
     "alternateName": "Modular Monolith Clean Architecture",
-    "description": "An open-source .NET 10 framework of lockstep-versioned NuGet packages for building a modular monolith you can extract services out of later, without a rewrite: DDD, Clean Architecture, CQRS, a transactional outbox, database-per-module, and architecture fitness functions that fail the build.",
+    "description": "An open-source .NET 10 and .NET 11 framework of lockstep-versioned NuGet packages for building a modular monolith you can extract services out of later, without a rewrite: DDD, Clean Architecture, CQRS, a transactional outbox, database-per-module, and architecture fitness functions that fail the build.",
     "url": "https://ivanball.github.io/platform.html",
     "codeRepository": "https://github.com/ivanball/MMCA.Common",
     "programmingLanguage": [{ "@type": "ComputerLanguage", "name": "C#" }],
-    "runtimePlatform": ".NET 10",
+    "runtimePlatform": [".NET 10", ".NET 11"],
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
     "sameAs": ["https://cleavestack.com/"],
     "author": {
@@ -110,7 +110,7 @@
       <div class="container">
         <p class="eyebrow">Featured work · Open source</p>
         <h1>The MMCA platform</h1>
-        <p class="lede">A production-grade .NET 10 platform that demonstrates modern enterprise architecture end to end: an open-source framework of lockstep-versioned NuGet packages plus real applications that prove the patterns under live traffic. The design goal is one sentence: build the monolith now, extract a service later, without a rewrite.</p>
+        <p class="lede">A production-grade .NET 10 and .NET 11 platform, built from one source tree, that demonstrates modern enterprise architecture end to end: an open-source framework of lockstep-versioned NuGet packages plus real applications that prove the patterns under live traffic. The design goal is one sentence: build the monolith now, extract a service later, without a rewrite.</p>
         <p><a href="https://cleavestack.com/" target="_blank" rel="noopener"><strong>Cleavestack</strong> ↗</a> is the commercial home of MMCA: build as one, ship as many.</p>
         <div class="btn-row">
           <a class="btn btn--primary" href="docs/guides/common-GETTING-STARTED.html">Get started in six steps →</a>
@@ -119,9 +119,9 @@
         </div>
         <div class="stats">
           <!-- BEGIN platform-stats -->
-          <div class="stat"><div class="num">28</div><div class="label">NuGet packages</div></div>
+          <div class="stat"><div class="num">30</div><div class="label">NuGet packages</div></div>
           <div class="stat"><div class="num">147</div><div class="label">Architecture Decision Records</div></div>
-          <div class="stat"><div class="num">174</div><div class="label">Architecture fitness tests</div></div>
+          <div class="stat"><div class="num">186</div><div class="label">Architecture fitness tests</div></div>
           <div class="stat"><div class="num">3</div><div class="label">Reference applications</div></div>
           <!-- END platform-stats -->
         </div>
@@ -165,7 +165,7 @@
             <span class="layer-name">Infrastructure</span>
             <span>
               <span class="pill-list"><span class="pill">MMCA.Common.Infrastructure</span><span class="pill">MMCA.Common.Passkeys</span></span>
-              <span class="layer-note">EF Core multi-engine, repositories, caching, outbox, message bus, multi-tenancy, audit trail, job scheduler; WebAuthn passkeys as an opt-in package</span>
+              <span class="layer-note">EF Core multi-engine, repositories, caching, outbox, message bus with native RabbitMQ and PostgreSQL transports, multi-tenancy, audit trail, job scheduler; WebAuthn passkeys as an opt-in package</span>
             </span>
           </li>
           <li class="layer layer--edge">
@@ -185,8 +185,8 @@
           <li class="layer layer--edge">
             <span class="layer-name">Hosting</span>
             <span>
-              <span class="pill-list"><span class="pill">MMCA.Common.Aspire</span><span class="pill">MMCA.Common.Aspire.Hosting</span><span class="pill">MMCA.Common.Gateway</span></span>
-              <span class="layer-note">Aspire service defaults, OpenTelemetry, health checks, broker wiring, YARP gateway composition</span>
+              <span class="pill-list"><span class="pill">MMCA.Common.Aspire</span><span class="pill">MMCA.Common.Aspire.Hosting</span><span class="pill">MMCA.Common.Gateway</span><span class="pill">MMCA.Common.ServiceHost</span></span>
+              <span class="layer-note">Aspire service defaults, OpenTelemetry, health checks, broker wiring, YARP gateway composition, and one composed, cloud-neutral service-host start-up</span>
             </span>
           </li>
           <li class="layer layer--edge">
@@ -199,8 +199,8 @@
           <li class="layer layer--edge">
             <span class="layer-name">Cloud adapters</span>
             <span>
-              <span class="pill-list"><span class="pill">MMCA.Common.Azure</span><span class="pill">MMCA.Common.Aws</span><span class="pill">MMCA.Common.Gcp</span></span>
-              <span class="layer-note">The core packages carry no cloud SDK: Azure, AWS and Google Cloud each ship as one adapter package covering storage, secrets, the data protection key ring, native push, passwordless database sign-in and telemetry, plus the broker where the cloud has a MassTransit v8 transport</span>
+              <span class="pill-list"><span class="pill">MMCA.Common.Azure</span><span class="pill">MMCA.Common.Azure.Startup</span><span class="pill">MMCA.Common.Aws</span><span class="pill">MMCA.Common.Gcp</span></span>
+              <span class="layer-note">The core packages carry no cloud SDK: Azure, AWS and Google Cloud each ship as one adapter package covering storage, secrets, the data protection key ring, native push, passwordless database sign-in and telemetry, plus a native broker transport on Azure Service Bus and Amazon SQS; Azure.Startup carries the start-up pieces (Key Vault, the monitor exporter, the key ring) with no persistence or messaging dependency</span>
             </span>
           </li>
           <li class="layer">
@@ -227,7 +227,7 @@
           </div>
           <div class="card">
             <h3>CQRS decorator pipeline</h3>
-            <p class="mb-0">Thin command and query handlers wrapped by a Scrutor decorator chain: FeatureGate → Authorization → Logging → Caching → Validating → Timeout → Transactional → Handler. The order is load-bearing and registered once.</p>
+            <p class="mb-0">Thin command and query handlers wrapped by a Scrutor decorator chain: ViewAs → FeatureGate → Authorization → Logging → Caching → Validating → Timeout → Transactional → Handler for commands, and the same chain without ViewAs and Transactional for queries. The order is load-bearing and registered once.</p>
           </div>
           <div class="card">
             <h3>Extraction boundaries</h3>
@@ -249,7 +249,7 @@
           <div class="card">
             <span class="kicker kicker--accent">Conference</span>
             <h3>MMCA.ADC</h3>
-            <p class="mb-0">A production-deployed conference platform: four microservices (Identity, Conference, Engagement, Notification) behind a YARP gateway, cross-service JWKS auth, bidirectional gRPC, polyglot persistence, QR badge check-in with a live points leaderboard, and load testing at conference-day scale. It powered the Atlanta Cloud + AI Conference.</p>
+            <p class="mb-0">A production-deployed conference platform: four microservices (Identity, Conference, Engagement, Notification) behind a YARP gateway, cross-service JWKS auth, bidirectional gRPC, polyglot persistence, QR badge check-in with a live points leaderboard, and load testing at conference-day scale. It powered the 2026 Atlanta Cloud + AI Conference and the 2026 Atlanta Developers Conference.</p>
           </div>
           <div class="card">
             <span class="kicker kicker--accent">E-commerce</span>
@@ -305,7 +305,7 @@
           </div>
           <div class="card">
             <h3>CQRS</h3>
-            <p class="mb-0">Commands mutate and return a Result; queries are side-effect-free. Both flow through a decorator pipeline (feature gate, authorization, logging, caching, validation, timeout, transaction), so cross-cutting concerns live in the pipeline, not in each handler.</p>
+            <p class="mb-0">Commands mutate and return a Result; queries are side-effect-free. Both flow through a decorator pipeline (a read-only guard for support view-as sessions, feature gate, authorization, logging, caching, validation, timeout, transaction), so cross-cutting concerns live in the pipeline, not in each handler.</p>
           </div>
           <div class="card">
             <h3>One shared HTTP middleware pipeline</h3>
@@ -337,7 +337,7 @@
           </div>
           <div class="card">
             <h3>Engine-agnostic entities</h3>
-            <p class="mb-0">A domain entity carries no persistence-engine choice: a one-token attribute on its configuration routes it to SQL Server, Cosmos DB, or SQLite with zero change to the entity or the application layer. Plumbing shipped and tested.</p>
+            <p class="mb-0">A domain entity carries no persistence-engine choice: its configuration class picks SQL Server, PostgreSQL, Cosmos DB, or SQLite, and a one-token attribute picks the database, with zero change to the entity or the application layer. PostgreSQL takes the SQL Server mapping unchanged.</p>
           </div>
           <div class="card">
             <h3>The Result pattern</h3>

@@ -127,7 +127,7 @@
           </div>
         </div>
         <div class="prose">
-          <p>Principal Software Architect with 25+ years designing and delivering scalable, cloud-native systems on the Microsoft stack. Deep expertise in Domain-Driven Design, Clean Architecture, CQRS, and microservices, paired with hands-on Azure cloud architecture and DevOps (Bicep, Docker, Kubernetes, CI/CD). Proven record of leading architectural refactors, modernizing legacy platforms, and mentoring cross-functional teams to raise engineering standards. Currently architecting production-grade .NET 10 platforms spanning modular-monolith-to-microservices, event-driven messaging, and AI/RAG integration, while leveraging AI-assisted development workflows to ship faster without sacrificing quality.</p>
+          <p>Principal Software Architect with 25+ years designing and delivering scalable, cloud-native systems on the Microsoft stack. Deep expertise in Domain-Driven Design, Clean Architecture, CQRS, and microservices, paired with hands-on Azure cloud architecture and DevOps (Bicep, Docker, Kubernetes, CI/CD). Proven record of leading architectural refactors, modernizing legacy platforms, and mentoring cross-functional teams to raise engineering standards. Currently architecting production-grade .NET 10 and .NET 11 platforms spanning modular-monolith-to-microservices, event-driven messaging, and AI/RAG integration, while leveraging AI-assisted development workflows to ship faster without sacrificing quality.</p>
         </div>
       </div>
     </section>
@@ -139,8 +139,8 @@
         <dl class="deflist" style="margin-top:1.5rem">
           <div class="row"><dt>Architecture &amp; design</dt><dd>Domain-Driven Design, Clean Architecture, CQRS, Modular Monolith → Microservices, Event-Driven Architecture, Outbox Pattern, gRPC, API Gateway (YARP), design patterns.</dd></div>
           <div class="row"><dt>Cloud &amp; DevOps</dt><dd>Azure (Container Apps, Service Bus, Cosmos DB, SQL, App Insights, Log Analytics), Infrastructure as Code (Bicep, ARM), Docker, Kubernetes, Service Fabric, CI/CD (GitHub Actions, Azure DevOps), OIDC / Managed Identity.</dd></div>
-          <div class="row"><dt>Languages &amp; frameworks</dt><dd>.NET (Core through 10) / C#, Blazor, .NET MAUI, ASP.NET Core Web API, .NET Aspire, EF Core, Angular, TypeScript, Python.</dd></div>
-          <div class="row"><dt>Data &amp; BI</dt><dd>SQL Server, Cosmos DB, MySQL, Oracle, data engineering, data warehousing, SSIS, SSAS (Tabular), SSRS, Power BI.</dd></div>
+          <div class="row"><dt>Languages &amp; frameworks</dt><dd>.NET (Core through 11) / C#, Blazor, .NET MAUI, ASP.NET Core Web API, .NET Aspire, EF Core, Angular, TypeScript, Python.</dd></div>
+          <div class="row"><dt>Data &amp; BI</dt><dd>SQL Server, PostgreSQL, Cosmos DB, MySQL, Oracle, data engineering, data warehousing, SSIS, SSAS (Tabular), SSRS, Power BI.</dd></div>
           <div class="row"><dt>Quality &amp; security</dt><dd>xUnit, NUnit, Moq, Playwright, Selenium, TDD, static analysis and application security (SAST/DAST, Snyk, Fortify, Wiz).</dd></div>
           <div class="row"><dt>Leadership &amp; practices</dt><dd>Technical leadership, mentorship, Agile / Scrum / Kanban, architecture governance (ADRs), cross-team collaboration, AI-assisted development (Claude Code, GitHub Copilot).</dd></div>
         </dl>
@@ -218,16 +218,17 @@
         <h2>Featured project · MMCA platform</h2>
         <p class="muted" style="margin-top:0.25rem">Personal / open source · <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">github.com/ivanball/MMCA.Common</a></p>
         <div class="prose" style="margin-top:1rem">
-          <p>A production-grade .NET 10 reference platform demonstrating modern enterprise architecture end-to-end. The conference application was deployed to Azure and powered both the live 2026 Atlanta Cloud + AI Conference and the 2026 Atlanta Developers Conference.</p>
+          <p>A production-grade .NET 10 and .NET 11 reference platform, built from one source tree, demonstrating modern enterprise architecture end-to-end. The conference application was deployed to Azure and powered both the live 2026 Atlanta Cloud + AI Conference and the 2026 Atlanta Developers Conference.</p>
           <ul>
             <li>Designed a modular monolith that extracts cleanly into independent microservices behind a YARP gateway, with gRPC contracts and typed clients keeping transport reversible at the edge.</li>
             <!-- BEGIN resume-package-facts -->
-            <li>Authored a 28-package shared framework (DDD, Clean Architecture, CQRS) published to nuget.org and GitHub Packages and consumed by an e-commerce app (Stripe), a conference app, and a minimal reference app.</li>
+            <li>Authored a 30-package shared framework (DDD, Clean Architecture, CQRS) published to nuget.org and GitHub Packages and consumed by an e-commerce app (Stripe), a conference app, and a minimal reference app.</li>
             <!-- END resume-package-facts -->
             <li>Implemented database-per-service with an at-least-once outbox plus dual dispatch, soft-delete, automatic audit stamping, and GDPR/CCPA anonymization.</li>
+            <li>Kept the core cloud-neutral: native broker transports (RabbitMQ, PostgreSQL, Azure Service Bus, Amazon SQS) in place of a third-party bus, per-vendor adapter packages for Azure, AWS, and Google Cloud, and a governed AI boundary (prompt contracts, guardrails, usage metering) with an opt-in MCP endpoint.</li>
             <li>Deployed to Azure with Bicep IaC, Service Bus, Container Apps, App Insights, and Log Analytics, using OIDC / managed-identity authentication; orchestrated locally with .NET Aspire.</li>
             <!-- BEGIN resume-platform-facts -->
-            <li>Built Blazor (MudBlazor) and .NET MAUI clients; enforced quality with xUnit v3, Playwright E2E, 174 architecture-fitness tests, and automated accessibility testing (axe, WCAG 2.1 AA: zero violations).</li>
+            <li>Built Blazor (MudBlazor) and .NET MAUI clients; enforced quality with xUnit v3, Playwright E2E, 186 architecture-fitness tests, and automated accessibility testing (axe, WCAG 2.1 AA: zero violations).</li>
             <li>Documented decisions with 147 ADRs and a 34-category architecture-review rubric; built Roslyn-based code-inventory tooling and AI/multi-agent development workflows.</li>
             <!-- END resume-platform-facts -->
           </ul>
@@ -260,7 +261,7 @@
 
         <h2 style="margin-top:2.5rem">Professional development</h2>
         <div class="prose">
-          <p>Continuously prototypes emerging technologies, with a current focus on Clean Architecture using .NET 10, Blazor, .NET MAUI, and ASP.NET Core Web API, and on AI-assisted development with Claude Code and GitHub Copilot to accelerate delivery and code quality. Stays engaged with the developer community through Pluralsight courses, user groups, and code camps.</p>
+          <p>Continuously prototypes emerging technologies, with a current focus on Clean Architecture using .NET 10 and .NET 11, Blazor, .NET MAUI, and ASP.NET Core Web API, and on AI-assisted development with Claude Code and GitHub Copilot to accelerate delivery and code quality. Stays engaged with the developer community through Pluralsight courses, user groups, and code camps.</p>
         </div>
       </div>
     </section>
