@@ -4431,16 +4431,8 @@
           <td>Access tokens expire 15 minutes after issuance; refresh tokens expire after 7 days</td>
           </tr>
           <tr>
-          <td>DateRange validity</td>
-          <td>End date must be &gt;= start date</td>
-          </tr>
-          <tr>
-          <td>DateTimeRange validity</td>
-          <td>End datetime must be &gt;= start datetime</td>
-          </tr>
-          <tr>
           <td>Event date range</td>
-          <td>Event.StartDate must be &lt;= Event.EndDate (enforced by DateRange value object) (BR-86)</td>
+          <td>Event.StartDate must be &lt;= Event.EndDate, enforced by the <code>EventInvariants.EnsureDateRangeIsValid</code> invariant in <code>Event.Create</code> and <code>Event.Update</code> (error <code>Event.DateRange.Invalid</code>) (BR-86)</td>
           </tr>
           <tr>
           <td>Time zone awareness</td>
@@ -5626,13 +5618,8 @@
           </thead>
           <tbody><tr>
           <td>400 Bad Request</td>
-          <td>Request validation failure, business rule violation (<code>Validation</code>, <code>Invariant</code> or <code>Failure</code> error), including a time-gated feature that is unavailable (BR-83)</td>
+          <td>Request validation failure, business rule violation (<code>Validation</code> or <code>Invariant</code> error), including a time-gated feature that is unavailable (BR-83)</td>
           <td><code>&quot;Operation failed&quot;</code></td>
-          </tr>
-          <tr>
-          <td>400 Bad Request</td>
-          <td>A <code>DomainException</code> thrown rather than returned</td>
-          <td><code>&quot;Domain Exception&quot;</code> (detail is the exception message)</td>
           </tr>
           <tr>
           <td>401 Unauthorized</td>
@@ -5685,6 +5672,11 @@
           <td>Detail: <code>&quot;Sessionize API is unavailable. Try again later.&quot;</code></td>
           </tr>
           <tr>
+          <td>503 Service Unavailable</td>
+          <td><code>Unavailable</code> domain error, e.g. a session-asset or avatar upload that ran past its timeout budget (code <code>Request.TimedOut</code>); a <code>Retry-After</code> header is added when the error carries a hint</td>
+          <td><code>&quot;Operation failed&quot;</code></td>
+          </tr>
+          <tr>
           <td>499 Client Closed Request</td>
           <td>Client disconnected before the response completed. The cancellation is logged at <code>Warning</code> level; the client is gone, so nobody reads the response</td>
           <td><code>&quot;Operation Canceled Exception&quot;</code></td>
@@ -5695,7 +5687,7 @@
           <td><code>&quot;Internal Server Error&quot;</code></td>
           </tr>
           </tbody></table></div>
-          <p><strong>Environment behavior:</strong> The exception handlers behave identically in every environment. A <code>DomainException</code> carries its own message as the detail; an unhandled exception answers the generic detail <code>&quot;An error occurred while processing your request. Please try again&quot;</code> with no exception message or stack trace, which go to the server log only. Every ProblemDetails written by an exception handler also carries a <code>requestId</code> extension (the request&#39;s trace identifier) for correlating a support request with the log.</p>
+          <p><strong>Environment behavior:</strong> The exception handlers behave identically in every environment. An unhandled exception answers the generic detail <code>&quot;An error occurred while processing your request. Please try again&quot;</code> with no exception message or stack trace, which go to the server log only. Every ProblemDetails written by an exception handler also carries a <code>requestId</code> extension (the request&#39;s trace identifier) for correlating a support request with the log.</p>
           <hr>
           <h3 id="112-pagination-response-contract-clarifies-br-11-br-18">11.2 Pagination Response Contract (clarifies BR-11, BR-18)</h3>
           <p>Each entity controller serves its paginated read at <code>GET /{Entities}/paged</code> (with <code>pageNumber</code> and <code>pageSize</code> parameters); the unpaged <code>GET /{Entities}</code> returns a plain <code>{ &quot;items&quot;: [ ... ] }</code> collection capped at the maximum page size below, and <code>GET /{Entities}/export</code> streams the same filtered set as CSV. The paged endpoint returns:</p>

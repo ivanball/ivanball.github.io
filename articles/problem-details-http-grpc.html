@@ -208,7 +208,7 @@
           <code>Result.Combine</code> cannot be downgraded by error ordering: a 403 or a 500 travelling alongside a
           validation error still answers 403 or 500, and equal ranks keep the earliest error. Every error still
           travels in the Problem Details <code>errors</code> array; only the status is ranked. A 429 whose <code>TooManyRequests</code>
-          errors carry a retry hint also answers with a <code>Retry-After</code> header, the longest hint winning. The actual
+          errors, or a 503 whose <code>Unavailable</code> errors, carry a retry hint also answers with a <code>Retry-After</code> header, the longest hint winning. The actual
           <code>ErrorType -&gt; status</code> table does not live in the controller. It lives once in <code>ErrorHttpMapping</code>, a
           <code>FrozenDictionary</code> keyed by error type:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// ErrorHttpMapping - the single ErrorType -&gt; HTTP status table (FrozenDictionary):</span>
@@ -219,20 +219,19 @@
 <span class="hljs-comment">//   Unauthorized       -&gt; 401</span>
 <span class="hljs-comment">//   Forbidden          -&gt; 403</span>
 <span class="hljs-comment">//   UnprocessableEntity-&gt; 422</span>
-<span class="hljs-comment">//   Failure            -&gt; 400</span>
 <span class="hljs-comment">//   Unexpected         -&gt; 500</span>
 <span class="hljs-comment">//   TooManyRequests    -&gt; 429</span>
+<span class="hljs-comment">//   Unavailable        -&gt; 503</span>
 <span class="hljs-comment">//</span>
 <span class="hljs-comment">// A multi-error failure is ranked, not indexed: GetStatusCode(errors) asks</span>
 <span class="hljs-comment">// ErrorTypeSeverity.MostSevere which type wins, most to least severe:</span>
-<span class="hljs-comment">//   Unexpected &gt; Unauthorized &gt; Forbidden &gt; TooManyRequests &gt; Conflict</span>
-<span class="hljs-comment">//              &gt; NotFound &gt; UnprocessableEntity &gt; Invariant / Validation / Failure</span>
+<span class="hljs-comment">//   Unexpected &gt; Unavailable &gt; Unauthorized &gt; Forbidden &gt; TooManyRequests</span>
+<span class="hljs-comment">//              &gt; Conflict &gt; NotFound &gt; UnprocessableEntity &gt; Invariant / Validation</span>
 <span class="hljs-comment">//</span>
 <span class="hljs-comment">// Centralizing the map is what keeps every endpoint&#x27;s error shape identical.</span></code></pre>
           <p>Thrown exceptions get folded into the <em>same</em> Problem Details shape by an ordered, most-specific-first
           chain of <code>IExceptionHandler</code>s: <code>OperationCanceledExceptionHandler</code> (client disconnect -&gt; 499, so
-          monitoring can tell an abandoned request from a server error), <code>DomainExceptionHandler</code> (business-rule
-          violation -&gt; 400), <code>DbUpdateExceptionHandler</code> (concurrency or constraint -&gt; 409, with a deliberately
+          monitoring can tell an abandoned request from a server error), <code>DbUpdateExceptionHandler</code> (concurrency or constraint -&gt; 409, with a deliberately
           generic message so schema names do not leak), <code>ValidationExceptionHandler</code> (FluentValidation -&gt; 400
           with a per-property errors dictionary), and <code>GlobalExceptionHandler</code> last. That final handler first
           answers two caller faults with a client status (a cross-tenant write -&gt; 400 titled &quot;Tenant write
@@ -265,13 +264,13 @@
           in MMCA.Common&#39;s gRPC package (<code>ResultGrpcExtensions</code>), so every extracted service emits the same
           structured trailers for free, and <code>Metadata.ToErrors()</code> is the exact inverse: it walks the
           <code>error-{i}-*</code> entries back into an <code>Error</code> list, omitting an absent source or target exactly as the
-          encoder omitted it, and falling back to <code>ErrorType.Failure</code> on a type name it does not recognize so a
+          encoder omitted it, and falling back to <code>ErrorType.Unexpected</code> on a type name it does not recognize so a
           newer peer cannot break an older client. <code>RpcException.ToResult()</code> and <code>ToResult&lt;T&gt;()</code> sit on top of it
           and rebuild <code>Result.Failure(errors)</code>, degrading a transport fault that carries no trailers (a reset
           connection, an exceeded deadline) to a single <code>Unexpected</code> error coded <code>Grpc.{StatusCode}</code> rather than
           letting an exception escape. <code>Unexpected</code> is deliberate: a fault with no trailers never came from the
           peer&#39;s own <code>Result</code>, so it says nothing about the request, and it reaches the HTTP edge as a 500 at the
-          top severity rank that callers treat as retryable, never as the definitive 400 a <code>Failure</code> would be.
+          top severity rank that callers treat as retryable, never as the definitive 400 an <code>Invariant</code> would be.
           A consumer&#39;s client adapter is then a two-line <code>catch</code>: ADC&#39;s
           <code>SessionBookmarkValidationServiceGrpcAdapter</code> and <code>EventLiveValidationServiceGrpcAdapter</code> catch
           <code>RpcException</code> and <code>return ex.ToResult()</code> or <code>ex.ToResult&lt;T&gt;()</code>, and the caller sees the same <code>Result</code>
@@ -281,7 +280,8 @@
           over HTTP and a <code>NotFound</code> <code>RpcException</code> over gRPC because both tables agree. They are two tables,
           not one shared object: the gRPC table documents itself as a mirror of <code>ErrorHttpMapping</code>, and the only
           code the two transports share is the <code>ErrorTypeSeverity</code> ranking that picks the winning error. The same holds for a
-          temporary refusal: <code>TooManyRequests</code> is a 429 over HTTP and <code>ResourceExhausted</code> over gRPC.</p>
+          temporary refusal: <code>TooManyRequests</code> is a 429 over HTTP and <code>ResourceExhausted</code> over gRPC, and <code>Unavailable</code>
+          is a 503 over HTTP and <code>Unavailable</code> over gRPC.</p>
           <h2 id="the-rest-of-the-9-contract">The rest of the §9 contract</h2>
           <p>The same edge standardizes the things that drift if left to each endpoint:</p>
           <ul>

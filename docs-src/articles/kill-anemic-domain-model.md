@@ -160,7 +160,7 @@ possible base, `public abstract record ValueObject;`, so every value object inhe
 equality and immutability from `record` for free. Two `Money(10, USD)` are equal because their values
 match, not because they are the same row.
 
-Each concrete value object (`Email`, `Money`, `Address`, `DateRange`) uses the same private-constructor
+Each concrete value object (`Email`, `Money`, `Address`) uses the same private-constructor
 plus static `Create` returning `Result<T>` idiom, so an invalid `Email` simply cannot be constructed.
 The validation lives in static *invariants* classes (`EmailInvariants`, `AddressInvariants`). Only
 `AddressInvariants`'s `MaxLength` fields are actually reused elsewhere, and both reuse sites sit
@@ -422,8 +422,7 @@ from one source file. Its calls match shipped signatures: `Result.Combine(params
 **Value objects:** `public abstract record ValueObject;`
 (`Source/Core/MMCA.Common.Shared/ValueObjects/ValueObject.cs:8`); private ctor plus
 `Result<T>`-returning `Create` on `Money` (`Financial/Money.cs:56`, `:91`), `Email`
-(`Contact/Email.cs:23`, `:30`), `Address` (`Contact/Address.cs:43`, `:69`) and `DateRange`
-(`Time/DateRange.cs:17`, `:30`).
+(`Contact/Email.cs:23`, `:30`) and `Address` (`Contact/Address.cs:43`, `:69`), re-read 2026-11-30.
 **Invariants reuse:** both reuse sites for
 `AddressInvariants.{AddressLine1,AddressLine2,City,State,ZipCode,Country}MaxLength` are inside
 MMCA.Common: `AddressValidationRules` reads them for FluentValidation

@@ -61,7 +61,7 @@ severe* `ErrorType` present, deliberately not the first error's, so an aggregate
 `Result.Combine` cannot be downgraded by error ordering: a 403 or a 500 travelling alongside a
 validation error still answers 403 or 500, and equal ranks keep the earliest error. Every error still
 travels in the Problem Details `errors` array; only the status is ranked. A 429 whose `TooManyRequests`
-errors carry a retry hint also answers with a `Retry-After` header, the longest hint winning. The actual
+errors, or a 503 whose `Unavailable` errors, carry a retry hint also answers with a `Retry-After` header, the longest hint winning. The actual
 `ErrorType -> status` table does not live in the controller. It lives once in `ErrorHttpMapping`, a
 `FrozenDictionary` keyed by error type:
 
@@ -74,22 +74,21 @@ errors carry a retry hint also answers with a `Retry-After` header, the longest 
 //   Unauthorized       -> 401
 //   Forbidden          -> 403
 //   UnprocessableEntity-> 422
-//   Failure            -> 400
 //   Unexpected         -> 500
 //   TooManyRequests    -> 429
+//   Unavailable        -> 503
 //
 // A multi-error failure is ranked, not indexed: GetStatusCode(errors) asks
 // ErrorTypeSeverity.MostSevere which type wins, most to least severe:
-//   Unexpected > Unauthorized > Forbidden > TooManyRequests > Conflict
-//              > NotFound > UnprocessableEntity > Invariant / Validation / Failure
+//   Unexpected > Unavailable > Unauthorized > Forbidden > TooManyRequests
+//              > Conflict > NotFound > UnprocessableEntity > Invariant / Validation
 //
 // Centralizing the map is what keeps every endpoint's error shape identical.
 ```
 
 Thrown exceptions get folded into the *same* Problem Details shape by an ordered, most-specific-first
 chain of `IExceptionHandler`s: `OperationCanceledExceptionHandler` (client disconnect -> 499, so
-monitoring can tell an abandoned request from a server error), `DomainExceptionHandler` (business-rule
-violation -> 400), `DbUpdateExceptionHandler` (concurrency or constraint -> 409, with a deliberately
+monitoring can tell an abandoned request from a server error), `DbUpdateExceptionHandler` (concurrency or constraint -> 409, with a deliberately
 generic message so schema names do not leak), `ValidationExceptionHandler` (FluentValidation -> 400
 with a per-property errors dictionary), and `GlobalExceptionHandler` last. That final handler first
 answers two caller faults with a client status (a cross-tenant write -> 400 titled "Tenant write
@@ -125,13 +124,13 @@ Both halves of that round trip ship in the framework, in the same file. `errors.
 in MMCA.Common's gRPC package (`ResultGrpcExtensions`), so every extracted service emits the same
 structured trailers for free, and `Metadata.ToErrors()` is the exact inverse: it walks the
 `error-{i}-*` entries back into an `Error` list, omitting an absent source or target exactly as the
-encoder omitted it, and falling back to `ErrorType.Failure` on a type name it does not recognize so a
+encoder omitted it, and falling back to `ErrorType.Unexpected` on a type name it does not recognize so a
 newer peer cannot break an older client. `RpcException.ToResult()` and `ToResult<T>()` sit on top of it
 and rebuild `Result.Failure(errors)`, degrading a transport fault that carries no trailers (a reset
 connection, an exceeded deadline) to a single `Unexpected` error coded `Grpc.{StatusCode}` rather than
 letting an exception escape. `Unexpected` is deliberate: a fault with no trailers never came from the
 peer's own `Result`, so it says nothing about the request, and it reaches the HTTP edge as a 500 at the
-top severity rank that callers treat as retryable, never as the definitive 400 a `Failure` would be.
+top severity rank that callers treat as retryable, never as the definitive 400 an `Invariant` would be.
 A consumer's client adapter is then a two-line `catch`: ADC's
 `SessionBookmarkValidationServiceGrpcAdapter` and `EventLiveValidationServiceGrpcAdapter` catch
 `RpcException` and `return ex.ToResult()` or `ex.ToResult<T>()`, and the caller sees the same `Result`
@@ -142,7 +141,8 @@ table, the translation is a pipeline concern written once in an interceptor, and
 over HTTP and a `NotFound` `RpcException` over gRPC because both tables agree. They are two tables,
 not one shared object: the gRPC table documents itself as a mirror of `ErrorHttpMapping`, and the only
 code the two transports share is the `ErrorTypeSeverity` ranking that picks the winning error. The same holds for a
-temporary refusal: `TooManyRequests` is a 429 over HTTP and `ResourceExhausted` over gRPC.
+temporary refusal: `TooManyRequests` is a 429 over HTTP and `ResourceExhausted` over gRPC, and `Unavailable`
+is a 503 over HTTP and `Unavailable` over gRPC.
 
 ## The rest of the §9 contract
 
@@ -255,6 +255,14 @@ included), or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, gRPC, API Design*
 
+*Notes (2026-11-30 refresh against MMCA.Common v1.323.0; anchors read that run): the HTTP table maps `Unavailable` to 503
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:34`) and no longer lists `Failure`; the
+ranking is `.../MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:41-50` (`Unavailable` 65 at `:42`); the exception chain
+is the four registrations at `.../MMCA.Common.API/DependencyInjection.cs:162-165`, with no domain-exception handler; the
+trailer decoder falls back to `Unexpected` (`ResultGrpcExtensions.cs:281-284`) and the gRPC table maps `Unavailable` to
+`StatusCode.Unavailable` (`:50`); `ApiControllerBase` answers `Retry-After` on a 503 from `Unavailable` hints (`:96-98`).
+The `ToRpcException()`, `ToErrors()`, `ToResult` and `TransportError` lines in the entry below carry the 2026-11-25 reading.*
+
 *Notes (2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0; every anchor in this
 entry was re-read this run, and it supersedes the line anchors in the older entries). Changed claims:
 (1) `ApiControllerBase` is not single-purpose: `HandleFailure` at
@@ -294,9 +302,9 @@ TooManyRequests 429 `:34`), list overload `:54-55` via `ErrorTypeSeverity.MostSe
 `.../MMCA.Common.API/DependencyInjection.cs:162-166` (`AddCommonExceptionHandlers` `:157`),
 `UnhandledResultFailureFilter` `:50`; rate limiter
 `.../API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:431` (429) and `:435` (`OnRejected`),
-`WithRetryAfterHeader` `:30`; gRPC table `ResultGrpcExtensions.cs:37-50` (doc "Mirrors" `:34`,
-ResourceExhausted `:49`), `ToRpcException()` `:119` ranking at `:124`, `ToErrors()` `:173`,
-`ParseErrorType` falling back to `Failure` `:280-283`, `EscapeTrailerValue` `:289`; ADC adapters in
+`WithRetryAfterHeader` `:30`; gRPC table `ResultGrpcExtensions.cs:38-51` (Unavailable `:50`,
+ResourceExhausted `:49`), `ToRpcException()` `:119` ranking at `:125`, `ToErrors()` `:173`,
+`ParseErrorType` falling back to `Unexpected` `:281-284`, `EscapeTrailerValue` `:290`; ADC adapters in
 `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/`: `SessionBookmarkValidationServiceGrpcAdapter.cs`
 catches `:53,79`, returns `:58,85`; `EventLiveValidationServiceGrpcAdapter.cs` catches `:65,121,150,186,218`,
 returns `ex.ToResult<T>()` `:70,126,155,191,223`. OpenAPI: `AddCommonOpenApi()`
@@ -309,8 +317,8 @@ returns `ex.ToResult<T>()` `:70,126,155,191,223`. OpenAPI: `AddCommonOpenApi()`
 and not re-read by the apply pass: the `GlobalExceptionHandler` client-status branches, the
 `DisabledFeatureHandler` title, the `ErrorTypeSeverity` ranks, `GrpcResultExceptionInterceptor`'s
 `Internal` fallback, and the `ServiceContractAttribute` targets. Side observation, not an article claim:
-ADC's own doc comment at `EventLiveValidationServiceGrpcAdapter.cs:229` still describes the transport
-fault as `ErrorType.Failure`.*
+ADC's own doc comment at `EventLiveValidationServiceGrpcAdapter.cs:229` describes the transport
+fault as `ErrorType.Unexpected` (re-read 2026-11-30).*
 
 *Notes (history): the 2026-11-17 refresh dropped the opt-in Scalar UI mapping (no host called it). The
 2026-10-29 refresh split the "one table on both transports" wording into one table per transport,

@@ -289,7 +289,7 @@
           possible base, <code>public abstract record ValueObject;</code>, so every value object inherits structural
           equality and immutability from <code>record</code> for free. Two <code>Money(10, USD)</code> are equal because their values
           match, not because they are the same row.</p>
-          <p>Each concrete value object (<code>Email</code>, <code>Money</code>, <code>Address</code>, <code>DateRange</code>) uses the same private-constructor
+          <p>Each concrete value object (<code>Email</code>, <code>Money</code>, <code>Address</code>) uses the same private-constructor
           plus static <code>Create</code> returning <code>Result&lt;T&gt;</code> idiom, so an invalid <code>Email</code> simply cannot be constructed.
           The validation lives in static <em>invariants</em> classes (<code>EmailInvariants</code>, <code>AddressInvariants</code>). Only
           <code>AddressInvariants</code>&#39;s <code>MaxLength</code> fields are actually reused elsewhere, and both reuse sites sit

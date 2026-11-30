@@ -37,6 +37,10 @@ with a `Retry-After` header from the longest hint (v1.295.0), a value that is no
 Revised 2026-11-24: the error-catalog IL scan reads method bodies through the testing package's own
 metadata reader rather than Mono.Cecil (MMCA.Common 1.318.0, [ADR-015](015-architecture-fitness-functions.md)
 Amendment (2026-11-24)); the Decision's wording is corrected in place.
+Revised 2026-11-30 (v1.323.0): `ErrorType.Failure` is removed and `ErrorType.Unavailable` (HTTP 503)
+names a dependency that failed or did not answer in time, the member values are pinned, the unused
+railway helpers are removed, `Result` cannot be constructed outside its assembly, and the never-thrown
+domain exceptions and their handler are deleted; the Decision is corrected in place (see Revision below).
 
 ## Context
 Operations at every layer fail in *expected* ways: input is invalid, a domain invariant is broken, a
@@ -53,90 +57,96 @@ not exceptions.
 
 - A `Result` is either success or failure; a failure carries one or more `Error` records (`Code`,
   `Message`, `Type` of type `ErrorType`, optional `Source` / `Target`, and an init-only
-  `TimeSpan? RetryAfter` a `TooManyRequests` producer sets when it knows how long the refusal lasts,
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:31-37`; the sign-in lockout sets
+  `TimeSpan? RetryAfter` a `TooManyRequests` or `Unavailable` producer sets when it knows how long
+  the refusal lasts, `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:31-38`; the
+  sign-in lockout sets
   it, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:107`).
 - `ErrorType` is a **transport-agnostic** category: `Validation`, `Invariant`, `NotFound`, `Conflict`,
-  `Unauthorized`, `Forbidden`, `UnprocessableEntity`, `Failure`, `Unexpected`, `TooManyRequests`. The
-  domain never names an HTTP status. `Unexpected` is the one category reserved for a genuine
-  server-side fault (the request was well formed and permitted, the server could not complete it,
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:36-41`): it maps to HTTP 500
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33`) and to gRPC
+  `Unauthorized`, `Forbidden`, `UnprocessableEntity`, `Unexpected`, `TooManyRequests`, `Unavailable`.
+  The domain never names an HTTP status, and there is no unclassified member: every error names a
+  meaning, `Validation`, `Invariant` or `UnprocessableEntity` when the caller can fix the request,
+  `Unavailable` when retrying later can succeed, and `Unexpected` when neither holds
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:13-16`). `Unexpected` is
+  the genuine server-side fault (the request was well formed and permitted, the server could not
+  complete it, and retrying will not cure it, `ErrorType.cs:47-53`): it maps to HTTP 500
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:32`) and to gRPC
   `Internal` (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:48`), and it
-  is explicitly not for business-rule violations, which is what keeps the other nine categories
-  caller-side (`ErrorType.cs:38-39`, factory at `.../Shared/Abstractions/Error.cs:134-135`).
+  is explicitly not for business-rule violations (`ErrorType.cs:49-51`, factory at
+  `.../Shared/Abstractions/Error.cs:140-141`, whose summary sends a failed or timed-out dependency to
+  `Unavailable`, `:131-133`).
   `TooManyRequests` is the temporary refusal (a login or password-change lockout): it maps to HTTP
-  429 (`ErrorHttpMapping.cs:34`) and gRPC `ResourceExhausted` (`ResultGrpcExtensions.cs:49`), and
-  the caller fixes it by retrying later rather than by changing the request (`ErrorType.cs:43-48`,
-  factory at `Error.cs:111-112`). It is appended last so the numeric values of the earlier members
-  do not move.
+  429 (`ErrorHttpMapping.cs:33`) and gRPC `ResourceExhausted` (`ResultGrpcExtensions.cs:49`), and
+  the caller fixes it by retrying later rather than by changing the request (`ErrorType.cs:55-59`,
+  factory at `Error.cs:112-113`). `Unavailable` is a dependency that failed or did not answer in
+  time (a storage or push provider, a remote service, an expired request budget): the request was
+  fine and retrying later can succeed, so it maps to HTTP 503 (`ErrorHttpMapping.cs:34`) and gRPC
+  `Unavailable` (`ResultGrpcExtensions.cs:50`) (`ErrorType.cs:61-67`, factory at `Error.cs:125-126`).
+  The numeric values are pinned explicitly (`Unexpected = 8`, `TooManyRequests = 9`,
+  `Unavailable = 10`, `ErrorType.cs:53`, `:59`, `:67`) and 7 is retired (`:16-18`), so no
+  in-process or persisted value moves; both wire forms carry the member name
+  (`ErrorHttpMapping.cs:70`, `ResultGrpcExtensions.cs:138`).
 - Domain factory methods and mutators return `Result<T>`; application command/query handlers thread
-  results through combinators instead of `try`/`catch`. The surface is:
+  results through the combinators or an early return instead of `try`/`catch`. The surface is:
   - **Lifting without naming a factory.** An `Error` converts implicitly to a failed `Result`
-    (`.../Shared/Abstractions/Result.cs:43`) or `Result<T>` (`:254-258`), and a value converts
-    implicitly to a successful `Result<T>` (`:270`), so a guard clause writes `return someError;` and
+    (`.../Shared/Abstractions/Result.cs:50`) or `Result<T>` (`:242-246`), and a value converts
+    implicitly to a successful `Result<T>` (`:258`), so a guard clause writes `return someError;` and
     a happy path writes `return theValue;`. `Result.FromError` is the named alternate for the
-    non-generic conversion (`:49-53`); the inherited `Result.Failure<T>` / `Result.Success<T>`
-    factories are the named alternates on the generic type (`:250-253`, `:266-269`).
-  - **On `Result<T>`:** `Match` (`:281-289`) / `MatchAsync` (`:376-386`), exactly one branch running
-    in both; `Map` (`:297-301`), `Bind` (`:323-327`) / `BindAsync` (`:310-314`), `Tap` (a side effect
-    on the success value, returning the same instance, `:335-345`) and `Ensure` (fail the chain with a
-    supplied `Error` when the value does not satisfy a predicate, `:355-366`). `TryGetValue` unwraps
+    non-generic conversion (`:56-60`); the inherited `Result.Failure<T>` / `Result.Success<T>`
+    factories are the named alternates on the generic type (`:108`, `:75`).
+  - **On `Result<T>`:** `Match` (`:269-277`), exactly one branch running; `Map` (`:285-289`),
+    `Bind` (`:311-315`) and `BindAsync` (`:298-302`). `TryGetValue` unwraps
     the value inside a conditional the way `Dictionary.TryGetValue` does, deciding on `IsFailure`
-    rather than on the value so a value-type default is not mistaken for success (`:218-228`, the
-    check at `:220`).
-  - **On the non-generic `Result`:** `Match` (`:155-161`), `Bind` (`:187-191`) and `OnFailure`
-    (`:169-179`), so a valueless step composes the same way instead of forcing an `IsFailure` check.
-  - **On a pending `Task<Result<T>>`:** `ResultExtensions`
-    (`.../Shared/Abstractions/ResultExtensions.cs:14`) carries `BindAsync` over both a `Task`-returning
-    and a synchronous binder (`:24-33`, `:43-52`), `MapAsync` (`:62-71`), `TapAsync` (`:81-95`) and
-    `MatchAsync` (`:106-117`), so an asynchronous pipeline composes end to end without an intermediate
-    `await` and its temporary local between every step. Each awaits the incoming task once and
-    applies the same short-circuit rule as the instance combinators: `BindAsync` and
-    `MapAsync` delegate to them, `TapAsync` runs its asynchronous action inline only on success
-    (`:89-92`), and `MatchAsync` hands the awaited result to the synchronous `Match` (`:115-116`).
+    rather than on the value so a value-type default is not mistaken for success (`:206-216`, the
+    check at `:208`); a multi-step handler unwraps each step this way and returns early on failure.
+  - **On the non-generic `Result`:** `Match` (`:162-168`) and `Bind` (`:176-180`), so a valueless
+    step composes the same way instead of forcing an `IsFailure` check, and `Combine` aggregates
+    several results into one (`:131-152`).
+  - There are no combinators over a pending `Task<Result<T>>` and no side-effect or predicate
+    combinators: an asynchronous step is awaited, then unwrapped or bound.
   - Every combinator short-circuits: a failed result never invokes the delegate it was handed
-    (`Result.cs:300`, `:313`, `:326`, `:360-363`).
+    (`Result.cs:179`, `:288`, `:301`, `:314`).
 - The transport mapping lives only at the edge. `ApiControllerBase.HandleFailure()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:49-77`) maps an
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50-78`) maps an
   `ErrorType` to an HTTP status through a `FrozenDictionary` (`ErrorHttpMapping.cs:23-35`, resolved at
-  `ApiControllerBase.cs:62`) and returns an RFC 9457 ProblemDetails body carrying **all** errors
-  (`:64-72`, projection at `ErrorHttpMapping.cs:65-74`). A 429 whose `TooManyRequests` errors carry
-  a `RetryAfter` also gets a `Retry-After` header, the longest hint winning, in the whole rounded-up
-  seconds the rate limiters send (`ApiControllerBase.cs:74`, `SetRetryAfter` at `:79-101`, the
-  header written at `:99` only for a positive hint, `:97`); any other status, or a 429 with no
-  positive hint, sends none. `RetryAfter` is not
+  `ApiControllerBase.cs:63`) and returns an RFC 9457 ProblemDetails body carrying **all** errors
+  (`:65-73`, projection at `ErrorHttpMapping.cs:65-74`). A 429 whose `TooManyRequests` errors, or a
+  503 whose `Unavailable` errors, carry a `RetryAfter` also gets a `Retry-After` header, the longest
+  hint winning, in the whole rounded-up seconds the rate limiters send (`ApiControllerBase.cs:75`,
+  `SetRetryAfter` at `:89-112`, the hinted type chosen by status at `:92-103`, the header written at
+  `:110` only for a positive hint, `:108`); any other status, or a 429 or 503 with no positive hint,
+  sends none. `RetryAfter` is not
   projected into the `errors` array (`ErrorHttpMapping.cs:65-74`), so it travels only as that
   header and does not round-trip through `ProblemDetailsResultReader`. gRPC does the equivalent over the wire
-  (`GrpcResultExceptionInterceptor`, ADR-007) from a mirrored table (`Validation`/`Invariant`/`Failure`
+  (`GrpcResultExceptionInterceptor`, ADR-007) from a mirrored table (`Validation`/`Invariant`
   to `InvalidArgument`, `NotFound` to `NotFound`, `Conflict` to `Aborted`, `Unauthorized` to
   `Unauthenticated`, `Forbidden` to `PermissionDenied`, `UnprocessableEntity` to `FailedPrecondition`,
-  `Unexpected` to `Internal`, `TooManyRequests` to `ResourceExhausted`:
-  `ResultGrpcExtensions.cs:37-50`), so callers keep programming against `Result<T>` across a process
-  boundary.
+  `Unexpected` to `Internal`, `TooManyRequests` to `ResourceExhausted`, `Unavailable` to
+  `Unavailable`: `ResultGrpcExtensions.cs:41-50`), so callers keep programming against `Result<T>`
+  across a process boundary.
 - **A failure carrying several errors takes the status of the most severe one, never of the first,
   and both edges rank it the same way.** `Result.Combine` aggregates errors in evaluation order
-  (`Result.cs:124-145`), so a positional rule let an incidental validation failure downgrade a real
+  (`Result.cs:131-152`), so a positional rule let an incidental validation failure downgrade a real
   403 or 500 to a 400. The ranking is one table in the Shared layer,
-  `ErrorTypeSeverity` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:31`),
-  most to least severe: `Unexpected` (70) > `Unauthorized` (60) > `Forbidden` (50) >
-  `TooManyRequests` (45) > `Conflict` (40) > `NotFound` (30) > `UnprocessableEntity` (20) >
-  `Invariant` / `Validation` / `Failure` (one shared rank of 10, `:38-50`), with the reasoning for
-  each rank written onto the type itself (`:16-26`; a lockout outranks a conflict because the caller
-  is refused whatever the request says, `:21`). `MostSevere` keeps the earliest error on a tie
-  (`:71-98`, strict `>` at `:90`) and an unmapped category ranks lowest, so a category added to
-  `ErrorType` without a rank can never silently outrank a real 403 or 500 (`:59`, stated at
-  `:52-56`). The scan is index-based rather than a LINQ `MaxBy` because it runs on every failure
-  response (`:85-86`).
+  `ErrorTypeSeverity` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:32`),
+  most to least severe: `Unexpected` (70) > `Unavailable` (65) > `Unauthorized` (60) >
+  `Forbidden` (50) > `TooManyRequests` (45) > `Conflict` (40) > `NotFound` (30) >
+  `UnprocessableEntity` (20) > `Invariant` / `Validation` (one shared rank of 10, `:39-51`), with
+  the reasoning for each rank written onto the type itself (`:16-27`; a lockout outranks a conflict
+  because the caller is refused whatever the request says, `:22`). `MostSevere` keeps the earliest
+  error on a tie (`:72-99`, strict `>` at `:91`) and an unmapped category ranks lowest, so a
+  category added to `ErrorType` without a rank can never silently outrank a real 403 or 500 (`:60`,
+  stated at `:53-57`). The scan is index-based rather than a LINQ `MaxBy` because it runs on every
+  failure response (`:86-87`).
 
   **It lives in Shared rather than in one presentation package because two edges consume it.** HTTP
   resolves the status from `ErrorTypeSeverity.MostSevere`
   (`.../MMCA.Common.API/Middleware/ErrorHttpMapping.cs:54-55`, called from
-  `ApiControllerBase.HandleFailure` at `ApiControllerBase.cs:62`) and gRPC's `ToRpcException` does
-  the same (`.../MMCA.Common.Grpc/ResultGrpcExtensions.cs:123-125`, argued at `:103-117`). Only the
+  `ApiControllerBase.HandleFailure` at `ApiControllerBase.cs:63`) and gRPC's `ToRpcException` does
+  the same (`.../MMCA.Common.Grpc/ResultGrpcExtensions.cs:125`, in `ToRpcException` at `:120`,
+  argued in its summary from `:104`). Only the
   *status* is ranked: every error still travels in the ProblemDetails `errors` array
   (`ErrorHttpMapping.cs:65-74`) and in the gRPC trailers as `error-{i}-code` / `-message` / `-type`
-  (`ResultGrpcExtensions.cs:135-137`). Ranking in one place is what makes the two transports agree;
+  (`ResultGrpcExtensions.cs:136-138`). Ranking in one place is what makes the two transports agree;
   the previous arrangement, with the table inside `MMCA.Common.API`, left gRPC classifying an
   aggregate by its first error while HTTP classified it by its worst.
 - Exceptions are reserved for the genuinely exceptional: programming errors (null-argument guards) and
@@ -148,8 +158,8 @@ not exceptions.
   (which stamps a `requestId` extension from the request's trace identifier), then registers the handlers
   in a load-bearing order; ASP.NET Core runs them in registration order and stops at the first handler
   that reports the exception handled, so most-specific-first placement is the mechanism, not a comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:157-169`, registrations at
-  lines 162-166):
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:157-168`, registrations at
+  lines 162-165):
   - `OperationCanceledExceptionHandler` (registered first) maps a client-disconnect
     `OperationCanceledException` to the non-standard HTTP 499 Client Closed Request, so monitoring can
     tell an abandoned request apart from a server fault
@@ -158,9 +168,6 @@ not exceptions.
     because a data provider may report the cancelled command as its own exception (SqlClient raises
     a `SqlException`); it is still logged with its stack at warning, and any other exception type, or
     a `DbException` while the client is connected, falls through to the generic handler (`:17-22`).
-  - `DomainExceptionHandler` maps a `DomainException` (a business-rule violation reaching the edge as an
-    exception rather than a `Result`) to HTTP 400 Bad Request
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DomainExceptionHandler.cs:27,32`).
   - `DbUpdateExceptionHandler` maps an EF Core `DbUpdateException` (concurrency, unique-constraint, or
     foreign-key failure) to HTTP 409 Conflict, returning a generic detail so no database schema detail
     leaks to the client; the full exception is logged at error, and a concurrency conflict (only that
@@ -332,19 +339,19 @@ do; MMCA.Common ships no module catalog and self-tests the rules against fixture
   agnostic; only the API (or gRPC interceptor) translates it, so the same handler serves REST and gRPC.
 - **Composable.** The railway-oriented combinators chain steps without an `IsFailure` check at every
   line, and short-circuit on the first failure. The implicit conversions are what keep the ceremony
-  proportional: a guard clause returns the `Error` itself (`Result.cs:37-43`), so the cheapest thing
+  proportional: a guard clause returns the `Error` itself (`Result.cs:50`), so the cheapest thing
   to write is also the correct one.
 - **An aggregate answers with its worst problem.** Ranking the categories makes the status independent
   of the order invariants happen to be evaluated in, which is the one thing a caller cannot see and
   the one thing `Result.Combine` makes arbitrary (`ErrorHttpMapping.cs:44-51`, restated on the enum
-  itself at `ErrorType.cs:5-8`).
+  itself at `ErrorType.cs:5-11`).
 - **Cheap and predictable.** No throw/catch on the common "won't do it" path.
 - **One wire contract for both channels.** Whether a request ends in a `Result.Failure` mapped by
   `HandleFailure()` or an escaped exception caught by the handler chain, the client receives an
   RFC 9457 ProblemDetails body, so consumers parse one error shape regardless of which channel
   produced it. The shared `requestId` extension is stamped by the `AddProblemDetails`
   customization (`DependencyInjection.cs:159-161`); on a non-empty error list `HandleFailure` builds
-  its body directly and returns it through `StatusCode(...)` (`ApiControllerBase.cs:64-76`), and the shared conformance
+  its body directly and returns it through `StatusCode(...)` (`ApiControllerBase.cs:65-77`), and the shared conformance
   base accepts either an `errors` list or a correlation id on that body
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ProblemDetailsContractTestsBase.cs:76-80`),
   so no test pins `requestId` on the Result channel.
@@ -366,18 +373,19 @@ do; MMCA.Common ships no module catalog and self-tests the rules against fixture
   otherwise throw.
 - One status still has to stand for a whole list. Severity ranking removes the ordering dependency
   but not the collapse: a failure carrying a 403 and a 400 answers 403, and the 400 is visible only
-  to a client that reads the `errors` array (`ErrorHttpMapping.cs:65-74`). The three 400-mapped
-  categories share one rank (`ErrorTypeSeverity.cs:47-49`), so among them the earliest error still
+  to a client that reads the `errors` array (`ErrorHttpMapping.cs:65-74`). The two 400-mapped
+  categories share one rank (`ErrorTypeSeverity.cs:49-50`), so among them the earliest error still
   wins.
-- **The reverse mapping is lossy on 400, and only on 400.** A client reading an MMCA error array
-  gets the original `ErrorType` verbatim, because the edge writes `Type` as a field
-  (`ErrorHttpMapping.cs:65-74`) and the reader parses it back (`ProblemDetailsResultReader.cs:377`,
-  `:434-439`). Every other payload shape (a validation dictionary, a plain ProblemDetails, a
-  non-JSON body) has to derive the category from the status code, and the forward map sends
-  `Validation`, `Invariant` **and** `Failure` all to 400, so the reverse can only pick one: it picks
-  `Validation` (`:96-107`, which also maps 429 back to `TooManyRequests` at `:105`; admitted twice
-  at `:50-56` and `:123-126`, pinned by
-  `MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Http/ProblemDetailsResultReaderTests.cs:228`).
+- **The reverse mapping is lossy on 400, and only between `Validation` and `Invariant`.** A client
+  reading an MMCA error array gets the original `ErrorType` verbatim, because the edge writes `Type`
+  as a field (`ErrorHttpMapping.cs:65-74`, the name at `:70`) and the reader parses it back
+  (`ProblemDetailsResultReader.cs:380`, `:437-439`). Every other payload shape (a validation
+  dictionary, a plain ProblemDetails, a non-JSON body) has to derive the category from the status
+  code, and the forward map sends `Validation` and `Invariant` both to 400, so the reverse can only
+  pick one: it picks `Validation` (`:97-109`, which also maps 503 back to `Unavailable` at `:101`
+  and 429 to `TooManyRequests` at `:107`, and reads any other 4xx as `Validation` and any other
+  status as `Unexpected`, `:140`; admitted twice at `:50-57` and `:126-129`, pinned by
+  `MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Http/ProblemDetailsResultReaderTests.cs:238`).
   A client that needs `Invariant` distinguished from `Validation` must call an endpoint that emits
   the error array, which every `ApiControllerBase` failure does but an escaped exception handled by
   the handler chain does not.
@@ -396,7 +404,7 @@ do; MMCA.Common ships no module catalog and self-tests the rules against fixture
   handler that reports the exception handled, a mis-ordered registration (for example the catch-all
   `GlobalExceptionHandler` ahead of a specific handler) would swallow the more precise status;
   `GlobalExceptionHandler` must stay registered last
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:162-166`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:162-165`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Citations were re-anchored to the current source after line
@@ -570,6 +578,92 @@ without being recorded, and anchors into seven files moved.
    `:104-116` (`:111`, `:113-114`), `:187-193` (`:191`), `:210-219` (`:218`), `:281-285`,
    `:286-290` (`:289`); `ProblemDetailsContractTestsBase.cs:76-80`. The dated entries above keep
    their anchors as written; their `CHANGELOG.md` line numbers are best read by version heading.
+
+## Revision (2026-11-30)
+Re-verified against current source (MMCA.Common v1.323.0, `MMCA.Common/CHANGELOG.md:7`). The
+Result-over-exceptions decision, the edge-only transport mapping, the all-errors ProblemDetails
+body, severity-ranked status selection, the UI layer's `Result` surface and the error-catalog gate
+are unchanged; the category set, the combinator surface, the construction rules and the
+exception-handler chain moved.
+
+**Context.** `ErrorType.Failure` ("general/unclassified", HTTP 400, severity 10) had become the
+default for dependency outages, timeouts and host misconfiguration, so a caller was told to fix a
+request that was well formed, 5xx alerting never saw the outage, and the timeout decorators
+documented that the taxonomy had no member for them.
+
+**Decision.**
+1. `ErrorType.Unavailable` is the category for a dependency that failed or did not answer in time
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:61-67`, factory at
+   `Error.cs:125-126`): HTTP 503 (`ErrorHttpMapping.cs:34`), gRPC `Unavailable` in both directions
+   (`ResultGrpcExtensions.cs:50`, rebuilt from a trailer through `:274`), severity 65 between
+   `Unexpected` and `Unauthorized` (`ErrorTypeSeverity.cs:42`), a `RetryAfter` on it answered as
+   the 503's `Retry-After` header (`ApiControllerBase.cs:96-98`, `:110`), and 503 read back as
+   `Unavailable` (`ProblemDetailsResultReader.cs:101`). `Failure` and `Error.Failure` are removed,
+   so every error names a meaning: `Validation`, `Invariant` or `UnprocessableEntity` when the
+   caller can fix the request, `Unavailable` when retrying later can succeed, `Unexpected` when
+   neither holds (`ErrorType.cs:13-16`). Member values are pinned explicitly and 7 is retired
+   (`:16-18`, `:53`, `:59`, `:67`). The reader reads any other unmapped 4xx as `Validation`
+   (`ProblemDetailsResultReader.cs:140`), the gRPC trailer decoder rebuilds an unknown type as
+   `Unexpected` (`ResultGrpcExtensions.cs:279-284`), the timeout decorators return
+   `Request.TimedOut` as `Unavailable` (ADR-014, Revision 2026-11-30), and the error-catalog rule
+   recognizes the `Unavailable` factory (`ArchitectureRules.ErrorCatalog.cs:27`, in the list at
+   `:17-30`). Every framework site that returned `Failure` was reclassified
+   (`MMCA.Common/CHANGELOG.md:9`, `:11`).
+2. The unused railway helpers are removed: `ResultExtensions` (`BindAsync`, `MapAsync`,
+   `MatchAsync`, `TapAsync` over `Task<Result<T>>`), `Result<T>.Ensure`, `Result<T>.Tap`,
+   `Result<T>.MatchAsync` and `Result.OnFailure` (`MMCA.Common/CHANGELOG.md:13`). `Match`, `Map`,
+   `Bind`, `BindAsync`, `Combine`, `TryGetValue` and the implicit conversions remain, with early
+   return through `TryGetValue` as the idiom for a multi-step handler.
+3. The `Result()` constructor and `AddErrors` are `private protected` (`Result.cs:31`, `:64`) and
+   `Result<T>` is sealed (`:192`), so a `Result` is built only through its factories and
+   conversions and cannot be subclassed outside MMCA.Common.Shared.
+4. `DomainException`, `DomainInvariantViolationException` and `DomainExceptionHandler` are deleted,
+   since nothing threw them (`MMCA.Common/CHANGELOG.md:15`); `AddCommonExceptionHandlers()`
+   registers four handlers, OperationCanceled, DbUpdate, Validation and Global
+   (`DependencyInjection.cs:162-165`).
+
+**Consequences.** Outages surface as 503 or 500 and reach 5xx alerting. The reverse mapping is
+lossy only between `Validation` and `Invariant` (`ProblemDetailsResultReader.cs:50-57`). A reader
+that does not recognize a type name falls back to the status-derived type (`:50-52`, `:437-439`),
+and a reader with no 503 entry derives a 5xx as `Unexpected`, the rule this reader still applies to
+every other 5xx (`:124`, `:140`). `HttpResultExecutor` transport and timeout errors stay `Unexpected`
+(`MMCA.Common/CHANGELOG.md:9`). Breaking for external consumers, mapped in
+`MMCA.Common/UPGRADING.md:35`.
+
+**Alternatives rejected.** Keeping `Failure` and only moving sites (leaves the unclassified bucket
+that caused the drift); mapping outages to `Unexpected` alone (loses the retry-later signal and
+`Retry-After`); adopting the railway combinators codebase-wide (the early-return sites already read
+well and debug more easily).
+
+**Corrected in place.** The Status line; the Decision's category list, the `Unexpected`,
+`TooManyRequests` and `Unavailable` descriptions and the pinned-values sentence (it said
+`TooManyRequests` was appended last so earlier values would not move); the `RetryAfter` producer
+sentence; the combinator surface (the `MatchAsync`, `Tap`, `Ensure`, `OnFailure` and
+`ResultExtensions` entries removed); the HTTP `Retry-After` sentence, which now covers a 503; the
+gRPC table; the severity ranking; the `DomainExceptionHandler` step of the exception-handler chain;
+and the two 400 trade-offs (two categories share the 400 rank, not three). The earlier dated
+sections keep their wording as historical records, including the 2026-08-27 subsection's account
+of the retired rethrow.
+
+**Anchors re-verified against current source:** `ErrorType.cs:5-11`, `:13-16`, `:16-18`,
+`:47-53`, `:49-51`, `:55-59`, `:61-67`; `Error.cs:31-38`, `:112-113`, `:125-126`, `:131-133`,
+`:140-141`; `Result.cs:31`, `:50`, `:56-60`, `:64`, `:75`, `:108`, `:131-152`, `:162-168`,
+`:176-180` (`:179`), `:192`, `:206-216` (`:208`), `:242-246`, `:258`, `:269-277`, `:285-289`
+(`:288`), `:298-302` (`:301`), `:311-315` (`:314`); `ErrorTypeSeverity.cs:16-27`, `:22`, `:32`,
+`:39-51`, `:49-50`, `:53-57`, `:60`, `:72-99`, `:86-87`, `:91`; `ErrorHttpMapping.cs:23-35`
+(`Unexpected` `:32`, `TooManyRequests` `:33`, `Unavailable` `:34`), `:44-51`, `:54-55`, `:65-74`
+(`:70`); `ApiControllerBase.cs:50-78` (empty-list `Problem(...)` at `:56-59`, status at `:63`, body
+at `:65-73`, `SetRetryAfter` call at `:75`, `StatusCode(...)` at `:77`), `:89-112` (`:92-103`,
+`:108`, `:110`); `ResultGrpcExtensions.cs:41-50`, `:104`, `:120`, `:125`, `:136-138`, `:274`,
+`:279-284`; `DependencyInjection.cs:157-168` (`AddProblemDetails` at `:159-161`, registrations
+`:162-165`, `GlobalExceptionHandler` last at `:165`); `ProblemDetailsResultReader.cs:50-57`,
+`:97-109` (`:101`, `:107`), `:124`, `:126-129`, `:140`, `:380`, `:437-439`. The 503 row moved the
+reader's members, so the reader anchors in "The client half" above read, by member:
+`ProblemDetailsResultReader` `:59`, `EmptyResponseCode` `:72`, `MalformedResponseCode` `:78`,
+`ParseProblemDetails` `:158`, `ReadAsync` `:256`, `ReadAsync<T>` `:291`, the `JsonException` catch
+`:326` (message at `:328`), the body-read `HttpRequestException` catch `:345`, `ReadErrorArray`
+`:353`, `ReadErrorObject` `:376` (type read at `:380`), `ReadValidationDictionary` `:390`,
+`ParseErrorType` `:437`, `SynthesizeError` `:444`, the case-insensitive lookup `:493`.
 
 ## Related
 [ADR-007](007-grpc-extraction.md) (Result over the wire via gRPC, the second edge the shared severity

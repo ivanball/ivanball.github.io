@@ -2049,9 +2049,7 @@ Domain events are raised during entity mutations and dispatched in process after
 | Constraint | Description |
 |---|---|
 | JWT expiry | Access tokens expire 15 minutes after issuance; refresh tokens expire after 7 days |
-| DateRange validity | End date must be >= start date |
-| DateTimeRange validity | End datetime must be >= start datetime |
-| Event date range | Event.StartDate must be <= Event.EndDate (enforced by DateRange value object) (BR-86) |
+| Event date range | Event.StartDate must be <= Event.EndDate, enforced by the `EventInvariants.EnsureDateRangeIsValid` invariant in `Event.Create` and `Event.Update` (error `Event.DateRange.Invalid`) (BR-86) |
 | Time zone awareness | All server-side time comparisons use the event's configured IANA time zone (BR-87) |
 | Session duration validity | When both StartsAt and EndsAt are non-null, EndsAt must be strictly greater than StartsAt: zero-duration sessions are invalid (BR-122) |
 | Concurrency model | Optimistic concurrency on the ten Conference write controllers that carry `[SupportsIfMatch]`: `If-Match` is mandatory there (428 without it, 412 on a stale token). The Engagement state transitions carry the same contract: live poll open/close and session question approve/dismiss/answered. Last-write-wins everywhere else. See BR-129 for rationale. |
@@ -2632,8 +2630,7 @@ A FluentValidation failure arrives the same way: one `errors` entry of type `Val
 
 | HTTP Status | Condition | Title |
 |---|---|---|
-| 400 Bad Request | Request validation failure, business rule violation (`Validation`, `Invariant` or `Failure` error), including a time-gated feature that is unavailable (BR-83) | `"Operation failed"` |
-| 400 Bad Request | A `DomainException` thrown rather than returned | `"Domain Exception"` (detail is the exception message) |
+| 400 Bad Request | Request validation failure, business rule violation (`Validation` or `Invariant` error), including a time-gated feature that is unavailable (BR-83) | `"Operation failed"` |
 | 401 Unauthorized | Missing or invalid JWT: the bearer handler's challenge | *(none: bearer challenge)* |
 | 401 Unauthorized | `Unauthorized` domain error, e.g. invalid credentials, or registration abuse prevention (BR-213, code `Auth.RegistrationRateLimitExceeded`) | `"Operation failed"` |
 | 403 Forbidden | Missing permission or role, or entity ownership | *(none)* for an attribute or `Forbid()` refusal; `"Operation failed"` for a `Forbidden` domain error |
@@ -2644,10 +2641,11 @@ A FluentValidation failure arrives the same way: one `errors` entry of type `Val
 | 422 Unprocessable Entity | `UnprocessableEntity` domain error (a semantically rejected request, e.g. an immutable field change) | `"Operation failed"` |
 | 429 Too Many Requests | Sessionize refresh throttle (BR-63, with `Retry-After: 300`), login brute-force protection (BR-212, code `Auth.TooManyAttempts`), or a rate limiter rejecting the request (BR-20/BR-68: the per-user service limiter, the `auth-ip` endpoint limiter, or the Gateway edge limiter), each limiter rejection carrying a `Retry-After` header | `"Operation failed"` for a domain error |
 | 502 Bad Gateway | External service (Sessionize API) unreachable: timeout, HTTP 5xx, or DNS failure (UC-6) | Detail: `"Sessionize API is unavailable. Try again later."` |
+| 503 Service Unavailable | `Unavailable` domain error, e.g. a session-asset or avatar upload that ran past its timeout budget (code `Request.TimedOut`); a `Retry-After` header is added when the error carries a hint | `"Operation failed"` |
 | 499 Client Closed Request | Client disconnected before the response completed. The cancellation is logged at `Warning` level; the client is gone, so nobody reads the response | `"Operation Canceled Exception"` |
 | 500 Internal Server Error | Unhandled exception | `"Internal Server Error"` |
 
-**Environment behavior:** The exception handlers behave identically in every environment. A `DomainException` carries its own message as the detail; an unhandled exception answers the generic detail `"An error occurred while processing your request. Please try again"` with no exception message or stack trace, which go to the server log only. Every ProblemDetails written by an exception handler also carries a `requestId` extension (the request's trace identifier) for correlating a support request with the log.
+**Environment behavior:** The exception handlers behave identically in every environment. An unhandled exception answers the generic detail `"An error occurred while processing your request. Please try again"` with no exception message or stack trace, which go to the server log only. Every ProblemDetails written by an exception handler also carries a `requestId` extension (the request's trace identifier) for correlating a support request with the log.
 
 ---
 
