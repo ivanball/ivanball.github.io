@@ -49,6 +49,12 @@ tenancy host that subclasses it (every module entity tenant-scoped or declared g
 Revised 2026-11-23: `MMCA.Common/Source` now carries one parameterless `IgnoreQueryFilters()` call site
 (the feature-flag override store, on a non-tenant entity, so it drops only soft-delete), not zero, and
 still no automated gate against one; anchors refreshed.
+Revised 2026-11-30 (v1.324.0): **the tenant read filter fails closed.** A scope that resolved no tenant
+reads no tenant-owned rows; seeing every tenant takes an explicit `ITenantContext.SetAllTenants()`,
+exposed as `IsAllTenants`. The `Header` strategy is honoured only with `Tenancy:TrustTenantHeader`
+true, listing it without that fails startup, and `TenantResolutionStrategy.Host` is removed. The
+null-tenant-sees-all statements below are marked superseded in place; see the Revision (2026-11-30) at
+the end.
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -87,7 +93,9 @@ per-tenant model. A dedicated two-tenants-one-cached-model Sqlite test locks tha
 property of EF's filter rewriting rather than of code this repo owns.
 
 A null tenant is the system context and sees everything: background services, the migration runner, and
-admin flows run without a resolved tenant by construction. `CosmosDbContext.OnModelCreating` calls
+admin flows run without a resolved tenant by construction. (**Superseded by the Revision (2026-11-30)**:
+a null tenant now reads no tenant-owned rows, and only a scope that called `SetAllTenants()` sees every
+tenant.) `CosmosDbContext.OnModelCreating` calls
 `ApplyTenantFilters` too, because it builds its filters independently rather than inheriting them.
 
 ### `ITenantEntity` carries a plain `string`
@@ -117,7 +125,8 @@ trusted gateway) lists `Header` in `Tenancy:ResolutionOrder` explicitly, and res
 `HeaderName` only when `Header` is listed (`TenancySettings.cs:15-21`, `:74-79`, `:91-95`;
 `MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:108-116`).
 Listing `Claim` before `Header` is the recommended order rather than a startup rule: options validation
-rejects only `Host`
+rejects only `Host` (**superseded by the Revision (2026-11-30)**: `Host` no longer exists, and validation
+now rejects an unknown strategy name and `Header` without `Tenancy:TrustTenantHeader`)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:55-63`),
 and the claim-before-header check lives in the optional conformance base `TenantResolutionTestsBase`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:66-81`), which a
@@ -270,7 +279,9 @@ per-tenant database override, so the runnable seed exercises both halves of this
   into a memory leak proportional to tenant count, buying nothing a SQL parameter does not.
 - **Null-tenant-sees-all keeps background work simple.** The alternative, a system context that enumerates
   tenants to see everything, pushes tenancy into the outbox loop, the cleanup service, and the migration
-  runner as a control-flow concern rather than as a routing detail.
+  runner as a control-flow concern rather than as a routing detail. (**Superseded by the Revision
+  (2026-11-30)**: an unresolved tenant could be an anonymous request rather than a system scope, so the
+  system context is now an explicit `SetAllTenants()` call and null reads nothing.)
 - **Fail-closed is the only defensible default for isolation.** `RequireTenant` defaults to true because
   the failure mode of the other default is serving one customer's data to another, silently, with a 200.
   A 400 is loud, immediate, and visible in the first smoke test.
@@ -299,6 +310,8 @@ per-tenant database override, so the runnable seed exercises both halves of this
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/PhysicalDbContextFactory.cs:25`
   and `:28`) has no scope and therefore no tenant: only the scoped `DbContextFactory` assigns `TenantIdAccessor`
   (`DbContextFactory.cs:152`), so a context obtained straight from the physical factory sees every tenant's rows.
+  (**Superseded by the Revision (2026-11-30)**: with no accessor such a context is neither tenanted nor
+  an all-tenants scope, so it now reads no tenant-owned rows.)
 - **Fail-closed means a misconfigured claim takes the whole surface down.** A deployment whose identity
   provider stops emitting `tenant_id` returns 400 on every non-excluded route rather than degrading to a
   reduced view. That is the intended trade, and it is still an outage.
@@ -308,7 +321,8 @@ per-tenant database override, so the runnable seed exercises both halves of this
   omission (see the Revision (2026-11-07)); a host that does not subclass it is still unguarded.
 - **The system context is a privileged mode with no second gate.** Any code path that runs without a
   resolved tenant reads across all tenants, and nothing distinguishes "deliberately system" from
-  "middleware did not run here".
+  "middleware did not run here". (**Superseded by the Revision (2026-11-30)**: "deliberately system" is
+  now the explicit `SetAllTenants()` call, and "middleware did not run here" reads nothing.)
 - **DB-per-tenant multiplies operational surface.** Each override adds a migration pass at startup and its
   own connection pool, so both scale with tenant count, and the per-tenant connection strings live in
   configuration, making the tenant roster a deployment artifact rather than data.
@@ -593,3 +607,51 @@ One count in Trade-offs was wrong, and line numbers moved.
    `BrokerMessageBus` stamps `MessageHeaders.TenantId` at `BrokerMessageBus.cs:93`, and the
    `OutboxMessage.TenantId` mapping they cite as `ApplicationDbContext.cs:652`, `:681`, `:682` or `:684`
    is at `:830`.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:11`). The isolation model (two named filters composed by
+AND, one cached model per source, the write interceptor, DB-per-tenant routing) is unchanged; what an
+unresolved tenant reads, and which callers may name a tenant, changed.
+
+1. **The read filter fails closed.** The `Tenant` filter is now `IsAllTenantsScope || TenantId ==
+   CurrentTenantId` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:548`,
+   `:591-597`, documented at `:530-535`). A required `TenantId` never equals null, so a scope that
+   resolved no tenant reads no tenant-owned rows; before this release it read every tenant's rows. The
+   write guard was already closed (an untenanted insert throws), so reads and writes now agree. Found
+   because Helpdesk ran with `RequireTenant: false`, where an anonymous request that carried no tenant
+   would have read every tenant's tickets.
+2. **Seeing every tenant is an explicit call.** `ITenantContext` gains `IsAllTenants` and
+   `SetAllTenants()` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ITenantContext.cs:40`,
+   `:58`). The scoped `TenantContext` keeps one answer per scope in both directions: `SetAllTenants()`
+   throws once a tenant is set, and `SetTenant` throws once the scope is all-tenants
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:32-44`, `:51-58`). The
+   context reads the flag live through `AllTenantsAccessor`, wired by `DbContextFactory` beside the
+   tenant accessor (`ApplicationDbContext.cs:152`, `:159`;
+   `.../Persistence/DbContexts/Factory/DbContextFactory.cs:152-153`), so one compiled model still
+   serves every scope. No framework processor calls it: Common declares no `ITenantEntity` of its own
+   (the outbox, inbox and internal-command tables are not tenant-owned, and the outbox restores each
+   row's origin tenant per dispatch), so only a host with tenant entities adds the call to its seeders,
+   sweeps and operator flows (`MMCA.Common/UPGRADING.md`, [1.324.0] section).
+3. **The header is trusted only on request.** `TenancySettings.TrustTenantHeader` (default false,
+   `.../Persistence/Tenancy/TenancySettings.cs:100-107`) gates the `Header` strategy twice: the
+   middleware ignores the header unless it is trusted
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:112-113`),
+   and startup validation fails when `Tenancy:ResolutionOrder` lists `Header` without it
+   (`.../Persistence/Tenancy/TenancySettingsValidator.cs:75-83`). Set it only where every request
+   reaches the host through a gateway or a server-side client that sets the header itself.
+4. **`TenantResolutionStrategy.Host` is removed.** It was defined and never implemented; the enum is
+   `Claim` and `Header` (`TenancySettings.cs:6-22`). Because the configuration binder drops a list
+   element it cannot convert, the raw `ResolutionOrder` values are checked at startup, so `"Host"` or a
+   typo fails the boot instead of silently leaving the default order in force
+   (`TenancySettingsValidator.cs:58-63`, registered at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:343-349`; a numeric value
+   is caught at `TenancySettingsValidator.cs:85-91`).
+5. **`RequireTenant: false` keeps meaning "global endpoints still run".** An unscoped request is not
+   refused, but it now reaches only global data (`TenancySettings.cs:95-98`).
+6. **Adoption.** ADC and Store stay single-tenant and are unaffected. MMCA.Helpdesk adopts the change in
+   its v1.324.0 upgrade (pull request #261, open when this revision was written): `RequireTenant: true`,
+   `TrustTenantHeader: true` because its UI is the server-side caller that sets the header, claim before
+   header (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:38-40` on that branch).
+7. Superseded in place, marked rather than rewritten: the Decision's null-tenant paragraph, the "rejects
+   only `Host`" sentence, the "Null-tenant-sees-all" Rationale bullet, and the physical-factory and
+   "privileged mode" Trade-offs. The dated Revisions keep their wording.

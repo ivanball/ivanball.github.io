@@ -66,6 +66,11 @@ Store Catalog has three public-read policies, ADC Conference bypasses ten of its
 permission too) beside a twelfth `ConferenceCache` policy, and anchors are refreshed; the
 eviction handler's 2026-08-18 non-reuse reason is recorded as contradicted by source (the API
 package already calls `BestEffort`).
+Revised 2026-11-30 (v1.324.0): the CQRS query cache that consumes this substrate is a host opt-in,
+`AddQueryCaching()`; without it `IQueryCacheable` and `ICacheInvalidating` are inert, so a host that
+caches no query results no longer pays a prefix bump and a delayed re-eviction on every write. The
+populate-lock wait defaults to five seconds instead of unbounded. The substrate and the output-cache
+edge are unchanged; see the Revision (2026-11-30) at the end.
 
 ## Context
 The framework needs caching in two distinct places. Inside the application pipeline, query results
@@ -1252,3 +1257,37 @@ the policy counts in the two output-cache adopters.
    `PublicEndpointOutputCachePolicy.cs` class `:47`, `CacheRequestAsync` `:106-143`,
    `IsCacheableRequest` `:165`, `IsBypassedCaller` `:172`; ADC Conference `adminBypassRoles` `:174`,
    `ConferenceCache` rationale `:138-142`.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:17`, `:43`). Tier 1 (`ICacheService` and its backing
+stores) and Tier 2 (the output-cache edge) are unchanged. What changed is whether the ADR-014 caching
+decorators, this substrate's in-pipeline consumer, run at all, and how long a waiter queues behind a
+populate.
+
+1. **Query caching is a host opt-in.** `AddApplicationDecorators()` adds `CachingCommandDecorator` and
+   `CachingQueryDecorator` to the pipeline only when the host called `AddQueryCaching()` first, before
+   `AddMmcaApplicationPipeline(...)` or inside its callback; after the pipeline seals the call throws
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:153-156`, `:165`, `:177`;
+   `AddQueryCaching` at `:214-221`, its contract at `:198-213`). Without it `IQueryCacheable` and
+   `ICacheInvalidating` are inert markers: no query result is served from or written to the cache, and
+   a write makes no `ICacheService` call. The reason is cost, not correctness: MMCA.ADC and MMCA.Store
+   declare no `IQueryCacheable` query, yet every `ICacheInvalidating` command bumped a prefix
+   generation and scheduled a delayed re-eviction against keys nothing populated. Neither calls
+   `AddQueryCaching()`, and their order tests say so
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28`,
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28`).
+   MMCA.Helpdesk, the consumer with cacheable queries, opts in in its v1.324.0 upgrade (pull request
+   #261, open when this revision was written;
+   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:134` on that branch). The cache itself is
+   still registered separately by Infrastructure's `AddCaching`, which other consumers of
+   `ICacheService` (login counters, OAuth state, idempotency records) keep using either way.
+2. **The populate lock waits five seconds by default.** `QueryCachePipelineSettings.DefaultPopulateLockTimeout`
+   is five seconds
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Settings/QueryCachePipelineSettings.cs:30`, the
+   property at `:43`), and `CacheSettings.PopulateLockTimeout` defaults to the same value
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:64`); both were
+   unbounded. A waiter that exhausts the wait runs the handler itself, uncached, and the request holding
+   the lock still populates the entry
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:84-96`),
+   so the setting bounds latency and never decides success. Zero or a negative value still means no
+   bound (`QueryCachePipelineSettings.cs:40-41`).

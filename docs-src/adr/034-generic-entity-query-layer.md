@@ -25,6 +25,12 @@ Revised 2026-10-28: eight filter strategies (seven built-in primitive strategies
 typed identifier) implement `CanParseValue`, not six; `EmailFilterStrategy` takes the default.
 Revised 2026-11-23: the read base also declares two opt-in GET routes, a keyset `cursor` page and a
 `changes` feed, both `virtual` and clamped to `MaxPageSize`; anchors refreshed.
+Revised 2026-11-30 (v1.324.0): an `IN` filter with an unparseable item and a request with more than
+`MaxFilters` (50) filters are validation errors (400) instead of a silently narrowed or widened result;
+`QueryFilterService.RegisterStrategy` and its mutable registry are removed; `PagingMath.Clamp` returns a
+`PageWindow`; a list read with a specification takes the specification's ordering as its default when
+the request names no sort, and the request's sort and paging win otherwise (the repository side is
+ADR-055's). System.Linq.Dynamic.Core stays, deliberately. See the Revision (2026-11-30) at the end.
 ## Context
 Every module exposes many entities, and most of them need the same read and write
 surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -102,7 +108,8 @@ contract, supplied by two controller bases over a shared query pipeline.
    decimal, Guid and their nullables, plus the `Email` value object through
    `EmailFilterStrategy`; declared at `QueryFilterService.cs:34`, entries at `:37-50`),
    each strategy declaring its `SupportedOperators` (`IFilterStrategy.cs:24`). Extra types
-   register via `QueryFilterService.RegisterStrategy` (`QueryFilterService.cs:66`); a
+   register via `QueryFilterService.RegisterStrategy` (`QueryFilterService.cs:66`; **removed by the
+   Revision (2026-11-30)**: the built-in map is frozen and no extra type registers); a
    strongly typed identifier column (ADR-115) needs no registration, because
    `ResolveStrategy` (`QueryFilterService.cs:413`) builds a `StronglyTypedIdFilterStrategy`
    on first use (`:421`) and memoizes it beside the built-ins.
@@ -436,3 +443,51 @@ the `EntityControllerBase.cs`, `QueryFieldService.cs` and `QueryFilterService.cs
    `ValidateValueParseable` call `:298` and declaration `:306`, `Filter.Value.Invalid` `:322` with
    source `nameof(ValidateFilters)` `:324`, `ResolveStrategy` `:413`. Anchors inside the earlier
    Revision sections are left as recorded.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:19`, `:37`). The generic surface and the query contract
+are unchanged in shape; four places where a malformed or oversized request was silently reinterpreted
+now answer 400, and the list order follows a specification when the request names none.
+
+1. **`IN` is strict.** An `IN` value list is valid only when every item parses
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/FilterValueParser.cs:55-63`,
+   `EveryItemParses` at `:78-82`); one unparseable item fails validation with `Filter.Value.Invalid`, the
+   code `BETWEEN` already used (`.../Services/Filtering/QueryFilterService.cs:331-338`). Before this
+   release at least one parseable item sufficed (the Revision (2026-10-28) records that rule) and the
+   others were dropped, narrowing the result without telling the caller.
+2. **Too many filters is an error, not a truncation.** `QueryFilterService.MaxFilters` is 50
+   (`QueryFilterService.cs:42`), and `ValidateFilters` refuses a larger set as a whole, before any key is
+   resolved, with `Filter.TooMany` (`:196-203`; translated at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Resources/ErrorResources.resx:202` and
+   `ErrorResources.es.resx:202`). `QueryFilterModelBinder.MaxFilters` is the same constant
+   (`.../MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:34`), and the binder no longer drops the
+   surplus, which widened the result past what the caller asked for.
+3. **The strategy registry is frozen.** `RegisterStrategy` and its process-wide mutable registry are
+   removed (no adopter); the built-in strategies are a `FrozenDictionary` fixed at type initialization
+   (`QueryFilterService.cs:45-62`), and strongly typed identifier strategies are still built on first use
+   and memoized, keyed by model CLR types only (`:68`, resolved at `:425`).
+4. **`PagingMath.Clamp` returns a `PageWindow`.** `PageWindow(PageNumber, PageSize, Skip, Take)`
+   (`.../Services/Query/PageWindow.cs:23`; `PagingMath.cs:33`) replaces the `(Skip, Take)` tuple, so the
+   clamped page and size used for the pagination metadata come from the same computation as the skip.
+5. **Sort precedence on a list read with a specification: the request wins.** The specification's
+   `OrderBy` becomes `EntityQueryParameters.DefaultOrdering`
+   (`.../Services/Query/EntityQueryParameters.cs:25`, set at `.../Services/Query/EntityQueryService.cs:329`)
+   and applies only when the request sends no `sortColumn` (`.../Services/Query/EntityQueryPipeline.cs:250-261`);
+   the request's paging pages the read and the specification's own `Skip`/`Take` does not, and
+   `TotalCount` counts the filtered set before the page is taken (`EntityQueryService.cs:321-326`). A
+   consumer list endpoint that passes a specification with `OrderBy` and no sort now returns that order.
+   How the specification reaches the list read at all is ADR-055's Revision (2026-11-30).
+6. **System.Linq.Dynamic.Core stays, deliberately** (decided 2026-11-30). Replacing it with hand-built
+   expression trees was weighed and deferred: sorting resolves a DTO property through each query
+   service's `DTOToEntityPropertyMap` and hands the result to Dynamic LINQ
+   (`.../Services/Query/QueryFieldService.cs:204-214`, parsing config in
+   `.../Services/Filtering/DynamicQueryConfig.cs`), and consumer maps hold free-form expressions, not only
+   property paths: MMCA.Store maps `VariantCount` to `ProductVariants.Count()`, `ProductCount` to
+   `Products.Count()` and `IsOutOfStock` to `(AvailableQuantity == 0)`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductEntityQueryService.cs:34`,
+   `.../Categories/CategoryEntityQueryService.cs:33`,
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/InventoryItemEntityQueryService.cs:35`).
+   The package stays referenced (`MMCA.Common/Directory.Packages.props:95`,
+   `MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:29`). Revisit when no
+   consumer map holds an expression, or when the maps move to typed expressions.
+7. Marked in place: the Decision's `RegisterStrategy` sentence. The dated Revisions keep their wording.

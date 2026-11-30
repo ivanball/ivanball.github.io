@@ -24,6 +24,9 @@ sign-in without a constructor argument, and anchors are refreshed (see Revision 
 Amended (2026-11-24): `Otp.NET` is replaced by an internal RFC 6238 TOTP and RFC 4648 Base32 in
 `MMCA.Common.Infrastructure` (MMCA.Common 1.318.0), with identical codes and window, so Decision 9
 no longer adds a package. See Amendment (2026-11-24) at the end.
+Revised 2026-11-30 (v1.324.0): `IRequiresMfa` and the step-up branch of `AuthorizationGate` are
+removed, since nothing adopted them; the `mfa` claim and `HasMultiFactor()` stay, read by the API and UI
+(see Revision below).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -120,7 +123,9 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    `ClaimsPrincipalExtensions.HasMultiFactor`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128`) rather than
    widening `ICurrentUserService`. Absence denies; there is no "this account has no second factor so
-   let it through" branch.
+   let it through" branch. (**Superseded in part by the Revision (2026-11-30)**: `IRequiresMfa` and the
+   decorator step-up branch are removed; the claim is stamped as described and read through
+   `HasMultiFactor()` by the API and UI.)
 
 4. **Email confirmation reuses the password-reset design and gates nothing by default.**
    `IEmailConfirmationTokenService`
@@ -668,6 +673,27 @@ and recovery codes and to verify a code (`.../Auth/TwoFactor/TotpTwoFactorServic
 decodes to no key now verifies false instead of throwing (`MMCA.Common/CHANGELOG.md`, 1.318.0).
 Application, Domain and Shared remain dependency-free, as Decision 9 intended. The revisions above keep
 their `Otp.NET` citations as recorded.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:23`). The step-up assertion of item 3 stays a claim;
+only its decorator-level consumer is removed.
+
+1. **`IRequiresMfa` is removed**, with the step-up branch it drove in the shared `AuthorizationGate`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:18`, which
+   now evaluates permissions only). The marker shipped in v1.323.0 and earlier
+   (`.../UseCases/Markers/IRequiresMfa.cs`) and no command or query in MMCA.ADC, MMCA.Store or
+   MMCA.Helpdesk ever implemented it, so the removal changes no consumer's behavior. A host that needs a
+   step-up checks the principal where the request enters: in the API or the UI, as the upgrade notes say
+   (`MMCA.Common/UPGRADING.md`, [1.324.0] section).
+2. **What stays.** A verified second factor still stamps the `mfa` claim
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:63`, appended at
+   `.../Application/Auth/Sessions/AuthSessionIssuer.cs:781`), and `ClaimsPrincipalExtensions.HasMultiFactor`
+   still tests its presence (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128-129`).
+   Its readers are the API's multi-factor role requirement
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:75`,
+   `MultiFactorRoleWithholding.cs:96`) and the UI's two-factor account page
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:131`).
+3. Marked in place: the `IRequiresMfa` sentences of item 3. The dated Revisions keep their wording.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

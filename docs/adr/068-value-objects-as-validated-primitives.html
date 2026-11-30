@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -272,7 +273,11 @@
           Revised 2026-10-26: anchors refreshed after the v1.248.0 through v1.261.0 releases.
           Revised 2026-10-28: Store&#39;s adoption now names <code>Order</code>&#39;s four mapped <code>Money</code> values, the <code>Order</code> shipping and billing <code>Address</code> mappings and the primitive guest <code>Order.ContactEmail</code>, and the <code>Money</code> JSON constructor&#39;s missing-currency refusal (v1.261.0) is recorded; anchors refreshed.
           Revised 2026-11-23: <code>Currency</code> has a single JSON converter since v1.304.0 removed the API-layer one, <code>AddAPI</code> registers no value-object JSON converter, ADC&#39;s <code>Ticket.OrderEmail</code> is recorded as a primitive email beside Store&#39;s <code>Order.ContactEmail</code>, and ADC&#39;s four <code>User</code> factories are named; anchors refreshed.
-          Revised 2026-11-30: <code>DateRange</code>, <code>DateTimeRange</code> and <code>PhoneNumber</code> (with <code>PhoneNumberInvariants</code> and both phone converters) are removed in MMCA.Common v1.323.0, leaving four value objects, each with a production consumer; see Revision below.</p>
+          Revised 2026-11-30: <code>DateRange</code>, <code>DateTimeRange</code> and <code>PhoneNumber</code> (with <code>PhoneNumberInvariants</code> and both phone converters) are removed in MMCA.Common v1.323.0, leaving four value objects, each with a production consumer; see Revision below.
+          Revised 2026-11-30 (v1.324.0): <code>EmailRules&lt;T&gt;</code> and the UI&#39;s <code>OptionalEmailAttribute</code> check the format
+          through <code>EmailInvariants.EnsureEmailIsValid</code>, the <code>Email</code> factory&#39;s own check, and fail under its code
+          <code>Email.InvalidFormat</code>; rule sets take a <code>codePrefix</code> for per-rule codes, and FluentValidation&#39;s default
+          codes never reach the wire; see Revision (2026-11-30, v1.324.0) below.</p>
           <h2 id="context">Context</h2>
           <p>A domain model has two kinds of small type: the <strong>identity</strong> of a thing, and a <strong>value</strong> the thing
           carries. ADR-048 recorded the identity half: identifiers stay primitives named through a global-using
@@ -705,6 +710,43 @@
           <code>:42</code>, <code>:69</code>, <code>:77</code>; <code>Contact/Email.cs:15</code>, <code>:16</code>, <code>:19</code>, <code>:22</code>, <code>:30</code>; <code>Financial/Currency.cs:15</code>,
           <code>:16</code>, <code>:43</code>; <code>Financial/Money.cs:21</code>, <code>:22</code>, <code>:31</code>, <code>:35</code>, <code>:55</code>, <code>:91</code>;
           <code>Contact/EmailInvariants.cs:23</code>; <code>Contact/AddressInvariants.cs:50</code>.</p>
+          <h2 id="revision-2026-11-30-v13240">Revision (2026-11-30, v1.324.0)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:21</code>, <code>:34</code>). The four value objects, their factories and
+          their mappings are unchanged. What changed is the request-side validation that guards the wire string
+          before it reaches a factory: it now runs the value object&#39;s own invariant instead of a look-alike.</p>
+          <ol>
+          <li><strong>Email validation delegates to the value object&#39;s invariant.</strong> <code>EmailRules&lt;T&gt;</code> checks the format
+          through <code>EmailInvariants.EnsureEmailIsValid</code>, the check <code>Email.Create</code> runs, trimming first exactly as
+          the factory does
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:112</code>,
+          <code>BeAWellFormedEmail</code> at <code>:131-134</code>; the invariant at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/EmailInvariants.cs:23</code>, its format
+          check at <code>:43</code>). The UI&#39;s <code>OptionalEmailAttribute</code> runs the same check
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/OptionalEmailAttribute.cs:26</code>, <code>:66</code>).
+          Before this release <code>EmailRules&lt;T&gt;</code> used FluentValidation&#39;s <code>EmailAddress()</code> and the attribute
+          mirrored its one-<code>@</code> check, so a request validator could accept an address the factory then refused; now they are one rule, and the rule is stricter than
+          FluentValidation&#39;s <code>EmailAddress()</code> (<code>a@b</code> is rejected). With no code supplied, a malformed address
+          fails under the factory&#39;s own code, <code>Email.InvalidFormat</code>, read from the invariant at type
+          initialization so the two cannot drift (<code>CommonValidationRules.cs:118-119</code>, <code>:126</code>;
+          <code>EmailInvariants.cs:46</code>). This follows the precedent <code>AbsoluteUrlRules&lt;T&gt;</code> already set with
+          <code>CommonInvariants.EnsureUrlIsWellFormed</code> (<code>CommonValidationRules.cs:147</code>, <code>:162</code>).</li>
+          <li><strong>Rule sets answer under per-rule codes.</strong> <code>RequiredStringRules&lt;T&gt;</code>, <code>EmailRules&lt;T&gt;</code>,
+          <code>AbsoluteUrlRules&lt;T&gt;</code>, <code>StrongPasswordRules&lt;T&gt;</code> and the US address rule sets take an optional trailing
+          <code>codePrefix</code>, under which each rule answers as <code>{codePrefix}.Required</code>, <code>.MinLength</code>, <code>.MaxLength</code>,
+          <code>.Invalid</code> and so on (<code>CommonValidationRules.cs:36-37</code>; constructors at <code>:79</code>, <code>:121</code>, <code>:153</code>,
+          <code>:250</code>); passing both <code>errorCode</code> and <code>codePrefix</code> throws (<code>:46-52</code>). The weaker <code>PasswordRules&lt;T&gt;</code> and
+          <code>UsAddressValidator</code> are removed.</li>
+          <li><strong>FluentValidation&#39;s default codes never reach the wire.</strong> <code>ToErrors</code> replaces a code that ends in
+          <code>Validator</code> (the validator class name a rule with no code of its own carries) with
+          <code>{PropertyPath}.{Rule}</code>, for example <code>Email.Required</code> or <code>Name.MaxLength</code>, and passes an explicit code
+          through unchanged
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:19-34</code>,
+          <code>:51-53</code>, <code>:60-66</code>). <code>ValidationErrorCodeTestsBase</code> (MMCA.Common.Testing.Architecture) fails a literal
+          code ending in <code>Validator</code> and any read of <code>ValidationFailure.ErrorCode</code> outside <code>ToErrors</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Contracts/ValidationErrorCodeTestsBase.cs:16</code>;
+          rule at <code>.../Rules/Contracts/ArchitectureRules.ValidationCodes.cs:32</code>). Items 2 and 3 are recorded
+          here because item 1&#39;s code depends on them; the error taxonomy itself is ADR-013&#39;s.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs
           rejected, because identifiers cross process boundaries constantly and carry no invariant), ADR-115
@@ -736,6 +778,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-11-30-v13240">Revision (2026-11-30, v1.324.0)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
