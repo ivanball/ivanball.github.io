@@ -3087,10 +3087,9 @@
           <h3 id="122-idempotency">12.2 Idempotency</h3>
           <p>The <code>IdempotencyFilter</code> (applied via <code>[Idempotent]</code> on create and checkout endpoints) caches the first response for a given <code>Idempotency-Key</code> header value for 24 hours (<code>IdempotencyFilter.cs:81</code>). Duplicate requests receive the cached response with an <code>X-Idempotent-Replay: true</code> header. The cache key binds the caller&#39;s identity, the HTTP method and the route template, and a key reused with a different request body is answered 422 rather than replayed. Concurrent duplicates are serialized by a distributed lock when the host registers one (both deployed apps run more than one replica) and by a per-process keyed lock otherwise; a cache or lock fault degrades to executing without the guarantee rather than failing the request. Endpoints that must re-evaluate state on every call are marked <code>[NonIdempotent]</code> with a reason.</p>
           <h3 id="123-exception-handling">12.3 Exception Handling</h3>
-          <p>Five exception handlers (registered as middleware in priority order):</p>
+          <p>Four exception handlers (registered as middleware in priority order):</p>
           <ol>
           <li><strong>OperationCanceledExceptionHandler</strong> -&gt; HTTP 499</li>
-          <li><strong>DomainExceptionHandler</strong> -&gt; HTTP 400</li>
           <li><strong>DbUpdateExceptionHandler</strong> -&gt; HTTP 409 Conflict (a concurrency conflict is counted on its own metric)</li>
           <li><strong>ValidationExceptionHandler</strong> (FluentValidation) -&gt; HTTP 400 with grouped errors</li>
           <li><strong>GlobalExceptionHandler</strong> -&gt; HTTP 500 (catch-all)</li>

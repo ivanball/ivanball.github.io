@@ -23,6 +23,7 @@ Revised 2026-10-28: Store's new `BestSellerService` and `CheckoutApiService` rai
 Amended 2026-11-17 (MMCA.Common v1.301.0): reads go straight through `SendGetAsync<T>`, because the optional client read cache is removed (ADR-026, Revision 2026-11-17), and `UpdateAsync` sends an `Idempotency-Key` minted once beside `If-Match`, so a retried update whose response was lost replays the stored 204 instead of answering 412. See the Revision (2026-11-17) at the end.
 
 Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory `"APIClient"` call is recorded as anonymous on Blazor Server (so Store's `CustomerLookupService` now derives from the root), the root's 401 renewal hand-off, Store's quote keys and the list page's out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.
+Revised 2026-11-30: the `Result` dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
 
 ## Context
 ADR-034 decided the **server** half of entity data access: a generic controller base with a dynamic
@@ -177,9 +178,10 @@ Client-side entity data access goes through one hand-written base hierarchy in `
   of its own. A page therefore branches on a `Result` instead of catching, and sees the business
   reason rather than "500" without any exception being minted to carry it
   ([ADR-013](013-result-pattern.md)). This replaces the earlier arrangement, in which the client
-  pulled the domain wording out of the ProblemDetails body and **rethrew** it as a
-  `DomainInvariantViolationException` before falling back to `EnsureSuccessStatusCode`: that helper
-  is deleted, not deprecated. `ChildEntityServiceBase` was converted in the same pass
+  pulled the domain wording out of the ProblemDetails body and **rethrew** it as a domain exception
+  before falling back to `EnsureSuccessStatusCode`: that helper is deleted, not deprecated, and the
+  framework no longer ships a domain exception type for a client to rethrow into
+  (`MMCA.Common/CHANGELOG.md:15`). `ChildEntityServiceBase` was converted in the same pass
   (`.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:36`, `:52`, `:70`).
 - **Join entities use `ChildEntityServiceBase`**
   (`.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:18`), the many-to-many sibling: two
@@ -795,6 +797,19 @@ holds, several behaviors were unrecorded, and anchors moved.
    `SendAddItemAsync` `:583`, user add `:113`, merge `:621` per line `:659`); and every
    `DataGridListPageBase.cs` anchor in the list-page section and the depth trade-off. The inventory
    date is 2026-11-23.
+
+## Revision (2026-11-30)
+Re-verified against current source. The hierarchy, the retry policy, the idempotency-key mint, the
+counts and the list-page contract are unchanged; one sentence named a type that no longer exists.
+MMCA.Common v1.323.0 removed `DomainException` and `DomainInvariantViolationException` (the whole
+`MMCA.Common.Shared.Exceptions` namespace) and `DomainExceptionHandler`, since nothing threw them
+(`MMCA.Common/CHANGELOG.md:15`; [ADR-013](013-result-pattern.md), Revision 2026-11-30). The
+"dispatch returns a `Result`" bullet named `DomainInvariantViolationException` as the exception the
+client used to rethrow; it now says "a domain exception" and records that the framework ships none.
+The dispatch itself is unchanged: both `SendRequestAsync` overloads wrap the call in
+`HttpResultExecutor.ExecuteAsync` and read through `ProblemDetailsResultReader`
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:271`, `:279`,
+`:286`; `:301`, `:309`, `:314`).
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the server surface this contract calls, and the filter

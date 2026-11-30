@@ -274,7 +274,8 @@
           Revised 2026-10-26: the client retry policy and the shared Aspire handler are recorded as refusing a 429 whose <code>Retry-After</code> exceeds <code>MaxRetryAfterWait</code> (a shorter one is waited out in place of the backoff), the list-page base&#39;s superseded-load handling, <code>EmptyConfirmed</code> flag and aliased page-filter keys are recorded, and anchors are refreshed.
           Revised 2026-10-28: Store&#39;s new <code>BestSellerService</code> and <code>CheckoutApiService</code> raise the <code>IdempotentReadRetry</code> call sites to twelve across nine files and the direct <code>AuthenticatedServiceBase</code> count to twenty-three, and Store anchors are refreshed; <code>CheckoutApiService</code> mints one key per guest action (three) and <code>CartStateService</code> one per add request, merged guest-cart lines included.</p>
           <p>Amended 2026-11-17 (MMCA.Common v1.301.0): reads go straight through <code>SendGetAsync&lt;T&gt;</code>, because the optional client read cache is removed (ADR-026, Revision 2026-11-17), and <code>UpdateAsync</code> sends an <code>Idempotency-Key</code> minted once beside <code>If-Match</code>, so a retried update whose response was lost replays the stored 204 instead of answering 412. See the Revision (2026-11-17) at the end.</p>
-          <p>Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory <code>&quot;APIClient&quot;</code> call is recorded as anonymous on Blazor Server (so Store&#39;s <code>CustomerLookupService</code> now derives from the root), the root&#39;s 401 renewal hand-off, Store&#39;s quote keys and the list page&#39;s out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.</p>
+          <p>Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory <code>&quot;APIClient&quot;</code> call is recorded as anonymous on Blazor Server (so Store&#39;s <code>CustomerLookupService</code> now derives from the root), the root&#39;s 401 renewal hand-off, Store&#39;s quote keys and the list page&#39;s out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.
+          Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
@@ -424,9 +425,10 @@
           of its own. A page therefore branches on a <code>Result</code> instead of catching, and sees the business
           reason rather than &quot;500&quot; without any exception being minted to carry it
           (<a href="013-result-pattern.html">ADR-013</a>). This replaces the earlier arrangement, in which the client
-          pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a
-          <code>DomainInvariantViolationException</code> before falling back to <code>EnsureSuccessStatusCode</code>: that helper
-          is deleted, not deprecated. <code>ChildEntityServiceBase</code> was converted in the same pass
+          pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a domain exception
+          before falling back to <code>EnsureSuccessStatusCode</code>: that helper is deleted, not deprecated, and the
+          framework no longer ships a domain exception type for a client to rethrow into
+          (<code>MMCA.Common/CHANGELOG.md:15</code>). <code>ChildEntityServiceBase</code> was converted in the same pass
           (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:36</code>, <code>:52</code>, <code>:70</code>).</li>
           <li><strong>Join entities use <code>ChildEntityServiceBase</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:18</code>), the many-to-many sibling: two
@@ -1044,6 +1046,18 @@
           <code>DataGridListPageBase.cs</code> anchor in the list-page section and the depth trade-off. The inventory
           date is 2026-11-23.</li>
           </ol>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>Re-verified against current source. The hierarchy, the retry policy, the idempotency-key mint, the
+          counts and the list-page contract are unchanged; one sentence named a type that no longer exists.
+          MMCA.Common v1.323.0 removed <code>DomainException</code> and <code>DomainInvariantViolationException</code> (the whole
+          <code>MMCA.Common.Shared.Exceptions</code> namespace) and <code>DomainExceptionHandler</code>, since nothing threw them
+          (<code>MMCA.Common/CHANGELOG.md:15</code>; <a href="013-result-pattern.html">ADR-013</a>, Revision 2026-11-30). The
+          &quot;dispatch returns a <code>Result</code>&quot; bullet named <code>DomainInvariantViolationException</code> as the exception the
+          client used to rethrow; it now says &quot;a domain exception&quot; and records that the framework ships none.
+          The dispatch itself is unchanged: both <code>SendRequestAsync</code> overloads wrap the call in
+          <code>HttpResultExecutor.ExecuteAsync</code> and read through <code>ProblemDetailsResultReader</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:271</code>, <code>:279</code>,
+          <code>:286</code>; <code>:301</code>, <code>:309</code>, <code>:314</code>).</p>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1081,6 +1095,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

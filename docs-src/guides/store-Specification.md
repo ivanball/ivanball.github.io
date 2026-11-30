@@ -1630,12 +1630,11 @@ The `IdempotencyFilter` (applied via `[Idempotent]` on create and checkout endpo
 
 ### 12.3 Exception Handling
 
-Five exception handlers (registered as middleware in priority order):
+Four exception handlers (registered as middleware in priority order):
 1. **OperationCanceledExceptionHandler** -> HTTP 499
-2. **DomainExceptionHandler** -> HTTP 400
-3. **DbUpdateExceptionHandler** -> HTTP 409 Conflict (a concurrency conflict is counted on its own metric)
-4. **ValidationExceptionHandler** (FluentValidation) -> HTTP 400 with grouped errors
-5. **GlobalExceptionHandler** -> HTTP 500 (catch-all)
+2. **DbUpdateExceptionHandler** -> HTTP 409 Conflict (a concurrency conflict is counted on its own metric)
+3. **ValidationExceptionHandler** (FluentValidation) -> HTTP 400 with grouped errors
+4. **GlobalExceptionHandler** -> HTTP 500 (catch-all)
 
 ### 12.4 Data Storage
 

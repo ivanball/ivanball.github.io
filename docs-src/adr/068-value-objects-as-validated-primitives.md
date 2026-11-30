@@ -18,6 +18,7 @@ Revised 2026-10-21: `OwnsAddress` keeps the provider's Unicode default on its si
 Revised 2026-10-26: anchors refreshed after the v1.248.0 through v1.261.0 releases.
 Revised 2026-10-28: Store's adoption now names `Order`'s four mapped `Money` values, the `Order` shipping and billing `Address` mappings and the primitive guest `Order.ContactEmail`, and the `Money` JSON constructor's missing-currency refusal (v1.261.0) is recorded; anchors refreshed.
 Revised 2026-11-23: `Currency` has a single JSON converter since v1.304.0 removed the API-layer one, `AddAPI` registers no value-object JSON converter, ADC's `Ticket.OrderEmail` is recorded as a primitive email beside Store's `Order.ContactEmail`, and ADC's four `User` factories are named; anchors refreshed.
+Revised 2026-11-30: `DateRange`, `DateTimeRange` and `PhoneNumber` (with `PhoneNumberInvariants` and both phone converters) are removed in MMCA.Common v1.323.0, leaving four value objects, each with a production consumer; see Revision below.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -46,15 +47,12 @@ Model a domain value that carries an invariant as an **immutable record value ob
 - **One abstract record base, and structural equality is the whole of it.** `ValueObject` is a
   memberless `public abstract record` (`Source/Core/MMCA.Common.Shared/ValueObjects/ValueObject.cs:8`):
   no `GetEqualityComponents()` override, no hand-written `Equals`/`GetHashCode`, because the record
-  compiler generates equality over the declared properties. Seven sealed types derive from it:
-  `Address` (`Address.cs:16`), `Currency` (`Currency.cs:16`), `DateRange` (`DateRange.cs:9`),
-  `DateTimeRange` (`DateTimeRange.cs:10`), `Email` (`Email.cs:16`), `Money` (`Money.cs:22`) and
-  `PhoneNumber` (`PhoneNumber.cs:16`).
+  compiler generates equality over the declared properties. Four sealed types derive from it:
+  `Address` (`Address.cs:16`), `Currency` (`Currency.cs:16`), `Email` (`Email.cs:16`) and `Money`
+  (`Money.cs:22`).
 - **The constructor is private; the factory returns `Result<T>`.** `Email.Create` (`Email.cs:30`),
-  `PhoneNumber.Create` (`PhoneNumber.cs:30`), `Address.Create` (`Address.cs:69`), `Money.Create`
-  (`Money.cs:91`), `DateRange.Create` (`DateRange.cs:30`) and `DateTimeRange.Create`
-  (`DateTimeRange.cs:31`) are the **validating entrance**, and for `Email`, `PhoneNumber`, `Address`,
-  `DateRange` and `DateTimeRange` they are also the only public entrance at all; `Currency` is a closed
+  `Address.Create` (`Address.cs:69`) and `Money.Create` (`Money.cs:91`) are the **validating
+  entrance**, and for `Email` and `Address` they are also the only public entrance at all; `Currency` is a closed
   set resolved by `Currency.FromCode` (`Currency.cs:43`). This is ADR-013 applied below the aggregate: an
   invalid value is a failed `Result`, never an exception and never a constructed-but-wrong instance.
   `Money` is the exception, deliberately: it also exposes construction sugar that composes
@@ -76,16 +74,14 @@ Model a domain value that carries an invariant as an **immutable record value ob
   exists with no overload returning `Result<TSelf>`, generalizing the aggregate-root rule to value
   objects, following the ADR-015 fitness-function approach.
 - **Shared constraints live in a static `*Invariants` class beside the type.**
-  `EmailInvariants.EnsureEmailIsValid` (`EmailInvariants.cs:23`),
-  `PhoneNumberInvariants.EnsurePhoneNumberIsValid` (`PhoneNumberInvariants.cs:26`) and
+  `EmailInvariants.EnsureEmailIsValid` (`EmailInvariants.cs:23`) and
   `AddressInvariants.EnsureAddressLine1IsValid` (`AddressInvariants.cs:50`, composed through
   `Result.Combine` at `Address.cs:77-78`) hold the checks, and the same classes own the length
   constants that EF configurations and FluentValidation validators reuse instead of restating:
-  `EmailInvariants.MaxLength` (`EmailInvariants.cs:14`), the phone `MinLength`/`MaxLength` pair
-  (`PhoneNumberInvariants.cs:14,17`), and the six address field lengths
+  `EmailInvariants.MaxLength` (`EmailInvariants.cs:14`) and the six address field lengths
   (`AddressInvariants.cs:12-27`). The split is applied **where the constraint is shared**, not
-  universally: `Money`, `Currency`, `DateRange` and `DateTimeRange` keep their checks inline in the
-  factory (`Money.cs:95-96`, `Currency.cs:45-50`, `DateRange.cs:31-35`, `DateTimeRange.cs:32-36`).
+  universally: `Money` and `Currency` keep their checks inline in the factory (`Money.cs:95-96`,
+  `Currency.cs:45-50`).
 - **Two EF mapping shapes, chosen by whether adoption is a schema change.** A multi-field value maps as
   an **owned type**: the shipped `OwnsMoney` helper
   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:63`)
@@ -102,9 +98,8 @@ Model a domain value that carries an invariant as an **immutable record value ob
   maps through `HasConversion` instead, so the backing column stays a plain string column and adopting
   the value object on a property that used to be a `string` is not a migration: `EmailValueConverter`
   and `NullableEmailValueConverter`
-  (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:33,60`),
-  `PhoneNumberValueConverter` and `NullablePhoneNumberValueConverter`
-  (`PhoneNumberValueConverter.cs:33,61`). Column facets stay at the call site.
+  (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:33,60`).
+  Column facets stay at the call site.
 - **`Currency.None` is a sentinel, and materialization never yields null.** The sentinel is
   `internal static readonly Currency None = new(string.Empty)` (`Currency.cs:25`); `Money.Zero()`
   carries it (`Money.cs:166`), `Money.Create` rejects it so an external caller must always name a real
@@ -113,11 +108,10 @@ Model a domain value that carries an invariant as an **immutable record value ob
   empty code, `OwnsMoney`'s read leg falls back to the sentinel rather than a null-forgiving `.Value!`
   (`EntityTypeBuilderExtensions.cs:26,84`, contract documented at `:38-45`), and the fallback is
   regression-covered (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120`).
-- **Every serialization boundary is declared explicitly.** `Money`, `Email`, `PhoneNumber` and
-  `Address` are `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,31,35`,
-  `Email.cs:15,19`, `PhoneNumber.cs:15,19`, `Address.cs:15,19-40`) and each carries a private
-  `[JsonConstructor]` round-trip constructor (`Money.cs:55`, `Email.cs:22`, `PhoneNumber.cs:22`,
-  `Address.cs:42`) so a materializer rebuilds the value without reopening the factory; `AddAPI`
+- **Every serialization boundary is declared explicitly.** `Money`, `Email` and `Address` are
+  `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,31,35`, `Email.cs:15,19`,
+  `Address.cs:15,19-40`) and each carries a private `[JsonConstructor]` round-trip constructor
+  (`Money.cs:55`, `Email.cs:22`, `Address.cs:42`) so a materializer rebuilds the value without reopening the factory; `AddAPI`
   registers the XML `DataContractSerializer` formatters
   (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68`) and no JSON converter for these
   value objects: its `AddJsonOptions` block (`:55-67`) adds only the enumeration and strongly-typed
@@ -130,7 +124,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   and throws `JsonException` when a non-zero amount arrives with the sentinel (shipped in v1.232.0,
   `MMCA.Common/CHANGELOG.md:1569`), and the `[JsonConstructor]` itself throws `JsonException` when the
   currency is missing or `null` (`Money.cs:55-61`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:997`),
-  so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`. `DateRange` and `DateTimeRange` carry no serialization annotations.
+  so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`.
 - **gRPC is mapped by hand, not inferred.** `Money` crosses a service boundary as a purpose-built
   `MoneyV1` message with a **string** amount (proto has no decimal) and a currency code
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:115,117,120`),
@@ -204,10 +198,9 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `Email.Create`, and the length invariant still drives the column width. The DTO maps back out
   through `EventDTOMapper.NullableEmailToString`
   (`.../Conference.Application/Events/DTOs/EventDTOMapper.cs:55`), the twin of the speaker mapper's
-  (`.../Speakers/DTOs/SpeakerDTOMapper.cs:65`). `Money`, `Email` and `Address` are the
-  three that got adopted, with `Currency` riding along inside `Money`: no code under `MMCA.Store/Source`
-  or `MMCA.ADC/Source` uses `PhoneNumber`, `DateRange` or `DateTimeRange`, and MMCA.Helpdesk adopts none
-  of them at all.
+  (`.../Speakers/DTOs/SpeakerDTOMapper.cs:65`). `Money`, `Email` and `Address` are
+  adopted, with `Currency` riding along inside `Money`, so every value object the framework ships has
+  a production consumer; MMCA.Helpdesk adopts none of them at all.
   **Documented exception (ADC, user decision 2026-10-06).** ADC's `Event.VenueAddress` and
   `Activity.VenueAddress`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:45`,
@@ -220,7 +213,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `CommonInvariants.EnsureEndIsNotBeforeStart` (`Events/EventInvariants.cs:133`,
   `Activities/ActivityInvariants.cs:80`) and for Session by its own strict-after rule,
   `SessionInvariants.EnsureEndsAtIsAfterStartsAt` (`Sessions/SessionInvariants.cs:150`, called at
-  `Sessions/Session.cs:215` and `:283`), and `DateRange` has no EF converter to map them with. The
+  `Sessions/Session.cs:215` and `:283`), and the framework ships no range value object to map them with. The
   same holds in Store, so the Start/End half of this exception is not ADC-only: Store's
   `VariantDiscount` keeps its activation window as two primitive `DateTimeOffset?` properties
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:84`,
@@ -246,7 +239,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   accumulator seed and keeps every read path non-nullable; a null currency inside a materialized
   `Money` is a `NullReferenceException` waiting for the first read, which is precisely the failure
   `OwnsMoney`'s fallback exists to prevent (`EntityTypeBuilderExtensions.cs:38-45`).
-- **Ship the mapping, do not repeat it.** `OwnsMoney`, `OwnsAddress` and the four converters put the
+- **Ship the mapping, do not repeat it.** `OwnsMoney`, `OwnsAddress` and the two email converters put the
   round-trip contract in one reviewed place, so a new entity configuration is one call rather than a
   copied lambda pair that may or may not carry the sentinel fallback, or a copied six-property block
   whose lengths may or may not match `AddressInvariants`. The helpers extend `EntityTypeBuilder` only,
@@ -256,19 +249,13 @@ Model a domain value that carries an invariant as an **immutable record value ob
   reason stated at `:57-60`).
 
 ## Trade-offs
-- **The pattern is not uniformly applied.** Only three of the seven types have a companion `*Invariants`
-  class; the rest inline their checks. Only two of the four multi-field values have a shipped
-  owned-type helper (`OwnsMoney`, `OwnsAddress`); the single-string ones map through converters, and
-  `DateRange` and `DateTimeRange` have neither. Five of the seven carry a serialization attribute, and not the same one: four are
-  `[DataContract]`/`[DataMember]` (`Money`, `Email`, `PhoneNumber`, `Address`) while `Currency` carries
-  `[JsonConverter(typeof(CurrencyJsonConverter))]` (`Currency.cs:15`); only `DateRange` and
-  `DateTimeRange` are annotation-free.
-- **Three of the seven have no consumer.** `PhoneNumber` ships with invariants, tests and converters,
-  and `DateRange` and `DateTimeRange` with tests only (no `*Invariants` class, no converter), but none
-  of the three has production usage, so their behavior is exercised only by the framework's own tests.
-  Candidates exist: ADC's Start/End pairs and Store's `VariantDiscount` window could be `DateRange` or
-  `DateTimeRange`, and stay primitive by the documented exception at the end of "Adoption is real but
-  partial".
+- **The pattern is not uniformly applied.** Only two of the four types (`Email`, `Address`) have a
+  companion `*Invariants` class; `Money` and `Currency` inline their checks. The two multi-field
+  values each have a shipped owned-type helper (`OwnsMoney`, `OwnsAddress`), the single-string
+  `Email` maps through its converters, and `Currency` is persisted only inside `Money`. All four
+  carry a serialization attribute, and not the same one: three are `[DataContract]`/`[DataMember]`
+  (`Money`, `Email`, `Address`) while `Currency` carries
+  `[JsonConverter(typeof(CurrencyJsonConverter))]` (`Currency.cs:15`).
 - **Nothing gates that a domain value uses a value object.** The `Create`-returns-`Result` rule is
   fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. MMCA.Helpdesk
   is the visible consequence: the reference app models everything on primitives. Store's
@@ -447,6 +434,33 @@ re-seed `:423-425`, checkout recompose in `ApplyCharges` `:524` (`Money.Add` at 
 `User.cs:56`, `Email.Create` at `:226`, `:277`, `:320`, `:359`, `new User(...)` at `:243`, `:289`;
 `.../Conference.Domain/Events/EventInvariants.cs:39` (constant) and `:133`;
 `.../Conference.Domain/Sessions/SessionInvariants.cs:150`, called at `Session.cs:215` and `:283`.
+
+## Revision (2026-11-30)
+Re-verified against current source. No decision changed; the factory shape and its fitness rule,
+the `Money` sugar and `with`-expression paths, the `Currency.None` sentinel handling, the JSON-read
+refusals, the shipped mapping helpers and every adoption site hold. The value-object set shrank.
+(1) MMCA.Common v1.323.0 removed the three value objects that had no production consumer:
+`DateRange` and `DateTimeRange` (the whole `MMCA.Common.Shared.ValueObjects.Time` namespace),
+`PhoneNumber` and `PhoneNumberInvariants`, the `PhoneNumberValueConverter` and
+`NullablePhoneNumberValueConverter` EF converters, and the error translations only they emitted
+(`MMCA.Common/CHANGELOG.md:17`, inside `[1.323.0]`).
+`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/` now holds `Address`, `Currency`, `Email`
+and `Money` (with `AddressInvariants`, `EmailInvariants` and `UsPostalRegions`) beside the
+`ValueObject` and `Enumeration` bases, and `EmailValueConverter.cs` is the only value-object
+converter file under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/`.
+(2) Corrected in place: the type count and list (four, not seven); the factory and `*Invariants`
+bullets; the converter list in the EF mapping bullet; the `[DataContract]` list and the closing
+sentence about annotation-free range types in the serialization bullet; the adoption bullet's
+closing sentence (every shipped value object now has a consumer); the documented exception's
+converter remark; the Rationale's converter count (the two email converters); the "not uniformly
+applied" trade-off; and the "Three of the seven have no consumer" trade-off, removed because no
+type is left without one. The earlier dated Revision sections keep their wording as historical
+records.
+(3) Anchors re-verified against current source:
+`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Address.cs:15`, `:16`, `:19-40`,
+`:42`, `:69`, `:77`; `Contact/Email.cs:15`, `:16`, `:19`, `:22`, `:30`; `Financial/Currency.cs:15`,
+`:16`, `:43`; `Financial/Money.cs:21`, `:22`, `:31`, `:35`, `:55`, `:91`;
+`Contact/EmailInvariants.cs:23`; `Contact/AddressInvariants.cs:50`.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

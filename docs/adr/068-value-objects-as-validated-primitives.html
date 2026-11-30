@@ -271,7 +271,8 @@
           Revised 2026-10-21: <code>OwnsAddress</code> keeps the provider&#39;s Unicode default on its six columns (v1.247.0) and Store&#39;s <code>Customer.Address</code> maps through it alone, with no second <code>OwnsOne</code> override block; anchors refreshed.
           Revised 2026-10-26: anchors refreshed after the v1.248.0 through v1.261.0 releases.
           Revised 2026-10-28: Store&#39;s adoption now names <code>Order</code>&#39;s four mapped <code>Money</code> values, the <code>Order</code> shipping and billing <code>Address</code> mappings and the primitive guest <code>Order.ContactEmail</code>, and the <code>Money</code> JSON constructor&#39;s missing-currency refusal (v1.261.0) is recorded; anchors refreshed.
-          Revised 2026-11-23: <code>Currency</code> has a single JSON converter since v1.304.0 removed the API-layer one, <code>AddAPI</code> registers no value-object JSON converter, ADC&#39;s <code>Ticket.OrderEmail</code> is recorded as a primitive email beside Store&#39;s <code>Order.ContactEmail</code>, and ADC&#39;s four <code>User</code> factories are named; anchors refreshed.</p>
+          Revised 2026-11-23: <code>Currency</code> has a single JSON converter since v1.304.0 removed the API-layer one, <code>AddAPI</code> registers no value-object JSON converter, ADC&#39;s <code>Ticket.OrderEmail</code> is recorded as a primitive email beside Store&#39;s <code>Order.ContactEmail</code>, and ADC&#39;s four <code>User</code> factories are named; anchors refreshed.
+          Revised 2026-11-30: <code>DateRange</code>, <code>DateTimeRange</code> and <code>PhoneNumber</code> (with <code>PhoneNumberInvariants</code> and both phone converters) are removed in MMCA.Common v1.323.0, leaving four value objects, each with a production consumer; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>A domain model has two kinds of small type: the <strong>identity</strong> of a thing, and a <strong>value</strong> the thing
           carries. ADR-048 recorded the identity half: identifiers stay primitives named through a global-using
@@ -296,15 +297,12 @@
           <li><strong>One abstract record base, and structural equality is the whole of it.</strong> <code>ValueObject</code> is a
           memberless <code>public abstract record</code> (<code>Source/Core/MMCA.Common.Shared/ValueObjects/ValueObject.cs:8</code>):
           no <code>GetEqualityComponents()</code> override, no hand-written <code>Equals</code>/<code>GetHashCode</code>, because the record
-          compiler generates equality over the declared properties. Seven sealed types derive from it:
-          <code>Address</code> (<code>Address.cs:16</code>), <code>Currency</code> (<code>Currency.cs:16</code>), <code>DateRange</code> (<code>DateRange.cs:9</code>),
-          <code>DateTimeRange</code> (<code>DateTimeRange.cs:10</code>), <code>Email</code> (<code>Email.cs:16</code>), <code>Money</code> (<code>Money.cs:22</code>) and
-          <code>PhoneNumber</code> (<code>PhoneNumber.cs:16</code>).</li>
+          compiler generates equality over the declared properties. Four sealed types derive from it:
+          <code>Address</code> (<code>Address.cs:16</code>), <code>Currency</code> (<code>Currency.cs:16</code>), <code>Email</code> (<code>Email.cs:16</code>) and <code>Money</code>
+          (<code>Money.cs:22</code>).</li>
           <li><strong>The constructor is private; the factory returns <code>Result&lt;T&gt;</code>.</strong> <code>Email.Create</code> (<code>Email.cs:30</code>),
-          <code>PhoneNumber.Create</code> (<code>PhoneNumber.cs:30</code>), <code>Address.Create</code> (<code>Address.cs:69</code>), <code>Money.Create</code>
-          (<code>Money.cs:91</code>), <code>DateRange.Create</code> (<code>DateRange.cs:30</code>) and <code>DateTimeRange.Create</code>
-          (<code>DateTimeRange.cs:31</code>) are the <strong>validating entrance</strong>, and for <code>Email</code>, <code>PhoneNumber</code>, <code>Address</code>,
-          <code>DateRange</code> and <code>DateTimeRange</code> they are also the only public entrance at all; <code>Currency</code> is a closed
+          <code>Address.Create</code> (<code>Address.cs:69</code>) and <code>Money.Create</code> (<code>Money.cs:91</code>) are the <strong>validating
+          entrance</strong>, and for <code>Email</code> and <code>Address</code> they are also the only public entrance at all; <code>Currency</code> is a closed
           set resolved by <code>Currency.FromCode</code> (<code>Currency.cs:43</code>). This is ADR-013 applied below the aggregate: an
           invalid value is a failed <code>Result</code>, never an exception and never a constructed-but-wrong instance.
           <code>Money</code> is the exception, deliberately: it also exposes construction sugar that composes
@@ -326,16 +324,14 @@
           exists with no overload returning <code>Result&lt;TSelf&gt;</code>, generalizing the aggregate-root rule to value
           objects, following the ADR-015 fitness-function approach.</li>
           <li><strong>Shared constraints live in a static <code>*Invariants</code> class beside the type.</strong>
-          <code>EmailInvariants.EnsureEmailIsValid</code> (<code>EmailInvariants.cs:23</code>),
-          <code>PhoneNumberInvariants.EnsurePhoneNumberIsValid</code> (<code>PhoneNumberInvariants.cs:26</code>) and
+          <code>EmailInvariants.EnsureEmailIsValid</code> (<code>EmailInvariants.cs:23</code>) and
           <code>AddressInvariants.EnsureAddressLine1IsValid</code> (<code>AddressInvariants.cs:50</code>, composed through
           <code>Result.Combine</code> at <code>Address.cs:77-78</code>) hold the checks, and the same classes own the length
           constants that EF configurations and FluentValidation validators reuse instead of restating:
-          <code>EmailInvariants.MaxLength</code> (<code>EmailInvariants.cs:14</code>), the phone <code>MinLength</code>/<code>MaxLength</code> pair
-          (<code>PhoneNumberInvariants.cs:14,17</code>), and the six address field lengths
+          <code>EmailInvariants.MaxLength</code> (<code>EmailInvariants.cs:14</code>) and the six address field lengths
           (<code>AddressInvariants.cs:12-27</code>). The split is applied <strong>where the constraint is shared</strong>, not
-          universally: <code>Money</code>, <code>Currency</code>, <code>DateRange</code> and <code>DateTimeRange</code> keep their checks inline in the
-          factory (<code>Money.cs:95-96</code>, <code>Currency.cs:45-50</code>, <code>DateRange.cs:31-35</code>, <code>DateTimeRange.cs:32-36</code>).</li>
+          universally: <code>Money</code> and <code>Currency</code> keep their checks inline in the factory (<code>Money.cs:95-96</code>,
+          <code>Currency.cs:45-50</code>).</li>
           <li><strong>Two EF mapping shapes, chosen by whether adoption is a schema change.</strong> A multi-field value maps as
           an <strong>owned type</strong>: the shipped <code>OwnsMoney</code> helper
           (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:63</code>)
@@ -352,9 +348,8 @@
           maps through <code>HasConversion</code> instead, so the backing column stays a plain string column and adopting
           the value object on a property that used to be a <code>string</code> is not a migration: <code>EmailValueConverter</code>
           and <code>NullableEmailValueConverter</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:33,60</code>),
-          <code>PhoneNumberValueConverter</code> and <code>NullablePhoneNumberValueConverter</code>
-          (<code>PhoneNumberValueConverter.cs:33,61</code>). Column facets stay at the call site.</li>
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:33,60</code>).
+          Column facets stay at the call site.</li>
           <li><strong><code>Currency.None</code> is a sentinel, and materialization never yields null.</strong> The sentinel is
           <code>internal static readonly Currency None = new(string.Empty)</code> (<code>Currency.cs:25</code>); <code>Money.Zero()</code>
           carries it (<code>Money.cs:166</code>), <code>Money.Create</code> rejects it so an external caller must always name a real
@@ -363,11 +358,10 @@
           empty code, <code>OwnsMoney</code>&#39;s read leg falls back to the sentinel rather than a null-forgiving <code>.Value!</code>
           (<code>EntityTypeBuilderExtensions.cs:26,84</code>, contract documented at <code>:38-45</code>), and the fallback is
           regression-covered (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120</code>).</li>
-          <li><strong>Every serialization boundary is declared explicitly.</strong> <code>Money</code>, <code>Email</code>, <code>PhoneNumber</code> and
-          <code>Address</code> are <code>[DataContract]</code> with ordered <code>[DataMember]</code> members (<code>Money.cs:21,31,35</code>,
-          <code>Email.cs:15,19</code>, <code>PhoneNumber.cs:15,19</code>, <code>Address.cs:15,19-40</code>) and each carries a private
-          <code>[JsonConstructor]</code> round-trip constructor (<code>Money.cs:55</code>, <code>Email.cs:22</code>, <code>PhoneNumber.cs:22</code>,
-          <code>Address.cs:42</code>) so a materializer rebuilds the value without reopening the factory; <code>AddAPI</code>
+          <li><strong>Every serialization boundary is declared explicitly.</strong> <code>Money</code>, <code>Email</code> and <code>Address</code> are
+          <code>[DataContract]</code> with ordered <code>[DataMember]</code> members (<code>Money.cs:21,31,35</code>, <code>Email.cs:15,19</code>,
+          <code>Address.cs:15,19-40</code>) and each carries a private <code>[JsonConstructor]</code> round-trip constructor
+          (<code>Money.cs:55</code>, <code>Email.cs:22</code>, <code>Address.cs:42</code>) so a materializer rebuilds the value without reopening the factory; <code>AddAPI</code>
           registers the XML <code>DataContractSerializer</code> formatters
           (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68</code>) and no JSON converter for these
           value objects: its <code>AddJsonOptions</code> block (<code>:55-67</code>) adds only the enumeration and strongly-typed
@@ -380,7 +374,7 @@
           and throws <code>JsonException</code> when a non-zero amount arrives with the sentinel (shipped in v1.232.0,
           <code>MMCA.Common/CHANGELOG.md:1569</code>), and the <code>[JsonConstructor]</code> itself throws <code>JsonException</code> when the
           currency is missing or <code>null</code> (<code>Money.cs:55-61</code>, shipped in v1.261.0, <code>MMCA.Common/CHANGELOG.md:997</code>),
-          so a malformed payload is a 400 rather than a 500 from an <code>ArgumentNullException</code>. <code>DateRange</code> and <code>DateTimeRange</code> carry no serialization annotations.</li>
+          so a malformed payload is a 400 rather than a 500 from an <code>ArgumentNullException</code>.</li>
           <li><strong>gRPC is mapped by hand, not inferred.</strong> <code>Money</code> crosses a service boundary as a purpose-built
           <code>MoneyV1</code> message with a <strong>string</strong> amount (proto has no decimal) and a currency code
           (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:115,117,120</code>),
@@ -454,10 +448,9 @@
           <code>Email.Create</code>, and the length invariant still drives the column width. The DTO maps back out
           through <code>EventDTOMapper.NullableEmailToString</code>
           (<code>.../Conference.Application/Events/DTOs/EventDTOMapper.cs:55</code>), the twin of the speaker mapper&#39;s
-          (<code>.../Speakers/DTOs/SpeakerDTOMapper.cs:65</code>). <code>Money</code>, <code>Email</code> and <code>Address</code> are the
-          three that got adopted, with <code>Currency</code> riding along inside <code>Money</code>: no code under <code>MMCA.Store/Source</code>
-          or <code>MMCA.ADC/Source</code> uses <code>PhoneNumber</code>, <code>DateRange</code> or <code>DateTimeRange</code>, and MMCA.Helpdesk adopts none
-          of them at all.
+          (<code>.../Speakers/DTOs/SpeakerDTOMapper.cs:65</code>). <code>Money</code>, <code>Email</code> and <code>Address</code> are
+          adopted, with <code>Currency</code> riding along inside <code>Money</code>, so every value object the framework ships has
+          a production consumer; MMCA.Helpdesk adopts none of them at all.
           <strong>Documented exception (ADC, user decision 2026-10-06).</strong> ADC&#39;s <code>Event.VenueAddress</code> and
           <code>Activity.VenueAddress</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:45</code>,
@@ -470,7 +463,7 @@
           <code>CommonInvariants.EnsureEndIsNotBeforeStart</code> (<code>Events/EventInvariants.cs:133</code>,
           <code>Activities/ActivityInvariants.cs:80</code>) and for Session by its own strict-after rule,
           <code>SessionInvariants.EnsureEndsAtIsAfterStartsAt</code> (<code>Sessions/SessionInvariants.cs:150</code>, called at
-          <code>Sessions/Session.cs:215</code> and <code>:283</code>), and <code>DateRange</code> has no EF converter to map them with. The
+          <code>Sessions/Session.cs:215</code> and <code>:283</code>), and the framework ships no range value object to map them with. The
           same holds in Store, so the Start/End half of this exception is not ADC-only: Store&#39;s
           <code>VariantDiscount</code> keeps its activation window as two primitive <code>DateTimeOffset?</code> properties
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:84</code>,
@@ -497,7 +490,7 @@
           accumulator seed and keeps every read path non-nullable; a null currency inside a materialized
           <code>Money</code> is a <code>NullReferenceException</code> waiting for the first read, which is precisely the failure
           <code>OwnsMoney</code>&#39;s fallback exists to prevent (<code>EntityTypeBuilderExtensions.cs:38-45</code>).</li>
-          <li><strong>Ship the mapping, do not repeat it.</strong> <code>OwnsMoney</code>, <code>OwnsAddress</code> and the four converters put the
+          <li><strong>Ship the mapping, do not repeat it.</strong> <code>OwnsMoney</code>, <code>OwnsAddress</code> and the two email converters put the
           round-trip contract in one reviewed place, so a new entity configuration is one call rather than a
           copied lambda pair that may or may not carry the sentinel fallback, or a copied six-property block
           whose lengths may or may not match <code>AddressInvariants</code>. The helpers extend <code>EntityTypeBuilder</code> only,
@@ -508,19 +501,13 @@
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>The pattern is not uniformly applied.</strong> Only three of the seven types have a companion <code>*Invariants</code>
-          class; the rest inline their checks. Only two of the four multi-field values have a shipped
-          owned-type helper (<code>OwnsMoney</code>, <code>OwnsAddress</code>); the single-string ones map through converters, and
-          <code>DateRange</code> and <code>DateTimeRange</code> have neither. Five of the seven carry a serialization attribute, and not the same one: four are
-          <code>[DataContract]</code>/<code>[DataMember]</code> (<code>Money</code>, <code>Email</code>, <code>PhoneNumber</code>, <code>Address</code>) while <code>Currency</code> carries
-          <code>[JsonConverter(typeof(CurrencyJsonConverter))]</code> (<code>Currency.cs:15</code>); only <code>DateRange</code> and
-          <code>DateTimeRange</code> are annotation-free.</li>
-          <li><strong>Three of the seven have no consumer.</strong> <code>PhoneNumber</code> ships with invariants, tests and converters,
-          and <code>DateRange</code> and <code>DateTimeRange</code> with tests only (no <code>*Invariants</code> class, no converter), but none
-          of the three has production usage, so their behavior is exercised only by the framework&#39;s own tests.
-          Candidates exist: ADC&#39;s Start/End pairs and Store&#39;s <code>VariantDiscount</code> window could be <code>DateRange</code> or
-          <code>DateTimeRange</code>, and stay primitive by the documented exception at the end of &quot;Adoption is real but
-          partial&quot;.</li>
+          <li><strong>The pattern is not uniformly applied.</strong> Only two of the four types (<code>Email</code>, <code>Address</code>) have a
+          companion <code>*Invariants</code> class; <code>Money</code> and <code>Currency</code> inline their checks. The two multi-field
+          values each have a shipped owned-type helper (<code>OwnsMoney</code>, <code>OwnsAddress</code>), the single-string
+          <code>Email</code> maps through its converters, and <code>Currency</code> is persisted only inside <code>Money</code>. All four
+          carry a serialization attribute, and not the same one: three are <code>[DataContract]</code>/<code>[DataMember]</code>
+          (<code>Money</code>, <code>Email</code>, <code>Address</code>) while <code>Currency</code> carries
+          <code>[JsonConverter(typeof(CurrencyJsonConverter))]</code> (<code>Currency.cs:15</code>).</li>
           <li><strong>Nothing gates that a domain value uses a value object.</strong> The <code>Create</code>-returns-<code>Result</code> rule is
           fitness-enforced, but no rule says a new email field must be <code>Email</code> rather than <code>string</code>. MMCA.Helpdesk
           is the visible consequence: the reference app models everything on primitives. Store&#39;s
@@ -692,6 +679,32 @@
           <code>User.cs:56</code>, <code>Email.Create</code> at <code>:226</code>, <code>:277</code>, <code>:320</code>, <code>:359</code>, <code>new User(...)</code> at <code>:243</code>, <code>:289</code>;
           <code>.../Conference.Domain/Events/EventInvariants.cs:39</code> (constant) and <code>:133</code>;
           <code>.../Conference.Domain/Sessions/SessionInvariants.cs:150</code>, called at <code>Session.cs:215</code> and <code>:283</code>.</p>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>Re-verified against current source. No decision changed; the factory shape and its fitness rule,
+          the <code>Money</code> sugar and <code>with</code>-expression paths, the <code>Currency.None</code> sentinel handling, the JSON-read
+          refusals, the shipped mapping helpers and every adoption site hold. The value-object set shrank.
+          (1) MMCA.Common v1.323.0 removed the three value objects that had no production consumer:
+          <code>DateRange</code> and <code>DateTimeRange</code> (the whole <code>MMCA.Common.Shared.ValueObjects.Time</code> namespace),
+          <code>PhoneNumber</code> and <code>PhoneNumberInvariants</code>, the <code>PhoneNumberValueConverter</code> and
+          <code>NullablePhoneNumberValueConverter</code> EF converters, and the error translations only they emitted
+          (<code>MMCA.Common/CHANGELOG.md:17</code>, inside <code>[1.323.0]</code>).
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/</code> now holds <code>Address</code>, <code>Currency</code>, <code>Email</code>
+          and <code>Money</code> (with <code>AddressInvariants</code>, <code>EmailInvariants</code> and <code>UsPostalRegions</code>) beside the
+          <code>ValueObject</code> and <code>Enumeration</code> bases, and <code>EmailValueConverter.cs</code> is the only value-object
+          converter file under <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/</code>.
+          (2) Corrected in place: the type count and list (four, not seven); the factory and <code>*Invariants</code>
+          bullets; the converter list in the EF mapping bullet; the <code>[DataContract]</code> list and the closing
+          sentence about annotation-free range types in the serialization bullet; the adoption bullet&#39;s
+          closing sentence (every shipped value object now has a consumer); the documented exception&#39;s
+          converter remark; the Rationale&#39;s converter count (the two email converters); the &quot;not uniformly
+          applied&quot; trade-off; and the &quot;Three of the seven have no consumer&quot; trade-off, removed because no
+          type is left without one. The earlier dated Revision sections keep their wording as historical
+          records.
+          (3) Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Address.cs:15</code>, <code>:16</code>, <code>:19-40</code>,
+          <code>:42</code>, <code>:69</code>, <code>:77</code>; <code>Contact/Email.cs:15</code>, <code>:16</code>, <code>:19</code>, <code>:22</code>, <code>:30</code>; <code>Financial/Currency.cs:15</code>,
+          <code>:16</code>, <code>:43</code>; <code>Financial/Money.cs:21</code>, <code>:22</code>, <code>:31</code>, <code>:35</code>, <code>:55</code>, <code>:91</code>;
+          <code>Contact/EmailInvariants.cs:23</code>; <code>Contact/AddressInvariants.cs:50</code>.</p>
           <h2 id="related">Related</h2>
           <p>ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs
           rejected, because identifiers cross process boundaries constantly and carry no invariant), ADR-115
@@ -722,6 +735,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

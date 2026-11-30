@@ -474,7 +474,7 @@ through (`:51`) and short-circuits with `Error.NotFoundError(...)` (`:61`); its 
 `AuthorizationGate.cs:46` (`Error.Forbidden` `:52`) and the MFA step-up at `:60` (`Error.Forbidden` `:64`).
 `ValidatingCommandDecorator` passes through on `_validators.Length == 0` (`:65`; query twin `:69`).
 `TimeoutCommandDecorator` passes a non-`IHasTimeout` command or a budget `<= TimeSpan.Zero` through (`:65`) and maps its
-own expiry to `Error.Failure(...)` (`:81`). `CachingCommandDecorator` invalidates only when `command is
+own expiry to `Error.Unavailable("Request.TimedOut", ...)` (`:81-82`, re-read 2026-11-30; query twin `TimeoutQueryDecorator.cs:81-82`). `CachingCommandDecorator` invalidates only when `command is
 ICacheInvalidating` (`:61`); `CachingQueryDecorator` passes non-`IQueryCacheable` queries through (`:64`).
 `TransactionalCommandDecorator` passes non-`ITransactional` commands through (`:30`) and otherwise calls
 `unitOfWork.ExecuteInTransactionAsync` (`:33`). Carried: `LoggingCommandDecorator` timestamp and histogram anchors

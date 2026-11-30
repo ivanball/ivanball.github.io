@@ -48,6 +48,8 @@ as the first short-circuit on commands; anchors refreshed.
 Revised 2026-11-24: the profiling pair is wired by the composed service host behind
 `ApplicationSettings:UseMiniProfiler` (MMCA.Common 1.318.0; off by default, `/profiler` results
 Development-only); the Decision's "no consumer host wires it" is corrected in place.
+Revised 2026-11-30 (the timeout decorators return `Request.TimedOut` as `ErrorType.Unavailable`, HTTP
+503, since ADR-013 removed `Failure` in MMCA.Common v1.323.0; see Revision below).
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -201,9 +203,10 @@ the execution order (outermost to innermost) is now:
    (`CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)` plus
    `budget.CancelAfter(hasTimeout.Timeout)`, `TimeoutCommandDecorator.cs:68-69`) and invokes the inner
    handler with `budget.Token` (`:73`). On expiry it returns
-   `Error.Failure("Request.TimedOut", ...)` (`:81-86`); `Request.TimedOut` is the error **code** and
-   the `ErrorType` is `Failure`, because the ADR-013 taxonomy has no timeout member (rationale at
-   `TimeoutCommandDecorator.cs:14-19`). **Caller cancellation still propagates unchanged**: the catch
+   `Error.Unavailable("Request.TimedOut", ...)` (`:81-86`); `Request.TimedOut` is the error **code**
+   and the `ErrorType` is `Unavailable` (HTTP 503 at the edge, which a caller may retry later),
+   because an expired budget means the work did not answer in time, not that the request was wrong
+   (rationale at `TimeoutCommandDecorator.cs:14-19`). **Caller cancellation still propagates unchanged**: the catch
    is filtered as
    `catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)`
    (`:75`), so a client that aborted fails the filter and the exception keeps travelling rather than
@@ -353,9 +356,25 @@ payload already varies its `CacheKey` by construction. And because the user segm
 the prefix-based invalidation the decorators already do still clears every caller's copy in one
 sweep.
 
+## Revision (2026-11-30)
+Re-verified against current source. The decision, both decorator chains and the timeout mechanics
+(the `IHasTimeout` marker, the linked budget, the caller-cancellation filter and the expiry metric)
+are unchanged; the error type an expired budget returns moved with MMCA.Common v1.323.0.
+
+1. **An expired budget is `Unavailable`, not `Failure`.** ADR-013 removed `ErrorType.Failure` and
+   added `ErrorType.Unavailable` (HTTP 503, gRPC `Unavailable`; ADR-013 Revision (2026-11-30)). Both
+   timeout decorators return `Error.Unavailable("Request.TimedOut", ...)`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TimeoutCommandDecorator.cs:81-86`,
+   `TimeoutQueryDecorator.cs:81-86`) and document it as a dependency that did not answer in time
+   (`TimeoutCommandDecorator.cs:14-19`), so a timed-out request answers 503 instead of 400
+   (`MMCA.Common/CHANGELOG.md:11`). The Timeout item in the Revision (2026-08-18) and the ADR-013 entry under Related are
+   corrected in place; the code `Request.TimedOut` is unchanged.
+2. Anchors re-verified against current source: `TimeoutCommandDecorator.cs:14-19`, `:65`,
+   `:68-69`, `:73`, `:75`, `:78`, `:81-86`; `TimeoutQueryDecorator.cs:65-86`.
+
 ## Related
-ADR-013 (Result, the short-circuit currency of the pipeline, and the `Failure` error type the timeout
-decorator reuses because the taxonomy has no timeout member), ADR-003 (handlers raise domain events
+ADR-013 (Result, the short-circuit currency of the pipeline, and the `Unavailable` error type the
+timeout decorators return for an expired budget), ADR-003 (handlers raise domain events
 that the outbox drains after `SaveChanges`; its 2026-07-19 revision pairs with this one), ADR-020 (the
 `IPermissionRegistry` and role-to-permission model the Authorization decorator consumes: this is its
 pipeline-side surface beside the `[HasPermission]` controller attribute), ADR-041 (the
