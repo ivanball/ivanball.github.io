@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -295,7 +296,13 @@
           registrations moved one line; no decision or inventory change.
           Revised 2026-11-23: the adoption inventory grows (ADC Identity also consumes <code>TicketHolderInvited</code>,
           ADC Engagement also consumes <code>UserRegistered</code> and <code>UserEmailVerified</code>, still five of seven hosts),
-          and the consumer-registration and <code>EnableInbox</code> anchors are refreshed.</p>
+          and the consumer-registration and <code>EnableInbox</code> anchors are refreshed.
+          Revised 2026-11-30 (v1.324.0): <strong>the inbox is keyed per handler</strong>, on (<code>MessageId</code>, <code>Consumer</code>), with
+          the consumer name taken from <code>[InboxConsumerName]</code> or the handler&#39;s full type name, so a redelivery
+          runs only the handlers that have not succeeded yet; a <code>ScopedIntegrationEventHandlerBase</code> handler
+          stages its own row through <code>IInboxRecorder</code> inside its own scope (closing the crash window the
+          Revision (2026-10-06) left open for it) and revokes it when it then fails; <code>IInboxStore</code> is reduced to
+          <code>IsProcessedAsync</code> plus <code>RecordAsync</code>. See the Revision (2026-11-30) at the end.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 makes integration-event delivery <strong>at-least-once</strong>: the outbox guarantees a published event
           is not lost, and the MassTransit broker redelivers on consumer failure. At-least-once means a
@@ -333,7 +340,9 @@
           table; Cosmos hosts skip it.</li>
           <li><strong>A unique index is the concurrency guard.</strong> <code>IX_InboxMessages_MessageId</code> is unique; a concurrent
           duplicate that races past the <code>AlreadyProcessedAsync</code> check fails its insert with <code>DbUpdateException</code>,
-          which <code>EfInboxStore</code> swallows as &quot;already processed.&quot;</li>
+          which <code>EfInboxStore</code> swallows as &quot;already processed.&quot; (<strong>Superseded by the Revision (2026-11-30)</strong>:
+          the key is per handler, (<code>MessageId</code>, <code>Consumer</code>), checked and recorded around each handler rather
+          than around all of them, under the unique <code>IX_InboxMessages_MessageId_Consumer</code>.)</li>
           <li><strong>Bounded retention.</strong> <code>OutboxCleanupService</code> purges inbox rows older than <code>Outbox:RetentionDays</code>
           alongside outbox rows (gated on <code>EnableInbox</code>), so the table does not grow forever (ADR-005).</li>
           </ul>
@@ -350,7 +359,10 @@
           only after every handler has succeeded
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:77-81</code>,
           <code>:123</code>). The window therefore remains open for them, as it does for a handler that writes nothing or
-          writes to a different source, and handlers must still be idempotent.)</p>
+          writes to a different source, and handlers must still be idempotent. <strong>Narrowed again by the
+          Revision (2026-11-30)</strong>: a <code>ScopedIntegrationEventHandlerBase</code> handler now stages its own row in the
+          scope it opens, so its first save commits the row with its writes; the window stays open for a handler
+          that writes nothing on that scope or writes to a different source.)</p>
           <p>In production <code>EnableInbox: true</code> is set explicitly on all four ADC service hosts
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:56</code>,
           <code>MMCA.ADC.Conference.Service/appsettings.json:71</code>, <code>MMCA.ADC.Engagement.Service/appsettings.json:83</code>,
@@ -803,6 +815,64 @@
           <code>ConferenceBrokerConsumers.cs:34-35</code> and <code>:37</code>, and the three Store <code>EnableInbox</code> appsettings
           lines.</li>
           </ol>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:13</code>, <code>:32</code>). The delivery guarantee is still
+          at-least-once-with-dedup, the inbox still lives in the consumer&#39;s own database and still resolves ON
+          for a broker transport. What changed is the unit of dedup: a message, before; a (message, handler)
+          pair, now.</p>
+          <ol>
+          <li><strong>The key is (<code>MessageId</code>, <code>Consumer</code>).</strong> <code>InboxMessage</code> gains a required <code>Consumer</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxMessage.cs:35</code>), mapped
+          non-Unicode, 256 long, database default <code>&#39;&#39;</code>
+          (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:769-773</code>), and the unique
+          <code>IX_InboxMessages_MessageId</code> is replaced by the unique <code>IX_InboxMessages_MessageId_Consumer</code>
+          (<code>:778-780</code>). The old index is dropped in the same migration rather than kept as an expand step,
+          because it would reject a second handler&#39;s row for the same message (<code>:775-777</code>). A legacy row with
+          an empty <code>Consumer</code> still means every handler of that message ran (<code>.../Inbox/EfInboxStore.cs:45</code>,
+          read at <code>:116</code>), so existing rows keep deduplicating after the upgrade. Every relational source that
+          holds the inbox needs a migration (<code>MMCA.Common/UPGRADING.md</code>, [1.324.0] section).</li>
+          <li><strong>The consumer name is stable by declaration.</strong> <code>InboxConsumer.NameOf(handlerType)</code> returns the
+          handler&#39;s <code>[InboxConsumerName]</code> value, else its full type name cut to 256 characters
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/InboxConsumer.cs:32-47</code>;
+          <code>InboxConsumerNameAttribute.cs:25-28</code>, <code>MaxLength</code> 256). Renaming or moving a handler without the
+          attribute reprocesses at most one redelivered message for it; the upgrade notes say to add the
+          attribute with the old full name first.</li>
+          <li><strong>The consume loop checks and records per handler.</strong> Both broker consumers share one loop
+          (<code>.../Infrastructure/Messaging/Consumers/InboxHandlerLoop.cs:33-83</code>, called from
+          <code>IntegrationEventConsumer.cs:85</code> and <code>UpcastingIntegrationEventConsumer.cs:92</code>): a handler already
+          recorded is skipped (<code>:53-57</code>), a throwing handler rethrows so the receive pipeline retries and
+          redelivers (<code>:66-74</code>), and a handler that succeeded is recorded at once (<code>:79</code>). A redelivery after
+          the second of two handlers failed therefore runs the second handler only.</li>
+          <li><strong><code>ScopedIntegrationEventHandlerBase</code> stages its own row.</strong> The base resolves the optional
+          <code>IInboxRecorder</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IInboxRecorder.cs:20</code>)
+          from the scope it opens per delivery and calls <code>Stage</code> before <code>HandleScopedAsync</code>
+          (<code>.../DomainEvents/ScopedIntegrationEventHandlerBase.cs:81-86</code>), so the subclass&#39;s first save on that
+          scope commits the inbox row atomically with its own writes; the loop&#39;s later <code>RecordAsync</code> finds the
+          row and writes nothing (<code>EfInboxStore.cs:63-67</code>). This closes, for these handlers, the crash window
+          the Revision (2026-10-06) recorded as open. When the handler then fails or is cancelled, the base
+          revokes the row in a fresh scope under a 5-second budget, so a multi-save handler that committed the
+          row and then failed runs again on redelivery (<code>:96-103</code>, <code>:152-166</code>, budget at <code>:63</code>;
+          <code>IInboxRecorder.RevokeAsync</code> at <code>IInboxRecorder.cs:40</code>). A failed revoke is logged at Error and never
+          replaces the handler&#39;s exception.</li>
+          <li><strong>The recorder is inert outside a broker consume.</strong> <code>EfInboxRecorder</code> is registered (scoped) only
+          when the inbox is enabled (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:136-140</code>),
+          and it stages or revokes only for the message and consumer of the current consume
+          (<code>.../Persistence/Inbox/EfInboxRecorder.cs:41</code>, <code>:69</code>, <code>:81-84</code>), which the loop marks through an
+          <code>AsyncLocal</code> (<code>InboxHandlerLoop.cs:61</code>; <code>.../Persistence/Inbox/InboxConsumeScope.cs:16-18</code>). The
+          same handler classes run in-process through <code>DomainEventDispatcher</code>, and that path writes no inbox
+          rows.</li>
+          <li><strong><code>IInboxStore</code> is two members.</strong> <code>IsProcessedAsync(messageId, consumer, cancellationToken)</code> and
+          <code>RecordAsync(messageId, eventType, consumer, cancellationToken)</code>
+          (<code>.../Persistence/Inbox/IInboxStore.cs:27</code>, <code>:40</code>); <code>AlreadyProcessedAsync</code>, <code>MarkProcessedAsync</code>,
+          <code>TryBeginAsync</code>, <code>CompleteAsync</code> and <code>Abandon</code> are removed, so the staged-row lifecycle the Revision
+          (2026-08-26) introduced on the consumer&#39;s scope is gone. <code>RecordAsync</code> still absorbs a concurrent
+          duplicate by re-querying after a <code>DbUpdateException</code> and rethrows any other write failure
+          (<code>EfInboxStore.cs:86-100</code>).</li>
+          <li>Handlers must still be idempotent: a crash between a handler&#39;s commit and its record (for a
+          handler that does not save on its own scope, or saves to another source) still redelivers it once.
+          Marked in place: the Decision&#39;s unique-index bullet and its narrowing note. The dated Revisions keep
+          their wording.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -830,6 +900,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             </ul>
           </nav>
         </aside>

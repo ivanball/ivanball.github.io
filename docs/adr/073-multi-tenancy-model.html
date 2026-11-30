@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -301,7 +302,13 @@
           (2026-11-07).
           Revised 2026-11-23: <code>MMCA.Common/Source</code> now carries one parameterless <code>IgnoreQueryFilters()</code> call site
           (the feature-flag override store, on a non-tenant entity, so it drops only soft-delete), not zero, and
-          still no automated gate against one; anchors refreshed.</p>
+          still no automated gate against one; anchors refreshed.
+          Revised 2026-11-30 (v1.324.0): <strong>the tenant read filter fails closed.</strong> A scope that resolved no tenant
+          reads no tenant-owned rows; seeing every tenant takes an explicit <code>ITenantContext.SetAllTenants()</code>,
+          exposed as <code>IsAllTenants</code>. The <code>Header</code> strategy is honoured only with <code>Tenancy:TrustTenantHeader</code>
+          true, listing it without that fails startup, and <code>TenantResolutionStrategy.Host</code> is removed. The
+          null-tenant-sees-all statements below are marked superseded in place; see the Revision (2026-11-30) at
+          the end.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -334,7 +341,9 @@
           per-tenant model. A dedicated two-tenants-one-cached-model Sqlite test locks that in, because it is a
           property of EF&#39;s filter rewriting rather than of code this repo owns.</p>
           <p>A null tenant is the system context and sees everything: background services, the migration runner, and
-          admin flows run without a resolved tenant by construction. <code>CosmosDbContext.OnModelCreating</code> calls
+          admin flows run without a resolved tenant by construction. (<strong>Superseded by the Revision (2026-11-30)</strong>:
+          a null tenant now reads no tenant-owned rows, and only a scope that called <code>SetAllTenants()</code> sees every
+          tenant.) <code>CosmosDbContext.OnModelCreating</code> calls
           <code>ApplyTenantFilters</code> too, because it builds its filters independently rather than inheriting them.</p>
           <h3 id="itenantentity-carries-a-plain-string"><code>ITenantEntity</code> carries a plain <code>string</code></h3>
           <p><code>ITenantEntity</code> (Domain, <code>Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs</code>) declares
@@ -361,7 +370,8 @@
           <code>HeaderName</code> only when <code>Header</code> is listed (<code>TenancySettings.cs:15-21</code>, <code>:74-79</code>, <code>:91-95</code>;
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:108-116</code>).
           Listing <code>Claim</code> before <code>Header</code> is the recommended order rather than a startup rule: options validation
-          rejects only <code>Host</code>
+          rejects only <code>Host</code> (<strong>superseded by the Revision (2026-11-30)</strong>: <code>Host</code> no longer exists, and validation
+          now rejects an unknown strategy name and <code>Header</code> without <code>Tenancy:TrustTenantHeader</code>)
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:55-63</code>),
           and the claim-before-header check lives in the optional conformance base <code>TenantResolutionTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:66-81</code>), which a
@@ -505,7 +515,9 @@
           into a memory leak proportional to tenant count, buying nothing a SQL parameter does not.</li>
           <li><strong>Null-tenant-sees-all keeps background work simple.</strong> The alternative, a system context that enumerates
           tenants to see everything, pushes tenancy into the outbox loop, the cleanup service, and the migration
-          runner as a control-flow concern rather than as a routing detail.</li>
+          runner as a control-flow concern rather than as a routing detail. (<strong>Superseded by the Revision
+          (2026-11-30)</strong>: an unresolved tenant could be an anonymous request rather than a system scope, so the
+          system context is now an explicit <code>SetAllTenants()</code> call and null reads nothing.)</li>
           <li><strong>Fail-closed is the only defensible default for isolation.</strong> <code>RequireTenant</code> defaults to true because
           the failure mode of the other default is serving one customer&#39;s data to another, silently, with a 200.
           A 400 is loud, immediate, and visible in the first smoke test.</li>
@@ -534,7 +546,9 @@
           <code>PhysicalDbContextFactory.Create</code> (both overloads,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/PhysicalDbContextFactory.cs:25</code>
           and <code>:28</code>) has no scope and therefore no tenant: only the scoped <code>DbContextFactory</code> assigns <code>TenantIdAccessor</code>
-          (<code>DbContextFactory.cs:152</code>), so a context obtained straight from the physical factory sees every tenant&#39;s rows.</li>
+          (<code>DbContextFactory.cs:152</code>), so a context obtained straight from the physical factory sees every tenant&#39;s rows.
+          (<strong>Superseded by the Revision (2026-11-30)</strong>: with no accessor such a context is neither tenanted nor
+          an all-tenants scope, so it now reads no tenant-owned rows.)</li>
           <li><strong>Fail-closed means a misconfigured claim takes the whole surface down.</strong> A deployment whose identity
           provider stops emitting <code>tenant_id</code> returns 400 on every non-excluded route rather than degrading to a
           reduced view. That is the intended trade, and it is still an outage.</li>
@@ -544,7 +558,8 @@
           omission (see the Revision (2026-11-07)); a host that does not subclass it is still unguarded.</li>
           <li><strong>The system context is a privileged mode with no second gate.</strong> Any code path that runs without a
           resolved tenant reads across all tenants, and nothing distinguishes &quot;deliberately system&quot; from
-          &quot;middleware did not run here&quot;.</li>
+          &quot;middleware did not run here&quot;. (<strong>Superseded by the Revision (2026-11-30)</strong>: &quot;deliberately system&quot; is
+          now the explicit <code>SetAllTenants()</code> call, and &quot;middleware did not run here&quot; reads nothing.)</li>
           <li><strong>DB-per-tenant multiplies operational surface.</strong> Each override adds a migration pass at startup and its
           own connection pool, so both scale with tenant count, and the per-tenant connection strings live in
           configuration, making the tenant roster a deployment artifact rather than data.</li>
@@ -823,6 +838,53 @@
           <code>OutboxMessage.TenantId</code> mapping they cite as <code>ApplicationDbContext.cs:652</code>, <code>:681</code>, <code>:682</code> or <code>:684</code>
           is at <code>:830</code>.</li>
           </ol>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:11</code>). The isolation model (two named filters composed by
+          AND, one cached model per source, the write interceptor, DB-per-tenant routing) is unchanged; what an
+          unresolved tenant reads, and which callers may name a tenant, changed.</p>
+          <ol>
+          <li><strong>The read filter fails closed.</strong> The <code>Tenant</code> filter is now <code>IsAllTenantsScope || TenantId == CurrentTenantId</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:548</code>,
+          <code>:591-597</code>, documented at <code>:530-535</code>). A required <code>TenantId</code> never equals null, so a scope that
+          resolved no tenant reads no tenant-owned rows; before this release it read every tenant&#39;s rows. The
+          write guard was already closed (an untenanted insert throws), so reads and writes now agree. Found
+          because Helpdesk ran with <code>RequireTenant: false</code>, where an anonymous request that carried no tenant
+          would have read every tenant&#39;s tickets.</li>
+          <li><strong>Seeing every tenant is an explicit call.</strong> <code>ITenantContext</code> gains <code>IsAllTenants</code> and
+          <code>SetAllTenants()</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ITenantContext.cs:40</code>,
+          <code>:58</code>). The scoped <code>TenantContext</code> keeps one answer per scope in both directions: <code>SetAllTenants()</code>
+          throws once a tenant is set, and <code>SetTenant</code> throws once the scope is all-tenants
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:32-44</code>, <code>:51-58</code>). The
+          context reads the flag live through <code>AllTenantsAccessor</code>, wired by <code>DbContextFactory</code> beside the
+          tenant accessor (<code>ApplicationDbContext.cs:152</code>, <code>:159</code>;
+          <code>.../Persistence/DbContexts/Factory/DbContextFactory.cs:152-153</code>), so one compiled model still
+          serves every scope. No framework processor calls it: Common declares no <code>ITenantEntity</code> of its own
+          (the outbox, inbox and internal-command tables are not tenant-owned, and the outbox restores each
+          row&#39;s origin tenant per dispatch), so only a host with tenant entities adds the call to its seeders,
+          sweeps and operator flows (<code>MMCA.Common/UPGRADING.md</code>, [1.324.0] section).</li>
+          <li><strong>The header is trusted only on request.</strong> <code>TenancySettings.TrustTenantHeader</code> (default false,
+          <code>.../Persistence/Tenancy/TenancySettings.cs:100-107</code>) gates the <code>Header</code> strategy twice: the
+          middleware ignores the header unless it is trusted
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:112-113</code>),
+          and startup validation fails when <code>Tenancy:ResolutionOrder</code> lists <code>Header</code> without it
+          (<code>.../Persistence/Tenancy/TenancySettingsValidator.cs:75-83</code>). Set it only where every request
+          reaches the host through a gateway or a server-side client that sets the header itself.</li>
+          <li><strong><code>TenantResolutionStrategy.Host</code> is removed.</strong> It was defined and never implemented; the enum is
+          <code>Claim</code> and <code>Header</code> (<code>TenancySettings.cs:6-22</code>). Because the configuration binder drops a list
+          element it cannot convert, the raw <code>ResolutionOrder</code> values are checked at startup, so <code>&quot;Host&quot;</code> or a
+          typo fails the boot instead of silently leaving the default order in force
+          (<code>TenancySettingsValidator.cs:58-63</code>, registered at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:343-349</code>; a numeric value
+          is caught at <code>TenancySettingsValidator.cs:85-91</code>).</li>
+          <li><strong><code>RequireTenant: false</code> keeps meaning &quot;global endpoints still run&quot;.</strong> An unscoped request is not
+          refused, but it now reaches only global data (<code>TenancySettings.cs:95-98</code>).</li>
+          <li><strong>Adoption.</strong> ADC and Store stay single-tenant and are unaffected. MMCA.Helpdesk adopts the change in
+          its v1.324.0 upgrade (pull request #261, open when this revision was written): <code>RequireTenant: true</code>,
+          <code>TrustTenantHeader: true</code> because its UI is the server-side caller that sets the header, claim before
+          header (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:38-40</code> on that branch).</li>
+          <li>Superseded in place, marked rather than rewritten: the Decision&#39;s null-tenant paragraph, the &quot;rejects
+          only <code>Host</code>&quot; sentence, the &quot;Null-tenant-sees-all&quot; Rationale bullet, and the physical-factory and
+          &quot;privileged mode&quot; Trade-offs. The dated Revisions keep their wording.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -848,6 +910,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             </ul>
           </nav>
         </aside>

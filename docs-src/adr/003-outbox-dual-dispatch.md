@@ -63,6 +63,11 @@ Revised 2026-11-23: a publish the open broker circuit rejects no longer spends a
 re-leased for the break plus jitter and counted on its own metric, so a long outage dead-letters
 only rows whose real publishes or half-open probes fail (MMCA.Common v1.282.0), and anchors are
 refreshed (see the Revision (2026-11-23) at the end).
+Revised 2026-11-30 (v1.324.0): dead letters are an explicit state (`DeadLetteredOn` and
+`DeadLetterReason`), so changing `Outbox:MaxRetries` no longer revives or abandons existing rows; the
+in-process path finalizes each outbox-backed event on its own instead of the whole save as one unit;
+and the outbox and broker serializers drop `ReferenceHandler.IgnoreCycles`, so a payload cycle throws
+at save (see the Revision (2026-11-30) at the end).
 
 ## Context
 Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:
@@ -85,13 +90,15 @@ Use a dual-dispatch strategy:
 
 ## Trade-offs
 - Domain event handlers must be idempotent (this is a good practice regardless).
-- The outbox table grows until processed entries are cleaned up: `OutboxCleanupService` purges rows whose `ProcessedOn` is older than `Outbox:RetentionDays` (default 7; set `0` to disable). See ADR-005. Dead letters never get a `ProcessedOn` and are swept on their own window, `Outbox:DeadLetterRetentionDays` (falling back to `RetentionDays` when it is `0`), measured from the last failed attempt: the cutoff keys on `LockedUntil`, falling back to `OccurredOn` (`MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs:160-164`, the `LockedUntil ?? OccurredOn` cutoff at `:172-173`, rationale at `:139-153`).
+- The outbox table grows until processed entries are cleaned up: `OutboxCleanupService` purges rows whose `ProcessedOn` is older than `Outbox:RetentionDays` (default 7; set `0` to disable). See ADR-005. Dead letters never get a `ProcessedOn` and are swept on their own window, `Outbox:DeadLetterRetentionDays` (falling back to `RetentionDays` when it is `0`), measured from the last failed attempt: the cutoff keys on `LockedUntil`, falling back to `OccurredOn` (`MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs:160-164`, the `LockedUntil ?? OccurredOn` cutoff at `:172-173`, rationale at `:139-153`). (**Superseded by the Revision (2026-11-30)**: the window now runs from `DeadLetteredOn`.)
 - Two distinct failure mechanisms exist. A message whose event **type cannot be resolved** is
   retried once (the first unresolvable attempt is treated as transient; see the Revision
   (2026-08-26)) and then dead-lettered, which requires manual investigation.
   A message that **throws during dispatch** is retried up to `Outbox:MaxRetries` (default 5) times,
   then dropped from the eligible set (it stops being polled once `RetryCount >= MaxRetries`:
   `MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:316`, the exhaustion check at `:681`).
+  (**Superseded by the Revision (2026-11-30)**: exhaustion now stamps `DeadLetteredOn`, and the poll
+  filters on that stamp rather than comparing `RetryCount` with the current `MaxRetries`.)
   A publish the open broker circuit rejects is the exception: it never reached the broker, so it
   consumes no retry and cannot dead-letter the row (`:636-645`); see the Revision (2026-11-23).
 - Failed-message retries are paced by an explicit exponential backoff, not by the polling interval, and the backoff is randomized. A failure re-leases its own row for `Outbox:RetryBackoffBaseSeconds * 2^(n-1)` seconds multiplied by a random jitter factor in `[0.8, 1.2]`, capped at `Outbox:LeaseSeconds` (the re-lease at `MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:658-661`; `ComputeRetryBackoffSeconds` at `:1107-1108` delegates to the jitter-then-cap formula in `PollingLoop.ComputeRetryBackoffSeconds` at `MMCA.Common/.../Persistence/Polling/PollingLoop.cs:187-208`, jitter at `:206`, cap at `:208`). At the shipped defaults (base 10s, `MaxRetries` 5, lease 300s, batch 50: `MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:17,21,90,107`) the four waits between the five attempts are ranges rather than fixed values: about 8-12s, 16-24s, 32-48s and 64-96s. A persistently failing message therefore spends **about 150 seconds of backoff (2.5 minutes), 120s to 180s across the jitter range**, before the fifth failure dead-letters it, and the 300s cap never binds at those defaults (the longest jittered wait tops out near 96s; only a sixth attempt, nominally 320s, could reach the cap). That curve counts real failures only: a row the open broker circuit rejects is re-leased for the 15s break plus up to a quarter of it (15s to 18.75s) at no cost to its budget (`OutboxProcessor.cs:660`; `PollingLoop.cs:219-220`), so in a long outage the rows that dead-letter are the ones whose publishes keep failing for real (each failed half-open probe still spends a retry), not every pending row.
@@ -811,3 +818,55 @@ written.
    them again. It exists for a broker-side loss (and for the MassTransit cutover,
    [ADR-118](118-message-transport-library-policy.md)); the consumer inbox
    ([ADR-021](021-consumer-inbox-idempotency.md)) makes the duplicates harmless.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:13`, `:15`, `:45`, `:50`). The dual-dispatch decision,
+the lease claim, the backoff and the per-key ordering are unchanged. Three behaviors changed.
+
+1. **A dead letter is an explicit state, not a comparison.** `OutboxMessage` gains `DeadLetteredOn`
+   and `DeadLetterReason`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:92`, `:100`;
+   mapped at `.../Persistence/DbContexts/ApplicationDbContext.cs:700-701`, the reason non-Unicode and 256
+   long). The processor stamps both when it abandons a row, with the reason `retries_exhausted` or
+   `type_unresolvable` (`.../Outbox/Processing/OutboxProcessor.cs:99`, `:105`; `DeadLetter` at
+   `:1130-1135`, called at `:699` and `:1112`), and clears the lease, since a dead letter leaves the
+   poll by its own state. Before this release a row was dead only because `RetryCount >=
+   Outbox:MaxRetries`, so raising `MaxRetries` revived old dead letters and lowering it abandoned
+   pending rows; now the claim (`FilterClaimable`, `:443-446`), the per-key ordering guard
+   (`FilterUnblocked`, `:459-464`), the pending count (`:300-305`), `IOutboxAdministration`'s
+   dead-letter listing, replay and pending count
+   (`.../Outbox/Administration/OutboxAdministration.cs:109`, `:158`, `:296`) and the dead-letter
+   retention sweep (`.../Outbox/Administration/OutboxCleanupService.cs:169-172`) all key on
+   `DeadLetteredOn`. A replay clears both columns (`OutboxAdministration.cs:172-173`), the retention
+   window runs from `DeadLetteredOn`, and `OutboxDeadLetter` carries both
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:109`).
+   `IX_OutboxMessages_Pending` and `IX_OutboxMessages_Ordering` include `DeadLetteredOn` in place of
+   `RetryCount` (`ApplicationDbContext.cs:728-732`, `:748-751`). Each relational source needs a
+   migration with a backfill that stamps the rows already past the old threshold
+   (`MMCA.Common/UPGRADING.md`, [1.324.0] section, which gives the SQL Server and PostgreSQL
+   statements). The internal-command processors drop their leftover `Attempts < MaxAttempts` claim
+   term, because an internal command was already stamped `DeadLetteredOn` when abandoned; no schema
+   change there (`MMCA.Common/CHANGELOG.md:45`).
+2. **The in-process path finalizes each event on its own.** `DomainEventSaveChangesInterceptor`
+   dispatches each outbox-backed local event separately and sorts it into delivered or undelivered
+   (`.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:439-475`), marks the delivered
+   rows processed (`:388`) and releases the lease on the rest, then signals the processor (`:390-397`).
+   Before this release one failing handler left the whole save's rows unprocessed, so the processor's
+   retry re-ran the handlers that had already succeeded. An event with an `OrderingKey` that follows a
+   failure under the same key is held back with it (`:453-457`, `:469-470`), so per-key order
+   survives; events under other keys proceed.
+3. **A payload cycle throws at save.** The outbox payload serializer and the broker wire serializer use
+   the System.Text.Json defaults instead of `ReferenceHandler.IgnoreCycles` (`OutboxMessage.cs:17-27`;
+   `.../Messaging/BrokerWire.cs:26-33`), so an event whose payload has a reference cycle fails the save
+   that raised it with a `JsonException`, where it used to be written with the back-reference silently
+   nulled. Rows written under the old options still read back. The usual cause, an entity on the wire,
+   is caught at build time by `EventConventionTestsBase.IntegrationEvents_ShouldNotHold_Entities`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:25`,
+   rule at `.../Rules/Contracts/ArchitectureRules.Events.cs:59`). The internal-command payload serializer
+   keeps `IgnoreCycles` (`.../Persistence/InternalCommands/InternalCommandMessage.cs:23-25`); it was out
+   of this release's scope.
+4. `OutboxOrigin` takes `UserPermissions` as a positional parameter after `UserRoles`
+   (`.../Persistence/Outbox/OutboxOrigin.cs:31-36`) instead of an init-only property; the row columns
+   are unchanged.
+5. Marked in place: the two Trade-offs sentences on the dead-letter retention cutoff and on the
+   `RetryCount >= MaxRetries` poll filter. The dated Revisions keep their wording.

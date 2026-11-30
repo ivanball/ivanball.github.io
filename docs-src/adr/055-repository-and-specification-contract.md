@@ -69,6 +69,12 @@ the end.
 Revised 2026-11-24: the raw-queryable rationale names what the testing package now carries (its own IL
 reader for the call-graph rules, still no Roslyn dependency; MMCA.Common 1.318.0), matching
 `RawQueryableConventionTestsBase.cs:14-17`; reworded in place.
+Revised 2026-11-30 (v1.324.0): `IReadRepository` gains `QueryFor(specification)`, the queryable a
+specification scopes (criteria, soft-delete scope, includes, tracking; never ordering or `Skip`/`Take`),
+and `EntityQueryService` starts the list read and a specification-carrying by-id read from it, so those
+reads honour the whole specification instead of its `Criteria` alone; the request's sort and paging
+win over the specification's; and `SpecificationEvaluator.ApplyIncludes` is the one split-query
+heuristic. See the Revision (2026-11-30) at the end.
 
 ## Context
 Every read an application handler performs has to come from somewhere, and the shape of that contract
@@ -200,6 +206,8 @@ keeps the raw `IQueryable` surfaces out of Application code.
   `EntityQueryService` passes the specification's `Criteria` into the query parameters
   (`Source/Core/MMCA.Common.Application/Services/EntityQueryService.cs:322` on the list path, `:693`
   in `BuildQueryAsync`, declared at `:672`) alongside the dynamic filters, sorting, and paging.
+  (**Superseded by the Revision (2026-11-30)**: passing `Criteria` alone dropped a specification's
+  soft-delete scope, includes and tracking; both reads now start from `IReadRepository.QueryFor`.)
   Keyset paging reaches the HTTP layer through the same service: `GetPageByCursorAsync`
   (`EntityQueryService.cs:536`, overriding the default) delegates to the repository's
   `GetPageByCursorAsync` (`:562`), the change feed (`:577`) reads through that same repository
@@ -872,3 +880,47 @@ consumer counts and the allowlist total moved.
    (`GetTicketByIdHandler.cs:24`, reason `:22-23`, holds). Anchors inside the earlier Revision
    sections are left as historical records; among them the `SpeakersController` `.And` cited at
    `:187` is now `:181`.
+
+## Revision (2026-11-30)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:19`, `:44`, `:49`). The ISP split, the raw-queryable
+rule and the specification types are unchanged. The read contract gains one member, and the query
+service now hands a specification to the repository whole instead of taking its predicate out of it.
+
+1. **`IReadRepository.QueryFor(specification)`.** The new member returns the queryable a specification
+   scopes: its criteria, its soft-delete scope (`WithSoftDeleted` drops only the named soft-delete
+   filter, so the tenant filter stays), its includes and its tracking, deliberately without its
+   ordering or `Skip`/`Take`, which belong to the caller composing on top
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:332`,
+   member and contract at `:349-363`). `EFReadRepository` implements it over the same base query its
+   other specification reads use (`.../Persistence/Repositories/EFReadRepository.cs:573-582`,
+   `:585-596`), and the delegating decorator forwards it (`EFReadRepositoryDecorator.cs:164`).
+   `ListAsync(specification)` remains the call that applies the whole shape.
+2. **List and by-id reads honour the whole specification.** `EntityQueryService` used to pass only the
+   specification's `Criteria` into the query parameters (the Decision sentence marked above), so a
+   `WithSoftDeleted()` scope, includes and tracking were silently lost on the list read and on a by-id
+   read that carried a specification. Both now start from `QueryFor` through one helper,
+   `ListBaseQuery`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:676-691`,
+   called at `:342` on the list path and at `:740` in `BuildQueryAsync`, declared at `:727`); a
+   caller that asks for tracking when the specification did not gets a tracked view of the same scope
+   (`:686-690`). `EntityQueryParameters.Criteria` is still declared
+   (`.../Services/Query/EntityQueryParameters.cs:15`) but the framework no longer sets it.
+3. **Precedence on the list read: the request wins.** The request's sort and paging apply when supplied;
+   the specification's ordering is only the default for a request that names no sort, its own
+   `Skip`/`Take` never pages a list read, and `TotalCount` counts the filtered set before the page
+   (`EntityQueryService.cs:321-341`). The HTTP-facing half of this rule is recorded in ADR-034's Revision
+   (2026-11-30).
+4. **One split-query heuristic.** `SpecificationEvaluator.ApplyIncludes` switches a query to split
+   mode when any include path crosses a collection navigation, and is now the single home of that rule
+   (`.../Persistence/Repositories/SpecificationEvaluator.cs:71-103`): `EFReadRepository.ApplyIncludes`
+   and `EFQueryableExecutor.Include`, which the query pipeline calls per navigation, both delegate to it
+   (`EFReadRepository.cs:560-563`; `.../Persistence/EFQueryableExecutor.cs:14-23`), and
+   `EntityQueryPipeline` no longer forces split mode itself. The specification path and the
+   navigation-metadata path cannot choose differently for the same include.
+5. **Consumer impact.** Every custom `IReadRepository` implementation and every mock a list or by-id
+   read reaches implements or sets up `QueryFor`; MMCA.ADC's two in-memory test repositories do
+   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.Application.Tests/Helpers/TestSupport.cs:235`,
+   `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Application.Tests/Helpers/TestSupport.cs:234`).
+   A consumer list endpoint that passes a specification with `OrderBy` and no request sort now returns
+   rows in that order.
+6. Marked in place: the Decision sentence on passing `Criteria`. The dated Revisions keep their wording.

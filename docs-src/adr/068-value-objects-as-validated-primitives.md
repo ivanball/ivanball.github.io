@@ -19,6 +19,10 @@ Revised 2026-10-26: anchors refreshed after the v1.248.0 through v1.261.0 releas
 Revised 2026-10-28: Store's adoption now names `Order`'s four mapped `Money` values, the `Order` shipping and billing `Address` mappings and the primitive guest `Order.ContactEmail`, and the `Money` JSON constructor's missing-currency refusal (v1.261.0) is recorded; anchors refreshed.
 Revised 2026-11-23: `Currency` has a single JSON converter since v1.304.0 removed the API-layer one, `AddAPI` registers no value-object JSON converter, ADC's `Ticket.OrderEmail` is recorded as a primitive email beside Store's `Order.ContactEmail`, and ADC's four `User` factories are named; anchors refreshed.
 Revised 2026-11-30: `DateRange`, `DateTimeRange` and `PhoneNumber` (with `PhoneNumberInvariants` and both phone converters) are removed in MMCA.Common v1.323.0, leaving four value objects, each with a production consumer; see Revision below.
+Revised 2026-11-30 (v1.324.0): `EmailRules<T>` and the UI's `OptionalEmailAttribute` check the format
+through `EmailInvariants.EnsureEmailIsValid`, the `Email` factory's own check, and fail under its code
+`Email.InvalidFormat`; rule sets take a `codePrefix` for per-rule codes, and FluentValidation's default
+codes never reach the wire; see Revision (2026-11-30, v1.324.0) below.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -461,6 +465,43 @@ records.
 `:42`, `:69`, `:77`; `Contact/Email.cs:15`, `:16`, `:19`, `:22`, `:30`; `Financial/Currency.cs:15`,
 `:16`, `:43`; `Financial/Money.cs:21`, `:22`, `:31`, `:35`, `:55`, `:91`;
 `Contact/EmailInvariants.cs:23`; `Contact/AddressInvariants.cs:50`.
+
+## Revision (2026-11-30, v1.324.0)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:21`, `:34`). The four value objects, their factories and
+their mappings are unchanged. What changed is the request-side validation that guards the wire string
+before it reaches a factory: it now runs the value object's own invariant instead of a look-alike.
+
+1. **Email validation delegates to the value object's invariant.** `EmailRules<T>` checks the format
+   through `EmailInvariants.EnsureEmailIsValid`, the check `Email.Create` runs, trimming first exactly as
+   the factory does
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:112`,
+   `BeAWellFormedEmail` at `:131-134`; the invariant at
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/EmailInvariants.cs:23`, its format
+   check at `:43`). The UI's `OptionalEmailAttribute` runs the same check
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/OptionalEmailAttribute.cs:26`, `:66`).
+   Before this release `EmailRules<T>` used FluentValidation's `EmailAddress()` and the attribute
+   mirrored its one-`@` check, so a request validator could accept an address the factory then refused; now they are one rule, and the rule is stricter than
+   FluentValidation's `EmailAddress()` (`a@b` is rejected). With no code supplied, a malformed address
+   fails under the factory's own code, `Email.InvalidFormat`, read from the invariant at type
+   initialization so the two cannot drift (`CommonValidationRules.cs:118-119`, `:126`;
+   `EmailInvariants.cs:46`). This follows the precedent `AbsoluteUrlRules<T>` already set with
+   `CommonInvariants.EnsureUrlIsWellFormed` (`CommonValidationRules.cs:147`, `:162`).
+2. **Rule sets answer under per-rule codes.** `RequiredStringRules<T>`, `EmailRules<T>`,
+   `AbsoluteUrlRules<T>`, `StrongPasswordRules<T>` and the US address rule sets take an optional trailing
+   `codePrefix`, under which each rule answers as `{codePrefix}.Required`, `.MinLength`, `.MaxLength`,
+   `.Invalid` and so on (`CommonValidationRules.cs:36-37`; constructors at `:79`, `:121`, `:153`,
+   `:250`); passing both `errorCode` and `codePrefix` throws (`:46-52`). The weaker `PasswordRules<T>` and
+   `UsAddressValidator` are removed.
+3. **FluentValidation's default codes never reach the wire.** `ToErrors` replaces a code that ends in
+   `Validator` (the validator class name a rule with no code of its own carries) with
+   `{PropertyPath}.{Rule}`, for example `Email.Required` or `Name.MaxLength`, and passes an explicit code
+   through unchanged
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:19-34`,
+   `:51-53`, `:60-66`). `ValidationErrorCodeTestsBase` (MMCA.Common.Testing.Architecture) fails a literal
+   code ending in `Validator` and any read of `ValidationFailure.ErrorCode` outside `ToErrors`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Contracts/ValidationErrorCodeTestsBase.cs:16`;
+   rule at `.../Rules/Contracts/ArchitectureRules.ValidationCodes.cs:32`). Items 2 and 3 are recorded
+   here because item 1's code depends on them; the error taxonomy itself is ADR-013's.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -278,6 +279,9 @@
           Amended (2026-11-24): <code>Otp.NET</code> is replaced by an internal RFC 6238 TOTP and RFC 4648 Base32 in
           <code>MMCA.Common.Infrastructure</code> (MMCA.Common 1.318.0), with identical codes and window, so Decision 9
           no longer adds a package. See Amendment (2026-11-24) at the end.
+          Revised 2026-11-30 (v1.324.0): <code>IRequiresMfa</code> and the step-up branch of <code>AuthorizationGate</code> are
+          removed, since nothing adopted them; the <code>mfa</code> claim and <code>HasMultiFactor()</code> stay, read by the API and UI
+          (see Revision below).
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -367,7 +371,9 @@
           <code>ClaimsPrincipalExtensions.HasMultiFactor</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128</code>) rather than
           widening <code>ICurrentUserService</code>. Absence denies; there is no &quot;this account has no second factor so
-          let it through&quot; branch.</p>
+          let it through&quot; branch. (<strong>Superseded in part by the Revision (2026-11-30)</strong>: <code>IRequiresMfa</code> and the
+          decorator step-up branch are removed; the claim is stamped as described and read through
+          <code>HasMultiFactor()</code> by the API and UI.)</p>
           </li>
           <li><p><strong>Email confirmation reuses the password-reset design and gates nothing by default.</strong>
           <code>IEmailConfirmationTokenService</code>
@@ -921,6 +927,27 @@
           decodes to no key now verifies false instead of throwing (<code>MMCA.Common/CHANGELOG.md</code>, 1.318.0).
           Application, Domain and Shared remain dependency-free, as Decision 9 intended. The revisions above keep
           their <code>Otp.NET</code> citations as recorded.</p>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:23</code>). The step-up assertion of item 3 stays a claim;
+          only its decorator-level consumer is removed.</p>
+          <ol>
+          <li><strong><code>IRequiresMfa</code> is removed</strong>, with the step-up branch it drove in the shared <code>AuthorizationGate</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:18</code>, which
+          now evaluates permissions only). The marker shipped in v1.323.0 and earlier
+          (<code>.../UseCases/Markers/IRequiresMfa.cs</code>) and no command or query in MMCA.ADC, MMCA.Store or
+          MMCA.Helpdesk ever implemented it, so the removal changes no consumer&#39;s behavior. A host that needs a
+          step-up checks the principal where the request enters: in the API or the UI, as the upgrade notes say
+          (<code>MMCA.Common/UPGRADING.md</code>, [1.324.0] section).</li>
+          <li><strong>What stays.</strong> A verified second factor still stamps the <code>mfa</code> claim
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:63</code>, appended at
+          <code>.../Application/Auth/Sessions/AuthSessionIssuer.cs:781</code>), and <code>ClaimsPrincipalExtensions.HasMultiFactor</code>
+          still tests its presence (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128-129</code>).
+          Its readers are the API&#39;s multi-factor role requirement
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:75</code>,
+          <code>MultiFactorRoleWithholding.cs:96</code>) and the UI&#39;s two-factor account page
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:131</code>).</li>
+          <li>Marked in place: the <code>IRequiresMfa</code> sentences of item 3. The dated Revisions keep their wording.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -956,6 +983,7 @@
             <li><a href="#revision-2026-11-08">Revision (2026-11-08)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-24-no-third-party-totp-package">Amendment (2026-11-24): no third-party TOTP package</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -50,6 +50,14 @@ Revised 2026-11-24: the profiling pair is wired by the composed service host beh
 Development-only); the Decision's "no consumer host wires it" is corrected in place.
 Revised 2026-11-30 (the timeout decorators return `Request.TimedOut` as `ErrorType.Unavailable`, HTTP
 503, since ADR-013 removed `Failure` in MMCA.Common v1.323.0; see Revision below).
+Revised 2026-11-30 (v1.324.0): Scrutor leaves the package graph; the framework's own internal scan and
+decorate helpers compose the pipeline, which `AddApplicationDecorators()` now lists outermost first in
+execution order. The FeatureGate, Validating and Timeout twins share one core each, the six copied
+failure factories become one `ResultFailure<TResult>`, the caching pair is registered only after the
+host's `AddQueryCaching()` opt-in (ADR-026), `VerifyDecoratorPipeline` also reports an open generic
+handler registration, and `RegistrationGraphSnapshot` lets a host pin its composed registration graph.
+The order is unchanged. The Decision's Scrutor wording and the reverse-registration Trade-off are
+corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -60,7 +68,9 @@ known, intentional order, regardless of whether the handler is invoked from REST
 integration-event consumer.
 
 ## Decision
-Use single-responsibility handlers behind a Scrutor-composed decorator pipeline.
+Use single-responsibility handlers behind a composed decorator pipeline (Scrutor-composed until
+MMCA.Common v1.324.0; the framework's own internal decorate helper since, see the Revision (2026-11-30,
+v1.324.0)).
 
 - `ICommandHandler<TCommand, TResult>` and `IQueryHandler<TQuery, TResult>`
   (`MMCA.Common.Application`) are one handler per use case, each returning `Result` / `Result<T>`
@@ -70,7 +80,11 @@ Use single-responsibility handlers behind a Scrutor-composed decorator pipeline.
   registered is outermost), the execution order (outermost to innermost) is (registration sequence at
   `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:152-159` for commands and
   `:162-167` for queries; how the chain reached this shape is in the Revisions (2026-08-18),
-  (2026-08-26) and (2026-11-07) below):
+  (2026-08-26) and (2026-11-07) below; **corrected in place by the Revision (2026-11-30, v1.324.0)**:
+  the registration is no longer Scrutor `TryDecorate` and no longer reversed. `AddApplicationDecorators()`
+  lists each chain outermost first, exactly in the execution order below, and applies it innermost
+  first, at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158-169` for
+  commands and `:171-180` for queries; Caching is present only after the host's `AddQueryCaching()`):
   - **Commands:** ViewAs -> FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout ->
     Transactional -> Handler
   - **Queries:** FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> Handler
@@ -136,7 +150,9 @@ Use single-responsibility handlers behind a Scrutor-composed decorator pipeline.
 
 ## Trade-offs
 - **Registration order is the reverse of execution order** (a Scrutor foot-gun), mitigated by the
-  inline ordering comments in `AddApplicationDecorators()`.
+  inline ordering comments in `AddApplicationDecorators()`. (**Withdrawn by the Revision (2026-11-30,
+  v1.324.0)**: the lists are written in execution order and a private helper reverses them, so the
+  foot-gun no longer reaches the reader of the registration site.)
 - Decorators must be registered after handlers, so the DI sequence is a constraint consumers cannot
   reorder freely.
 - A new cross-cutting concern means a new decorator inserted at the correct depth; placing it wrong can
@@ -723,3 +739,65 @@ are left as historical records.
    `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/CommandValidatorCoverageTests.cs:17`,
    `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/CommandValidatorCoverageTests.cs:16`
    and `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:163`.
+
+## Revision (2026-11-30, v1.324.0)
+MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:17`, `:25`, `:35`, `:41-42`). The decision and both
+execution orders are unchanged; the mechanism that composes them is the framework's own, and the
+decorators share their logic.
+
+1. **Own scan and decorate, Scrutor gone from the product graph.** Assembly scanning and decoration
+   run on one internal helper, `ServiceCollectionDecoration`
+   (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:47`; `AddAssignableTypes`
+   at `:59`, `TryDecorateWith` at `:115`), compiled into Application, Infrastructure and UI as linked
+   source rather than shipped as a package or a public type
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:14`,
+   `.../MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:11`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj:31`). It covers the module
+   scans, both decorator pipelines and the profiling pair, the entity configuration scan, the
+   `ICurrentUserService`, `IPermissionRegistry`, `IFeatureDefinitionProvider` and UI localizer
+   decorations, and the `AddUIModule` scan. Decoration closes per registered handler, keeping the
+   original as a private keyed copy (`:179-227`). It was held identical to Scrutor before the swap by a
+   differential test that builds every scan and decoration both ways, Scrutor staying only as a test
+   oracle (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ServiceCollectionDecorationDifferentialTests.cs:21`,
+   `ApplicationPipelineDifferentialTests.cs` beside it; the package reference at
+   `.../MMCA.Common.Application.Tests.csproj:14`), and by golden registration graphs per runtime for
+   the service host and the UI (`MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/Registrations/`,
+   `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Registrations/`). A consumer that called
+   Scrutor itself through the transitive reference adds its own package reference.
+2. **The pipeline is written outermost first.** `AddApplicationDecorators()`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:136`) lists the command chain
+   (`:158-169`) and the query chain (`:171-180`) in execution order, and `DecorateInExecutionOrder`
+   applies each list innermost first (`:394-400`). The reverse-registration rule the original Decision
+   and Trade-offs described no longer exists at the registration site. `SealPipeline` (`:182`) and the
+   sealed-pipeline guards are unchanged.
+3. **Shared decorator cores.** The FeatureGate, Validating and Timeout command and query twins delegate
+   to one core each, `FeatureFlagGate`, `ValidationGate` and `TimeoutBudget`
+   (`.../UseCases/Decorators/FeatureFlagGate.cs:12`, `ValidationGate.cs:11`, `TimeoutBudget.cs:11`),
+   the way the Authorization pair already shared `AuthorizationGate` (`AuthorizationGate.cs:18`), and the
+   lazily built failure factory that six decorators each carried is one `ResultFailure<TResult>`
+   (`ResultFailure.cs:19`). The Logging twins stay separate on purpose (their levels and the query tag
+   scope differ). Behavior is unchanged: the shared decorator test suites run unchanged against both
+   twins.
+4. **The caching pair is opt-in.** Caching is in both lists only when the host called
+   `AddQueryCaching()` (`DependencyInjection.cs:153-156`, `:165`, `:177`; the opt-in at `:214-221`,
+   which throws once the pipeline is sealed). Opted in, it sits exactly where this record puts it; opted
+   out, every other position is unchanged. Why it became opt-in is ADR-026's subject.
+   `DecoratorPipelineOrderTestsBase` gains `UsesQueryCaching` (default false) and expects the pair only
+   when it returns true
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/DecoratorPipelineOrderTestsBase.cs:56`,
+   `:68`, `:83`).
+5. **`VerifyDecoratorPipeline` reports open generic handler registrations.** An open generic
+   `ICommandHandler<,>` or `IQueryHandler<,>` registration can never be wrapped, because the container
+   has no open generic factories, so the check now lists it beside the undecorated closed ones
+   (`DependencyInjection.cs:306-309`, check at `:312-351`). No consumer registers one.
+6. **A host can pin its composed graph.** `RegistrationGraphSnapshot` (MMCA.Common.Testing;
+   `Capture`, `CaptureText`, `TypeName`,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:30`, `:37`,
+   `:64`, `:78`) writes one line per registration, including each decorator chain outermost first,
+   independent of how a mechanism writes its descriptors. MMCA.ADC and MMCA.Store pin their service
+   hosts with it
+   (`MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/Registrations/ServiceHostRegistrationSnapshotTests.cs`,
+   `MMCA.Store/Tests/Services/MMCA.Store.Services.Tests/Registrations/ServiceHostRegistrationSnapshotTests.cs`),
+   generated before the upgrade and reviewed after it.
+7. Corrected in place: the Decision's opening sentence, the registration-sequence note before the two
+   chains, and the reverse-registration Trade-off. The dated Revisions keep their Scrutor wording.

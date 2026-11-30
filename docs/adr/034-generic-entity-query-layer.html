@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -278,7 +279,13 @@
           Revised 2026-10-28: eight filter strategies (seven built-in primitive strategies plus the strongly
           typed identifier) implement <code>CanParseValue</code>, not six; <code>EmailFilterStrategy</code> takes the default.
           Revised 2026-11-23: the read base also declares two opt-in GET routes, a keyset <code>cursor</code> page and a
-          <code>changes</code> feed, both <code>virtual</code> and clamped to <code>MaxPageSize</code>; anchors refreshed.</p>
+          <code>changes</code> feed, both <code>virtual</code> and clamped to <code>MaxPageSize</code>; anchors refreshed.
+          Revised 2026-11-30 (v1.324.0): an <code>IN</code> filter with an unparseable item and a request with more than
+          <code>MaxFilters</code> (50) filters are validation errors (400) instead of a silently narrowed or widened result;
+          <code>QueryFilterService.RegisterStrategy</code> and its mutable registry are removed; <code>PagingMath.Clamp</code> returns a
+          <code>PageWindow</code>; a list read with a specification takes the specification&#39;s ordering as its default when
+          the request names no sort, and the request&#39;s sort and paging win otherwise (the repository side is
+          ADR-055&#39;s). System.Linq.Dynamic.Core stays, deliberately. See the Revision (2026-11-30) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every module exposes many entities, and most of them need the same read and write
           surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -352,7 +359,8 @@
           decimal, Guid and their nullables, plus the <code>Email</code> value object through
           <code>EmailFilterStrategy</code>; declared at <code>QueryFilterService.cs:34</code>, entries at <code>:37-50</code>),
           each strategy declaring its <code>SupportedOperators</code> (<code>IFilterStrategy.cs:24</code>). Extra types
-          register via <code>QueryFilterService.RegisterStrategy</code> (<code>QueryFilterService.cs:66</code>); a
+          register via <code>QueryFilterService.RegisterStrategy</code> (<code>QueryFilterService.cs:66</code>; <strong>removed by the
+          Revision (2026-11-30)</strong>: the built-in map is frozen and no extra type registers); a
           strongly typed identifier column (ADR-115) needs no registration, because
           <code>ResolveStrategy</code> (<code>QueryFilterService.cs:413</code>) builds a <code>StronglyTypedIdFilterStrategy</code>
           on first use (<code>:421</code>) and memoizes it beside the built-ins.</p>
@@ -686,6 +694,54 @@
           source <code>nameof(ValidateFilters)</code> <code>:324</code>, <code>ResolveStrategy</code> <code>:413</code>. Anchors inside the earlier
           Revision sections are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:19</code>, <code>:37</code>). The generic surface and the query contract
+          are unchanged in shape; four places where a malformed or oversized request was silently reinterpreted
+          now answer 400, and the list order follows a specification when the request names none.</p>
+          <ol>
+          <li><strong><code>IN</code> is strict.</strong> An <code>IN</code> value list is valid only when every item parses
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/FilterValueParser.cs:55-63</code>,
+          <code>EveryItemParses</code> at <code>:78-82</code>); one unparseable item fails validation with <code>Filter.Value.Invalid</code>, the
+          code <code>BETWEEN</code> already used (<code>.../Services/Filtering/QueryFilterService.cs:331-338</code>). Before this
+          release at least one parseable item sufficed (the Revision (2026-10-28) records that rule) and the
+          others were dropped, narrowing the result without telling the caller.</li>
+          <li><strong>Too many filters is an error, not a truncation.</strong> <code>QueryFilterService.MaxFilters</code> is 50
+          (<code>QueryFilterService.cs:42</code>), and <code>ValidateFilters</code> refuses a larger set as a whole, before any key is
+          resolved, with <code>Filter.TooMany</code> (<code>:196-203</code>; translated at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Resources/ErrorResources.resx:202</code> and
+          <code>ErrorResources.es.resx:202</code>). <code>QueryFilterModelBinder.MaxFilters</code> is the same constant
+          (<code>.../MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:34</code>), and the binder no longer drops the
+          surplus, which widened the result past what the caller asked for.</li>
+          <li><strong>The strategy registry is frozen.</strong> <code>RegisterStrategy</code> and its process-wide mutable registry are
+          removed (no adopter); the built-in strategies are a <code>FrozenDictionary</code> fixed at type initialization
+          (<code>QueryFilterService.cs:45-62</code>), and strongly typed identifier strategies are still built on first use
+          and memoized, keyed by model CLR types only (<code>:68</code>, resolved at <code>:425</code>).</li>
+          <li><strong><code>PagingMath.Clamp</code> returns a <code>PageWindow</code>.</strong> <code>PageWindow(PageNumber, PageSize, Skip, Take)</code>
+          (<code>.../Services/Query/PageWindow.cs:23</code>; <code>PagingMath.cs:33</code>) replaces the <code>(Skip, Take)</code> tuple, so the
+          clamped page and size used for the pagination metadata come from the same computation as the skip.</li>
+          <li><strong>Sort precedence on a list read with a specification: the request wins.</strong> The specification&#39;s
+          <code>OrderBy</code> becomes <code>EntityQueryParameters.DefaultOrdering</code>
+          (<code>.../Services/Query/EntityQueryParameters.cs:25</code>, set at <code>.../Services/Query/EntityQueryService.cs:329</code>)
+          and applies only when the request sends no <code>sortColumn</code> (<code>.../Services/Query/EntityQueryPipeline.cs:250-261</code>);
+          the request&#39;s paging pages the read and the specification&#39;s own <code>Skip</code>/<code>Take</code> does not, and
+          <code>TotalCount</code> counts the filtered set before the page is taken (<code>EntityQueryService.cs:321-326</code>). A
+          consumer list endpoint that passes a specification with <code>OrderBy</code> and no sort now returns that order.
+          How the specification reaches the list read at all is ADR-055&#39;s Revision (2026-11-30).</li>
+          <li><strong>System.Linq.Dynamic.Core stays, deliberately</strong> (decided 2026-11-30). Replacing it with hand-built
+          expression trees was weighed and deferred: sorting resolves a DTO property through each query
+          service&#39;s <code>DTOToEntityPropertyMap</code> and hands the result to Dynamic LINQ
+          (<code>.../Services/Query/QueryFieldService.cs:204-214</code>, parsing config in
+          <code>.../Services/Filtering/DynamicQueryConfig.cs</code>), and consumer maps hold free-form expressions, not only
+          property paths: MMCA.Store maps <code>VariantCount</code> to <code>ProductVariants.Count()</code>, <code>ProductCount</code> to
+          <code>Products.Count()</code> and <code>IsOutOfStock</code> to <code>(AvailableQuantity == 0)</code>
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductEntityQueryService.cs:34</code>,
+          <code>.../Categories/CategoryEntityQueryService.cs:33</code>,
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/InventoryItemEntityQueryService.cs:35</code>).
+          The package stays referenced (<code>MMCA.Common/Directory.Packages.props:95</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:29</code>). Revisit when no
+          consumer map holds an expression, or when the maps move to typed expressions.</li>
+          <li>Marked in place: the Decision&#39;s <code>RegisterStrategy</code> sentence. The dated Revisions keep their wording.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -711,6 +767,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             </ul>
           </nav>
         </aside>

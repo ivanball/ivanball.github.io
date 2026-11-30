@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 147 ADRs</summary>
+        <summary>All 148 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="145-opt-in-cursor-paging.html">145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</a></li>
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
+        <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
           </ol>
         </nav>
       </details>
@@ -319,7 +320,12 @@
           Store Catalog has three public-read policies, ADC Conference bypasses ten of its eleven (one by
           permission too) beside a twelfth <code>ConferenceCache</code> policy, and anchors are refreshed; the
           eviction handler&#39;s 2026-08-18 non-reuse reason is recorded as contradicted by source (the API
-          package already calls <code>BestEffort</code>).</p>
+          package already calls <code>BestEffort</code>).
+          Revised 2026-11-30 (v1.324.0): the CQRS query cache that consumes this substrate is a host opt-in,
+          <code>AddQueryCaching()</code>; without it <code>IQueryCacheable</code> and <code>ICacheInvalidating</code> are inert, so a host that
+          caches no query results no longer pays a prefix bump and a delayed re-eviction on every write. The
+          populate-lock wait defaults to five seconds instead of unbounded. The substrate and the output-cache
+          edge are unchanged; see the Revision (2026-11-30) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework needs caching in two distinct places. Inside the application pipeline, query results
           are memoized and invalidated on mutation (the Caching decorators of ADR-014, keyed by
@@ -1491,6 +1497,40 @@
           <code>IsCacheableRequest</code> <code>:165</code>, <code>IsBypassedCaller</code> <code>:172</code>; ADC Conference <code>adminBypassRoles</code> <code>:174</code>,
           <code>ConferenceCache</code> rationale <code>:138-142</code>.</li>
           </ol>
+          <h2 id="revision-2026-11-30">Revision (2026-11-30)</h2>
+          <p>MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:17</code>, <code>:43</code>). Tier 1 (<code>ICacheService</code> and its backing
+          stores) and Tier 2 (the output-cache edge) are unchanged. What changed is whether the ADR-014 caching
+          decorators, this substrate&#39;s in-pipeline consumer, run at all, and how long a waiter queues behind a
+          populate.</p>
+          <ol>
+          <li><strong>Query caching is a host opt-in.</strong> <code>AddApplicationDecorators()</code> adds <code>CachingCommandDecorator</code> and
+          <code>CachingQueryDecorator</code> to the pipeline only when the host called <code>AddQueryCaching()</code> first, before
+          <code>AddMmcaApplicationPipeline(...)</code> or inside its callback; after the pipeline seals the call throws
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:153-156</code>, <code>:165</code>, <code>:177</code>;
+          <code>AddQueryCaching</code> at <code>:214-221</code>, its contract at <code>:198-213</code>). Without it <code>IQueryCacheable</code> and
+          <code>ICacheInvalidating</code> are inert markers: no query result is served from or written to the cache, and
+          a write makes no <code>ICacheService</code> call. The reason is cost, not correctness: MMCA.ADC and MMCA.Store
+          declare no <code>IQueryCacheable</code> query, yet every <code>ICacheInvalidating</code> command bumped a prefix
+          generation and scheduled a delayed re-eviction against keys nothing populated. Neither calls
+          <code>AddQueryCaching()</code>, and their order tests say so
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28</code>).
+          MMCA.Helpdesk, the consumer with cacheable queries, opts in in its v1.324.0 upgrade (pull request
+          #261, open when this revision was written;
+          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:134</code> on that branch). The cache itself is
+          still registered separately by Infrastructure&#39;s <code>AddCaching</code>, which other consumers of
+          <code>ICacheService</code> (login counters, OAuth state, idempotency records) keep using either way.</li>
+          <li><strong>The populate lock waits five seconds by default.</strong> <code>QueryCachePipelineSettings.DefaultPopulateLockTimeout</code>
+          is five seconds
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/QueryCachePipelineSettings.cs:30</code>, the
+          property at <code>:43</code>), and <code>CacheSettings.PopulateLockTimeout</code> defaults to the same value
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:64</code>); both were
+          unbounded. A waiter that exhausts the wait runs the handler itself, uncached, and the request holding
+          the lock still populates the entry
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:84-96</code>),
+          so the setting bounds latency and never decides success. Zero or a negative value still means no
+          bound (<code>QueryCachePipelineSettings.cs:40-41</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1530,6 +1570,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             </ul>
           </nav>
         </aside>
