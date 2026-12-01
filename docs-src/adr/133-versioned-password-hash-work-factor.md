@@ -113,13 +113,14 @@ sign-in.
   as a wrong password against a legacy record (`:947-953`).
 - **Both consuming apps opt in, without a domain event.** ADC's `User` implements
   `IPasswordRehashableUser`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39`); its `RehashPassword`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38`); its `RehashPassword`
   (`:583`) validates the new hash and salt with the same `UserInvariants` checks (`:586-587`) and
-  raises no event, while `ChangePassword` (`:556`) still raises `UserPasswordChanged` (`:570`).
+  raises no event; ADC's `ChangePassword` raises none either, since MMCA.ADC no longer declares a
+  `UserPasswordChanged` event.
   Store's `User` does the same
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:30`, `RehashPassword`
-  at `:231`, invariants at `:234-235`; `ChangePassword` at `:204` raising `UserPasswordChanged` at
-  `:218`). MMCA.Helpdesk holds no password material: no `.cs` file under its `Source/` references
+  at `:231`, invariants at `:234-235`; `ChangePassword` at `:207` raising `UserPasswordChanged` at
+  `:221`). MMCA.Helpdesk holds no password material: no `.cs` file under its `Source/` references
   `PasswordHash` or `IPasswordHasher`.
 - **No schema migration.** Both consumers map `PasswordHash` without a maximum length, as
   `varbinary(max)`
@@ -193,7 +194,7 @@ sign-in.
 - **Sign-in is the only moment the upgrade is possible.** The plaintext exists only transiently at
   login, so the rehash runs there, after verification has proven it. Making it best effort keeps a
   failed write from turning a successful sign-in into an error.
-- **A rehash is not a password change.** `ChangePassword` raises `UserPasswordChanged`, which drives
+- **A rehash is not a password change.** Store's `ChangePassword` raises `UserPasswordChanged`, which drives
   consequences a re-derivation of the same password must not trigger; a separate opt-in method keeps
   the two from being confused.
 

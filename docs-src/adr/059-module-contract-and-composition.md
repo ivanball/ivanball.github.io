@@ -181,18 +181,10 @@ rather than by absence.
   batch price and catalog-info queries
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/DisabledProductVariantService.cs:10-50`);
   `DisabledCustomerService` returns `null`
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/DisabledCustomerService.cs:8-15`);
-  `DisabledSessionBookmarkValidationService` returns `Result.Success()` plus an empty session-id
-  collection, which deliberately skips the BR-49 / BR-91 eligibility checks
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/DisabledSessionBookmarkValidationService.cs:30-39`);
-  `DisabledEventLiveValidationService`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/DisabledEventLiveValidationService.cs:23-76`)
-  fails open across all five of the members it has grown to: an always-open live window for an event
-  (`:25-27`) and for a session (`:29-43`), every sponsor reported as belonging to a published event
-  under a default id and an empty name (`:45-51`), a room's own id echoed back as the current
-  session with an empty title (`:53-64`), and an empty overlapping-session set, so a per-time-slot
-  rule is skipped rather than rejecting every check-in (`:66-75`).
-  The dependent's code path does not branch on "is the module here": it resolves the interface and
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/DisabledCustomerService.cs:8-15`).
+  ADC's modules ship no stubs: none of them overrides `RegisterDisabledStubs`, so the `IModule`
+  default no-op applies (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:34`).
+  Where a stub exists, the dependent's code path does not branch on "is the module here": it resolves the interface and
   gets a documented degraded answer.
 - **`Dependencies` declares the graph; `RequiresDependencies` decides whether a gap is fatal.** The
   loader computes the module's disabled dependencies, then narrows them to "unsatisfied" by removing
@@ -322,21 +314,9 @@ those undeclared edges.
   `ModulesSettings.cs:29-30`), not as an error. The trade is deliberate: an ambient scan would make
   the same omission depend on whether some code path happened to load the assembly first
   (`ModuleLoader.cs:46-51`).
-- **Stubs degrade silently by design.** A stub answers success-shaped defaults: an always-open live
-  window (`DisabledEventLiveValidationService.cs:27,36-43`), a passing bookmark validation
-  (`DisabledSessionBookmarkValidationService.cs:33-34`), zero counts
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/UserSessionBookmarks/DisabledBookmarkCountService.cs:7-23`),
-  an empty attendee list
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/DisabledAttendeeQueryService.cs:7-12`),
-  an empty verified-user list
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/DisabledVerifiedUserLookupService.cs:7-14`),
-  no pending ticket invitation
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/Invitations/DisabledPendingTicketInvitationService.cs:8-13`),
-  empty exports
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/DisabledUserEngagementExportService.cs:7-12`,
-  `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/UserNotifications/DisabledUserNotificationExportService.cs:7-12`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/DisabledUserConferenceExportService.cs:7-12`,
-  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Exports/DisabledUserSalesExportService.cs:10-11`,
+- **Stubs degrade silently by design.** A stub answers success-shaped defaults: no product variant
+  and no customer (the two lookups above) and empty exports
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Exports/DisabledUserSalesExportService.cs:10-11`,
   `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Exports/DisabledUserCatalogExportService.cs:7-12`).
   The export stubs are the sharpest case: because the stub answers successfully, the consuming
   section reports itself `Complete` with nothing in it rather than unavailable
@@ -694,6 +674,26 @@ rules, the stubs and the controller filter's missing-entry semantics are unchang
    configuration source `:130-147`, scan failures `:174-232`, absent module `:250-257`); and the
    seeding call (`DatabaseInitializationExtensions.cs:139`). The anchors in earlier revisions are
    left as written and are superseded by these.
+
+## Revision (2026-12-01)
+Re-verified against current source. The decision, the loader's `RegisterDisabledStubs` call
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:111`) and the `IModule`
+default no-op (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:34`) are unchanged,
+and Store's three modules still register stubs
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:27`,
+`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:27`,
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:47`).
+
+1. MMCA.ADC deleted its nine stub classes (`DisabledBookmarkCountService`,
+   `DisabledEventLiveValidationService`, `DisabledSessionBookmarkValidationService`,
+   `DisabledUserEngagementExportService`, `DisabledUserNotificationExportService`,
+   `DisabledUserConferenceExportService`, `DisabledAttendeeQueryService`,
+   `DisabledVerifiedUserLookupService`, `DisabledPendingTicketInvitationService`) and every
+   `RegisterDisabledStubs` override: no `.cs` file under `MMCA.ADC/Source/` declares a `Disabled*` class
+   or overrides `RegisterDisabledStubs`, so every ADC module takes the `IModule` default no-op.
+2. Marked in place: the Decision bullet "Disabled means stubs, not absence" now names only Store's
+   stubs and says ADC ships none, and the Trade-offs bullet "Stubs degrade silently by design" lists
+   only Store's. The dated Revisions keep their wording, so the ADC stubs they name are historical.
 
 ## Related
 ADR-008 (the extraction topology that consumes this model: "Each service is the monolith with one
