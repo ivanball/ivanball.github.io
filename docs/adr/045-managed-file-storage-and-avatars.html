@@ -329,9 +329,9 @@
           registered as a singleton by <code>AddModuleIdentityInfrastructure</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:25</code>).
           It reads the header and refuses an oversize image before any frame is allocated
-          (<code>SkiaSharpImageProcessor.cs:81-90</code>); accepts JPEG, PNG, WebP and GIF only, checked first by magic
-          bytes before any decoder parses the upload and then on the codec Skia picked (<code>:145-172</code>,
-          <code>:301-302</code>, <code>:313-314</code>); decodes the first frame only (<code>:185-202</code>); applies the EXIF orientation
+          (<code>SkiaSharpImageProcessor.cs:81-90</code>); accepts JPEG, PNG and WebP only, checked first by magic
+          bytes before any decoder parses the upload and then on the codec Skia picked (<code>:146-148</code>,
+          <code>HasAllowedSignature</code> at <code>:301</code>, <code>IsAllowedFormat</code> at <code>:307-308</code>); decodes the first frame only (<code>:185-202</code>); applies the EXIF orientation
           before a centered cover crop to an exact square (<code>:224-229</code>); and encodes a quality-85 JPEG
           (<code>:46</code>, <code>:105</code>) from the fresh pixel buffer alone, which carries no color space and no metadata
           (<code>:103-104</code>), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original

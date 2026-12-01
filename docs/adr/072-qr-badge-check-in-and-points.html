@@ -903,6 +903,32 @@
           <code>SessionQuestionSubmittedPointsHandler.cs</code> at-most-once <code>:31-39</code>, decline logging <code>:40-46</code> and
           <code>:104-111</code>, <code>Added</code> filter <code>:65-69</code>, <code>BestEffort</code> <code>:81-101</code>, subject key <code>:94</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-01">Revision (2026-12-01)</h2>
+          <p>Re-verified against current ADC source. The opaque credential, the scoped <code>CheckIn</code> aggregate, the
+          ledger index and the points model are unchanged. Two surfaces were added.</p>
+          <ol>
+          <li><strong>A badge can be reissued.</strong> <code>AttendeeBadge.Regenerate()</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Badges/AttendeeBadge.cs:59</code>) is
+          reachable over HTTP. <code>POST my-badge/regenerate</code> on <code>CheckInsController</code> lets the attendee reissue
+          their own credential and answers 200 with the new badge
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/CheckInsController.cs:100-105</code>);
+          <code>POST badges/{userId}/regenerate</code> does it for an attendee under <code>engagement:checkin:manage</code> and
+          answers 204 (<code>:121-127</code>). Both are <code>[NonIdempotent]</code> (<code>:101</code>, <code>:123</code>), since each call rotates the
+          credential and revokes the previous one. Both handlers share <code>BadgeRegeneration.RegenerateAsync</code>
+          (<code>.../Engagement.Application/CheckIns/UseCases/RegenerateBadge/BadgeRegeneration.cs:22</code>), which
+          refuses an erased user (<code>ErasedUserGuard</code>, <code>:28-30</code>) and a badge never issued (<code>:38</code>) before it
+          calls <code>Regenerate()</code> (<code>:40</code>).</li>
+          <li><strong>Every room carries a check-in code.</strong> <code>Room.Create</code> issues one
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:80</code>,
+          <code>RotateCheckInCode</code> at <code>:113</code>), and <code>Event.AddRoom</code> builds its room through it
+          (<code>.../Conference.Domain/Events/Event.cs:397</code>, <code>Room.Create</code> at <code>:415</code>); the
+          <code>20261201170154_BackfillRoomCheckInCodes</code> migration gives rooms created before then a code
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Conference/Migrations/20261201170154_BackfillRoomCheckInCodes.cs:14</code>).
+          <code>Room.AcceptsCheckInCode</code> (<code>Room.cs:174-183</code>) always refuses a wrong code; a request with no code,
+          or a room with no code, is accepted only while <code>RoomCheckInSettings.RequireCode</code> is off, and that
+          setting defaults to <code>false</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInSettings.cs:20</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="071-barcode-scanning-and-qr-display.html">ADR-071</a> (the framework halves this consumes: the QR component on
           <code>/my-badge</code> and the scanner capability behind <code>/check-in</code>),
@@ -938,6 +964,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

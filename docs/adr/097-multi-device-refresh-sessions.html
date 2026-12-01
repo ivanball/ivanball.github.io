@@ -961,8 +961,9 @@
           and a revoke failure throws with the password unchanged (<code>MMCA.Common/CHANGELOG.md:75</code>). Both still
           require the store (<code>ChangePasswordHandlerBase.cs:60</code>, <code>ResetPasswordHandlerBase.cs:48</code>).</li>
           <li><strong><code>RefreshSessionRevocation</code> is public.</strong> The class is <code>public static</code>
-          (<code>RefreshSessionRevocation.cs:21</code>) and <code>RevokeAllAsync</code> is public (<code>:31</code>), so an app-side
-          <code>IUserAdministrationService</code> can run the same step after a lockout or role change (<code>:17-18</code>);
+          (<code>RefreshSessionRevocation.cs:22</code>) and <code>RevokeAllAsync</code> is public (<code>:31</code>), so an app-side
+          <code>IUserAdministrationService</code> can run the same step after a lockout (<code>:17-18</code>); a role change does
+          not need it, since the refresh path mints from the stored role (<code>:18-19</code>);
           only the erasure helper is internal (<code>:69</code>). <code>RevokeAllAsync</code> reads through
           <code>GetUnrevokedByUserAsync</code> (<code>:43</code>), revokes as <code>SignedOut</code> (<code>:51</code>) and saves (<code>:54</code>).</li>
           <li><strong>An administrator&#39;s read-only sessions view sits over the same store.</strong>
