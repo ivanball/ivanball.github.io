@@ -1126,7 +1126,7 @@ figcaption { font-size: var(--step--1); color: var(--text-muted); margin-top: 0.
   }
   @page { size: Letter; margin: 0.5in 0.6in; }
   html { font-size: 12.5px; }
-  body { background: #fff; color: var(--text); line-height: 1.4; display: block; min-height: 0; }
+  body { background: #fff; color: var(--text); line-height: 1.33; display: block; min-height: 0; }
 
   /* Hide site chrome and screen-only controls */
   .skip-link, .site-header, .site-footer, .nav-tools, .nav-toggle, .btn-row,
@@ -1157,6 +1157,9 @@ figcaption { font-size: var(--step--1); color: var(--text-muted); margin-top: 0.
   /* The page-head lede is a screen-only teaser: on paper the professional summary
      restates it two lines later, so printing both wastes a third of the header. */
   .page-head .lede { display: none; }
+  /* Screen-only detail (the resume's featured-project highlights, which the
+     platform page carries in full) that would push the PDF past two pages. */
+  .print-omit { display: none !important; }
 
   a { color: var(--text); text-decoration: none; }
 
@@ -1166,12 +1169,19 @@ figcaption { font-size: var(--step--1); color: var(--text-muted); margin-top: 0.
 
   /* Keep each job / card / row intact across page breaks */
   .timeline { border-left: none; margin-left: 0; padding-left: 0; }
-  .job { padding-bottom: 0.7rem; }
+  .job { padding-bottom: 0.45rem; }
   .job::before { display: none; }
   .job ul { padding-left: 1.05rem; }
   .job li { margin-bottom: 0.2rem; }
   .job, .row, .card, .deflist .row { break-inside: avoid; page-break-inside: avoid; }
   .deflist .row { grid-template-columns: 170px 1fr; }
+  /* Two-page budget for the resume: the screen rhythm (space-4 between rows,
+     inline heading margins, the eyebrow) is mostly white paper in print. */
+  .deflist, .deflist .row { gap: 0.3rem; }
+  .deflist[style] { margin-top: 0.5rem !important; }
+  .page-head .eyebrow { display: none; }
+  h2[style] { margin-top: 0.8rem !important; }
+  .lead-list { gap: 0.15rem; }
   .grid--2 { grid-template-columns: 1fr 1fr; }
   .card { border: none; padding: 0; box-shadow: none; }
   [data-reveal] { opacity: 1 !important; transform: none !important; }
