@@ -36,6 +36,7 @@ const PATHS = [
   "/writing.html",
   "/speaking.html",
   "/contact.html",
+  "/privacy.html",
   "/404.html",
   "/docs/index.html",
   "/docs/adr/001-manual-dto-mapping.html",

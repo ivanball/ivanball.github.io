@@ -25,7 +25,7 @@ CI (`ci.yml`) runs three jobs on push and PR:
 
 ## 1. Hand-authored pages (repo root)
 
-`index.html`, `resume.html`, `platform.html`, `writing.html`, `speaking.html`, `contact.html`, `404.html`. There is no templating: header/footer/nav markup is **duplicated across every page** and separately inside `tools/build-docs.mjs` as `headerHtml`/`footerHtml`. A nav or footer change is one edit to `NAV_ITEMS` / `FOOTER_LINKS` in the generator plus a rebuild; every page follows.
+`index.html`, `resume.html`, `platform.html`, `writing.html`, `speaking.html`, `contact.html`, `404.html`, plus `privacy.html` (not in the nav; it is the privacy policy URL on the `gmail-mcp` Google OAuth consent screen, so keep its GA4 and Gmail-scope statements true). There is no templating: header/footer/nav markup is **duplicated across every page** and separately inside `tools/build-docs.mjs` as `headerHtml`/`footerHtml`. A nav or footer change is one edit to `NAV_ITEMS` / `FOOTER_LINKS` in the generator plus a rebuild; every page follows.
 
 Single edit points:
 - **Writing page cards**: `assets/data/articles.js` (`window.ARTICLES` + `ARTICLE_CATEGORIES`), one entry per article in `docs-src/articles/` (see section 2). `page` is the article's slug and permanent URL, `url` the optional Medium copy (a secondary link; the site page is canonical). **The cards are static markup generated at build time**, so editing the data file is not enough: rebuild and commit the regenerated `writing.html`, `feed.xml` and `sitemap.xml` with it. `assets/js/writing.js` only filters generated nodes; it renders nothing.

@@ -54,6 +54,7 @@ const ROOT_PAGES = [
   { file: "writing.html", priority: "0.9" },
   { file: "speaking.html", priority: "0.7" },
   { file: "contact.html", priority: "0.6" },
+  { file: "privacy.html", priority: "0.3" },
 ];
 
 /* ----- small helpers ----- */
@@ -1420,7 +1421,9 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
     ["platform.html", "platform"],
   ]);
 
-  for (const [file] of NAV_ITEMS.filter(([h]) => h !== "docs/index.html").concat([["404.html"]])) {
+  /* privacy.html is not in the nav (it exists for the Google OAuth consent screen) but
+     shares the shell, so it is stamped alongside 404.html. */
+  for (const [file] of NAV_ITEMS.filter(([h]) => h !== "docs/index.html").concat([["404.html"], ["privacy.html"]])) {
     const abs = path.join(WEBSITE_ROOT, file);
     let html = readFileSync(abs, "utf8");
 
