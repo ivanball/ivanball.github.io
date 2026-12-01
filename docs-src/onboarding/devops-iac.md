@@ -557,9 +557,12 @@ are cost controls, six on the pay-per-GB workspace and one on the Container Apps
 - `Telemetry__TracesSampleRatio: '0.25'` (`main.bicep:252-255`), head-based trace sampling that keeps
   25% of traces. `ParentBased` sampling in `MMCA.Common.Aspire` keeps a sampled-in trace intact
   across service boundaries, so a kept trace is still end-to-end rather than a fragment.
-- `Logging__OpenTelemetry__LogLevel__Default: 'Warning'` (`main.bicep:263-266`), the floor for what the
+- `Logging__OpenTelemetry__LogLevel__Default: 'Warning'` (`main.bicep:314-324`), the floor for what the
   OpenTelemetry logging provider ships to Azure Monitor. Serilog still writes Information to stdout
-  (container logs), but only Warning and above bills against the workspace. The value is set
+  (container logs), and it is the only console writer: `AddCommonSerilog` removes the default
+  console logger provider, so each line reaches `ContainerAppConsoleLogs_CL` once, in the Serilog
+  format, rather than twice in two formats (`main.bicep:314-317`). Only Warning and above bills
+  against the workspace. The value is set
   explicitly because `OpenTelemetry` is the `ProviderAlias` of `OpenTelemetryLoggerProvider`, so the
   key gates that provider only, and because the service hosts register Serilog as one provider
   alongside OpenTelemetry instead of calling `UseSerilog()`, which would replace the
@@ -882,10 +885,12 @@ introduced: at `Frequency: 900` each location reports once
 per 15 minutes, so a `PT5M` window would usually be **empty** and the rule would evaluate nothing.
 `PT15M` restores exactly one result per location per window, which is what `failedLocationCount`
 counts, so the 2-of-3 threshold keeps its meaning without being renumbered. The runbook explains the
-other non-obvious part (`OPERATIONS.md:246-249`): `/health` is the Gateway's readiness endpoint and
-aggregates one `downstream-{name}` check per service, so a perfectly healthy Gateway can still fail
-this probe because a backend is unhealthy. (The runbook's parenthetical still describes the probe as
-5-minute, `OPERATIONS.md:236`; the template is the ground truth.)
+other non-obvious part (`OPERATIONS.md:707-711`): `/health` is the Gateway's full health aggregate
+and includes one `downstream-{name}` check per service, so a perfectly healthy Gateway can still fail
+this probe because a backend is unhealthy. Those downstream checks are tagged `optional`, which keeps
+them out of `/health/ready` and means they never take the Gateway out of rotation: the web test sees
+a backend failure, the Gateway's own readiness does not. (The runbook's parenthetical still
+describes the probe as 5-minute, `OPERATIONS.md:697`; the template is the ground truth.)
 
 [Rubric §29, Resilience, Reliability & Business Continuity] assesses whether the system can detect
 degradation automatically and notify operators. The request, latency, dependency and circuit SLO rules, the four operational rules,
@@ -1855,14 +1860,20 @@ All six apps (`main.bicep:1152-2027`) share:
   race guard (`main.bicep:947-949`). The build-time
   EF model-drift gate (`deploy.yml:375-389`) still guarantees a migration exists for every model
   change, across all four migrations projects.
-- `RateLimiting__Distributed: 'true'` on the four back-end services (`main.bicep:1768`, `:2003`,
-  `:2140`, `:2294`). Once a service can run more than one replica, a per-replica fixed window
+- `RateLimiting__Distributed: 'true'` on the four back-end services (`main.bicep:2408`, `:2673`,
+  `:2818`, `:2988`). Once a service can run more than one replica, a per-replica fixed window
   multiplies the effective budget by the replica count; this switch makes the global, per-user and
-  hub windows Redis-backed so one budget is shared. The comment on Identity (`main.bicep:1762-1767`)
-  records the two deliberate exceptions, the `auth-ip` policy and the gateway limiters, which stay per
-  replica because a login throttle that fails open on a Redis outage is worse than a local one
-  (per-account lockout is already Redis-backed), and states the outage behavior: the shared windows
-  fail open, logged per partition.
+  hub windows Redis-backed so one budget is shared, and a Redis outage fails those windows open,
+  logged per partition (`main.bicep:2402-2407`). The `auth-ip` policy is now shared too: with
+  `Distributed` on and a Redis client registered, every Identity replica counts one client IP
+  against one allowance, and a Redis fault falls back to a per-instance count rather than failing
+  open, because a login throttle that fails open is worse than a local one
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:338-360`,
+  `countLocallyOnRedisFault: true` at `:360`). The conference-mode block on Identity says the same
+  (`main.bicep:2531-2532`). The older comment above this key (`main.bicep:2402-2405`) still lists
+  `auth-ip` among the limiters that stay per replica; the framework source is the ground truth, and
+  only the gateway limiters remain per replica, so their effective limits still scale with replica
+  count.
 - `Outbox__PollingIntervalSeconds: '300'` (`main.bicep:1664`, `:1885`, `:2023`, `:2175`), the outbox
   signal + smart wait in MMCA.Common ≥ 1.50.0 delivers real messages in ~5 seconds regardless of the
   poll interval; the 300-second poll only governs idle polling. This cuts App Insights SQL dependency
@@ -1963,37 +1974,44 @@ degrading the three h2c services to port-only `tcpSocket` probes, each service o
 on Identity, Conference and Engagement (`main.bicep:1682`, `:1909`, `:2049`) and `'8082'` on
 Notification (`main.bicep:2201`, because 8080 and 8081 are already the ADR-012 pair). ACA probes may
 target a port that ingress does not publish, so all six apps use `httpGet` probes and all six carry
-the same three (`main.bicep:1817-1833` Identity, `:1968-1984` Conference, `:2101-2117` Engagement,
-`:2266-2282` Notification, `:2409-2432` Gateway, `:2558-2574` UI), with one deliberate difference in
+the same three (`main.bicep:2557-2582` Identity, `:2716-2741` Conference, `:2868-2893` Engagement,
+`:3044-3069` Notification, `:3207-3238` Gateway, `:3361-3386` UI), with one deliberate difference in
 where the Gateway's readiness probe points:
 
 | Probe | Path | Cadence | Semantics |
 |---|---|---|---|
-| `startup` | `/alive` | `initialDelaySeconds: 5`, `periodSeconds: 5`, `failureThreshold: 30` | up to 150s for a cold container to answer at all |
-| `liveness` | `/alive` | `periodSeconds: 30`, `failureThreshold: 3` | self-only, so a SQL outage never restarts the container |
-| `readiness` | `/health/ready` (Gateway: `/alive`) | `initialDelaySeconds: 3`, `periodSeconds: 30`, `failureThreshold: 3` | warmup gate plus the DB-aware `AddSqlServer` check (Gateway: self-only, see below) |
+| `startup` | `/alive` | `initialDelaySeconds: 5`, `periodSeconds: 5`, `timeoutSeconds: 3`, `failureThreshold: 30` | up to 150s for a cold container to answer at all |
+| `liveness` | `/alive` | `periodSeconds: 30`, `timeoutSeconds: 3`, `failureThreshold: 3` | self-only, so a SQL outage never restarts the container |
+| `readiness` | `/health/ready` (Gateway: `/alive`) | `initialDelaySeconds: 3`, `periodSeconds: 30`, `timeoutSeconds: 6` (Gateway: `3`), `failureThreshold: 3` | warmup gate plus the DB-aware `AddSqlServer` check (Gateway: self-only, see below) |
 
-The liveness/readiness split is the load-bearing part (`main.bicep:1806-1808`): `/alive` checks the
+The readiness timeout is the one probe value that differs by path: 6 seconds on the five apps whose
+readiness runs `/health/ready` (`main.bicep:2578`, `:2737`, `:2889`, `:3065`, `:3382`), 3 seconds
+everywhere else, including the Gateway's `/alive` readiness probe (`main.bicep:3235`). The longer
+budget sits only on the probe that runs a database round trip; the self-only `/alive` probes keep
+the shorter one. The template carries no comment giving the specific reason for 6 seconds over 3
+(see the last section).
+
+The liveness/readiness split is the load-bearing part (`main.bicep:2547-2550`): `/alive` checks the
 process only, so a database outage does not trigger a restart loop, while `/health/ready` fails when
 a replica cannot reach its database, pulling it out of rotation instead of letting it serve 500s.
 Readiness is also gated on `WarmupHostedService` completing (OIDC discovery fetched), so ACA holds
-back user traffic until the replica is warm. Gateway and UI probe their own 8080 (`main.bicep:2409-2432`,
-`:2558-2574`) because their Kestrel accepts HTTP/1.1 directly.
+back user traffic until the replica is warm. Gateway and UI probe their own 8080 (`main.bicep:3207-3238`,
+`:3361-3386`) because their Kestrel accepts HTTP/1.1 directly.
 
-**The Gateway's readiness probe targets `/alive`, not `/health/ready`** (`main.bicep:2423-2432`).
-On the Gateway, `/health/ready` is an aggregate that fans out to every downstream's `/alive`
-(`AddGatewayDownstreamHealthChecks`), so probing it every 30 seconds put an HTTP request on every
-service every 30 seconds. The comment records two costs of that. On the bill, a request every 30
-seconds is on its own enough to keep an otherwise idle downstream replica off the Container Apps
-idle rate (the same idle-line problem the Live Metrics switch above addresses). On availability, one
-failed downstream marked the only Gateway replica unready and took the whole site down, healthy
-routes included. The switch costs no cold-revision protection: the Gateway registers no JwtBearer
+**The Gateway's readiness probe targets `/alive`** (`main.bicep:3223-3238`). `/alive` makes no
+downstream request, so a probe every 30 seconds never puts traffic on a back-end service. The
+comment records the two properties that buys. On the bill, no request from the Gateway's probe keeps
+an otherwise idle downstream replica off the Container Apps idle rate (the same idle-line problem the
+Live Metrics switch above addresses). On availability, the downstream checks registered by
+`AddGatewayDownstreamHealthChecks` are tagged `optional` and sit outside `/health/ready`, so one
+failed downstream never marks the only Gateway replica unready and takes the whole site down, healthy
+routes included. The choice costs no cold-revision protection: the Gateway registers no JwtBearer
 scheme, so the only warm-up task `AddServiceDefaults` gives it (OIDC metadata) has nothing to wait
-for. The full downstream aggregate is still served on `/health`, which is what the availability web
-test and its alert probe.
+for. The full downstream aggregate stays on `/health`, which is what the availability web test and
+its alert probe.
 
 **Readiness runs every 30 seconds, not every 10, and that is a telemetry-cost decision**
-(`main.bicep:1809-1814`). The DB-aware readiness check issues a SQL `SELECT 1` per probe, and
+(`main.bicep:2551-2556`). The DB-aware readiness check issues a SQL `SELECT 1` per probe, and
 neither the probe request nor its dependency row is sampled, so a 10-second period cost 360 request
 rows plus 360 dependency rows per app per hour of App Insights ingestion, on six apps, forever.
 `failureThreshold` stays at 3, so the honest trade is stated in the comment: an unhealthy replica
@@ -2116,11 +2134,17 @@ hash at 600,000 iterations, and the 2026-10-03 rehearsal pinned four replicas at
 about five sign-ins a second (`main.bicep:183-185`).
 
 Conference mode also raises Identity's own per-IP limits, because a venue Wi-Fi reaches the service
-through one NAT address (`main.bicep:1862-1874`): the service-side `auth-ip` window goes from 30 to
-300 a minute and the per-IP registration cap from 10 to 500 an hour, and both keys are absent outside
-conference mode. The comment also pins the exact key name, `RateLimiting__AuthIpPermitLimit`,
-because `Program.cs` binds the `RateLimiting` section onto `RateLimitingSettings.AuthIpPermitLimit`
-and a key nested under an `AuthIp` section would be silently ignored.
+through one NAT address (`main.bicep:2527-2541`): the service-side `auth-ip` window goes from 30 to
+1200 a minute and the per-IP registration cap from 10 to 500 an hour, and both keys are absent outside
+conference mode. The 1200 is sized against the shared window, not a per-replica one: with
+`RateLimiting__Distributed=true` the `auth-ip` window is one Redis window per IP shared by every
+Identity replica (MMCA.Common 1.325.0), so 1200 keeps the capacity the old per-replica 300 gave
+across four replicas (`main.bicep:2531-2532`). The comment also pins the exact key name,
+`RateLimiting__AuthIpPermitLimit`, because the composed service host (`AddMmcaServiceHost`) calls the
+configuration overload of `AddCommonRateLimiting`, which binds the `RateLimiting` section onto
+`RateLimitingSettings.AuthIpPermitLimit` (default 30,
+`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:35`), and a key
+nested under an `AuthIp` section would be silently ignored (`main.bicep:2533-2536`).
 
 #### Conference Service specifics (`main.bicep:1851-2001`)
 
@@ -2196,7 +2220,7 @@ conference mode because the 2026-10-03 rehearsal ran four replicas at 0.23 of 0.
 comment records the easier half of that decision (`main.bicep:2354-2360`), a 190 to 235 MB working
 set comfortably inside the new limit because pure YARP forwarding holds no DbContext. Its readiness
 probe is the one exception to the fleet's `/health/ready` convention: it targets `/alive`
-(`main.bicep:2423-2432`), for the cost and blast-radius reasons given in the probe section above. It
+(`main.bicep:3223-3238`), for the cost and blast-radius reasons given in the probe section above. It
 is also the target of the availability web test described above, which is where the full downstream
 aggregate on `/health` is still checked. Like the other five deployables it reads Key Vault
 configuration at startup through `KeyVault__Uri` plus `AZURE_CLIENT_ID` (`main.bicep:2385-2391`); the
@@ -2420,3 +2444,9 @@ secret and redeploying.
   (`deploy.yml:1115-1121` for foundation, `deploy.yml:1489-1495` for main), the action defaults to
   Incremental, but this is not stated in the workflow file; it is inferred from the Incremental intent
   documented in the `main.bicep` comments and the ADC CLAUDE.md.
+- Why the `/health/ready` readiness probes carry `timeoutSeconds: 6` rather than 3
+  (`main.bicep:2578`, `:2737`, `:2889`, `:3065`, `:3382`) is not stated in the template: no comment
+  sits on the value, and the probe comment above each block (`main.bicep:2544-2556`) explains the
+  path and the 30-second period only. What the template does show is that the longer timeout sits on
+  exactly the probes that run the DB-aware check, while every `/alive` probe, the Gateway's readiness
+  included, keeps 3 seconds.

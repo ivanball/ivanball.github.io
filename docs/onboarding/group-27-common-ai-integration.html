@@ -249,10 +249,10 @@
           that client fixes its model at construction, the per-call model pin one layer out is what keeps a
           prompt contract&#39;s model meaningful on both adapters<span class="cite"><span> (<code>:28-31</code>)</span></span>.</p>
           <p>Each adapter registers itself through its own <code>extension(IServiceCollection)</code> block:
-          <a href="#anthropicaiservicecollectionextensions-openaiservicecollectionextensions">AnthropicAiServiceCollectionExtensions</a><span class="cite"><span>
+          <a href="#anthropicaiservicecollectionextensions">AnthropicAiServiceCollectionExtensions</a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI.Anthropic/DependencyInjection.cs:17</code>)</span></span> exposes
           <code>AddAnthropicAiProvider()</code><span class="cite"><span> (<code>:26</code>)</span></span> and
-          <a href="#anthropicaiservicecollectionextensions-openaiservicecollectionextensions">OpenAiServiceCollectionExtensions</a><span class="cite"><span>
+          <a href="#openaiservicecollectionextensions">OpenAiServiceCollectionExtensions</a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI.OpenAI/DependencyInjection.cs:17</code>)</span></span> exposes
           <code>AddOpenAiProvider()</code><span class="cite"><span> (<code>:26</code>)</span></span>. Both use <code>TryAddEnumerable</code> (<span class="cite"><span><code>:30</code></span></span> in each file), so registration is
           additive and idempotent and a host can register several providers and pick one per environment in
@@ -1071,8 +1071,10 @@
           latency distribution come off the same series. See
           <a href="https://ivanball.github.io/docs/adr/111-ai-session-scoring-governance.html" target="_blank" rel="noopener"><code>ADR-111</code></a> and
           <a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener"><code>ADR-120</code></a>.</li>
-          <li><strong>Where it&#39;s used</strong>: registered last (innermost of the two governance wrappers, so it sees the actual
-          provider response) by
+          <li><strong>Where it&#39;s used</strong>: registered after <a href="#boundedchatclient"><code>BoundedChatClient</code></a> and the optional
+          <a href="#guardrailchatclient"><code>GuardrailChatClient</code></a> (the innermost of the three governance wrappers; only the
+          optional cache, OpenTelemetry, <a href="#prompttaggingchatclient"><code>PromptTaggingChatClient</code></a> and logging sit
+          inside it) by
           <a href="#aiservicecollectionextensions"><code>AiServiceCollectionExtensions.AddMmcaChatClient</code></a><span class="cite"><span>
           (<code>DependencyInjection.cs:168-172</code>)</span></span>; ADC&#39;s <code>AnthropicScoringService</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/AnthropicScoringService.cs</code>)
@@ -1143,10 +1145,10 @@
           (see <a href="#aiservicecollectionextensions"><code>AiServiceCollectionExtensions</code></a>), so reaching <code>FilterTools</code> with
           no policies means the client was composed by hand outside that guard. See
           <a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener"><code>ADR-120</code></a>.</li>
-          <li><strong>Where it&#39;s used</strong>: registered first (outermost is applied last by <code>ChatClientBuilder</code>, so it ends up
-          wrapping everything but <code>UsageRecordingChatClient</code>) by
+          <li><strong>Where it&#39;s used</strong>: registered first (first registered is outermost, because <code>ChatClientBuilder</code>
+          applies its factories in reverse, so it wraps every other layer in the chain) by
           <a href="#aiservicecollectionextensions"><code>AiServiceCollectionExtensions.AddMmcaChatClient</code></a><span class="cite"><span>
-          (<code>DependencyInjection.cs:153-158</code>)</span></span>.</li>
+          (<code>DependencyInjection.cs:151-158</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="guardrailchatclient">GuardrailChatClient</h3>
@@ -1932,57 +1934,6 @@
           <li><strong>Where it&#39;s used</strong>: ADC&#39;s <code>PromptContractTests</code>, and this repo&#39;s
           <code>ReferencePromptContractTests</code>/<code>RecordedResponsesTests</code> subclass it.</li>
           </ul>
-          <hr>
-          <h3 id="anthropicaiservicecollectionextensions-openaiservicecollectionextensions">AnthropicAiServiceCollectionExtensions, OpenAiServiceCollectionExtensions</h3>
-          <p><a id="anthropicaiservicecollectionextensions"></a><a id="openaiservicecollectionextensions"></a></p>
-          <blockquote>
-          <p>MMCA.Common.AI.Anthropic + MMCA.Common.AI.OpenAI · <code>MMCA.Common.AI.Anthropic</code> / <code>MMCA.Common.AI.OpenAI</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI.Anthropic/DependencyInjection.cs:17</code></span></span> · Level 3 · class (static) + class (static)</p>
-          </blockquote>
-          <ul>
-          <li><strong>What it is</strong>: the per-adapter-package DI registration extensions. Each adds its
-          package&#39;s provider factory to the set <a href="#aiservicecollectionextensions"><code>AddMmcaChatClient</code></a> chooses from.</li>
-          </ul>
-          <div class="table-wrap"><table>
-          <thead>
-          <tr>
-          <th>Type</th>
-          <th>File:Line</th>
-          <th>Notes (what differs)</th>
-          </tr>
-          </thead>
-          <tbody><tr>
-          <td><code>AnthropicAiServiceCollectionExtensions</code></td>
-          <td><code>MMCA.Common/Source/Core/MMCA.Common.AI.Anthropic/DependencyInjection.cs:17</code></td>
-          <td>exposes <code>AddAnthropicAiProvider()</code> (<code>DependencyInjection.cs:250</code>), registers <a href="#anthropicaiproviderfactory"><code>AnthropicAiProviderFactory</code></a></td>
-          </tr>
-          <tr>
-          <td><code>OpenAiServiceCollectionExtensions</code></td>
-          <td><code>MMCA.Common/Source/Core/MMCA.Common.AI.OpenAI/DependencyInjection.cs:17</code></td>
-          <td>exposes <code>AddOpenAiProvider()</code> (<code>DependencyInjection.cs:288</code>), registers <a href="#openaiproviderfactory"><code>OpenAiProviderFactory</code></a></td>
-          </tr>
-          </tbody></table></div>
-          <ul>
-          <li><strong>Depends on</strong>: <code>Microsoft.Extensions.DependencyInjection.IServiceCollection</code> (external) and each
-          package&#39;s own factory (<a href="#anthropicaiproviderfactory"><code>AnthropicAiProviderFactory</code></a> or <a href="#openaiproviderfactory"><code>OpenAiProviderFactory</code></a>).</li>
-          <li><strong>Concept</strong>: both use the <code>extension(IServiceCollection services)</code> C# member-extension form (primer:
-          <a href="00-primer.html#c-extensiont-types--read-this-once"><code>extension(T)</code> types</a>) rather than a classic static
-          <code>this IServiceCollection</code> method. <code>[Rubric §1, SOLID]</code> (open/closed): each adapter package ships the
-          one line that opts it into provider selection, so adding a new vendor never touches
-          <code>MMCA.Common.AI</code>&#39;s own registration code.</li>
-          <li><strong>Walkthrough</strong>: identical shape in both files: null-check <code>services</code>
-          (<span class="cite"><span><code>DependencyInjection.cs:252</code></span></span> / <span class="cite"><span><code>:290</code></span></span>), call
-          <code>services.TryAddEnumerable(ServiceDescriptor.Singleton&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>, {Factory}&gt;())</code>
-          (<span class="cite"><span><code>DependencyInjection.cs:254</code></span></span> / <span class="cite"><span><code>:292</code></span></span>), and return <code>services</code> for chaining
-          (<span class="cite"><span><code>DependencyInjection.cs:256</code></span></span> / <span class="cite"><span><code>:294</code></span></span>). <code>TryAddEnumerable</code> is what makes registering both packages in
-          the same host additive rather than a last-one-wins replace: both factories end up in the
-          <code>IEnumerable&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>&gt;</code> <a href="#aiprovidervalidator"><code>AiProviderValidator</code></a> and <code>AddMmcaChatClient</code> enumerate.</li>
-          <li><strong>Why it&#39;s built this way</strong>: singleton lifetime matches the factories&#39; own statelessness (both hold no
-          mutable fields); <code>TryAddEnumerable</code> over plain <code>AddSingleton</code> is what lets a host reference both
-          adapter packages without one factory silently dropping the other.</li>
-          <li><strong>Where it&#39;s used</strong>: <code>MMCA.ADC.Conference.Service/Program.cs</code> calls <code>AddAnthropicAiProvider()</code>. No
-          call site for <code>AddOpenAiProvider()</code> is visible in <code>MMCA.ADC/Source</code> today; it is exercised only from
-          <code>MMCA.Common.AI.OpenAI</code>&#39;s own tests.</li>
-          </ul>
           <h3 id="commonmcpoptions">CommonMcpOptions</h3>
           <blockquote>
           <p>MMCA.Common.Mcp · <code>MMCA.Common.Mcp</code> · <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/CommonMcpOptions.cs:9</code></span></span> · Level 0 · class</p>
@@ -2338,7 +2289,7 @@
           first call. The model and output ceiling passed as SDK defaults are not the last word: <code>BoundedChatClient</code>
           still pins and clamps per call<span class="cite"><span> (<code>AnthropicAiProviderFactory.cs:26-27</code>)</span></span>, because a default is a
           suggestion and a bound is not. Recorded in <a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener">ADR-120</a>.</li>
-          <li><strong>Where it&#39;s used</strong>: registered by <a href="#anthropicaiservicecollectionextensions-openaiservicecollectionextensions"><code>AnthropicAiServiceCollectionExtensions</code></a>.<code>AddAnthropicAiProvider()</code>; exercised by
+          <li><strong>Where it&#39;s used</strong>: registered by <a href="#anthropicaiservicecollectionextensions"><code>AnthropicAiServiceCollectionExtensions</code></a>.<code>AddAnthropicAiProvider()</code>; exercised by
           <code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs</code>.</li>
           </ul>
           <h3 id="mcptoolgovernance">McpToolGovernance</h3>
@@ -2390,6 +2341,42 @@
           <li><strong>Caveats / not-in-source</strong>: an anonymous caller of a rate-limited tool behind a proxy that hides the
           client IP falls into the shared <code>&quot;anonymous&quot;</code> partition<span class="cite"><span> (<code>McpToolGovernance.cs:150</code>)</span></span>; whether a host&#39;s
           forwarded-headers setup prevents that is not determinable from this file.</li>
+          </ul>
+          <h3 id="anthropicaiservicecollectionextensions">AnthropicAiServiceCollectionExtensions</h3>
+          <blockquote>
+          <p>MMCA.Common.AI.Anthropic · <code>MMCA.Common.AI.Anthropic</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI.Anthropic/DependencyInjection.cs:17</code></span></span> · Level 3 · class (static, <code>extension(T)</code> block)</p>
+          </blockquote>
+          <ul>
+          <li><strong>What it is</strong>: the Anthropic adapter package&#39;s DI registration extension. Its one member,
+          <code>AddAnthropicAiProvider()</code><span class="cite"><span> (<code>DependencyInjection.cs:26</code>)</span></span>, adds
+          <a href="#anthropicaiproviderfactory"><code>AnthropicAiProviderFactory</code></a> to the set of providers
+          <a href="#aiservicecollectionextensions"><code>AddMmcaChatClient</code></a> chooses from by <code>Ai:Provider</code><span class="cite"><span>
+          (<code>DependencyInjection.cs:8-11</code>)</span></span>.</li>
+          <li><strong>Depends on</strong>: <a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a> and
+          <a href="#anthropicaiproviderfactory"><code>AnthropicAiProviderFactory</code></a>; externally
+          <code>Microsoft.Extensions.DependencyInjection.IServiceCollection</code> and <code>TryAddEnumerable</code> from
+          <code>Microsoft.Extensions.DependencyInjection.Extensions</code><span class="cite"><span> (<code>DependencyInjection.cs:1-4</code>)</span></span>.</li>
+          <li><strong>Concept</strong>: uses the <code>extension(IServiceCollection services)</code> C# member-extension form
+          (<span class="cite"><span><code>DependencyInjection.cs:19</code></span></span>; primer: <a href="00-primer.html#c-extensiont-types--read-this-once"><code>extension(T)</code> types</a>)
+          rather than a classic static <code>this IServiceCollection</code> method, which is why the class carries a
+          <code>CA1708</code> suppression for the compiler-generated grouping members<span class="cite"><span> (<code>DependencyInjection.cs:13-16</code>)</span></span>.
+          <code>[Rubric §1, SOLID]</code> (open/closed): the adapter package ships the one line that opts it into provider
+          selection, so adding a vendor never touches <code>MMCA.Common.AI</code>&#39;s own registration code.</li>
+          <li><strong>Walkthrough</strong>: null-checks <code>services</code><span class="cite"><span> (<code>DependencyInjection.cs:28</code>)</span></span>, calls
+          <code>services.TryAddEnumerable(ServiceDescriptor.Singleton&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>, AnthropicAiProviderFactory&gt;())</code><span class="cite"><span>
+          (<code>DependencyInjection.cs:30</code>)</span></span>, and returns <code>services</code> for chaining<span class="cite"><span> (<code>DependencyInjection.cs:32</code>)</span></span>.
+          <code>TryAddEnumerable</code> makes the registration additive and idempotent: calling it twice adds one
+          descriptor, and registering another adapter package in the same host adds a second factory rather than
+          replacing this one, so both appear in the <code>IEnumerable&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>&gt;</code>
+          that <a href="#aiprovidervalidator"><code>AiProviderValidator</code></a> and <code>AddMmcaChatClient</code> enumerate.</li>
+          <li><strong>Why it&#39;s built this way</strong>: singleton lifetime matches the factory&#39;s statelessness; <code>TryAddEnumerable</code>
+          over plain <code>AddSingleton</code> is what lets a host reference several adapter packages and pick one per
+          environment in configuration without one factory silently dropping another<span class="cite"><span> (<code>DependencyInjection.cs:9-11</code>)</span></span>.
+          The OpenAI adapter&#39;s counterpart is
+          <a href="#openaiservicecollectionextensions"><code>OpenAiServiceCollectionExtensions</code></a>.</li>
+          <li><strong>Where it&#39;s used</strong>: <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:241</code></span></span> calls
+          <code>services.AddAnthropicAiProvider()</code>; exercised by
+          <code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs</code>.</li>
           </ul>
           <h3 id="mcphostingextensions">McpHostingExtensions</h3>
           <blockquote>
@@ -2467,8 +2454,42 @@
           same way it is on adapters (Anthropic&#39;s) that honor a per-request override. The eager
           <code>InvalidOperationException</code> on a missing model or key fails at first <code>Create</code> call rather than deeper
           inside the SDK. Recorded in <a href="https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html" target="_blank" rel="noopener">ADR-120</a>.</li>
-          <li><strong>Where it&#39;s used</strong>: registered by <a href="#anthropicaiservicecollectionextensions-openaiservicecollectionextensions"><code>OpenAiServiceCollectionExtensions</code></a>.<code>AddOpenAiProvider()</code>; exercised by
+          <li><strong>Where it&#39;s used</strong>: registered by <a href="#openaiservicecollectionextensions"><code>OpenAiServiceCollectionExtensions</code></a>.<code>AddOpenAiProvider()</code>; exercised by
           <code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs</code>.</li>
+          </ul>
+          <h3 id="openaiservicecollectionextensions">OpenAiServiceCollectionExtensions</h3>
+          <blockquote>
+          <p>MMCA.Common.AI.OpenAI · <code>MMCA.Common.AI.OpenAI</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI.OpenAI/DependencyInjection.cs:17</code></span></span> · Level 3 · class (static, <code>extension(T)</code> block)</p>
+          </blockquote>
+          <ul>
+          <li><strong>What it is</strong>: the OpenAI adapter package&#39;s DI registration extension. Its one member,
+          <code>AddOpenAiProvider()</code><span class="cite"><span> (<code>DependencyInjection.cs:26</code>)</span></span>, adds
+          <a href="#openaiproviderfactory"><code>OpenAiProviderFactory</code></a> to the set of providers
+          <a href="#aiservicecollectionextensions"><code>AddMmcaChatClient</code></a> chooses from by <code>Ai:Provider</code><span class="cite"><span>
+          (<code>DependencyInjection.cs:8-11</code>)</span></span>.</li>
+          <li><strong>Depends on</strong>: <a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a> and
+          <a href="#openaiproviderfactory"><code>OpenAiProviderFactory</code></a>; externally
+          <code>Microsoft.Extensions.DependencyInjection.IServiceCollection</code> and <code>TryAddEnumerable</code> from
+          <code>Microsoft.Extensions.DependencyInjection.Extensions</code><span class="cite"><span> (<code>DependencyInjection.cs:1-4</code>)</span></span>.</li>
+          <li><strong>Concept</strong>: same shape and rationale as its Anthropic counterpart,
+          <a href="#anthropicaiservicecollectionextensions"><code>AnthropicAiServiceCollectionExtensions</code></a>: an
+          <code>extension(IServiceCollection services)</code> block (<span class="cite"><span><code>DependencyInjection.cs:19</code></span></span>; primer:
+          <a href="00-primer.html#c-extensiont-types--read-this-once"><code>extension(T)</code> types</a>) with the same <code>CA1708</code>
+          suppression for the compiler-generated grouping members<span class="cite"><span> (<code>DependencyInjection.cs:13-16</code>)</span></span>.
+          <code>[Rubric §1, SOLID]</code> (open/closed): the adapter package ships the one line that opts it into provider
+          selection, so adding a vendor never touches <code>MMCA.Common.AI</code>&#39;s own registration code.</li>
+          <li><strong>Walkthrough</strong>: null-checks <code>services</code><span class="cite"><span> (<code>DependencyInjection.cs:28</code>)</span></span>, calls
+          <code>services.TryAddEnumerable(ServiceDescriptor.Singleton&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>, OpenAiProviderFactory&gt;())</code><span class="cite"><span>
+          (<code>DependencyInjection.cs:30</code>)</span></span>, and returns <code>services</code> for chaining<span class="cite"><span> (<code>DependencyInjection.cs:32</code>)</span></span>.
+          <code>TryAddEnumerable</code> makes the registration additive and idempotent, so registering both adapter
+          packages in one host leaves both factories in the <code>IEnumerable&lt;</code><a href="#iaiproviderfactory"><code>IAiProviderFactory</code></a><code>&gt;</code>
+          that <a href="#aiprovidervalidator"><code>AiProviderValidator</code></a> and <code>AddMmcaChatClient</code> enumerate.</li>
+          <li><strong>Why it&#39;s built this way</strong>: singleton lifetime matches the factory&#39;s statelessness; <code>TryAddEnumerable</code>
+          over plain <code>AddSingleton</code> lets a host reference several adapter packages and pick one per environment
+          in configuration<span class="cite"><span> (<code>DependencyInjection.cs:9-11</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: no call site in <code>MMCA.ADC/Source</code> today; exercised from Common&#39;s own tests, which
+          register both adapters in one container<span class="cite"><span>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs:102</code>)</span></span>.</li>
           </ul>
           <hr>
           <p><a href="group-26-device-capability-layer.html">⬅ Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</a>  •  <a href="index.html">Index</a>  •  <a href="group-28-common-cloud-provider-adapters.html">Common Cloud Provider Adapters (AWS, Azure, GCP) ➡</a></p>

@@ -2,10 +2,10 @@
 
 > **Chapter scope note.** The tier chapters (`tier-00` through the sweep) document every type
 > in the production codebase one by one. Test types are the logged exception: this chapter covers
-> the **4,654** types that live in test projects, grouped by project purpose and foundational
+> the **4,816** types that live in test projects, grouped by project purpose and foundational
 > infrastructure, not written as one section per `[Fact]`. Individual test methods are cited only
 > as worked examples. Cross-reference the tier chapters for the production types being tested.
-> The counts come from the Roslyn inventory (`00-inventory.md:25-135`), which scans
+> The counts come from the Roslyn inventory (`00-inventory.md:24-160`), which scans
 > `MMCA.Common/Source`, `MMCA.Common/Tests`, `MMCA.ADC/Source` and `MMCA.ADC/Tests` only
 > (`00-inventory.md:3-4`): MMCA.Store and MMCA.Helpdesk test types are named in this chapter where
 > they carry a decision, but they are not in those totals.
@@ -223,20 +223,20 @@ consequences:
 
 ## 2. Test project layout
 
-The inventory below is drawn from `00-inventory.md:25-135` (test-assembly counts) and the solution
+The inventory below is drawn from `00-inventory.md:24-160` (test-assembly counts) and the solution
 files above. Counts are distinct types per project as reported by the Roslyn inventory scan, not
 `[Fact]` counts.
 
-### MMCA.Common, 3,229 test types across 25 in-solution projects + 160 across 12 out-of-solution
+### MMCA.Common, 3,438 test types across 25 in-solution projects + 161 across 12 out-of-solution
 
 **Unit, Core layer**
 
 | Project | Types | Purpose |
 |---|---|---|
-| `MMCA.Common.Shared.Tests` | 73 | Unit tests for the Result pattern, `Error`, `ErrorType`, value objects, DTO contracts, supported cultures |
-| `MMCA.Common.Domain.Tests` | 73 | Unit tests for entity hierarchy, aggregate root, domain events, specifications, soft-delete, PII redaction |
-| `MMCA.Common.Application.Tests` | 535 | Unit tests for CQRS dispatcher, decorator pipeline, module loader, `IMessageBus`, validators, query pipeline, the exportable-user-data handler base, tenant-scoped cache keys and `ICacheService.GetOrCreate` |
-| `MMCA.Common.Infrastructure.Tests` | 760 | Unit/integration tests for EF base contexts, outbox processor, repository, caching, JWT generation, JWKS provider, data-source resolver, two-factor and email-confirmation token services, plus the `Scheduling/`, `Persistence/Tenancy/`, `Persistence/AuditTrail/`, `Persistence/InternalCommands/` and hybrid-cache subtrees |
+| `MMCA.Common.Shared.Tests` | 69 | Unit tests for the Result pattern, `Error`, `ErrorType`, value objects, DTO contracts, supported cultures |
+| `MMCA.Common.Domain.Tests` | 80 | Unit tests for entity hierarchy, aggregate root, domain events, specifications, soft-delete, PII redaction |
+| `MMCA.Common.Application.Tests` | 597 | Unit tests for CQRS dispatcher, decorator pipeline, module loader, `IMessageBus`, validators, query pipeline, the exportable-user-data handler base, tenant-scoped cache keys and `ICacheService.GetOrCreate` |
+| `MMCA.Common.Infrastructure.Tests` | 820 | Unit/integration tests for EF base contexts, outbox processor, repository, caching, JWT generation, JWKS provider, data-source resolver, two-factor and email-confirmation token services, plus the `Scheduling/`, `Persistence/Tenancy/`, `Persistence/AuditTrail/`, `Persistence/InternalCommands/` and hybrid-cache subtrees |
 | `MMCA.Common.Infrastructure.Tests.MigrationsFixture` | 1 | A single-type companion project that gives the infrastructure suite a real migrations assembly to point EF at |
 | `MMCA.Common.AI.Tests` | 41 | The `MMCA.Common.AI` package's decorator chain over `IChatClient`: `BoundedChatClientTests`, `GuardrailChatClientTests`, `PromptTaggingChatClientTests`, `UsageRecordingChatClientTests`, `PromptContractTests`, `AiSettingsTests`, `AiProviderSelectionTests` and `AiServiceCollectionExtensionsTests`, plus three subtrees: `Providers/` (`AdapterFactoryTests`, `ProviderTagTests`), `Guardrails/` (request redaction, content policy, tool policy, streamed guardrails and their registration) and `Evaluation/` (`ReplayChatClientTests`, `RecordedResponsesTests` and the reference golden-replay and prompt-contract suites), driven by a `StubChatClient`/`StubGuardrail` pair in `Fixtures/` (`MMCA.Common/MMCA.Common.slnx:49`) |
 | `MMCA.Common.Passkeys.Tests` | 12 | The tests of the `MMCA.Common.Passkeys` package (`MMCA.Common/MMCA.Common.slnx:55`) |
@@ -245,22 +245,22 @@ files above. Counts are distinct types per project as reported by the Roslyn inv
 
 | Project | Types | Purpose |
 |---|---|---|
-| `MMCA.Common.API.Tests` | 382 | Tests for `ApiControllerBase`, exception handlers, idempotency filter, the shared middleware pipeline, JWKS endpoint (also the consolidated home of the ADC/Store middleware coverage), session-cookie auth, CSV export and tenant resolution |
+| `MMCA.Common.API.Tests` | 388 | Tests for `ApiControllerBase`, exception handlers, idempotency filter, the shared middleware pipeline, JWKS endpoint (also the consolidated home of the ADC/Store middleware coverage), session-cookie auth, CSV export and tenant resolution |
 | `MMCA.Common.Mcp.Tests` | 9 | The tests of the `MMCA.Common.Mcp` package (`MMCA.Common/MMCA.Common.slnx:59`) |
-| `MMCA.Common.Grpc.Tests` | 29 | Tests for `GrpcResultExceptionInterceptor`, `JwtForwardingClientInterceptor`, Result to `RpcException` mapping, the wire format and resilience handler (`GrpcWireFormatTests`, `ResilienceHandlerTests`, `ResilienceCircuitBreakerFaultInjectionTests`), and the service-token pair: `ServiceTokenClientInterceptorTests` plus the `Authentication/` subtree (provider, settings, client registration, default-scheme guard and the server-side authentication handler) |
-| `MMCA.Common.UI.Tests` | 421 | bUnit component tests for shared Blazor components (login/register forms, nav, theming, notification pages) |
-| `MMCA.Common.UI.Web.Tests` | 57 | The Blazor Web host layer: `ServerTokenStorageService`, `BlazorCspPolicyProvider`, `WebFormFactor`, the client-config endpoint (`ClientConfig/ClientConfigEndpointTests`), the trusted-caller header (`Security/TrustedCaller*Tests`) and the UI-host hardening kit (`Hardening/BoundedCircuitHandlerTests`, `Hardening/UiRateLimitingTests`) |
+| `MMCA.Common.Grpc.Tests` | 35 | Tests for `GrpcResultExceptionInterceptor`, `JwtForwardingClientInterceptor`, Result to `RpcException` mapping, the wire format and resilience handler (`GrpcWireFormatTests`, `ResilienceHandlerTests`, `ResilienceCircuitBreakerFaultInjectionTests`), and the service-token pair: `ServiceTokenClientInterceptorTests` plus the `Authentication/` subtree (provider, settings, client registration, default-scheme guard and the server-side authentication handler) |
+| `MMCA.Common.UI.Tests` | 451 | bUnit component tests for shared Blazor components (login/register forms, nav, theming, notification pages) |
+| `MMCA.Common.UI.Web.Tests` | 58 | The Blazor Web host layer: `ServerTokenStorageService`, `BlazorCspPolicyProvider`, `WebFormFactor`, the client-config endpoint (`ClientConfig/ClientConfigEndpointTests`), the trusted-caller header (`Security/TrustedCaller*Tests`) and the UI-host hardening kit (`Hardening/BoundedCircuitHandlerTests`, `Hardening/UiRateLimitingTests`) |
 
 **Hosting**
 
 | Project | Types | Purpose |
 |---|---|---|
-| `MMCA.Common.Aspire.Tests` | 63 | Tests for `AddServiceDefaults`, health-check registration, `OutboxPollFilterProcessor` telemetry suppression, the warmup readiness gate, metrics/trace-ratio toggles, security headers, the Kestrel endpoint extensions and the `Integrations/HostIntegrationTripwireTests` suite (the Key Vault and data-protection extension tests live with the vendor adapters in `MMCA.Common.Azure.Tests` and its AWS and Google Cloud siblings) |
+| `MMCA.Common.Aspire.Tests` | 65 | Tests for `AddServiceDefaults`, health-check registration, `OutboxPollFilterProcessor` telemetry suppression, the warmup readiness gate, metrics/trace-ratio toggles, security headers, the Kestrel endpoint extensions and the `Integrations/HostIntegrationTripwireTests` suite (the Key Vault and data-protection extension tests live with the vendor adapters in `MMCA.Common.Azure.Tests` and its AWS and Google Cloud siblings) |
 | `MMCA.Common.Aspire.Hosting.Tests` | 16 | The AppHost-side resource builders the framework ships for consumer AppHosts |
 | `MMCA.Common.Azure.Startup.Tests` | 8 | The tests of the `MMCA.Common.Azure.Startup` package (`MMCA.Common/MMCA.Common.slnx:69`) |
-| `MMCA.Common.ServiceHost.Tests` | 9 | The tests of the `MMCA.Common.ServiceHost` package (`MMCA.Common/MMCA.Common.slnx:72`) |
+| `MMCA.Common.ServiceHost.Tests` | 10 | The tests of the `MMCA.Common.ServiceHost` package (`MMCA.Common/MMCA.Common.slnx:72`) |
 | `MMCA.Common.Gateway.Tests` | 20 | The shared YARP gateway kit: the rate-limit partitioning, correlation and downstream-readiness behavior the two app gateways inherit |
-| `MMCA.Common.Testing.Tests` | 59 | The framework dogfooding its own shipped test bases and helpers: `DecoratorPipelineOrderTests` and `MiddlewarePipelineOrderTests`, `MmcaGatewayHardeningTestsBaseTests`, `HandlerTestBaseTests`, `CrossServiceFixtureBaseTests`, `DependencyInjectionAssertTests`, `FeatureManagementTestExtensionsTests`, `JwtTokenGeneratorTests`, `RateLimiterTestExtensionsTests`, `RecordingHttpForwarderTests` and `TestPollingTests`, plus `CrossServiceHostIsolationTests`, the OpenAPI breaking-change detector (`OpenApiBreakingChangeDetectorTests`, `OpenApiBreakingChangeDetectorParameterTests`, `OpenApiContractTestsBaseBaselineTests`) and the tenant-resolution conformance pair (`TenantResolutionConformanceTests`, `TenantResolutionTestsBaseTests`) |
+| `MMCA.Common.Testing.Tests` | 60 | The framework dogfooding its own shipped test bases and helpers: `DecoratorPipelineOrderTests` and `MiddlewarePipelineOrderTests`, `MmcaGatewayHardeningTestsBaseTests`, `HandlerTestBaseTests`, `CrossServiceFixtureBaseTests`, `DependencyInjectionAssertTests`, `FeatureManagementTestExtensionsTests`, `JwtTokenGeneratorTests`, `RateLimiterTestExtensionsTests`, `RecordingHttpForwarderTests` and `TestPollingTests`, plus `CrossServiceHostIsolationTests`, the OpenAPI breaking-change detector (`OpenApiBreakingChangeDetectorTests`, `OpenApiBreakingChangeDetectorParameterTests`, `OpenApiContractTestsBaseBaselineTests`) and the tenant-resolution conformance pair (`TenantResolutionConformanceTests`, `TenantResolutionTestsBaseTests`) |
 | `MMCA.Common.Testing.Aspire.Tests` | 15 | The unit tier over the shipped `MMCA.Common.Testing.Aspire` package: `AppHostReadinessBudgetTests`, the three precondition gates (`AppHostEnvironmentGateTests`, `DockerAvailabilityTests`, `DeveloperCertificateAvailabilityTests`), `EphemeralRsaKeyPairTests`, and `AppHostProbePathsTests` plus the two h2c probe suites (`MMCA.Common/MMCA.Common.slnx:73`) |
 | `MMCA.Common.Testing.Azure.Tests` | 6 | The container-free contract of the shipped `ServiceBusEmulatorFixtureBase`: the emulator image pin, the bounded-phase budgets, the admin-plane connection string, the transport host configuration, the not-started guards and the consumed-message recorder (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Azure.Tests/Fixtures/ServiceBusEmulatorFixtureBaseTests.cs:20`) |
 | `MMCA.Common.Testing.E2E.Tests` | 12 | The E2E settings parse: millisecond timeouts read with the invariant culture, and zero, negative or non-finite values fall back to the default (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.E2E.Tests/Infrastructure/E2ETestConfigurationTests.cs:21`) |
@@ -272,7 +272,7 @@ files above. Counts are distinct types per project as reported by the Roslyn inv
 
 | Project | Types | Purpose |
 |---|---|---|
-| `MMCA.Common.Architecture.Tests` | 524 | Thin subclasses of the shared bases plus the Common-only `*FitnessTests` family, alongside `CommonArchitectureMap` and the fake modules, drifted probes and fixtures the adversarial suites drive (see section 4) |
+| `MMCA.Common.Architecture.Tests` | 561 | Thin subclasses of the shared bases plus the Common-only `*FitnessTests` family, alongside `CommonArchitectureMap` and the fake modules, drifted probes and fixtures the adversarial suites drive (see section 4) |
 
 **Out-of-solution (each run by its own dedicated CI job or workflow)**
 
@@ -280,7 +280,7 @@ files above. Counts are distinct types per project as reported by the Roslyn inv
 |---|---|---|
 | `MMCA.Common.UI.Gallery` | 15 | Backend-less Blazor host; renders the real login/register pages, a primitives showcase and the notification pages for Playwright to hit |
 | `MMCA.Common.UI.E2E.Tests` | 42 | Playwright axe-core WCAG 2.1 AA scans, render smoke, dark mode, web vitals, pseudo-localization and mobile top row against the Gallery |
-| `MMCA.Common.Infrastructure.Redis.Tests` | 4 | `DistributedCacheService` against a real Redis via Testcontainers (storage FORMAT fidelity: a mocked `IDistributedCache` cannot answer WRONGTYPE) |
+| `MMCA.Common.Infrastructure.Redis.Tests` | 5 | `DistributedCacheService` against a real Redis via Testcontainers (storage FORMAT fidelity: a mocked `IDistributedCache` cannot answer WRONGTYPE) |
 | `MMCA.Common.Benchmarks` | 6 | BenchmarkDotNet hot-path suite behind the ADR-060 performance gate (section 7) |
 | `MMCA.Common.Infrastructure.PostgreSQL.Tests` | 21 | `PostgreSQLPersistenceTests` drives the shipped `PostgreSQLDbContext` against a real PostgreSQL container, with its own `PgThing` fixture aggregate, events and a recording dispatcher, and `PostgreSqlBrokerTransportTests` runs the built-in PostgreSql broker transport over the same container (header round trip, delayed redelivery, shared data-source authentication) (`MMCA.Common/.github/workflows/ci.yml:1088-1091`) |
 | `MMCA.Common.Testing.Aspire.AppHostTests` | 6 | `SampleAppHostFixture`, `SampleAppHostCollection` and `SampleAppHostTests`: a sample AppHost booted through the shipped `MMCA.Common.Testing.Aspire` fixtures, plus the outage scenario `SampleOutageAppHostFixture`, `SampleOutageCollection` and `SampleOutageTests` over `DependencyOutageTestBase` (`ci.yml:1451-1459`, run at `ci.yml:1514`) |
@@ -298,14 +298,14 @@ deliberate: a tier that needs Docker, a trusted development certificate or a wal
 not be able to break or slow a plain `dotnet build` of the solution for an engineer who has none of
 those.
 
-### MMCA.ADC, 1,262 test types across 32 in-solution projects + 3 in one out-of-solution project
+### MMCA.ADC, 1,252 test types across 32 in-solution projects + 3 in one out-of-solution project
 
 **Unit, per-module, per-layer (Identity module)**
 
 | Project | Types | Purpose |
 |---|---|---|
 | `MMCA.ADC.Identity.Domain.Tests` | 11 | `User` aggregate factory methods, invariants, soft-delete |
-| `MMCA.ADC.Identity.Application.Tests` | 45 | Command/query handler tests for register, login, external OAuth, profile management, plus the GDPR export path and the per-module export sections |
+| `MMCA.ADC.Identity.Application.Tests` | 43 | Command/query handler tests for register, login, external OAuth, profile management, plus the GDPR export path and the per-module export sections |
 | `MMCA.ADC.Identity.Shared.Tests` | 3 | The module's permission grants (`IdentityPermissionGrantsTests`) and the disabled attendee-query service (`DisabledAttendeeQueryServiceTests`) |
 | `MMCA.ADC.Identity.API.Tests` | 19 | Controller helper tests, rate-limit bypass |
 | `MMCA.ADC.Identity.Infrastructure.Tests` | 12 | Token service, JWKS provider, EF configuration, the refresh-session store |
@@ -316,23 +316,23 @@ those.
 | Project | Types | Purpose |
 |---|---|---|
 | `MMCA.ADC.Conference.Domain.Tests` | 38 | Event/Session/Speaker/Sponsor aggregate factories, invariants, domain events |
-| `MMCA.ADC.Conference.Application.Tests` | 209 | Handler tests for the Conference controllers' use cases (bulk), including the `Sponsors/` create, update, public-filter and mapper tests, the `Partners/` and `SessionAssets/` subtrees, and the batch event question-answer handler and validator |
+| `MMCA.ADC.Conference.Application.Tests` | 193 | Handler tests for the Conference controllers' use cases (bulk), including the `Sponsors/` create, update, public-filter and mapper tests, the `Partners/` and `SessionAssets/` subtrees, and the batch event question-answer handler and validator |
 | `MMCA.ADC.Conference.Shared.Tests` | 9 | DTO tests (category, event, session, speaker), the current-event defaults and selector, the Sessionize code format and the disabled event-live validation service |
 | `MMCA.ADC.Conference.API.Tests` | 39 | Controller registration, route tests, `SponsorsControllerTests`, `PartnersControllerTests`, `SessionAssetsControllerTests`, the split event and speaker controllers (`EventLifecycleControllerTests`, `SpeakerLinksControllerTests`, `SpeakerSessionsControllerTests`), `ConferencePermissionGrantsTests` and `EntityExportAuthorizationTests` |
 | `MMCA.ADC.Conference.Infrastructure.Tests` | 16 | EF entity configuration, module seeding, the Sessionize import, the AI session-scoring services, the score-response guardrail and its registration (`SessionScoreResponseGuardrailTests`, `ConferenceAiGuardrailsRegistrationTests`) and the session-scores cache evictor |
-| `MMCA.ADC.Conference.Scoring.Evaluation.Tests` | 10 | The AI session scorer's behavioural suite: `GoldenReplayTests`, `PromptContractTests` and the opt-in `LiveJudgeTests` (`MMCA.ADC/MMCA.ADC.slnx:88`, in `CI.slnf:49`). Its 10 types are inside the 1,262 below (`00-inventory.md`, current scan); the gate that runs it is in section 7 |
-| `MMCA.ADC.Conference.UI.Tests` | 153 | bUnit tests for session/speaker components and dashboards, the sponsor create/detail pages and the public sponsor list |
+| `MMCA.ADC.Conference.Scoring.Evaluation.Tests` | 10 | The AI session scorer's behavioural suite: `GoldenReplayTests`, `PromptContractTests` and the opt-in `LiveJudgeTests` (`MMCA.ADC/MMCA.ADC.slnx:88`, in `CI.slnf:49`). Its 10 types are inside the 1,252 below (`00-inventory.md`, current scan); the gate that runs it is in section 7 |
+| `MMCA.ADC.Conference.UI.Tests` | 155 | bUnit tests for session/speaker components and dashboards, the sponsor create/detail pages and the public sponsor list |
 
 **Unit, per-module, per-layer (Engagement module)**
 
 | Project | Types | Purpose |
 |---|---|---|
 | `MMCA.ADC.Engagement.Domain.Tests` | 14 | Bookmark, LivePoll and SessionQuestion aggregates, plus `CheckIn`, `PointsEntry` and the leaderboard opt-in |
-| `MMCA.ADC.Engagement.Application.Tests` | 92 | Bookmark, feedback and live-layer handlers, plus the `CheckIns/` subtree (attendee, manual, room and sponsor-visit check-in, badge issue, attendance stats) and the `Points/` subtree (awarder, leaderboard, my-points, organizer overview, and the domain/integration-event points handlers) |
+| `MMCA.ADC.Engagement.Application.Tests` | 91 | Bookmark, feedback and live-layer handlers, plus the `CheckIns/` subtree (attendee, manual, room and sponsor-visit check-in, badge issue, attendance stats) and the `Points/` subtree (awarder, leaderboard, my-points, organizer overview, and the domain/integration-event points handlers) |
 | `MMCA.ADC.Engagement.Shared.Tests` | 8 | The badge payload, check-in scope names and settings, the points settings and subject keys, and the disabled bookmark-count service (`DisabledBookmarkCountServiceTests`) |
 | `MMCA.ADC.Engagement.API.Tests` | 15 | Controller surface (bookmarks, live polls and live-poll voting, session questions, check-ins, points) and the module's permission grants |
 | `MMCA.ADC.Engagement.Infrastructure.Tests` | 11 | EF config |
-| `MMCA.ADC.Engagement.UI.Tests` | 76 | bUnit tests for the conference-day live surfaces (Happening Now, session Live, presenter UI), the QR check-in pages, the points pages, and `CurrentEventNotificationScopeProviderTests` |
+| `MMCA.ADC.Engagement.UI.Tests` | 78 | bUnit tests for the conference-day live surfaces (Happening Now, session Live, presenter UI), the QR check-in pages, the points pages, and `CurrentEventNotificationScopeProviderTests` |
 
 **Unit, per-module (Notification module, API + Application only)**
 
@@ -345,14 +345,14 @@ those.
 
 | Project | Types | Purpose |
 |---|---|---|
-| `MMCA.ADC.Architecture.Tests` | 86 | Fitness-function classes plus `AdcArchitectureMap` and the `ServiceModels` fixture (see section 4) |
+| `MMCA.ADC.Architecture.Tests` | 89 | Fitness-function classes plus `AdcArchitectureMap` and the `ServiceModels` fixture (see section 4) |
 
 **Hosts and services**
 
 | Project | Types | Purpose |
 |---|---|---|
 | `MMCA.ADC.Gateway.Tests` | 11 | YARP route map, the ADR-058 conformance subclasses `SecurityHeadersTests`, `GracefulShutdownTests` and `GatewayHardeningTests` against a Production-pinned Gateway boot, plus `AppHostBicepParityTests`, which reads the AppHost and the production Bicep as text (see section 4) |
-| `MMCA.ADC.Services.Tests` | 32 | The gRPC export services and their adapters, with a `FakeServerCallContext` |
+| `MMCA.ADC.Services.Tests` | 34 | The gRPC export services and their adapters, with a `FakeServerCallContext` |
 | `MMCA.ADC.UI.Web.Tests` | 11 | The Blazor Web head itself: `SecurityHeadersTests` and `UiRateLimitingTests` against a `ConferenceUiHostApplicationFactory`, plus `BoundedCircuitHandlerTests`, `FallbackAuthorizationTests`, `ClientConfigEndpointTests` and `SerilogBootstrapTests` (`MMCA.ADC/MMCA.ADC.slnx:105`, in `CI.slnf:64`) |
 
 **Integration (per-service WebApplicationFactory, in `MMCA.ADC.Integration.slnf` only)**
@@ -385,21 +385,21 @@ those.
 
 ### Test-type totals
 
-- **MMCA.Common:** the 25 in-solution projects sum to 73 + 73 + 535 + 760 + 1 + 41 + 12 (Core) + 382 +
-  9 + 29 + 421 + 57 (Presentation) + 63 + 16 + 20 + 39 + 34 + 8 + 31 + 9 + 59 + 15 + 6 + 12 (Hosting) +
-  524 (architecture) = **3,229**; the 12 out-of-solution projects add 15 + 42 + 4 + 6 + 21 + 6 + 16 + 18 +
-  7 + 14 + 2 + 9 = **160**, for **3,389**.
-- **MMCA.ADC:** 116 (Identity) + 474 (Conference, incl. the 10-type scoring evaluation suite) + 216 (Engagement) + 5 (Notification) + 86
-  (architecture) + 169 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 32
-  (Services) + 11 (UI.Web) + 126 (E2E) = **1,262** in the solution. The one out-of-solution project,
+- **MMCA.Common:** the 25 in-solution projects sum to 69 + 80 + 597 + 820 + 1 + 41 + 12 (Core) + 388 +
+  9 + 35 + 451 + 58 (Presentation) + 65 + 16 + 20 + 39 + 34 + 8 + 31 + 10 + 60 + 15 + 6 + 12 (Hosting) +
+  561 (architecture) = **3,438**; the 12 out-of-solution projects add 15 + 42 + 5 + 6 + 21 + 6 + 16 + 18 +
+  7 + 14 + 2 + 9 = **161**, for **3,599**.
+- **MMCA.ADC:** 114 (Identity) + 460 (Conference, incl. the 10-type scoring evaluation suite) + 217 (Engagement) + 5 (Notification) + 89
+  (architecture) + 169 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 34
+  (Services) + 11 (UI.Web) + 126 (E2E) = **1,252** in the solution. The one out-of-solution project,
   `MMCA.ADC.AppHost.OutageTests` (3 types, run by `apphost-tests.yml`, section 5), brings MMCA.ADC to
-  **1,265**.
-- **Combined test projects: 4,654.** Separately, the six shipped testing packages contribute
-  another **175** types (`MMCA.Common.Testing` 34, `.Testing.Architecture` 78, `.Testing.Aspire` 10,
-  `.Testing.Azure` 1, `.Testing.E2E` 33, `.Testing.UI` 19): those are shipped product, not tests, which is why they are
+  **1,255**.
+- **Combined test projects: 4,816.** Separately, the six shipped testing packages contribute
+  another **253** types (`MMCA.Common.Testing` 46, `.Testing.Architecture` 117, `.Testing.Aspire` 16,
+  `.Testing.Azure` 2, `.Testing.E2E` 41, `.Testing.UI` 31; `00-inventory.md:141-152`): those are shipped product, not tests, which is why they are
   counted apart. The inventory also lists `MMCA.Common.AI.Testing` (5 types,
-  `MMCA.Common/Source/Hosting/MMCA.Common.AI.Testing/`), which ships beside the AI package rather
-  than in this family and is not in the 175.
+  `MMCA.Common/Source/Hosting/MMCA.Common.AI.Testing/`, `00-inventory.md:95`), which ships beside the AI package rather
+  than in this family and is not in the 253.
 
 [Rubric §14, Testability & Test Strategy]: §14 assesses the breadth and meaningfulness of the
 test suite across all layers; the project layout above, unit per layer, arch per repo,
@@ -415,27 +415,31 @@ apps consume as NuGet references rather than writing their own harness (`MMCA.Co
 a sixth, `MMCA.Common.AI.Testing`, is the language-model replay harness covered in
 [group-27](group-27-common-ai-integration.md)):
 
-- `MMCA.Common.Testing` (34 types), integration-test base, JWT generator, SQL fixture base, handler
-  scaffold, entity builders, and the eight runtime conformance bases (this section).
-- `MMCA.Common.Testing.E2E` (33 types), Playwright fixtures, Blazor nav helpers, Identity,
+- `MMCA.Common.Testing` (46 types), integration-test base, JWT generator, SQL fixture base, handler
+  scaffold, entity builders, the `RegistrationGraphSnapshot` serializer that renders a service
+  collection as one stable line per registration so two registration mechanisms can be compared by
+  the graph they produce
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:7-10,30`),
+  and the eight runtime conformance bases (this section).
+- `MMCA.Common.Testing.E2E` (41 types), Playwright fixtures, Blazor nav helpers, Identity,
   Preferences and Globalization workflow bases, five page objects, the `AxeOptions` accessibility
   contract, the `AuthOutcomeRules` post-submit classifier, and a web-vitals collector plus its
   page extension (`WebVitalsCollector.cs`, `WebVitalsPageExtensions.cs`) (this section).
-- `MMCA.Common.Testing.UI` (19 types), bUnit component-test base, MudBlazor provider harness, HTTP
+- `MMCA.Common.Testing.UI` (31 types), bUnit component-test base, MudBlazor provider harness, HTTP
   test doubles, an error-summary helper and a markup snapshot helper (this section; see the bUnit
   worked example in section 6).
-- `MMCA.Common.Testing.Architecture` (78 types), the shared architecture fitness-function rule library (on its own metadata-based engine)
+- `MMCA.Common.Testing.Architecture` (117 types), the shared architecture fitness-function rule library (on its own metadata-based engine)
   plus 53 abstract test bases (covered in section 4, where each repo's `*.Architecture.Tests` consumes it).
-- `MMCA.Common.Testing.Aspire` (10 types), the AppHost boot fixture, its readiness budget, the
+- `MMCA.Common.Testing.Aspire` (16 types), the AppHost boot fixture, its readiness budget, the
   Docker/certificate/environment preconditions and the wiring probes (this section).
-- `MMCA.Common.Testing.Azure` (1 type), `ServiceBusEmulatorFixtureBase`, the Azure Service Bus emulator
+- `MMCA.Common.Testing.Azure` (2 types), chiefly `ServiceBusEmulatorFixtureBase`, the Azure Service Bus emulator
   fixture with its pinned 2.x emulator image
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:54,61`),
   unit-tested by the in-solution `MMCA.Common.Testing.Azure.Tests` (this section).
 
 ### MMCA.Common.Testing
 
-`MMCA.Common/Source/Hosting/MMCA.Common.Testing/`, 34 types, shipped as `MMCA.Common.Testing`.
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing/`, 46 types, shipped as `MMCA.Common.Testing`.
 
 #### `IIntegrationTestFixture`
 `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/IIntegrationTestFixture.cs:8`
@@ -658,7 +662,7 @@ Five more shipped types close out the package, all of them for the tiers above t
 
 ### MMCA.Common.Testing.E2E
 
-`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/`, 33 types, shipped as
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/`, 41 types, shipped as
 `MMCA.Common.Testing.E2E`. [Rubric §28, Front-End Testing & Quality]: §28 assesses whether UI
 components have browser-level automated coverage; this package is the shared foundation for that
 coverage.
@@ -878,7 +882,7 @@ at all.
 
 ### MMCA.Common.Testing.UI
 
-`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/`, 19 types, shipped as `MMCA.Common.Testing.UI`.
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/`, 31 types, shipped as `MMCA.Common.Testing.UI`.
 This is the bUnit half of the two-tier UI strategy, consumed by every `*.UI.Tests` project across the
 repos.
 
@@ -912,7 +916,7 @@ repos.
 
 ### MMCA.Common.Testing.Aspire
 
-`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/`, 10 types, shipped as
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/`, 16 types, shipped as
 `MMCA.Common.Testing.Aspire` (`MMCA.Common.Testing.Aspire.csproj:3`). Its package description states
 the job exactly: a collection fixture that boots a real Aspire AppHost, waits for per-resource health,
 and typed assertions for the framework wiring contracts, health, liveness, JWKS, h2c and data sources
@@ -1019,12 +1023,12 @@ The walkthroughs below describe **what each rule enforces** (and the count of fa
 the rule *implementations* live in the shared package's `ArchitectureRules.*` + `*TestsBase` files,
 not in the per-repo test class.
 
-### MMCA.Common.Architecture.Tests, 524 types
+### MMCA.Common.Architecture.Tests, 561 types
 
 Located at `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/`, filed into the same
 per-area folders as the rule library (`Api/`, `Contracts/`, `Cqrs/`, `Domain/`, `Governance/`,
 `Layering/`, `Ui/`) plus the `*Fixtures/` trees the adversarial suites drive. Beside the test
-classes sit `CommonArchitectureMap`, `GlobalUsings.cs` and the fixture files; most of the 230
+classes sit `CommonArchitectureMap`, `GlobalUsings.cs` and the fixture files; most of the 561
 inventoried types are those fakes, drifted probes and fixtures, which is why the type count runs so
 far ahead of the number of test classes. The project falls into two halves:
 
@@ -1035,7 +1039,8 @@ far ahead of the number of test classes. The project falls into two halves:
 `StateManagementConventionTests`, `LocalizationResourceTests`, `LocalizedTextConventionTests`,
 `AnonymousEndpointTests`, `CancellationTokenConventionTests`, `CascadeSoftDeleteConventionTests`,
 `ConcurrencyConventionTests`, `ContractImplementationTests`, `IdempotencyConventionTests`,
-`NamespaceCycleTests`, `ServiceContractPurityTests`, `SoftDeleteEnforcementTests`, plus the two
+`NamespaceCycleTests`, `ServiceContractPurityTests`, `SoftDeleteEnforcementTests`, `CqrsContractTests`, `ValidationErrorCodeTests`,
+`AuditedSecretConventionTests`, plus the two
 conformance subclasses over fake modules (`FakeLeafModuleConformanceTests` and
 `FakeDependentModuleConformanceTests`, `ModuleConformanceTestsBaseTests.cs:51,60`).
 
@@ -1047,11 +1052,14 @@ adversarial coverage. The family is `PiiErasureContractFitnessTests`, `Specifica
 `CommandValidatorCoverageFitnessTests`, `DomainEventHandlerSaveFitnessTests`,
 `DomainThrowFitnessTests`, `ErrorCatalogFitnessTests`, `EventScopeFitnessTests`,
 `EventUpcasterFitnessTests`, `IdempotencyFitnessTests`, `NamespaceCycleFitnessTests`,
-`PasswordHashingFitnessTests`, `ProtoContractFitnessTests`, `SoftDeleteEnforcementFitnessTests` and
+`PasswordHashingFitnessTests`, `ProtoContractFitnessTests`, `CqrsContractFitnessTests`,
+`ValidationErrorCodeFitnessTests`, `SoftDeleteEnforcementFitnessTests` and
 `SortableColumnFitnessTests`, alongside `FrameworkSanityTests`, `NavigationContractTests`,
 `LayerDependencyOverrideTests`, `AnonymousEndpointTestsBaseTests`,
 `IntegrationEventContractTestsBaseTests`, `ModuleIsolationTestsBaseTests`,
-`ObservabilityConventionTestsBaseTests` and `ModuleConformanceTestsBaseTests`.
+`ObservabilityConventionTestsBaseTests`, `ModuleConformanceTestsBaseTests`,
+`PublicCachedReadScopeTestsBaseTests`, `EventEntityPayloadRuleTests`,
+`InternalCommandEntityPayloadRuleTests` and `FrameworkMeterExportTests`.
 
 Four of them deserve naming, because they exist to stop a gate becoming a decoration:
 
@@ -1076,6 +1084,37 @@ Four of them deserve naming, because they exist to stop a gate becoming a decora
   neither member, proving the base reaches `IModule`'s **default interface implementations** rather
   than members on the concrete type, which is the one thing that would break silently across the
   package boundary.
+
+The newest members follow the same two patterns. `CqrsContractTests`, `ValidationErrorCodeTests`
+and `AuditedSecretConventionTests` are mapped subclasses
+(`MMCA.Common.Architecture.Tests/Governance/Contracts/CqrsContractTests.cs:11`,
+`Governance/Contracts/ValidationErrorCodeTests.cs:10`,
+`Governance/Privacy/AuditedSecretConventionTests.cs:13`), and the first two ship with a self-test,
+because a framework with no business module would let them pass vacuously.
+`CqrsContractFitnessTests` (`Governance/Contracts/CqrsContractFitnessTests.cs:13`) points a
+subclass at this assembly, whose `CqrsContractFixtures` compile a synthetic internal command handled
+with the wrong result type, and asserts that the rule fails and names both types while leaving the
+agreeing command alone (lines 8-11); `ValidationErrorCodeFitnessTests`
+(`Governance/Contracts/ValidationErrorCodeFitnessTests.cs:14`) does the same for the validation
+wire-code rule. `PublicCachedReadScopeTestsBaseTests` (`Api/PublicCachedReadScopeTestsBaseTests.cs:20`)
+is adversarial coverage for `PublicCachedReadScopeTestsBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PublicCachedReadScopeTestsBase.cs:3-10`):
+fixture controllers that inherit `[PublicCachedReads]` and scope their reads through either hook must
+fail, and one that scopes reads without the attribute must pass (lines 76-98), driven by private
+drifted, reviewed, stale and empty-scan subclasses (lines 108-140). `EventEntityPayloadRuleTests`
+and `InternalCommandEntityPayloadRuleTests` (`Contracts/EventEntityPayloadRuleTests.cs:15`,
+`Contracts/InternalCommandEntityPayloadRuleTests.cs:16`) do the same for
+`IntegrationEventPayloadsHoldNoEntities` and `InternalCommandPayloadsHoldNoEntities` over a
+module-less `FixtureProbeMap` that scans every fixture in the test assembly.
+
+`FrameworkMeterExportTests` (`Governance/Telemetry/FrameworkMeterExportTests.cs:15`) is a direct
+Common-only gate: every meter a referenced `MMCA.Common.*` package publishes, found at run time as a
+static `Meter` field or a `MeterName` constant, must appear in `FrameworkMeterNames`, because a
+meter that `AddServiceDefaults` does not subscribe records into nothing and nothing else notices
+(lines 7-13).
+
+[Rubric §13, Observability]: §13 assesses whether the system emits the telemetry needed to operate
+it; this gate turns an unexported framework meter from a silent gap on a dashboard into a red build.
 
 #### `LayerDependencyTests`
 `MMCA.Common.Architecture.Tests/LayerDependencyTests.cs:9`
@@ -1196,9 +1235,9 @@ Supply-Chain]: §32 assesses whether dependency versions are tracked, pinned, an
 accidental bumps; this is the build-time gate for the most dangerous version upgrades in the codebase.
 (See the primer `00-primer.md#nuget-lock-files--pinned-audited-sources` for context.)
 
-### MMCA.ADC.Architecture.Tests, 86 types
+### MMCA.ADC.Architecture.Tests, 89 types
 
-Located at `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/`: 54 fitness-function classes
+Located at `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/`: 89 inventoried types, the fitness-function classes
 plus `AdcArchitectureMap` and the `ServiceModels` fixture (`Domain/DeleteBehaviorConventionTests.cs:70`). Like the Common project, most are thin subclasses of the shared
 `*TestsBase` classes from `MMCA.Common.Testing.Architecture`, referenced as a NuGet package
 (`MMCA.ADC.Architecture.Tests.csproj:41`; the project also references `MMCA.Common.Testing` at line
@@ -1290,6 +1329,9 @@ per-repo override, which is where the interesting decisions live.
 | `StateManagementConventionTests` | The module UI assemblies carry no mutable static state (a static member is shared across every Blazor Server circuit) and stateful UI services stay scoped (§19) |
 | `UIArchitectureConventionTests` | Every code-behind under `Source/` stays within the line cap and inline `@code` blocks stay small (§18) |
 | `MiddlewarePipelineOrderTests` | The ADR-058 edge-pipeline order base, subclassed with an empty body because ADC's hosts call the zero-argument `UseCommonMiddlewarePipeline()` overload (line 15) |
+| `CqrsContractTests` | Every command or query that declares its result type through a contract marker is handled by a handler of the same kind returning exactly that type; the internal-command dispatcher resolves the handler only at run time, so a mismatch would otherwise surface only when the command is drained (`Contracts/CqrsContractTests.cs:4-11`) |
+| `ValidationErrorCodeTests` | No validation error code a client receives is a FluentValidation default (a validator class name); it fails on a hand-written code ending in `Validator` or on a read of `ValidationFailure.ErrorCode` that forwards the raw code (`Contracts/ValidationErrorCodeTests.cs:4-10`) |
+| `AuditedSecretConventionTests` | On every audited entity, a public property ending in `Hash`, `Secret`, `Token`, `Salt` or `Password` carries `[Sensitive]` or `[Pii]`, so the audit trail records the redaction placeholder instead of the value (`Privacy/AuditedSecretConventionTests.cs:4-9`, §30) |
 
 | Class with a per-repo override | The decision it encodes |
 |---|---|
@@ -1305,6 +1347,7 @@ per-repo override, which is where the interesting decisions live.
 | `DataResidencyTests` | The data-residency statement in `PRIVACY.md` must match the region where PII is actually provisioned, extracted by `ExtractDeployedRegion` (line 20) from `deploy.yml`. `ForbiddenResidencyClaims` (line 16) blocks the stale "central United States" wording that once contradicted the deployed region (§30) |
 | `ObservabilityConventionTests` | Every provisioned SLO alert in `infra/main.bicep` keeps a matching, severity-correct section in `infra/OPERATIONS.md`, and no orphan runbook sections exist (§13). Reads the two embedded resources |
 | `DecoratorPipelineOrderTests` | The ADR-058 runtime conformance base, driven against the real `ChangePreferencesCommand` / `GetUserPreferencesQuery` pair through the Identity module's genuine registration sequence (line 28) |
+| `PublicCachedReadScopeTests` | A `[PublicCachedReads]` controller serves its base reads from one output-cache entry shared by every caller, so its read scope must never depend on who is asking (`Api/Caching/PublicCachedReadScopeTests.cs:4-7,19`). `ReviewedReadScopeOverrides` (line 28) lists the Conference controllers that scope by role only, so the shared entry only ever holds the public view, and `MinimumScannedControllers => 14` (line 43) is the anti-vacuity floor for the fourteen such controllers |
 
 ### The topology gate that reads the AppHost and the Bicep
 
@@ -1557,7 +1600,7 @@ script.
 
 ### MMCA.Common unit-level infrastructure tests
 
-`MMCA.Common.Infrastructure.Tests` (760 types) uses SQLite-backed `EnsureCreated` contexts for
+`MMCA.Common.Infrastructure.Tests` (820 types) uses SQLite-backed `EnsureCreated` contexts for
 tests that need a real EF pipeline, with `MMCA.Common.Infrastructure.Tests.MigrationsFixture` beside
 it as the real migrations assembly those tests point EF at. SQLite avoids the SQL Server dependency
 entirely, which is why `MMCA.Common` builds and tests without any SQL Server or Docker in the local

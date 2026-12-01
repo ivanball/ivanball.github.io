@@ -236,10 +236,10 @@
           <a href="#room"><code>Room</code></a> (the physical rooms), <a href="#eventspeaker"><code>EventSpeaker</code></a> (the speaker roster, a join to
           <code>Speaker</code> <em>by ID</em>), and <a href="#eventquestionanswer"><code>EventQuestionAnswer</code></a> (event-level structured
           answers). Its <code>Id</code> is database-generated (marked <code>[IdValueGenerated]</code>, <span class="cite"><span><code>Event.cs:23</code></span></span>), and it also
-          carries the per-event live-layer moderation default<span class="cite"><span> (<code>Event.cs:80</code>)</span></span>, the published flag<span class="cite"><span>
-          (<code>Event.cs:74</code>)</span></span>, the organizer contact email, sponsorship packet URL, and ticketing URL that drive
-          the public pages (<span class="cite"><span><code>Event.cs:59,65,71</code></span></span>, each of which the pages hide entirely when absent), and the
-          Sessionize refresh stamp written by <code>RecordSessionizeRefresh</code><span class="cite"><span> (<code>Event.cs:83,86,347</code>)</span></span>.</li>
+          carries the per-event live-layer moderation default<span class="cite"><span> (<code>Event.cs:84</code>)</span></span>, the published flag<span class="cite"><span>
+          (<code>Event.cs:78</code>)</span></span>, the organizer contact email, sponsorship packet URL, and ticketing URL that drive
+          the public pages (<span class="cite"><span><code>Event.cs:63,69,75</code></span></span>, each of which the pages hide entirely when absent), and the
+          Sessionize refresh stamp written by <code>RecordSessionizeRefresh</code><span class="cite"><span> (<code>Event.cs:87,90,351</code>)</span></span>.</li>
           <li><a href="#session"><code>Session</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:22</code>)</span></span> owns
           <a href="#sessionspeaker"><code>SessionSpeaker</code></a>, <a href="#sessioncategoryitem"><code>SessionCategoryItem</code></a>, and
@@ -379,24 +379,24 @@
           <li><strong>Private-setter properties</strong> (<code>Name { get; private set; }</code>, <span class="cite"><span><code>Event.cs:27</code></span></span>): state can only change
           through the aggregate&#39;s own methods, never by an outside caller assigning a property. This is
           encapsulation as a compile-time guarantee (<code>[Rubric §4, Domain-Driven Design]</code>, <code>[Rubric §1, SOLID]</code>).</li>
-          <li><strong>Backing-field collections exposed as <code>IReadOnlyCollection&lt;T&gt;</code></strong> (<code>_rooms</code> at <span class="cite"><span><code>Event.cs:88</code></span></span> becomes
-          <code>Rooms =&gt; _rooms.AsReadOnly()</code> at <span class="cite"><span><code>Event.cs:92</code></span></span>). Children can only be added, updated, or removed
+          <li><strong>Backing-field collections exposed as <code>IReadOnlyCollection&lt;T&gt;</code></strong> (<code>_rooms</code> at <span class="cite"><span><code>Event.cs:92</code></span></span> becomes
+          <code>Rooms =&gt; _rooms.AsReadOnly()</code> at <span class="cite"><span><code>Event.cs:96</code></span></span>). Children can only be added, updated, or removed
           through <code>AddRoom</code>/<code>UpdateRoom</code>/<code>RemoveRoom</code>-style methods that enforce invariants (for example the
-          duplicate-name rejection at <span class="cite"><span><code>Event.cs:724-741</code></span></span>). Most collections are decorated
+          duplicate-name rejection at <span class="cite"><span><code>Event.cs:728-745</code></span></span>). Most collections are decorated
           <code>[Navigation(IsCollection = true)]</code> so the navigation-populator machinery (G11) eager-loads them,
-          but two deliberately are <strong>not</strong>: <code>Event.EventQuestionAnswers</code><span class="cite"><span> (<code>Event.cs:100-112</code>)</span></span> and
+          but two deliberately are <strong>not</strong>: <code>Event.EventQuestionAnswers</code><span class="cite"><span> (<code>Event.cs:104-116</code>)</span></span> and
           <code>Session.SessionQuestionAnswers</code><span class="cite"><span> (<code>Session.cs:98-109</code>)</span></span> opt out because those collections grow with
           attendance rather than with the schedule and were riding along on hot anonymous public reads that
           never render them; the session answers are also the one child collection here that is not public
           data<span class="cite"><span> (<code>Session.cs:105-107</code>)</span></span>. Handlers that genuinely need them pass an explicit <code>includes:</code> list.
           That is a <code>[Rubric §12, Performance &amp; Scalability]</code> decision expressed as a deliberately absent
           attribute.</li>
-          <li><strong>A private EF Core constructor</strong> (<span class="cite"><span><code>Event.cs:115</code></span></span>, for materialization) plus a <strong>private state
-          constructor</strong><span class="cite"><span> (<code>Event.cs:121</code>)</span></span> used only by the factory.</li>
+          <li><strong>A private EF Core constructor</strong> (<span class="cite"><span><code>Event.cs:119</code></span></span>, for materialization) plus a <strong>private state
+          constructor</strong><span class="cite"><span> (<code>Event.cs:125</code>)</span></span> used only by the factory.</li>
           <li><strong>A static <code>Create(...)</code> factory returning <a href="group-01-result-error-handling.html#result"><code>Result&lt;T&gt;</code></a></strong><span class="cite"><span>
-          (<code>Event.cs:170</code>)</span></span>: it validates invariants via <code>Result.Combine(...)</code> <em>before</em> constructing anything<span class="cite"><span>
-          (<code>Event.cs:196-199</code>)</span></span>, so an invalid aggregate is unrepresentable, then raises an <code>Added</code> domain
-          event<span class="cite"><span> (<code>Event.cs:224</code>)</span></span>. The <code>isIdValueGenerated ? default : id!.Value</code> dance<span class="cite"><span> (<code>Event.cs:204,220</code>)</span></span>
+          (<code>Event.cs:174</code>)</span></span>: it validates invariants via <code>Result.Combine(...)</code> <em>before</em> constructing anything<span class="cite"><span>
+          (<code>Event.cs:200-203</code>)</span></span>, so an invalid aggregate is unrepresentable, then raises an <code>Added</code> domain
+          event<span class="cite"><span> (<code>Event.cs:228</code>)</span></span>. The <code>isIdValueGenerated ? default : id!.Value</code> dance<span class="cite"><span> (<code>Event.cs:208,224</code>)</span></span>
           reconciles database-generated IDs with explicitly supplied ones. Each root spells that
           reconciliation slightly differently: <a href="#speaker"><code>Speaker</code></a> generates a GUID when no id is supplied<span class="cite"><span>
           (<code>Speaker.cs:172</code>)</span></span>, <a href="#category"><code>Category</code></a> throws for a missing id when identity is not
@@ -407,15 +407,15 @@
           overloads that name the kind and accept only the fields that kind carries (<span class="cite"><span><code>SessionAsset.cs:116,154,192</code></span></span>,
           all three funnelling into one private helper whose <code>Result.Combine</code> runs the six invariant checks
           before anything is constructed, <span class="cite"><span><code>SessionAsset.cs:289-295</code></span></span>).</li>
-          <li><strong>Mutator methods</strong> (<code>Update</code> at <span class="cite"><span><code>Event.cs:249</code></span></span>, <code>Publish</code>/<code>Unpublish</code> at <span class="cite"><span><code>Event.cs:303,323</code></span></span>,
+          <li><strong>Mutator methods</strong> (<code>Update</code> at <span class="cite"><span><code>Event.cs:253</code></span></span>, <code>Publish</code>/<code>Unpublish</code> at <span class="cite"><span><code>Event.cs:307,327</code></span></span>,
           <code>LinkUser</code>/<code>UnlinkUser</code> on Speaker at <span class="cite"><span><code>Speaker.cs:293,311</code></span></span>) that re-validate, mutate, and raise an
           <code>Updated</code> event. Lifecycle guards return failures rather than throwing: publishing an already
-          published event yields the <code>&quot;Event.AlreadyPublished&quot;</code> invariant error<span class="cite"><span> (<code>Event.cs:305-312</code>)</span></span>.</li>
-          <li><strong>An overridden <code>Delete()</code></strong><span class="cite"><span> (<code>Event.cs:360</code>)</span></span> that soft-deletes <strong>children first and the root last</strong>,
+          published event yields the <code>&quot;Event.AlreadyPublished&quot;</code> invariant error<span class="cite"><span> (<code>Event.cs:309-316</code>)</span></span>.</li>
+          <li><strong>An overridden <code>Delete()</code></strong><span class="cite"><span> (<code>Event.cs:364</code>)</span></span> that soft-deletes <strong>children first and the root last</strong>,
           combining all four results in one <code>Result.Combine(...)</code>: <code>DeleteChildren&lt;T, TId&gt;(...)</code> for rooms,
           event speakers, and event answers, then <code>base.Delete()</code> (the soft-delete from G02) at
-          <span class="cite"><span><code>Event.cs:366-369</code></span></span>, with the <code>Deleted</code> event raised only when the whole combination succeeded<span class="cite"><span>
-          (<code>Event.cs:372</code>)</span></span>. The in-code comment states the reason for that ordering<span class="cite"><span> (<code>Event.cs:362-364</code>)</span></span>: a
+          <span class="cite"><span><code>Event.cs:370-373</code></span></span>, with the <code>Deleted</code> event raised only when the whole combination succeeded<span class="cite"><span>
+          (<code>Event.cs:376</code>)</span></span>. The in-code comment states the reason for that ordering<span class="cite"><span> (<code>Event.cs:366-368</code>)</span></span>: a
           failing child leaves the cascade reported as a failure instead of a half-applied delete whose
           earlier children and root were already flagged. <a href="#session"><code>Session</code></a> does the same for its three
           child collections<span class="cite"><span> (<code>Session.cs:338-341,344</code>)</span></span>, <a href="#category"><code>Category</code></a> for its items<span class="cite"><span>
@@ -426,16 +426,16 @@
           while deliberately leaving its junction children alive so the Sessionize import can reactivate them
           in place<span class="cite"><span> (<code>Speaker.cs:262-288</code>)</span></span>. Soft-delete is the default everywhere (<code>[Rubric §8, Data Architecture]</code>: the <code>IsDeleted</code> flag plus EF Core global query filters, never a hard <code>DELETE</code>;
           <a href="https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html" target="_blank" rel="noopener">ADR-005</a>).</li>
-          <li><strong>Restore methods for the Sessionize round-trip</strong> (<code>RestoreRoom</code> at <span class="cite"><span><code>Event.cs:492</code></span></span>,
-          <code>RestoreEventSpeaker</code> at <span class="cite"><span><code>Event.cs:607</code></span></span>, <code>RestoreSessionSpeaker</code> and <code>RestoreSessionCategoryItem</code> at
+          <li><strong>Restore methods for the Sessionize round-trip</strong> (<code>RestoreRoom</code> at <span class="cite"><span><code>Event.cs:496</code></span></span>,
+          <code>RestoreEventSpeaker</code> at <span class="cite"><span><code>Event.cs:611</code></span></span>, <code>RestoreSessionSpeaker</code> and <code>RestoreSessionCategoryItem</code> at
           <span class="cite"><span><code>Session.cs:400,480</code></span></span>, and <code>RestoreSpeakerCategoryItem</code> at <span class="cite"><span><code>Speaker.cs:404</code></span></span>): a re-imported child that
           was previously soft-deleted is reactivated in place rather than re-inserted. A restore has to clear
           the same uniqueness bar as an add, which is why <code>RestoreRoom</code> re-runs the duplicate-name check before
-          reactivating<span class="cite"><span> (<code>Event.cs:516</code>)</span></span>, and it first refuses any room owned by a different event<span class="cite"><span>
-          (<code>Event.cs:504</code>)</span></span>: room ids come from a global Sessionize sequence, <code>Room.EventId</code> has no setter<span class="cite"><span>
+          reactivating<span class="cite"><span> (<code>Event.cs:520</code>)</span></span>, and it first refuses any room owned by a different event<span class="cite"><span>
+          (<code>Event.cs:508</code>)</span></span>: room ids come from a global Sessionize sequence, <code>Room.EventId</code> has no setter<span class="cite"><span>
           (<code>Room.cs:46</code>)</span></span>, and adding a foreign room to this collection would let EF relationship fixup silently
-          move the row (the comment spelling that out sits at <span class="cite"><span><code>Event.cs:499-503</code></span></span>).</li>
-          <li><strong><code>internal SetX(...)</code> methods</strong><span class="cite"><span> (<code>Event.cs:554,640,710</code>)</span></span> delegating to the framework&#39;s <code>SetItems</code>
+          move the row (the comment spelling that out sits at <span class="cite"><span><code>Event.cs:503-507</code></span></span>).</li>
+          <li><strong><code>internal SetX(...)</code> methods</strong><span class="cite"><span> (<code>Event.cs:558,644,714</code>)</span></span> delegating to the framework&#39;s <code>SetItems</code>
           helper: the hooks the navigation populators call to hydrate the read-only collections after a batch
           load.</li>
           </ol>
@@ -509,7 +509,7 @@
           and its in-code note explains why the exclusion parameter is nullable rather than defaulted: a
           database-generated <code>CategoryItem</code> id is 0 until the save, so a <code>default</code> exclusion would silently
           exempt every unsaved sibling<span class="cite"><span> (<code>CategoryInvariants.cs:56-58</code>)</span></span>. Centralizing each rule as a named,
-          side-effect-free method is what makes the domain exhaustively unit-testable (<code>[Rubric §14, Testability]</code>), and the error codes (<code>&quot;Event.AlreadyPublished&quot;</code> at <span class="cite"><span><code>Event.cs:308</code></span></span>,
+          side-effect-free method is what makes the domain exhaustively unit-testable (<code>[Rubric §14, Testability]</code>), and the error codes (<code>&quot;Event.AlreadyPublished&quot;</code> at <span class="cite"><span><code>Event.cs:312</code></span></span>,
           <code>&quot;Session.StatusIneligible&quot;</code> at <span class="cite"><span><code>SessionInvariants.cs:113</code></span></span>) <em>are</em> the business vocabulary. The
           recurring <code>// BR-NN</code> comments are traceability links back to the business-requirements catalogue.</p>
           <p>A nuance worth flagging: the <code>Status</code> field on Session is free text, imported verbatim from Sessionize<span class="cite"><span>
@@ -572,7 +572,7 @@
           <a href="#categoryitemchanged"><code>CategoryItemChanged</code></a>, derive from
           <a href="group-04-events-outbox.html#basedomainevent"><code>BaseDomainEvent</code></a> instead, because a child change is not a
           change of <em>that root&#39;s</em> identity: they carry both the parent and child IDs (for example
-          <code>RoomChanged(state, Id, room.Id, room.Name)</code> raised at <span class="cite"><span><code>Event.cs:454</code></span></span>, declared at
+          <code>RoomChanged(state, Id, room.Id, room.Name)</code> raised at <span class="cite"><span><code>Event.cs:458</code></span></span>, declared at
           <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/DomainEvents/RoomChanged.cs:13-18</code></span></span>)
           so a consumer can target the precise change. These are <strong>intra-module domain events</strong>: they ride the
           outbox (<a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a>) but are consumed
@@ -725,7 +725,7 @@
           the Sessionize external sync that seeds the raw session data this dashboard then analyzes: the
           <code>RefreshFromSessionizeCommand</code> implements <a href="group-05-cqrs-pipeline.html#ifeaturegated"><code>IFeatureGated</code></a>
           and returns the flag name from its <code>FeatureName</code> property<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:13,19</code>)</span></span>,
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:12,18</code>)</span></span>,
           so the decorator pipeline short-circuits it when the flag is off (<code>[Rubric §12, Performance &amp; Scalability Concerns]</code>, <a href="https://ivanball.github.io/docs/adr/031-feature-flag-management.html" target="_blank" rel="noopener">ADR-031</a>). The flag
           is declared <code>Permanent</code> with an owning team<span class="cite"><span> (<code>ConferenceFeatures.cs:22</code>)</span></span>, and its own doc comment says
           why that matters: it is a shipped kill switch over a live external dependency, kept so an organizer can
@@ -877,10 +877,10 @@
           not enough to record a check-in. The secret lives on the <a href="#room"><code>Room</code></a> child as a private-setter
           <code>CheckInCode</code> that no public read exposes<span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:35-39</code>)</span></span>; an organizer
-          issues or replaces it through the root, <code>Event.RotateRoomCheckInCode</code><span class="cite"><span> (<code>Event.cs:467-474</code>)</span></span>, which
+          issues or replaces it through the root, <code>Event.RotateRoomCheckInCode</code><span class="cite"><span> (<code>Event.cs:471-478</code>)</span></span>, which
           delegates to the internal <code>Room.RotateCheckInCode</code> that mints 16 random bytes as 32 lower-case hex
           characters<span class="cite"><span> (<code>Room.cs:185-189</code>)</span></span> and deliberately raises no domain event because the code is in no read
-          model or cached response<span class="cite"><span> (<code>Event.cs:459-463</code>)</span></span>. <code>Room.AcceptsCheckInCode</code> is the rule: a room with no
+          model or cached response<span class="cite"><span> (<code>Event.cs:463-467</code>)</span></span>. <code>Room.AcceptsCheckInCode</code> is the rule: a room with no
           code yet accepts every request, a wrong code is always refused, an absent code is refused only when
           enforcement is on, and the comparison is <code>CryptographicOperations.FixedTimeEquals</code> so it takes the
           same time whatever the input<span class="cite"><span> (<code>Room.cs:155-178</code>)</span></span>. Enforcement is the
@@ -904,8 +904,8 @@
           moderation default is the <a href="#questionmoderationdefault"><code>QuestionModerationDefault</code></a> enum
           (<code>Pending = 0</code>/<code>Approved = 1</code>, BR-233,
           <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/QuestionModerationDefault.cs:7-13</code></span></span>)
-          carried on the <code>Event</code> (<span class="cite"><span><code>Event.cs:80</code></span></span>, defaulted to <code>Pending</code> in both <code>Create</code> and <code>Update</code>,
-          <span class="cite"><span><code>Event.cs:181,259</code></span></span>). The disabled stub,
+          carried on the <code>Event</code> (<span class="cite"><span><code>Event.cs:84</code></span></span>, defaulted to <code>Pending</code> in both <code>Create</code> and <code>Update</code>,
+          <span class="cite"><span><code>Event.cs:185,263</code></span></span>). The disabled stub,
           <a href="#disabledeventlivevalidationservice"><code>DisabledEventLiveValidationService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/DisabledEventLiveValidationService.cs:23</code>)</span></span>,
           deliberately <strong>fails open</strong> on all five: an always-open window and a published flag for events and
@@ -937,7 +937,7 @@
           (<span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:21</code></span></span>,
           registered with <code>TryAddScoped</code> at <span class="cite"><span><code>.../MMCA.ADC.Conference.Application/DependencyInjection.cs:141</code></span></span>),
           a gRPC adapter replaces it outside the Conference service<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:108</code>)</span></span>, and the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:100</code>)</span></span>, and the
           consumer is Identity&#39;s <code>ConferenceUserDataExportSection</code>, an
           <a href="group-14-module-system-composition.html#iuserdataexportsection"><code>IUserDataExportSection</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:19-20</code>)</span></span>.
@@ -981,19 +981,21 @@
           <h2 id="end-to-end-one-organizer-action">End-to-end: one organizer action</h2>
           <p>To see the chapter cooperate, follow an organizer renaming a room on an event. The application handler
           loads the <a href="#event"><code>Event</code></a> aggregate (with its <code>Rooms</code> hydrated by the navigation populator), calls
-          <code>event.UpdateRoom(...)</code><span class="cite"><span> (<code>Event.cs:430</code>)</span></span>, which routes through the private <code>GetRoomOrNotFound</code> helper
-          (<span class="cite"><span><code>Event.cs:442</code></span></span>, implemented at <span class="cite"><span><code>Event.cs:743-746</code></span></span> and delegating to the framework&#39;s
+          <code>event.UpdateRoom(...)</code><span class="cite"><span> (<code>Event.cs:434</code>)</span></span>, which routes through the private <code>GetRoomOrNotFound</code> helper
+          (<span class="cite"><span><code>Event.cs:446</code></span></span>, implemented at <span class="cite"><span><code>Event.cs:747-750</code></span></span> and delegating to the framework&#39;s
           <code>GetChildOrNotFound</code>, so a missing or soft-deleted room comes back as a <code>NotFound</code>
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a> rather than an exception), re-checks the
-          case-insensitive room-name uniqueness rule that mirrors the database index (<span class="cite"><span><code>Event.cs:446</code></span></span>, implemented
-          at <span class="cite"><span><code>Event.cs:724-741</code></span></span>), delegates to the child&#39;s own <code>Room.Update(...)</code> (which validates <em>its</em>
-          invariants, <span class="cite"><span><code>Event.cs:450</code></span></span>), and on success raises a <a href="#roomchanged"><code>RoomChanged</code></a> <code>Updated</code> event<span class="cite"><span>
-          (<code>Event.cs:454</code>)</span></span>. The handler calls <code>SaveChangesAsync</code>; the interceptor writes the <code>RoomChanged</code> to the
-          outbox in the same transaction; and because the command itself declares
-          <a href="group-05-cqrs-pipeline.html#icacheinvalidating"><code>ICacheInvalidating</code></a> with the <code>Event</code> type&#39;s full name
-          as its prefix<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomCommand.cs:23,26</code>)</span></span>,
-          the decorator pipeline evicts the event&#39;s cached reads so the next query is fresh. The HTTP output
+          case-insensitive room-name uniqueness rule that mirrors the database index (<span class="cite"><span><code>Event.cs:450</code></span></span>, implemented
+          at <span class="cite"><span><code>Event.cs:728-745</code></span></span>), delegates to the child&#39;s own <code>Room.Update(...)</code> (which validates <em>its</em>
+          invariants, <span class="cite"><span><code>Event.cs:454</code></span></span>), and on success raises a <a href="#roomchanged"><code>RoomChanged</code></a> <code>Updated</code> event<span class="cite"><span>
+          (<code>Event.cs:458</code>)</span></span>. The handler calls <code>SaveChangesAsync</code>; the interceptor writes the <code>RoomChanged</code> to the
+          outbox in the same transaction. The command itself is a plain record that declares no
+          <a href="group-05-cqrs-pipeline.html#icacheinvalidating"><code>ICacheInvalidating</code></a> marker<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomCommand.cs:12-20</code>)</span></span>,
+          so the decorator pipeline evicts no query-cache prefix for it; read freshness is handled at the HTTP
+          layer, where the controller&#39;s class-level <code>[EvictOutputCache(...)]</code> attribute names the rooms, sessions
+          and events tags<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:102</code>)</span></span>. The HTTP output
           cache in front of those reads has its own single vocabulary,
           <a href="#conferencecachetags"><code>ConferenceCacheTags</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:15</code>)</span></span>:
@@ -1052,8 +1054,8 @@
           <li><strong>Depends on</strong>: nothing first-party; only <code>System.Reflection</code><span class="cite"><span> (<code>AssemblyReference.cs:1</code>)</span></span>.</li>
           <li><strong>Concept introduced, the assembly-marker pattern.</strong> <code>[Rubric §2, Design Patterns]</code> (assesses whether the patterns in use are idiomatic and solve a real problem): instead of hard-coding an assembly-name string, a scanner takes a <code>typeof(...)</code> from a type it knows lives in the target assembly, so renaming the assembly cannot silently break discovery. Every layer of every ADC module ships this same pair (see the sibling pairs in <a href="group-18-conference-application.html#assemblyreference">group-18 Conference.Application</a>, <a href="group-19-conference-infrastructure.html#assemblyreference">group-19 Conference.Infrastructure</a>, and <a href="group-20-conference-api-grpc.html#assemblyreference">group-20 Conference.API</a>), so registration and discovery code reads the same way in every project. MMCA.Common ships the same pair in its own layers (for example <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.API/AssemblyReference.cs:8,20</code></span></span>), and its doc comment there records the split explicitly: <code>ClassReference</code> is the marker for the case where a <em>type</em> reference is needed for assembly scanning rather than an assembly reference<span class="cite"><span> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/AssemblyReference.cs:17-19</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong>: <code>AssemblyReference.Assembly</code><span class="cite"><span> (<code>AssemblyReference.cs:7</code>)</span></span> is a <code>public static readonly Assembly</code>; <code>AssemblyName</code><span class="cite"><span> (<code>AssemblyReference.cs:8</code>)</span></span> is its short name, falling back to <code>string.Empty</code> when reflection returns null. <code>ClassReference</code><span class="cite"><span> (<code>AssemblyReference.cs:11</code>)</span></span> has no members at all.</li>
-          <li><strong>Why it&#39;s built this way</strong>: a <code>typeof()</code> handle is refactor-safe where a magic string is not, and a non-static <code>ClassReference</code> can be passed where a static class cannot. A C# static type is not a legal generic type argument, so a generic scanning API such as <code>services.ScanModuleApplicationServices&lt;ClassReference&gt;()</code> (used by the Application-layer sibling at <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:147</code></span></span>) needs the non-static form.</li>
-          <li><strong>Where it&#39;s used</strong>: the <em>Domain</em> pair has no call site in <code>MMCA.ADC/Source</code> today. The layer pairs that are actually consumed are the Application one<span class="cite"><span> (<code>Conference.Application/DependencyInjection.cs:130</code>)</span></span> and the framework&#39;s own<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:136</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:59</code>)</span></span>. The Domain pair exists so the layer-parallel convention holds across all five layers of the module.</li>
+          <li><strong>Why it&#39;s built this way</strong>: a <code>typeof()</code> handle is refactor-safe where a magic string is not, and a non-static <code>ClassReference</code> can be passed where a static class cannot. A C# static type is not a legal generic type argument, so a generic scanning API such as <code>services.ScanModuleApplicationServices&lt;ClassReference&gt;()</code> (used by the Application-layer sibling at <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:127</code></span></span>) needs the non-static form.</li>
+          <li><strong>Where it&#39;s used</strong>: the <em>Domain</em> pair has no call site in <code>MMCA.ADC/Source</code> today. The layer pairs that are actually consumed are the Application one<span class="cite"><span> (<code>Conference.Application/DependencyInjection.cs:130</code>)</span></span> and the framework&#39;s own<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:142</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70</code>)</span></span>. The Domain pair exists so the layer-parallel convention holds across all five layers of the module.</li>
           <li><strong>Caveats / not-in-source</strong>: whether the convention is <em>enforced</em> (an architecture fitness rule requiring one pair per project) is not visible from these files; no test in <code>MMCA.ADC/Tests</code> references either type.</li>
           </ul>
           <hr>
@@ -1140,7 +1142,7 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: generating the regex at compile time and capping the match timeout keeps a hostile or malformed input from degrading into pathological backtracking, while the <code>\A</code>/<code>\z</code> anchor choice closes the trailing-newline gap that <code>^</code>/<code>$</code> would leave open.</li>
-          <li><strong>Where it&#39;s used</strong>: called from <a href="group-18-conference-application.html#eventsessionizecoderulest"><code>EventSessionizeCodeRules&lt;T&gt;</code></a> (<span class="cite"><span><code>EventValidationRules.cs:190,193</code></span></span>, Conference.Application) to validate a submitted <code>SessionizeCode</code> and from <a href="group-19-conference-infrastructure.html#sessionizeservice"><code>SessionizeService</code></a> (Conference.Infrastructure) during import.</li>
+          <li><strong>Where it&#39;s used</strong>: called from <a href="group-18-conference-application.html#eventsessionizecoderulest"><code>EventSessionizeCodeRules&lt;T&gt;</code></a> (<span class="cite"><span><code>EventValidationRules.cs:191,194</code></span></span>, Conference.Application) to validate a submitted <code>SessionizeCode</code> and from <a href="group-19-conference-infrastructure.html#sessionizeservice"><code>SessionizeService</code></a> (Conference.Infrastructure) during import.</li>
           </ul>
           <hr>
           <h3 id="eventquestionanswerdto">EventQuestionAnswerDTO</h3>
@@ -1186,7 +1188,7 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: composing the children inline lets a single <code>GET /Events/{id}</code> return the whole event graph without follow-up calls, and defaulting the collections to <code>[]</code> avoids null checks in the UI. The <code>IConcurrencyAware</code> token is the write-path guard that turns a lost update into a conflict instead of a silent overwrite. The constants live on the DTO for the reason its doc comment gives<span class="cite"><span> (<code>EventDTO.cs:10-14</code>)</span></span>: it is the lowest layer the domain, EF configuration, and Blazor pages can all reach.</li>
-          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventdtomapper"><code>EventDTOMapper</code></a> (group-18); it is the DTO type parameter of <a href="group-20-conference-api-grpc.html#eventscontroller"><code>EventsController</code></a> itself<span class="cite"><span> (<code>EventsController.cs:45-54</code>)</span></span>, so every inherited GetAll/GetById/Create action speaks it, and the same type parameter drives the UI&#39;s <code>EntityServiceBase</code> in <a href="group-21-conference-ui.html#eventservice"><code>EventService</code></a><span class="cite"><span> (<code>EventService.cs:14-16</code>)</span></span>. It is the concrete event model that <a href="#currenteventdefaults"><code>CurrentEventDefaults</code></a> binds <a href="#currenteventselector"><code>CurrentEventSelector</code></a> to. Its constants are re-exported by <a href="#eventinvariants"><code>EventInvariants</code></a><span class="cite"><span> (<code>EventInvariants.cs:18-45</code>)</span></span> and bound by the UI&#39;s <code>EventFormModel</code> <code>[MaxLength]</code> attributes<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormModel.cs:45-88</code>)</span></span> and the <code>EventFormFields</code> input counters<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormFields.razor:21</code>, <code>:28</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventdtomapper"><code>EventDTOMapper</code></a> (group-18); it is the DTO type parameter of <a href="group-20-conference-api-grpc.html#eventscontroller"><code>EventsController</code></a> itself<span class="cite"><span> (<code>EventsController.cs:45-54</code>)</span></span>, so every inherited GetAll/GetById/Create action speaks it, and the same type parameter drives the UI&#39;s <code>EntityServiceBase</code> in <a href="group-21-conference-ui.html#eventservice"><code>EventService</code></a><span class="cite"><span> (<code>EventService.cs:14-16</code>)</span></span>. It is the concrete event model that <a href="#currenteventdefaults"><code>CurrentEventDefaults</code></a> binds <a href="#currenteventselector"><code>CurrentEventSelector</code></a> to. Its constants are re-exported by <a href="#eventinvariants"><code>EventInvariants</code></a><span class="cite"><span> (<code>EventInvariants.cs:18-45</code>)</span></span> and bound by the UI&#39;s <code>EventFormModel</code> <code>[MaxLength]</code> attributes<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormModel.cs:45-94</code>)</span></span> and the <code>EventFormFields</code> input counters<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormFields.razor:21</code>, <code>:28</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="conferencepermissiongrants">ConferencePermissionGrants</h3>
@@ -1274,7 +1276,7 @@
           <li><strong>Concept introduced, the cross-module live-window snapshot.</strong> <code>[Rubric §7, Microservices Readiness]</code> (assesses whether a module exposes a small, stable contract instead of leaking its internal entities across a boundary): rather than shipping the whole <code>Event</code> entity to another module (or, after extraction, another process), Conference does the time-zone arithmetic once, server-side, and hands back plain values. The consumer then compares them against <code>DateTime.UtcNow</code> with <strong>no</strong> time-zone logic of its own (doc comment, <span class="cite"><span><code>EventLiveInfo.cs:3-8</code></span></span>). The window is derived from the event&#39;s <code>StartDate</code>/<code>EndDate</code> and its IANA time zone: start is <code>StartDate</code> at 00:00 local, end (exclusive) is <code>EndDate + 1 day</code> at 00:00 local, both converted to UTC. <code>[Rubric §9, API &amp; Contract Design]</code> (a narrow, purpose-built contract) also applies: this record carries what a consumer needs to gate a live feature, plus the two display facts the ticket-invite email needs, and nothing more.</li>
           <li><strong>Walkthrough</strong>: a positional <code>sealed record</code><span class="cite"><span> (<code>EventLiveInfo.cs:21-26</code>)</span></span> with three required parameters, <code>IsPublished</code> (<code>bool</code>), <code>LiveWindowStartUtc</code> and <code>LiveWindowEndUtc</code> (both <code>DateTime</code>, the end being exclusive per the param docs on <span class="cite"><span><code>EventLiveInfo.cs:16-18</code></span></span>), followed by two optional ones: <code>Name</code> (<code>string</code>, defaulting to <code>&quot;&quot;</code>) and <code>StartDate</code> (<code>DateOnly</code>, the event&#39;s first day in its own time zone, defaulting to <code>default</code>) (<span class="cite"><span><code>EventLiveInfo.cs:25-26</code></span></span>, param docs <span class="cite"><span><code>:19-20</code></span></span>). The doc comment explains why those two are optional and last: they are display facts read by Engagement&#39;s ticket-holder invites (BR-270) for the email subject and body, and a payload from a peer that predates them reads as the empty name and the default date, which a consumer that needs them treats as unavailable<span class="cite"><span> (<code>EventLiveInfo.cs:9-14</code>)</span></span>. There is no behavior: the type is a pure value carrier, and being a <code>record</code> it gets structural equality for free.</li>
           <li><strong>Why it&#39;s built this way</strong>: keeping the &quot;when is an event live&quot; definition in the owning module and putting only UTC instants on the wire means the rule lives in exactly one place, and the contract itself is time-zone-free. Consumers cannot drift from the canonical window because they never recompute it.</li>
-          <li><strong>Where it&#39;s used</strong>: produced by the real <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService</code></a> (Conference.Application) behind <a href="#ieventlivevalidationservice"><code>IEventLiveValidationService.GetEventLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:33</code></span></span>, built at <span class="cite"><span><code>:52-57</code></span></span> with the event&#39;s <code>Name</code> and <code>StartDate</code> filled in), and across the process boundary by the <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a> (<span class="cite"><span><code>EventLiveValidationServiceGrpcAdapter.cs:38-72</code></span></span>, which carries the name and start date over the wire at <span class="cite"><span><code>:58-63</code></span></span>). The fail-open stub <a href="#disabledeventlivevalidationservice"><code>DisabledEventLiveValidationService</code></a> returns <code>new EventLiveInfo(true, DateTime.MinValue, DateTime.MaxValue)</code><span class="cite"><span> (<code>DisabledEventLiveValidationService.cs:27</code>)</span></span>, so its name and start date are the defaults. <a href="group-22-engagement-module.html#sendticketinviteshandler"><code>SendTicketInvitesHandler</code></a> is the reader of the display facts: it fails when the name is blank or the start date is the default<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:89-97</code>)</span></span> and passes <code>info.Name</code> and <code>info.StartDate</code> to the invitation announcer<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:146</code>)</span></span>. It is consumed by the Engagement event-wide <a href="group-23-engagement-live-layer.html#livepoll"><code>LivePoll</code></a> paths: <a href="group-23-engagement-live-layer.html#createlivepollhandler"><code>CreateLivePollHandler</code></a> reads <code>IsPublished</code> to enforce BR-222<span class="cite"><span> (<code>CreateLivePollHandler.cs:67-82</code>)</span></span>, and <a href="group-23-engagement-live-layer.html#openlivepollhandler"><code>OpenLivePollHandler</code></a> reads the two window bounds for an event-wide poll<span class="cite"><span> (<code>OpenLivePollHandler.cs:68-73</code>)</span></span>. The Engagement check-in path uses it too: <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a> fetches it for an event-scope check-in and rejects an unpublished event<span class="cite"><span> (<code>CheckInProcessor.cs:201-205</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: produced by the real <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService</code></a> (Conference.Application) behind <a href="#ieventlivevalidationservice"><code>IEventLiveValidationService.GetEventLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:33</code></span></span>, built at <span class="cite"><span><code>:52-57</code></span></span> with the event&#39;s <code>Name</code> and <code>StartDate</code> filled in), and across the process boundary by the <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a> (<span class="cite"><span><code>EventLiveValidationServiceGrpcAdapter.cs:33-66</code></span></span>, which carries the name and start date over the wire at <span class="cite"><span><code>:58-63</code></span></span>). The fail-open stub <a href="#disabledeventlivevalidationservice"><code>DisabledEventLiveValidationService</code></a> returns <code>new EventLiveInfo(true, DateTime.MinValue, DateTime.MaxValue)</code><span class="cite"><span> (<code>DisabledEventLiveValidationService.cs:27</code>)</span></span>, so its name and start date are the defaults. <a href="group-22-engagement-module.html#sendticketinviteshandler"><code>SendTicketInvitesHandler</code></a> is the reader of the display facts: it fails when the name is blank or the start date is the default<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:95-101</code>)</span></span> and passes <code>info.Name</code> and <code>info.StartDate</code> to the invitation announcer<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:146</code>)</span></span>. It is consumed by the Engagement event-wide <a href="group-23-engagement-live-layer.html#livepoll"><code>LivePoll</code></a> paths: <a href="group-23-engagement-live-layer.html#createlivepollhandler"><code>CreateLivePollHandler</code></a> reads <code>IsPublished</code> to enforce BR-222<span class="cite"><span> (<code>CreateLivePollHandler.cs:67-82</code>)</span></span>, and <a href="group-23-engagement-live-layer.html#openlivepollhandler"><code>OpenLivePollHandler</code></a> reads the two window bounds for an event-wide poll<span class="cite"><span> (<code>OpenLivePollHandler.cs:68-73</code>)</span></span>. The Engagement check-in path uses it too: <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a> fetches it for an event-scope check-in and rejects an unpublished event<span class="cite"><span> (<code>CheckInProcessor.cs:201-205</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="partnertype">PartnerType</h3>
@@ -1313,7 +1315,7 @@
           <li><strong>Concept</strong>: the same server-resolved cross-module snapshot <a href="#roomsessioninfo"><code>RoomSessionInfo</code></a> introduces, applied to a <a href="#sponsor"><code>Sponsor</code></a>. <code>[Rubric §7, Microservices Readiness]</code>: Engagement never references the <code>Sponsor</code> entity; it asks Conference three questions and gets three values. <code>[Rubric §11, Security]</code>: because the QR is <strong>printed</strong>, the server must confirm the sponsor still exists and its event is published before recording anything, and the soft-delete query filter means a pulled sponsor answers exactly like one that never existed, so an old printed QR simply stops working<span class="cite"><span> (<code>EventLiveValidationService.cs:121-134</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong>: a positional <code>sealed record</code> with three parameters<span class="cite"><span> (<code>SponsorLiveInfo.cs:12-15</code>)</span></span>, <code>EventId</code> (line 13), <code>IsPublished</code> (line 14), and <code>SponsorName</code> (line 15, carried so a consumer can render a confirmation without a second cross-module call, per the doc comment <span class="cite"><span><code>SponsorLiveInfo.cs:3-8</code></span></span>).</li>
           <li><strong>Why it&#39;s built this way</strong>: the booth-visit write needs the owning event for scoping, the published flag for the gate, and the name for the confirmation screen. Returning all three in one record keeps the scan path to a single round-trip.</li>
-          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetSponsorLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:117-152</code></span></span>, which looks the sponsor up, then its owning event, and returns <code>NotFound</code> for either miss), served over gRPC via the <code>GetSponsorLiveInfo</code> rpc<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:40</code>)</span></span> and its adapter<span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:131</code>)</span></span>. Consumed by the Engagement <a href="group-22-engagement-module.html#recordsponsorvisithandler"><code>RecordSponsorVisitHandler</code></a>, which propagates a lookup failure unchanged<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:67-68</code>)</span></span>, rejects an unpublished event<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:70-71</code>)</span></span>, scopes the check-in row to the returned <code>EventId</code><span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:82</code>)</span></span>, and echoes <code>SponsorName</code> on the response whether the visit is new or a replay<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:97</code>)</span></span>. The fail-open stub returns <code>new SponsorLiveInfo(default, true, string.Empty)</code><span class="cite"><span> (<code>DisabledEventLiveValidationService.cs:51</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetSponsorLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:117-152</code></span></span>, which looks the sponsor up, then its owning event, and returns <code>NotFound</code> for either miss), served over gRPC via the <code>GetSponsorLiveInfo</code> rpc<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:40</code>)</span></span> and its adapter<span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:124</code>)</span></span>. Consumed by the Engagement <a href="group-22-engagement-module.html#recordsponsorvisithandler"><code>RecordSponsorVisitHandler</code></a>, which propagates a lookup failure unchanged<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:67-68</code>)</span></span>, rejects an unpublished event<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:70-71</code>)</span></span>, scopes the check-in row to the returned <code>EventId</code><span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:82</code>)</span></span>, and echoes <code>SponsorName</code> on the response whether the visit is new or a replay<span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:97</code>)</span></span>. The fail-open stub returns <code>new SponsorLiveInfo(default, true, string.Empty)</code><span class="cite"><span> (<code>DisabledEventLiveValidationService.cs:51</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="userconferenceeventanswerexportdto">UserConferenceEventAnswerExportDTO</h3>
@@ -1363,7 +1365,7 @@
           <li><strong>Concept introduced, the enriched cross-module session snapshot.</strong> <code>[Rubric §7, Microservices Readiness]</code> (a single, sufficient contract crossing the boundary): the Engagement live layer must answer several questions before it lets someone open a poll or moderate a question. Is the event published and live? Who are the session&#39;s speakers, so it can grant them moderation rights (BR-236)? Is it a plenum session? What is the default status for new questions (BR-233)? Rather than force several separate cross-service calls, Conference bundles all of it into one record returned by <a href="#ieventlivevalidationservice"><code>GetSessionLiveInfoAsync</code></a>. <code>[Rubric §12, Performance &amp; Scalability]</code> (one round-trip instead of many) is the payoff of that bundling.</li>
           <li><strong>Walkthrough</strong>: a positional <code>sealed record</code> with seven parameters<span class="cite"><span> (<code>SessionLiveInfo.cs:17-24</code>)</span></span>, <code>EventId</code> (the owning event, line 18), <code>IsPublished</code> (line 19), <code>LiveWindowStartUtc</code> and <code>LiveWindowEndUtc</code> (lines 20-21, same live-window semantics as <a href="#eventliveinfo"><code>EventLiveInfo</code></a>), <code>SpeakerIds</code> (<code>IReadOnlyCollection&lt;SpeakerIdentifierType&gt;</code>, the session&#39;s non-deleted assigned speakers, line 22), <code>IsPlenumSession</code> (line 23), and <code>QuestionModerationDefault</code> (line 24). No behavior: a pure value carrier.</li>
           <li><strong>Why it&#39;s built this way</strong>: the producer already loads the session and its owning event to compute the window, so it enriches the same result with the speaker set, plenum flag, and moderation default instead of making the consumer chase those separately. That keeps the speaker-rights and moderation decisions on data the owning module vouches for.</li>
-          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetSessionLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:61</code></span></span>, built at <span class="cite"><span><code>:93</code></span></span>, and it also enforces the eligibility rules BR-49/BR-91) and by its gRPC adapter<span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:75</code>)</span></span>. Consumed by every Engagement live-layer entry point: <a href="group-23-engagement-live-layer.html#createlivepollhandler"><code>CreateLivePollHandler</code></a> (<span class="cite"><span><code>CreateLivePollHandler.cs:38-57</code></span></span>, including the &quot;session belongs to this event&quot; check that is deliberately skipped when <code>EventId</code> is <code>default</code>, <span class="cite"><span><code>CreateLivePollHandler.cs:42-43</code></span></span>), <a href="group-23-engagement-live-layer.html#openlivepollhandler"><code>OpenLivePollHandler</code></a><span class="cite"><span> (<code>OpenLivePollHandler.cs:48-58</code>)</span></span>, <a href="group-23-engagement-live-layer.html#closelivepollhandler"><code>CloseLivePollHandler</code></a><span class="cite"><span> (<code>CloseLivePollHandler.cs:46</code>)</span></span>, <a href="group-23-engagement-live-layer.html#submitquestionhandler"><code>SubmitQuestionHandler</code></a> (<span class="cite"><span><code>SubmitQuestionHandler.cs:70</code></span></span>, the live-window gate at <span class="cite"><span><code>:57</code></span></span>, the moderation default at <span class="cite"><span><code>:86-88</code></span></span>), <a href="group-23-engagement-live-layer.html#moderatequestionhandler"><code>ModerateQuestionHandler</code></a><span class="cite"><span> (<code>ModerateQuestionHandler.cs:61</code>)</span></span>, and <a href="group-23-engagement-live-layer.html#getmoderationqueuehandler"><code>GetModerationQueueHandler</code></a><span class="cite"><span> (<code>GetModerationQueueHandler.cs:33</code>)</span></span>. The speaker set is what <a href="group-23-engagement-live-layer.html#livepollauthorization"><code>LivePollAuthorization</code></a> checks the caller against<span class="cite"><span> (<code>CreateLivePollHandler.cs:52-53</code>)</span></span>. The Engagement check-in path uses it too, for a session-scope check-in<span class="cite"><span> (<code>CheckInProcessor.cs:191-195</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetSessionLiveInfoAsync</code></a> (<span class="cite"><span><code>EventLiveValidationService.cs:61</code></span></span>, built at <span class="cite"><span><code>:93</code></span></span>, and it also enforces the eligibility rules BR-49/BR-91) and by its gRPC adapter<span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:69</code>)</span></span>. Consumed by every Engagement live-layer entry point: <a href="group-23-engagement-live-layer.html#createlivepollhandler"><code>CreateLivePollHandler</code></a> (<span class="cite"><span><code>CreateLivePollHandler.cs:38-57</code></span></span>, including the &quot;session belongs to this event&quot; check that is deliberately skipped when <code>EventId</code> is <code>default</code>, <span class="cite"><span><code>CreateLivePollHandler.cs:42-43</code></span></span>), <a href="group-23-engagement-live-layer.html#openlivepollhandler"><code>OpenLivePollHandler</code></a><span class="cite"><span> (<code>OpenLivePollHandler.cs:48-58</code>)</span></span>, <a href="group-23-engagement-live-layer.html#closelivepollhandler"><code>CloseLivePollHandler</code></a><span class="cite"><span> (<code>CloseLivePollHandler.cs:46</code>)</span></span>, <a href="group-23-engagement-live-layer.html#submitquestionhandler"><code>SubmitQuestionHandler</code></a> (<span class="cite"><span><code>SubmitQuestionHandler.cs:70</code></span></span>, the live-window gate at <span class="cite"><span><code>:57</code></span></span>, the moderation default at <span class="cite"><span><code>:86-88</code></span></span>), <a href="group-23-engagement-live-layer.html#moderatequestionhandler"><code>ModerateQuestionHandler</code></a><span class="cite"><span> (<code>ModerateQuestionHandler.cs:61</code>)</span></span>, and <a href="group-23-engagement-live-layer.html#getmoderationqueuehandler"><code>GetModerationQueueHandler</code></a><span class="cite"><span> (<code>GetModerationQueueHandler.cs:33</code>)</span></span>. The speaker set is what <a href="group-23-engagement-live-layer.html#livepollauthorization"><code>LivePollAuthorization</code></a> checks the caller against<span class="cite"><span> (<code>CreateLivePollHandler.cs:52-53</code>)</span></span>. The Engagement check-in path uses it too, for a session-scope check-in<span class="cite"><span> (<code>CheckInProcessor.cs:191-195</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="userconferenceexportdto">UserConferenceExportDTO</h3>
@@ -1388,7 +1390,7 @@
           <li><strong>Concept introduced, the same owned-interface boundary applied to an export.</strong> <code>[Rubric §7, Microservices Readiness]</code>: it follows the pattern described under <a href="#ieventlivevalidationservice"><code>IEventLiveValidationService</code></a>: the interface lives in Conference&#39;s <code>*.Shared</code>, the real implementation is injected when Conference is in-process, and a gRPC adapter satisfies it after extraction.</li>
           <li><strong>Walkthrough</strong>: one method, <code>GetUserConferenceExportAsync(UserIdentifierType userId, CancellationToken)</code><span class="cite"><span> (<code>IUserConferenceExportService.cs:24</code>)</span></span>, returning a <code>Task&lt;UserConferenceExportDTO&gt;</code> (not a <code>Result</code>). Per the doc comment it returns only answers to attendee-feedback questions (<code>QuestionSource == &quot;User&quot;</code>); Sessionize-imported answers are programme data and are never included<span class="cite"><span> (<code>IUserConferenceExportService.cs:16-19</code>)</span></span>.</li>
           <li><strong>Why it&#39;s built this way</strong>: the implementation applies that rule by loading the <code>User</code>-sourced question ids first and then filtering each answer on <code>CreatedBy == userId &amp;&amp; !IsDeleted</code><span class="cite"><span> (<code>UserConferenceExportService.cs:28-47</code>)</span></span>, so withdrawn or already-erased answers are not exported as active personal data.</li>
-          <li><strong>Where it&#39;s used</strong>: implemented by <code>UserConferenceExportService</code>, registered with <code>TryAddScoped</code><span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:143</code>)</span></span>; served over gRPC by <code>UserConferenceExportGrpcService</code> and consumed via <code>UserConferenceExportServiceGrpcAdapter</code>, wired by a <code>Replace</code> in the Conference.Contracts client registration<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:108</code>)</span></span>. Identity&#39;s <code>ConferenceUserDataExportSection</code> takes it by constructor<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:19</code>)</span></span>. When Conference is not loaded, <a href="#disableduserconferenceexportservice"><code>DisabledUserConferenceExportService</code></a> stands in. ADR-076 covers the data-subject export.</li>
+          <li><strong>Where it&#39;s used</strong>: implemented by <code>UserConferenceExportService</code>, registered with <code>TryAddScoped</code><span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:123</code>)</span></span>; served over gRPC by <code>UserConferenceExportGrpcService</code> and consumed via <code>UserConferenceExportServiceGrpcAdapter</code>, wired by a <code>Replace</code> in the Conference.Contracts client registration<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:100</code>)</span></span>. Identity&#39;s <code>ConferenceUserDataExportSection</code> takes it by constructor<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:19</code>)</span></span>. When Conference is not loaded, <a href="#disableduserconferenceexportservice"><code>DisabledUserConferenceExportService</code></a> stands in. ADR-076 covers the data-subject export.</li>
           </ul>
           <hr>
           <h3 id="disableduserconferenceexportservice">DisabledUserConferenceExportService</h3>
@@ -1420,7 +1422,7 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: returning <a href="group-01-result-error-handling.html#result"><code>Result</code></a> rather than throwing lets the consumer branch on <code>NotFound</code> and eligibility failures as ordinary control flow. Keeping the contract in <code>*.Shared</code>, expressed in ids and DTOs only, is what makes Conference extractable without breaking Engagement. Passing the grace window in rather than reading it from Conference config keeps policy on the consuming side of the boundary.</li>
-          <li><strong>Where it&#39;s used</strong>: implemented in-process by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService</code></a> (Conference.Application, group-18), served over gRPC by <a href="group-20-conference-api-grpc.html#eventlivevalidationgrpcservice"><code>EventLiveValidationGrpcService</code></a> and consumed across the boundary via <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a>. A host wires the remote path with <code>AddConferenceEventLiveValidationClient()</code>, which <code>Replace</code>s whatever registration is already in the container rather than <code>TryAdd</code>ing behind it<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:74-81</code>)</span></span>. Injected into the Engagement live-layer handlers (group-23) and into the check-in handlers <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a> (<span class="cite"><span><code>RecordRoomCheckInHandler.cs:46</code></span></span>, which forwards the command&#39;s <code>CheckInCode</code> and its configured grace minutes to the room method at <span class="cite"><span><code>:75</code></span></span>), <a href="group-22-engagement-module.html#recordsponsorvisithandler"><code>RecordSponsorVisitHandler</code></a><span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:39</code>)</span></span>, <a href="group-22-engagement-module.html#manualcheckinhandler"><code>ManualCheckInHandler</code></a><span class="cite"><span> (<code>ManualCheckInHandler.cs:21</code>)</span></span>, <a href="group-22-engagement-module.html#checkinattendeehandler"><code>CheckInAttendeeHandler</code></a><span class="cite"><span> (<code>CheckInAttendeeHandler.cs:23</code>)</span></span>, and <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a><span class="cite"><span> (<code>CheckInProcessor.cs:131</code>, <code>:162</code>)</span></span>. <a href="group-22-engagement-module.html#sendticketinviteshandler"><code>SendTicketInvitesHandler</code></a> takes it by constructor to read the event&#39;s name and start date for the invite email<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:35</code>, <code>:91</code>)</span></span>, and outside Engagement the Notification service&#39;s <a href="group-10-notifications.html#livechanneljoinauthorizer"><code>LiveChannelJoinAuthorizer</code></a> takes it to gate a live-channel join on a published event or an eligible session<span class="cite"><span> (<code>LiveChannelJoinAuthorizer.cs:26-27</code>, <code>:44</code>)</span></span>. When Conference is not loaded in a host, <a href="#disabledeventlivevalidationservice"><code>DisabledEventLiveValidationService</code></a> stands in.</li>
+          <li><strong>Where it&#39;s used</strong>: implemented in-process by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService</code></a> (Conference.Application, group-18), served over gRPC by <a href="group-20-conference-api-grpc.html#eventlivevalidationgrpcservice"><code>EventLiveValidationGrpcService</code></a> and consumed across the boundary via <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a>. A host wires the remote path with <code>AddConferenceEventLiveValidationClient()</code>, which <code>Replace</code>s whatever registration is already in the container rather than <code>TryAdd</code>ing behind it<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:66-73</code>)</span></span>. Injected into the Engagement live-layer handlers (group-23) and into the check-in handlers <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a> (<span class="cite"><span><code>RecordRoomCheckInHandler.cs:46</code></span></span>, which forwards the command&#39;s <code>CheckInCode</code> and its configured grace minutes to the room method at <span class="cite"><span><code>:75</code></span></span>), <a href="group-22-engagement-module.html#recordsponsorvisithandler"><code>RecordSponsorVisitHandler</code></a><span class="cite"><span> (<code>RecordSponsorVisitHandler.cs:39</code>)</span></span>, <a href="group-22-engagement-module.html#manualcheckinhandler"><code>ManualCheckInHandler</code></a><span class="cite"><span> (<code>ManualCheckInHandler.cs:21</code>)</span></span>, <a href="group-22-engagement-module.html#checkinattendeehandler"><code>CheckInAttendeeHandler</code></a><span class="cite"><span> (<code>CheckInAttendeeHandler.cs:23</code>)</span></span>, and <a href="group-22-engagement-module.html#checkinprocessor"><code>CheckInProcessor</code></a><span class="cite"><span> (<code>CheckInProcessor.cs:131</code>, <code>:162</code>)</span></span>. <a href="group-22-engagement-module.html#sendticketinviteshandler"><code>SendTicketInvitesHandler</code></a> takes it by constructor to read the event&#39;s name and start date for the invite email<span class="cite"><span> (<code>SendTicketInvitesHandler.cs:35</code>, <code>:91</code>)</span></span>, and outside Engagement the Notification service&#39;s <a href="group-10-notifications.html#livechanneljoinauthorizer"><code>LiveChannelJoinAuthorizer</code></a> takes it to gate a live-channel join on a published event or an eligible session<span class="cite"><span> (<code>LiveChannelJoinAuthorizer.cs:26-27</code>, <code>:44</code>)</span></span>. When Conference is not loaded in a host, <a href="#disabledeventlivevalidationservice"><code>DisabledEventLiveValidationService</code></a> stands in.</li>
           </ul>
           <hr>
           <h3 id="disabledeventlivevalidationservice">DisabledEventLiveValidationService</h3>
@@ -1440,7 +1442,7 @@
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: failing open rather than closed is the right default here because the stub is only reached in a host that is <strong>not</strong> the authority on live windows. Blocking every poll, question, and scan in that configuration would be worse than skipping a check that a properly wired gRPC client will perform. The choice is explicit and documented per method, not accidental. The class is <code>internal</code>, so nothing outside the <code>*.Shared</code> assembly can take a direct dependency on the fail-open behavior: it is only ever reached through the interface.</li>
-          <li><strong>Where it&#39;s used</strong>: registered by <code>ConferenceModule.RegisterDisabledStubs</code> as a singleton <code>IEventLiveValidationService</code> (<span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:25</code></span></span>, the hook the module system calls when Conference is disabled in a host, declared at <span class="cite"><span><code>ConferenceModule.cs:22</code></span></span> next to the sibling bookmark stub at <span class="cite"><span><code>:23</code></span></span>); then <code>Replace</code>d by the gRPC adapter when a host calls <code>AddConferenceEventLiveValidationClient</code><span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:74-81</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: registered by <code>ConferenceModule.RegisterDisabledStubs</code> as a singleton <code>IEventLiveValidationService</code> (<span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:25</code></span></span>, the hook the module system calls when Conference is disabled in a host, declared at <span class="cite"><span><code>ConferenceModule.cs:22</code></span></span> next to the sibling bookmark stub at <span class="cite"><span><code>:23</code></span></span>); then <code>Replace</code>d by the gRPC adapter when a host calls <code>AddConferenceEventLiveValidationClient</code><span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:66-73</code>)</span></span>.</li>
           <li><strong>Caveats / not-in-source</strong>: the stub&#39;s fail-open posture is safe only because every host that actually serves live traffic wires the gRPC client. Whether that holds for a given deployment is host configuration, not something this file can guarantee.</li>
           </ul>
           <hr>
@@ -1625,7 +1627,7 @@
           <li><strong>Concept introduced, the server-resolved target (never trust a client-supplied id).</strong> <code>[Rubric §11, Security]</code> (assesses whether authorization-relevant inputs are decided server-side): the attendee&#39;s device sends a <strong>room</strong> id, not a session id, and Conference resolves which session that room is hosting at the call instant. A tampered QR therefore cannot record a check-in against an arbitrary session. <code>[Rubric §9, API &amp; Contract Design]</code> also applies in a subtle way: <code>SessionTitle</code> rides along so the caller can render a confirmation without a second cross-module call, and the <strong>grace window travels in the request</strong> rather than living on this record, because &quot;how early does a scan count&quot; is check-in policy owned by Engagement, not schedule data owned by Conference (doc comment, <span class="cite"><span><code>RoomSessionInfo.cs:10-14</code></span></span>, and the same split restated on the interface, <span class="cite"><span><code>IEventLiveValidationService.cs:53-56</code></span></span>).</li>
           <li><strong>Walkthrough</strong>: a positional <code>sealed record</code> with four parameters<span class="cite"><span> (<code>RoomSessionInfo.cs:20-24</code>)</span></span>, <code>SessionId</code> (the session the room is hosting at the query instant, line 19), <code>SessionTitle</code> (line 20), <code>EventId</code> (the owning event, line 21), and <code>IsPublished</code> (line 22). No behavior.</li>
           <li><strong>Why it&#39;s built this way</strong>: bundling the title and the published flag with the id keeps the door-scan path to a single cross-module round-trip, and keeping the grace window out of the record preserves the boundary: Conference answers the schedule question, Engagement decides the policy.</li>
-          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetCurrentRoomSessionInfoAsync</code></a><span class="cite"><span> (<code>EventLiveValidationService.cs:156</code>)</span></span>, which excludes unscheduled sessions<span class="cite"><span> (<code>EventLiveValidationService.cs:169-181</code>)</span></span>, resolves the event&#39;s zone without a fallback<span class="cite"><span> (<code>EventLiveValidationService.cs:200-204</code>)</span></span>, converts session wall-clock times through <a href="group-18-conference-application.html#calendarexportmapper"><code>CalendarExportMapper.ToUtc</code></a><span class="cite"><span> (<code>EventLiveValidationService.cs:209-217</code>)</span></span>, and prefers an in-progress session over an upcoming one inside the grace window<span class="cite"><span> (<code>EventLiveValidationService.cs:221-228</code>)</span></span> before building the record<span class="cite"><span> (<code>EventLiveValidationService.cs:236-240</code>)</span></span>. Carried over the wire by <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a><span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:160</code>)</span></span> against the <code>GetCurrentRoomSessionInfo</code> rpc<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:47</code>)</span></span>. Consumed by the Engagement <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a>, which passes the configured grace window (<span class="cite"><span><code>RecordRoomCheckInHandler.cs:74-76</code></span></span>, from <code>CheckInSettings.RoomCheckInGraceMinutes</code>, default 15, <span class="cite"><span><code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/CheckIns/CheckInSettings.cs:21</code></span></span>), collapses a <code>NotFound</code> into a generic &quot;no session is starting here&quot; message so room ids do not leak while still propagating transport failures unchanged<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:76-86</code>, <code>:98-102</code>)</span></span>, rejects an unpublished event<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:80-81</code>)</span></span>, and uses the resolved <code>SessionId</code>/<code>SessionTitle</code> for the check-in row and its response<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:83</code>, <code>:91-92</code>)</span></span>.</li>
+          <li><strong>Where it&#39;s used</strong>: produced by <a href="group-18-conference-application.html#eventlivevalidationservice"><code>EventLiveValidationService.GetCurrentRoomSessionInfoAsync</code></a><span class="cite"><span> (<code>EventLiveValidationService.cs:156</code>)</span></span>, which excludes unscheduled sessions<span class="cite"><span> (<code>EventLiveValidationService.cs:169-181</code>)</span></span>, resolves the event&#39;s zone without a fallback<span class="cite"><span> (<code>EventLiveValidationService.cs:200-204</code>)</span></span>, converts session wall-clock times through <a href="group-18-conference-application.html#calendarexportmapper"><code>CalendarExportMapper.ToUtc</code></a><span class="cite"><span> (<code>EventLiveValidationService.cs:209-217</code>)</span></span>, and prefers an in-progress session over an upcoming one inside the grace window<span class="cite"><span> (<code>EventLiveValidationService.cs:221-228</code>)</span></span> before building the record<span class="cite"><span> (<code>EventLiveValidationService.cs:236-240</code>)</span></span>. Carried over the wire by <a href="group-20-conference-api-grpc.html#eventlivevalidationservicegrpcadapter"><code>EventLiveValidationServiceGrpcAdapter</code></a><span class="cite"><span> (<code>EventLiveValidationServiceGrpcAdapter.cs:152</code>)</span></span> against the <code>GetCurrentRoomSessionInfo</code> rpc<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:47</code>)</span></span>. Consumed by the Engagement <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a>, which passes the configured grace window (<span class="cite"><span><code>RecordRoomCheckInHandler.cs:74-76</code></span></span>, from <code>CheckInSettings.RoomCheckInGraceMinutes</code>, default 15, <span class="cite"><span><code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/CheckIns/CheckInSettings.cs:21</code></span></span>), collapses a <code>NotFound</code> into a generic &quot;no session is starting here&quot; message so room ids do not leak while still propagating transport failures unchanged<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:76-86</code>, <code>:98-102</code>)</span></span>, rejects an unpublished event<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:80-81</code>)</span></span>, and uses the resolved <code>SessionId</code>/<code>SessionTitle</code> for the check-in row and its response<span class="cite"><span> (<code>RecordRoomCheckInHandler.cs:83</code>, <code>:91-92</code>)</span></span>.</li>
           </ul>
           <hr>
           <h3 id="sessionassetdto">SessionAssetDTO</h3>
@@ -1953,7 +1955,7 @@
           constants<span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionInvariants.cs:17,20,23,32</code>)</span></span>,
           which is what the domain guards, the EF configuration and the validators then read, while the UI form
           binds them straight off this type<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionFormModel.cs:44,48,52</code>)</span></span>.
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionFormModel.cs:54,58,62</code>)</span></span>.
           One edit here moves the database column, the domain guard and the client-side <code>MaxLength</code> together.</li>
           <li><strong>Concept, the concurrency-aware read contract.</strong> <code>[Rubric §9, API &amp; Contract Design]</code> and <code>[Rubric §8, Data Architecture]</code>. Beyond <code>IBaseDTO</code>&#39;s <code>Id</code>, this DTO implements
           <a href="group-12-api-hosting-mapping.html#iconcurrencyaware">IConcurrencyAware</a>, so it round-trips the EF
@@ -2116,7 +2118,7 @@
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:22-27</code>)</span></span>, which
           <a href="group-14-module-system-composition.html#imodule">IModule</a> declares as an opt-in default no-op<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:34</code>)</span></span> and <code>ModuleLoader</code> invokes
-          for a disabled module<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:121</code>)</span></span>.</li>
+          for a disabled module<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:111</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong>: two one-line members, both returning already-completed tasks.<ul>
           <li><code>ValidateSessionForBookmarkAsync(...)</code><span class="cite"><span> (<code>DisabledSessionBookmarkValidationService.cs:33-34</code>)</span></span> returns
           <code>Task.FromResult(Result.Success())</code>, approving unconditionally.</li>
@@ -2134,13 +2136,15 @@
           topology).</li>
           <li><strong>Where it&#39;s used</strong>: registered as a singleton by <code>ConferenceModule.RegisterDisabledStubs</code><span class="cite"><span>
           (<code>ConferenceModule.cs:24</code>)</span></span> alongside the <code>IEventLiveValidationService</code> stub. In the deployed
-          split-service topology it is a fallback that gets overwritten: the extracted Engagement service calls
-          <code>AddConferenceSessionValidationClient</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220</code>)</span></span>, and that registration uses
-          <code>ServiceCollectionDescriptorExtensions.Replace</code> so the resolved
-          <a href="#isessionbookmarkvalidationservice">ISessionBookmarkValidationService</a> is the gRPC adapter, whether
-          the prior binding was the real in-process service or this stub<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:27-34</code>)</span></span>. The stub is
+          split-service topology it is never registered: the extracted Engagement service names only its own
+          module to <code>ModuleLoader</code>, so the Conference module (and with it both the in-process service and this
+          stub) is never discovered there, and the host&#39;s call to <code>AddConferenceSessionValidationClient</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220</code>)</span></span> is the only
+          <a href="#isessionbookmarkvalidationservice">ISessionBookmarkValidationService</a> registration<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:27-33</code>)</span></span>. That call
+          still uses <code>ServiceCollectionDescriptorExtensions.Replace</code> rather than <code>TryAdd</code>, so the gRPC adapter
+          wins over any registration already present<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:44</code>)</span></span>. The stub is
           therefore the safety net for a host that loads Conference-disabled and wires no gRPC client, not the
           path the ADC deployment takes.</li>
           <li><strong>Caveats / not-in-source</strong>: the class doc comment describes the gRPC route as &quot;a future
@@ -2910,7 +2914,7 @@
           <a href="group-12-api-hosting-mapping.html#featureflagregistry"><code>FeatureFlagRegistry</code></a> is what enforces that a <code>Permanent</code> flag
           never carries a <code>RemoveBy</code> date and a <code>Temporary</code> one always does.</li>
           <li><strong>Why it&#39;s built this way</strong>: putting the Sessionize sync and the AI scoring pass each behind a flag lets organizers turn the capability off (for example during a Sessionize API maintenance window, or a scoring provider incident or cost spike) through configuration, with no redeploy; declaring both <code>Permanent</code> with an owner records, in the attribute itself, that these are durable operational switches rather than debt to clean up later.</li>
-          <li><strong>Where it&#39;s used</strong>: <a href="group-18-conference-application.html#refreshfromsessionizecommand"><code>RefreshFromSessionizeCommand</code></a> implements <code>IFeatureGated</code><span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:13</code>)</span></span> and returns <code>SessionizeIntegration</code> from its <code>FeatureName</code> property<span class="cite"><span> (<code>RefreshFromSessionizeCommand.cs:18</code>)</span></span>; <code>ScoreEventSessionsInternalCommand</code> and <code>SessionSelectionController</code> read <code>SessionScoring</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs</code>), so the pipeline decorator (G05), not the handler body, does the gating.</li>
+          <li><strong>Where it&#39;s used</strong>: <a href="group-18-conference-application.html#refreshfromsessionizecommand"><code>RefreshFromSessionizeCommand</code></a> implements <code>IFeatureGated</code><span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:12</code>)</span></span> and returns <code>SessionizeIntegration</code> from its <code>FeatureName</code> property<span class="cite"><span> (<code>RefreshFromSessionizeCommand.cs:17</code>)</span></span>; <code>ScoreEventSessionsInternalCommand</code> and <code>SessionSelectionController</code> read <code>SessionScoring</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs</code>, <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs</code>), so the pipeline decorator (G05), not the handler body, does the gating.</li>
           </ul>
           <hr>
           <h3 id="categoryitemchanged">CategoryItemChanged</h3>
@@ -2958,7 +2962,7 @@
           <code>AddCategoryItem</code>, <code>UpdateCategoryItem</code>, and <code>RemoveCategoryItem</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs:149,183,200</code>)</span></span>;
           collected on the aggregate and dispatched in-process by
-          <a href="group-04-events-outbox.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>.</li>
+          <a href="group-03-querying-specifications.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: no handler subscribes to it in the ADC source today; it is available for
           future observers and audit. Note also the one asymmetry: deleting the parent category cascade
           soft-deletes its items (BR-71) through a single <code>DeleteChildren</code> call but raises one
@@ -3058,7 +3062,7 @@
           <li><strong>Where it&#39;s used</strong>: raised from <a href="#category"><code>Category</code></a>&#39;s <code>Create</code> (<code>Added</code>), <code>Update</code> (<code>Updated</code>),
           and <code>Delete</code> (<code>Deleted</code>) at <span class="cite"><span><code>Category.cs:73,97,113</code></span></span>, where the delete only raises once the combined
           cascade result succeeds<span class="cite"><span> (<code>Category.cs:108-113</code>)</span></span>; dispatched in-process by
-          <a href="group-04-events-outbox.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>.</li>
+          <a href="group-03-querying-specifications.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: like <a href="#categoryitemchanged"><code>CategoryItemChanged</code></a>, no handler subscribes
           to it in the ADC source today. It is an in-process domain event, not an integration event, so it never
           reaches the outbox or the broker on its own.</li>
@@ -3077,7 +3081,7 @@
           <code>EventIdentifierType</code>, <code>EventQuestionAnswerIdentifierType</code>, and <code>QuestionIdentifierType</code>, all <code>int</code>
           behind a <code>global using</code>
           (<span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:11</code></span></span>,
-          <span class="cite"><span><code>:9</code></span></span>, <span class="cite"><span><code>:11</code></span></span>, see the <a href="00-primer.html">primer</a>). No NuGet dependency.</li>
+          <span class="cite"><span><code>:12</code></span></span>, <span class="cite"><span><code>:15</code></span></span>, see the <a href="00-primer.html">primer</a>). No NuGet dependency.</li>
           <li><strong>Concept introduced, the child-change domain event.</strong> <code>[Rubric §6, CQRS &amp; Event-Driven]</code> (assesses
           whether state transitions are published as typed, first-class events that typed handlers can subscribe
           to, instead of leaking out as ad-hoc side effects) and <code>[Rubric §4, DDD]</code> (assesses whether the
@@ -3114,17 +3118,22 @@
           type (rather than a single generic &quot;event updated&quot;) lets cache invalidation and projections target
           exactly what moved.</li>
           <li><strong>Where it&#39;s used</strong>: raised by <a href="#event"><code>Event</code></a>&#39;s <code>AddEventQuestionAnswer</code> (declared at
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:652</code></span></span>, raises at <span class="cite"><span><code>:605</code></span></span>),
-          <code>UpdateEventQuestionAnswer</code> (<span class="cite"><span><code>:616</code></span></span>, raises at <span class="cite"><span><code>:629</code></span></span>), and <code>RemoveEventQuestionAnswer</code> (<span class="cite"><span><code>:639</code></span></span>, raises
-          at <span class="cite"><span><code>:647</code></span></span>). Every raised event is written to an outbox row by the save-changes interceptor, which adds
-          a row for <em>every</em> domain event and routes only the non-integration ones to in-process dispatch<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:272-291</code>)</span></span>,
-          where <a href="group-04-events-outbox.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> delivers them.</li>
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:656</code></span></span>, raises at <span class="cite"><span><code>:667</code></span></span>),
+          <code>UpdateEventQuestionAnswer</code> (<span class="cite"><span><code>:678</code></span></span>, raises at <span class="cite"><span><code>:690</code></span></span>), and <code>RemoveEventQuestionAnswer</code> (<span class="cite"><span><code>:700</code></span></span>, raises
+          at <span class="cite"><span><code>:707</code></span></span>). The save-changes interceptor writes an outbox row for every integration event and for each
+          local domain event that has a handler registered in this host for its exact type, and routes only the
+          non-integration ones to in-process dispatch; a local event with no handler gets neither a row nor a
+          dispatch<span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:276-292</code>,
+          <code>:317-320</code>)</span></span>, where <a href="group-03-querying-specifications.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a>
+          delivers them.</li>
           <li><strong>Caveats / not-in-source</strong>: no <code>IDomainEventHandler</code> subscribes to it today. In fact the Conference
           Application layer contains exactly one domain event handler,
           <a href="group-18-conference-application.html#speakerdeletedhandler"><code>SpeakerDeletedHandler</code></a> for
-          <a href="#speakerchanged"><code>SpeakerChanged</code></a>; every other event in this part is raised, persisted, and dispatched
-          with no subscriber. That is a deliberate cost: the contract exists so a consumer can be added without
+          <a href="#speakerchanged"><code>SpeakerChanged</code></a><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DomainEventHandlers/SpeakerDeletedHandler.cs:23</code>)</span></span>;
+          every other event in this part is raised but neither persisted to the outbox nor dispatched, since no
+          handler exists for it<span class="cite"><span> (<code>DomainEventSaveChangesInterceptor.cs:275-276</code>, <code>:317-320</code>)</span></span>. That is a deliberate cost: the contract exists so a consumer can be added without
           touching the aggregate.</li>
           </ul>
           <hr>
@@ -3149,7 +3158,7 @@
           <li><strong>Walkthrough</strong>: <code>State</code>, <code>EventId</code> (parent), <code>EventSpeakerId</code> (the join row), <code>SpeakerId</code> (the linked
           speaker), lines 14-17.</li>
           <li><strong>Where it&#39;s used</strong>: raised by <a href="#event"><code>Event</code></a>&#39;s <code>AddEventSpeaker</code> (declared at
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:576</code></span></span>, raises at <span class="cite"><span><code>:530</code></span></span>),
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:580</code></span></span>, raises at <span class="cite"><span><code>:530</code></span></span>),
           <code>RestoreEventSpeaker</code> (<span class="cite"><span><code>:546</code></span></span>, raises at <span class="cite"><span><code>:555</code></span></span>), and <code>RemoveEventSpeaker</code> (<span class="cite"><span><code>:565</code></span></span>, raises at <span class="cite"><span><code>:573</code></span></span>).
           Note the restore path: un-deleting a soft-deleted join row raises <code>Added</code> again<span class="cite"><span> (<code>:555</code>)</span></span>, so a subscriber
           sees the same transition it saw the first time and needs no separate &quot;restored&quot; case.</li>
@@ -3177,7 +3186,7 @@
           carries is therefore a real contract decision, not boilerplate.</li>
           <li><strong>Walkthrough</strong>: <code>State</code>, <code>EventId</code> (parent), <code>RoomId</code> (child), <code>RoomName</code> (display label), lines 14-17.</li>
           <li><strong>Where it&#39;s used</strong>: raised by <a href="#event"><code>Event</code></a>&#39;s <code>AddRoom</code> (declared at
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:390</code></span></span>, raises at <span class="cite"><span><code>:379</code></span></span>),
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:394</code></span></span>, raises at <span class="cite"><span><code>:379</code></span></span>),
           <code>UpdateRoom</code> (<span class="cite"><span><code>:395</code></span></span>, raises at <span class="cite"><span><code>:417</code></span></span>), <code>RestoreRoom</code> (<span class="cite"><span><code>:438</code></span></span>, raises <code>Added</code> at <span class="cite"><span><code>:474</code></span></span>), and <code>RemoveRoom</code>
           (<span class="cite"><span><code>:484</code></span></span>, raises at <span class="cite"><span><code>:491</code></span></span>).</li>
           <li><strong>Caveats / not-in-source</strong>: no handler subscribes today. The self-describing payload is there for a
@@ -3375,10 +3384,10 @@
           (<a href="https://ivanball.github.io/docs/adr/010-integration-event-schema-versioning.html" target="_blank" rel="noopener">ADR-010</a> governs the
           versioning rules for anything that crosses a boundary).</li>
           <li><strong>Where it&#39;s used</strong>: raised from <a href="#event"><code>Event</code></a>&#39;s <code>Create</code> (declared at
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:170</code></span></span>, raises at <span class="cite"><span><code>:207</code></span></span>),
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:174</code></span></span>, raises at <span class="cite"><span><code>:207</code></span></span>),
           <code>Update</code> (<span class="cite"><span><code>:229</code></span></span>, raises at <span class="cite"><span><code>:265</code></span></span>), <code>Publish</code> (<span class="cite"><span><code>:272</code></span></span>, raises at <span class="cite"><span><code>:285</code></span></span>), <code>Unpublish</code> (<span class="cite"><span><code>:292</code></span></span>, raises at
           <span class="cite"><span><code>:305</code></span></span>), and <code>Delete</code> (<span class="cite"><span><code>:328</code></span></span>, raises at <span class="cite"><span><code>:340</code></span></span>); dispatched in-process by
-          <a href="group-04-events-outbox.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>. Note
+          <a href="group-03-querying-specifications.html#domaineventdispatcher"><code>DomainEventDispatcher</code></a> after <code>SaveChangesAsync</code>. Note
           that publish and unpublish reuse the <code>Updated</code> transition rather than introducing dedicated event types,
           which is the CRUD-lifecycle base doing its job: a subscriber that cares specifically about publication has
           to compare the <a href="#event"><code>Event</code></a>&#39;s own state, not the event type.</li>
@@ -3634,7 +3643,7 @@
           then fail on the index as a generic data conflict. The child result is unwrapped with
           <code>TryGetValue(out var categoryItem)</code><span class="cite"><span> (<code>:144</code>)</span></span>, the
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a> accessor<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:218</code>)</span></span> that tests success and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206</code>)</span></span> that tests success and
           binds the value in one step, so there is no separate <code>.Value!</code> dereference.</li>
           <li><strong><code>UpdateCategoryItem</code></strong><span class="cite"><span> (<code>Category.cs:161-186</code>)</span></span>: trims the name the same way<span class="cite"><span> (<code>:167</code>)</span></span>, resolves the
           child through the private <code>GetCategoryItemOrNotFound</code> helper (<span class="cite"><span><code>Category.cs:211</code></span></span>, which wraps the base
@@ -3855,14 +3864,15 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseIntegrationEvent.cs:32</code>)</span></span> and implements
           <code>IIntegrationEvent</code>, the marker the save-changes interceptor branches on: an integration event still gets
           an outbox row, but it is deliberately <em>not</em> dispatched in process, so its row stays unprocessed<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:267-277</code>)</span></span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:264-265</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:280-283</code>)</span></span>
           and the <a href="group-04-events-outbox.html#outboxprocessor"><code>OutboxProcessor</code></a> publishes it through
           <a href="group-04-events-outbox.html#imessagebus"><code>IMessageBus</code></a> instead, wrapped in a broker-publish resilience
           pipeline<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:587-602</code>)</span></span>.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:599-614</code>)</span></span>.
           The registered transport then decides delivery: the monolith&#39;s default <code>InProcessMessageBus</code> hands the
           event to the in-process dispatcher<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:366</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:401</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18-24</code>)</span></span>, while an
           extracted service&#39;s <code>AddBrokerMessaging(...)</code> swaps in <code>BrokerMessageBus</code>, which publishes to the broker
           the <code>MessageBus:Provider</code> setting selects through the framework&#39;s own transports<span class="cite"><span>
@@ -4162,8 +4172,7 @@
           falls back to the event venue.</li>
           <li><strong>Where it&#39;s used</strong>: mutated by the Conference activity command handlers and mapped to
           <a href="#activitydto"><code>ActivityDTO</code></a> by
-          <a href="group-18-conference-application.html#activitydtomapper"><code>ActivityDTOMapper</code></a>; hydrated by
-          <a href="group-18-conference-application.html#activitynavigationpopulator"><code>ActivityNavigationPopulator</code></a>;
+          <a href="group-18-conference-application.html#activitydtomapper"><code>ActivityDTOMapper</code></a>;
           persisted through
           <a href="group-19-conference-infrastructure.html#activityconfiguration"><code>ActivityConfiguration</code></a>; rendered by the
           <a href="group-21-conference-ui.html#activitylist"><code>ActivityList</code></a>,
@@ -4200,7 +4209,7 @@
           <li><strong><code>Update</code></strong><span class="cite"><span> (<code>Session.cs:265-307</code>)</span></span>: the same three-invariant combine<span class="cite"><span> (<code>:281-284</code>)</span></span>, then assigns every mutable field including the two workflow booleans and <code>RoomId</code> (<span class="cite"><span><code>:288-302</code></span></span>, recomputing <code>Duration</code> at <span class="cite"><span><code>:292</code></span></span> and normalizing <code>Status</code> at <span class="cite"><span><code>:293</code></span></span>), and raises <code>SessionChanged(Updated)</code><span class="cite"><span> (<code>:304</code>)</span></span>.</li>
           <li><strong><code>UnassignRoom</code></strong><span class="cite"><span> (<code>Session.cs:316-326</code>)</span></span>: clears <code>RoomId</code> and leaves every other field alone. Its doc comment<span class="cite"><span> (<code>:309-315</code>)</span></span> names the caller&#39;s reason (O-60): when a room is removed from the event, a session still pointing at it would fail room re-validation on every later edit. It is a no-op returning success when <code>RoomId</code> is already null<span class="cite"><span> (<code>:318-319</code>)</span></span>; otherwise it raises <code>SessionChanged(Updated)</code><span class="cite"><span> (<code>:323</code>)</span></span>. The consumer is <code>RemoveRoomHandler</code><span class="cite"><span> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RemoveRoom/RemoveRoomHandler.cs:47</code>)</span></span>.</li>
           <li><strong><code>Delete</code></strong><span class="cite"><span> (<code>Session.cs:333-347</code>)</span></span>: one <code>Result.Combine</code> over three <code>DeleteChildren&lt;TChild, TChildId&gt;</code> calls and <code>base.Delete()</code><span class="cite"><span> (<code>:337-341</code>)</span></span>, then <code>SessionChanged(Deleted)</code> only when the whole combine succeeded<span class="cite"><span> (<code>:343-344</code>)</span></span>. The comment above it<span class="cite"><span> (<code>:335-336</code>)</span></span> records why combine rather than short-circuit: aggregating every child failure with the root&#39;s own means a failing child cannot leave earlier children and the root already flagged. The helper itself skips children that are already deleted<span class="cite"><span> (<code>AuditableAggregateRootEntity.cs:284-287</code>)</span></span>, which makes re-deleting a parent idempotent with respect to its children.</li>
-          <li><strong>Child mutation methods</strong>: speakers at <span class="cite"><span><code>Session.cs:365</code></span></span> (<code>AddSessionSpeaker</code>), <span class="cite"><span><code>:400</code></span></span> (<code>RestoreSessionSpeaker</code>), <span class="cite"><span><code>:419</code></span></span> (<code>RemoveSessionSpeaker</code>); category items at <span class="cite"><span><code>:444</code></span></span> (<code>AddSessionCategoryItem</code>), <span class="cite"><span><code>:480</code></span></span> (<code>RestoreSessionCategoryItem</code>), <span class="cite"><span><code>:502</code></span></span> (<code>RemoveSessionCategoryItem</code>); question answers at <span class="cite"><span><code>:528</code></span></span> (<code>AddSessionQuestionAnswer</code>), <span class="cite"><span><code>:550</code></span></span> (<code>UpdateSessionQuestionAnswer</code>), <span class="cite"><span><code>:572</code></span></span> (<code>RemoveSessionQuestionAnswer</code>). Each delegates to the child&#39;s own <code>Create</code> / <code>UpdateAnswer</code> or to a base helper, mutates the private list, and raises the child-specific <code>*Changed</code> event. Every <code>Result&lt;T&gt;</code> these calls return is unwrapped with <code>TryGetValue(out var ...)</code> (for example <span class="cite"><span><code>Session.cs:379</code></span></span>, <span class="cite"><span><code>:423</code></span></span>, <span class="cite"><span><code>:555</code></span></span>), the <a href="group-01-result-error-handling.html#result"><code>Result</code></a> accessor<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:218</code>)</span></span> that tests success and binds the value in one step, so no method dereferences <code>.Value!</code> after a separate failure check.</li>
+          <li><strong>Child mutation methods</strong>: speakers at <span class="cite"><span><code>Session.cs:365</code></span></span> (<code>AddSessionSpeaker</code>), <span class="cite"><span><code>:400</code></span></span> (<code>RestoreSessionSpeaker</code>), <span class="cite"><span><code>:419</code></span></span> (<code>RemoveSessionSpeaker</code>); category items at <span class="cite"><span><code>:444</code></span></span> (<code>AddSessionCategoryItem</code>), <span class="cite"><span><code>:480</code></span></span> (<code>RestoreSessionCategoryItem</code>), <span class="cite"><span><code>:502</code></span></span> (<code>RemoveSessionCategoryItem</code>); question answers at <span class="cite"><span><code>:528</code></span></span> (<code>AddSessionQuestionAnswer</code>), <span class="cite"><span><code>:550</code></span></span> (<code>UpdateSessionQuestionAnswer</code>), <span class="cite"><span><code>:572</code></span></span> (<code>RemoveSessionQuestionAnswer</code>). Each delegates to the child&#39;s own <code>Create</code> / <code>UpdateAnswer</code> or to a base helper, mutates the private list, and raises the child-specific <code>*Changed</code> event. Every <code>Result&lt;T&gt;</code> these calls return is unwrapped with <code>TryGetValue(out var ...)</code> (for example <span class="cite"><span><code>Session.cs:379</code></span></span>, <span class="cite"><span><code>:423</code></span></span>, <span class="cite"><span><code>:555</code></span></span>), the <a href="group-01-result-error-handling.html#result"><code>Result</code></a> accessor<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206</code>)</span></span> that tests success and binds the value in one step, so no method dereferences <code>.Value!</code> after a separate failure check.</li>
           <li><strong>The restore path</strong><span class="cite"><span> (<code>Session.cs:400-412</code> and <code>:480-495</code>)</span></span> is the interesting one. It takes the join <em>instance</em> rather than an id, because a soft-deleted row is excluded by the global query filter and so must be resolved by the caller (remarks at <span class="cite"><span><code>:393-397</code></span></span> and <span class="cite"><span><code>:473-477</code></span></span>). It hands the instance to <code>RestoreChild&lt;...&gt;</code> along with the aggregate&#39;s own error code, <code>&quot;Session.Speaker.NotDeleted&quot;</code><span class="cite"><span> (<code>:405</code>)</span></span> or <code>&quot;Session.CategoryItem.NotDeleted&quot;</code><span class="cite"><span> (<code>:487</code>)</span></span>; the helper refuses a not-deleted candidate<span class="cite"><span> (<code>AuditableAggregateRootEntity.cs:224-232</code>)</span></span>, calls the child&#39;s <code>Reactivate()</code>, and re-adds it to the list only if absent<span class="cite"><span> (<code>:243-246</code>)</span></span>. The aggregate then raises <code>SessionSpeakerChanged(Added)</code> because the association re-enters the visible set<span class="cite"><span> (<code>Session.cs:409</code>)</span></span>. BR-135: an association that reappears in the Sessionize feed is reactivated rather than duplicated by a second row.</li>
           <li><strong>Removal</strong><span class="cite"><span> (<code>Session.cs:419-429</code>, <code>:502-512</code>, <code>:572-582</code>)</span></span>: each calls <code>RemoveChildOrNotFound&lt;TChild, TChildId&gt;</code> and, on success, raises the matching <code>*Changed(Deleted)</code> event with the removed child&#39;s id. A missing or already-deleted id yields a <code>NotFound</code> failure from the helper rather than a null reference.</li>
           <li><strong>Lookup helper</strong><span class="cite"><span> (<code>Session.cs:590-593</code>)</span></span>: a single private <code>GetSessionQuestionAnswerOrNotFound</code> routing through the base <code>GetChildOrNotFound&lt;TChild, TChildId&gt;</code>, used only by <code>UpdateSessionQuestionAnswer</code><span class="cite"><span> (<code>:554</code>)</span></span>. The other two children have no update path, so they need no lookup wrapper.</li>
@@ -4580,7 +4589,8 @@
           <li><strong>Concept</strong>: the module invariants class, the same idiom taught for the framework at
           <a href="group-02-domain-building-blocks.html#commoninvariants"><code>CommonInvariants</code></a> and for a Conference aggregate
           at <a href="#sessioninvariants"><code>SessionInvariants</code></a>, here in its widest form: fifteen length constants, a
-          reserved id range, and seven rule methods covering a root plus two children. <code>[Rubric §4, Domain-Driven Design]</code> (invariants live in the domain, expressed as reusable named rules rather than inline <code>if</code>
+          reserved id range, seven rule methods covering a root plus two children, and a Sessionize-code
+          normalizer with its matching conflict error. <code>[Rubric §4, Domain-Driven Design]</code> (invariants live in the domain, expressed as reusable named rules rather than inline <code>if</code>
           blocks) and <code>[Rubric §8, Data Architecture]</code> (the <code>MaxLength</code> constants are the single source of truth
           shared by the EF column configuration and by validation, keeping schema and rule in sync). Each
           <code>Ensure...</code> returns a <a href="group-01-result-error-handling.html#result"><code>Result</code></a> rather than throwing, and
@@ -4627,6 +4637,16 @@
           plus max-length pairs for the two children.</li>
           <li><strong><code>EnsureEventIsPublished</code></strong><span class="cite"><span> (<code>:171-177</code>)</span></span>: guards actions that require a published event (BR-108),
           delegating to <code>CommonInvariants.EnsureFlagIsTrue</code> and failing with <code>Event.NotPublished</code>.</li>
+          <li><strong><code>NormalizeSessionizeCode</code></strong><span class="cite"><span> (<code>:185-186</code>)</span></span>: maps a blank or white-space code to <code>null</code> and returns any
+          other code unchanged. The doc comment<span class="cite"><span> (<code>:179-182</code>)</span></span> gives the reason (O-09): the unique index on the
+          code is filtered on IS NOT NULL, so storing &quot;no code&quot; as <code>null</code> rather than an empty string lets any
+          number of events have none. It is the one place that defines what &quot;no code&quot; means, read by both the
+          aggregate and the application-layer uniqueness check.</li>
+          <li><strong><code>SessionizeCodeInUseError</code></strong><span class="cite"><span> (<code>:194-199</code>)</span></span>: builds the <code>Error.Conflict</code> with code
+          <code>Event.SessionizeCode.Duplicate</code> and target <code>SessionizeCode</code>. It is a factory rather than an
+          <code>Ensure...</code> method because the rule needs a database read the domain cannot make; the domain owns
+          only the vocabulary, and the doc comment<span class="cite"><span> (<code>:188-191</code>)</span></span> notes the create and update handlers check it
+          before the save instead of surfacing the unique index&#39;s generic 409.</li>
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: keeping the length limits as constants read by the EF configuration and by
@@ -4651,7 +4671,13 @@
           and refuses once it is exhausted<span class="cite"><span> (<code>AddRoomHandler.cs:132-140</code>)</span></span>, and
           <a href="group-18-conference-application.html#roomsyncstrategy"><code>RoomSyncStrategy</code></a> skips any Sessionize room whose
           id falls inside it, recording a warning rather than importing a colliding row<span class="cite"><span>
-          (<code>RoomSyncStrategy.cs:95-97</code>)</span></span>.</li>
+          (<code>RoomSyncStrategy.cs:95-97</code>)</span></span>. The two Sessionize-code members are consumed by
+          <a href="group-18-conference-application.html#eventsessionizecodeuniqueness"><code>EventSessionizeCodeUniqueness</code></a>,
+          the check shared by the event create and update handlers: it normalizes the requested code first and
+          passes a blank one<span class="cite"><span> (<code>EventSessionizeCodeUniqueness.cs:35-37</code>)</span></span>, then returns
+          <code>SessionizeCodeInUseError</code> when another event, soft-deleted ones included, already holds it<span class="cite"><span>
+          (<code>EventSessionizeCodeUniqueness.cs:42-48</code>)</span></span>. <a href="#event"><code>Event</code></a> calls the normalizer itself when it
+          stores the code<span class="cite"><span> (<code>Event.cs:144</code>, <code>:291</code>)</span></span>.</li>
           </ul>
           <h3 id="speaker">Speaker</h3>
           <blockquote>
@@ -4812,9 +4838,10 @@
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserRegisteredHandler.cs:111</code>)</span></span>;
           imported and reconciled by
           <a href="group-18-conference-application.html#speakersyncstrategy"><code>SpeakerSyncStrategy</code></a><span class="cite"><span>
-          (<code>.../Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:121,134,145,170,174</code>)</span></span>; hydrated by
-          <a href="group-18-conference-application.html#speakernavigationpopulator"><code>SpeakerNavigationPopulator</code></a><span class="cite"><span>
-          (<code>.../Speakers/SpeakerNavigationPopulator.cs:20,27</code>)</span></span>; its delete observed by
+          (<code>.../Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:121,134,145,170,174</code>)</span></span>; hydrated through the framework&#39;s
+          <a href="group-11-navigation-populators.html#inavigationpopulatorin-tentity"><code>INavigationPopulator&lt;Speaker&gt;</code></a>,
+          which <a href="group-18-conference-application.html#speakerentityqueryservice"><code>SpeakerEntityQueryService</code></a>
+          takes and hands to its base<span class="cite"><span> (<code>.../Speakers/SpeakerEntityQueryService.cs:20-22</code>)</span></span>; its delete observed by
           <a href="group-18-conference-application.html#speakerdeletedhandler"><code>SpeakerDeletedHandler</code></a>, which publishes
           <code>SpeakerUnlinkedFromUser</code> only when <code>PreviousLinkedUserId</code> has a value<span class="cite"><span>
           (<code>.../Speakers/DomainEventHandlers/SpeakerDeletedHandler.cs:38-45</code>)</span></span>; projected by
@@ -4865,7 +4892,7 @@
           <li><code>Create(SpeakerCategoryItemIdentifierType? id, CategoryItemIdentifierType categoryItemId)</code><span class="cite"><span>
           (<code>:37-49</code>)</span></span>: no validation at all, because a pure FK pair has nothing to validate. It reads the
           <code>[IdValueGenerated]</code> marker<span class="cite"><span> (<code>:13</code>, <code>:41</code>)</span></span> through
-          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:19</code></span></span> and sets
+          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:48</code></span></span> and sets
           <code>Id = isIdValueGenerated ? default : id!.Value</code><span class="cite"><span> (<code>:45</code>)</span></span>, so the database assigns the key. No domain
           event is raised here: the parent aggregate emits
           <a href="#speakercategoryitemchanged"><code>SpeakerCategoryItemChanged</code></a>, which keeps event ownership with the
@@ -5120,7 +5147,7 @@
           event record is the schedule everything else hangs off, several organizers edit it, and a wrong date,
           venue or live window is felt by every attendee, so one trail row per change is worth it.</li>
           <li><strong>Selective navigation.</strong> <code>Rooms</code> and <code>EventSpeakers</code> are marked <code>[Navigation(IsCollection = true)]</code><span class="cite"><span>
-          (<code>Event.cs:91</code>, <code>:97</code>)</span></span> but <code>EventQuestionAnswers</code> deliberately is <strong>not</strong><span class="cite"><span> (<code>Event.cs:102-112</code>)</span></span>.
+          (<code>Event.cs:95</code>, <code>:101</code>)</span></span> but <code>EventQuestionAnswers</code> deliberately is <strong>not</strong><span class="cite"><span> (<code>Event.cs:106-116</code>)</span></span>.
           <code>[Rubric §12, Performance &amp; Scalability]</code>: the remarks record that the collection grows with
           attendance rather than with the schedule, that the public reads which load events with children never
           render it (<a href="group-21-conference-ui.html#publicsessionlist"><code>PublicSessionList</code></a> loads them only for the
@@ -5130,110 +5157,116 @@
           </li>
           <li><strong>Walkthrough</strong>, in teaching order:<ul>
           <li><strong><code>[IdValueGenerated]</code></strong> on the class<span class="cite"><span> (<code>Event.cs:23</code>)</span></span>: the factory reads this at run time through
-          <code>typeof(Event).IsIdValueGenerated</code><span class="cite"><span> (<code>Event.cs:204</code>)</span></span>.</li>
-          <li><strong>Scalar state</strong><span class="cite"><span> (<code>Event.cs:26-86</code>)</span></span>: <code>Name</code>, <code>Description?</code>, <code>StartDate</code>/<code>EndDate</code> (<code>DateOnly</code>),
-          <code>TimeZone</code>, <code>SessionizeCode?</code>, <code>VenueAddress?</code>, <code>VenueMapUrl?</code>, <code>WiFiInfo?</code>,
-          <code>OrganizerContactEmail?</code> (<span class="cite"><span><code>:59</code></span></span>, typed as the shared
+          <code>typeof(Event).IsIdValueGenerated</code><span class="cite"><span> (<code>Event.cs:208</code>)</span></span>.</li>
+          <li><strong>Scalar state</strong><span class="cite"><span> (<code>Event.cs:26-90</code>)</span></span>: <code>Name</code>, <code>Description?</code>, <code>StartDate</code>/<code>EndDate</code> (<code>DateOnly</code>),
+          <code>TimeZone</code>, <code>SessionizeCode?</code> (<span class="cite"><span><code>:46</code></span></span>, whose doc comment at <span class="cite"><span><code>:41-45</code></span></span> records that a blank or
+          white-space code is stored as <code>null</code>, because the unique index is filtered on IS NOT NULL and an
+          empty string would let only one event have no code, O-09), <code>VenueAddress?</code>, <code>VenueMapUrl?</code>, <code>WiFiInfo?</code>,
+          <code>OrganizerContactEmail?</code> (<span class="cite"><span><code>:63</code></span></span>, typed as the shared
           <a href="group-02-domain-building-blocks.html#email"><code>Email</code></a> value object rather than a <code>string</code>
           (<a href="https://ivanball.github.io/docs/adr/068-value-objects-as-validated-primitives.html" target="_blank" rel="noopener">ADR-068</a>), so
           the format invariant travels with the value instead of being restated by every caller; when absent
           the public event page falls back to the host-configured support address),
-          <code>SponsorshipPacketUrl?</code> (<span class="cite"><span><code>:65</code></span></span>, whose absence hides the sponsorship call to action entirely),
-          <code>TicketingUrl?</code> (<span class="cite"><span><code>:71</code></span></span>, whose absence likewise hides the ticketing call to action on the landing and
-          public event pages), <code>IsPublished</code>, <code>QuestionModerationDefault</code> (<span class="cite"><span><code>:80</code></span></span>, the BR-233 initial status a
+          <code>SponsorshipPacketUrl?</code> (<span class="cite"><span><code>:69</code></span></span>, whose absence hides the sponsorship call to action entirely),
+          <code>TicketingUrl?</code> (<span class="cite"><span><code>:75</code></span></span>, whose absence likewise hides the ticketing call to action on the landing and
+          public event pages), <code>IsPublished</code>, <code>QuestionModerationDefault</code> (<span class="cite"><span><code>:84</code></span></span>, the BR-233 initial status a
           newly submitted live-layer question receives), and the nullable
           <code>LastSessionizeRefreshOn</code>/<code>LastSessionizeRefreshBy</code> refresh-audit pair. All have private setters.</li>
-          <li><strong>Child collections</strong><span class="cite"><span> (<code>Event.cs:88-112</code>)</span></span>: three private <code>List&lt;T&gt;</code> backing fields exposed as
+          <li><strong>Child collections</strong><span class="cite"><span> (<code>Event.cs:92-116</code>)</span></span>: three private <code>List&lt;T&gt;</code> backing fields exposed as
           <code>IReadOnlyCollection&lt;T&gt;</code> projections.</li>
-          <li><strong>Constructors</strong><span class="cite"><span> (<code>Event.cs:115-147</code>)</span></span>: a private parameterless EF constructor that seeds the
-          non-nullable strings, plus a private twelve-parameter field constructor used by the factory.</li>
-          <li><strong><code>Create</code></strong><span class="cite"><span> (<code>Event.cs:170-227</code>)</span></span>: takes the organizer email as a raw <code>string?</code> and converts it
-          first, but only when it is not blank (<code>!string.IsNullOrWhiteSpace(organizerContactEmail)</code>, <span class="cite"><span><code>:188</code></span></span>;
-          a comment at <span class="cite"><span><code>:187</code></span></span> says blank is absent, as the request validator treats it, so clearing the
-          optional field saves). A non-blank value goes through <code>Email.Create</code><span class="cite"><span> (<code>:190</code>)</span></span>, returning its own
+          <li><strong>Constructors</strong><span class="cite"><span> (<code>Event.cs:119-151</code>)</span></span>: a private parameterless EF constructor that seeds the
+          non-nullable strings, plus a private twelve-parameter field constructor used by the factory, which
+          stores the Sessionize code through
+          <a href="#eventinvariants"><code>EventInvariants</code></a><code>.NormalizeSessionizeCode</code><span class="cite"><span> (<code>:144</code>)</span></span>.</li>
+          <li><strong><code>Create</code></strong><span class="cite"><span> (<code>Event.cs:174-231</code>)</span></span>: takes the organizer email as a raw <code>string?</code> and converts it
+          first, but only when it is not blank (<code>!string.IsNullOrWhiteSpace(organizerContactEmail)</code>, <span class="cite"><span><code>:192</code></span></span>;
+          a comment at <span class="cite"><span><code>:191</code></span></span> says blank is absent, as the request validator treats it, so clearing the
+          optional field saves). A non-blank value goes through <code>Email.Create</code><span class="cite"><span> (<code>:194</code>)</span></span>, returning its own
           failure before any other validation runs, so the email format rule is stated once on the value object
           and merely surfaced here; then combines <code>EnsureNameIsValid</code>, <code>EnsureTimeZoneIsValid</code>,
           <code>EnsureDateRangeIsValid</code> and <code>EnsureOptionalFieldsAreValid</code> over the description, venue address,
-          venue map URL and WiFi info<span class="cite"><span> (<code>:196-200</code>)</span></span>; on success
-          builds the instance with <code>Id = isIdValueGenerated ? default : id!.Value</code><span class="cite"><span> (<code>:220</code>)</span></span> and sets
-          <code>QuestionModerationDefault</code> (<span class="cite"><span><code>:221</code></span></span>, defaulted to <code>QuestionModerationDefault.Pending</code> at the
-          parameter, <span class="cite"><span><code>:181</code></span></span>), then raises <code>EventChanged(Added)</code><span class="cite"><span> (<code>:224</code>)</span></span>.</li>
-          <li><strong><code>Update</code></strong><span class="cite"><span> (<code>Event.cs:249-299</code>)</span></span>: runs the same blank-tolerant string-to-<code>Email</code> conversion<span class="cite"><span>
-          (<code>:264-272</code>)</span></span>, re-validates the same four invariants including <code>EnsureOptionalFieldsAreValid</code><span class="cite"><span>
-          (<code>:274-278</code>)</span></span>, writes the scalars including the moderation
-          default, the converted email<span class="cite"><span> (<code>:292</code>)</span></span> and the two URLs, then raises <code>EventChanged(Updated)</code><span class="cite"><span> (<code>:296</code>)</span></span>.</li>
-          <li><strong><code>Publish</code></strong> and <strong><code>Unpublish</code></strong><span class="cite"><span> (<code>Event.cs:303</code>, <code>:323</code>)</span></span>: flip <code>IsPublished</code>, refusing a no-op
+          venue map URL and WiFi info<span class="cite"><span> (<code>:200-204</code>)</span></span>; on success
+          builds the instance with <code>Id = isIdValueGenerated ? default : id!.Value</code><span class="cite"><span> (<code>:224</code>)</span></span> and sets
+          <code>QuestionModerationDefault</code> (<span class="cite"><span><code>:225</code></span></span>, defaulted to <code>QuestionModerationDefault.Pending</code> at the
+          parameter, <span class="cite"><span><code>:185</code></span></span>), then raises <code>EventChanged(Added)</code><span class="cite"><span> (<code>:228</code>)</span></span>. The Sessionize code is not
+          validated here: its uniqueness needs a database read, so the create and update handlers check it
+          before the save, and the aggregate only normalizes it.</li>
+          <li><strong><code>Update</code></strong><span class="cite"><span> (<code>Event.cs:253-303</code>)</span></span>: runs the same blank-tolerant string-to-<code>Email</code> conversion<span class="cite"><span>
+          (<code>:268-276</code>)</span></span>, re-validates the same four invariants including <code>EnsureOptionalFieldsAreValid</code><span class="cite"><span>
+          (<code>:278-282</code>)</span></span>, writes the scalars including the normalized Sessionize code<span class="cite"><span> (<code>:291</code>)</span></span>, the moderation
+          default, the converted email<span class="cite"><span> (<code>:296</code>)</span></span> and the two URLs, then raises <code>EventChanged(Updated)</code><span class="cite"><span> (<code>:300</code>)</span></span>.</li>
+          <li><strong><code>Publish</code></strong> and <strong><code>Unpublish</code></strong><span class="cite"><span> (<code>Event.cs:307</code>, <code>:327</code>)</span></span>: flip <code>IsPublished</code>, refusing a no-op
           transition with <code>Event.AlreadyPublished</code> / <code>Event.AlreadyUnpublished</code>, and raise
           <code>EventChanged(Updated)</code>.</li>
-          <li><strong><code>RecordSessionizeRefresh</code></strong><span class="cite"><span> (<code>Event.cs:347-351</code>)</span></span>: stamps <code>LastSessionizeRefreshOn</code>/<code>By</code> from a
-          caller-supplied UTC instant. The parameter doc<span class="cite"><span> (<code>:343-346</code>)</span></span> is explicit that the value comes from an
+          <li><strong><code>RecordSessionizeRefresh</code></strong><span class="cite"><span> (<code>Event.cs:351-355</code>)</span></span>: stamps <code>LastSessionizeRefreshOn</code>/<code>By</code> from a
+          caller-supplied UTC instant. The parameter doc<span class="cite"><span> (<code>:347-350</code>)</span></span> is explicit that the value comes from an
           injected <code>TimeProvider</code> so the domain never reads an ambient clock. <code>[Rubric §14, Testability]</code>. Note
           this method returns <code>void</code> and raises no event.</li>
-          <li><strong><code>Delete</code></strong><span class="cite"><span> (<code>Event.cs:360-375</code>)</span></span>: overrides the base soft-delete as one <code>Result.Combine</code> of three
-          <code>DeleteChildren&lt;T, TId&gt;</code> calls (rooms, event-speakers, answers) plus <code>base.Delete()</code> (<span class="cite"><span><code>:365-369</code></span></span>,
-          BR-72), then raises <code>EventChanged(Deleted)</code><span class="cite"><span> (<code>:372</code>)</span></span> only when the whole cascade succeeded. The
-          comment at <span class="cite"><span><code>:362-364</code></span></span> records why children come first: <code>Result.Combine</code> aggregates every child failure with the
+          <li><strong><code>Delete</code></strong><span class="cite"><span> (<code>Event.cs:364-379</code>)</span></span>: overrides the base soft-delete as one <code>Result.Combine</code> of three
+          <code>DeleteChildren&lt;T, TId&gt;</code> calls (rooms, event-speakers, answers) plus <code>base.Delete()</code> (<span class="cite"><span><code>:369-373</code></span></span>,
+          BR-72), then raises <code>EventChanged(Deleted)</code><span class="cite"><span> (<code>:376</code>)</span></span> only when the whole cascade succeeded. The
+          comment at <span class="cite"><span><code>:366-368</code></span></span> records why children come first: <code>Result.Combine</code> aggregates every child failure with the
           root&#39;s own, so a failing child leaves the cascade reported as a failure instead of a half-applied
           delete. The cascade to the event&#39;s other aggregates is deliberately <strong>not</strong> here: the doc comment<span class="cite"><span>
-          (<code>:356-357</code>)</span></span> names the sessions, sponsors, partners, activities and session assets, coordinated by
+          (<code>:360-361</code>)</span></span> names the sessions, sponsors, partners, activities and session assets, coordinated by
           the static <a href="#eventcascadedeletiondomainservice"><code>EventCascadeDeletionDomainService</code></a> (BR-127),
           because they are separate aggregates this root cannot reach.</li>
-          <li><strong>Room management</strong><span class="cite"><span> (<code>Event.cs:377-555</code>)</span></span>: <code>AddRoom</code><span class="cite"><span> (<code>:390</code>)</span></span> trims the name first (<span class="cite"><span><code>:402</code></span></span>, because SQL Server ignores trailing spaces in the
+          <li><strong>Room management</strong><span class="cite"><span> (<code>Event.cs:381-559</code>)</span></span>: <code>AddRoom</code><span class="cite"><span> (<code>:394</code>)</span></span> trims the name first (<span class="cite"><span><code>:406</code></span></span>, because SQL Server ignores trailing spaces in the
           <code>IX_Room_EventId_Name</code> comparison, so an untrimmed &quot;Room A &quot; would pass the in-memory check and then fail
-          on the index as a generic data conflict), then checks name uniqueness<span class="cite"><span> (<code>:404</code>)</span></span>; <code>UpdateRoom</code> and
-          <code>RestoreRoom</code> trim the same way<span class="cite"><span> (<code>:440</code>, <code>:497</code>)</span></span>,
-          delegates to <code>Room.Create</code>, unwraps the child with <code>TryGetValue(out var room)</code><span class="cite"><span> (<code>:409</code>)</span></span>, adds, and
-          raises <code>RoomChanged(Added)</code><span class="cite"><span> (<code>:414</code>)</span></span>; <code>UpdateRoom</code><span class="cite"><span> (<code>:430</code>)</span></span>
-          resolves the child through the same <code>TryGetValue</code> unwrap<span class="cite"><span> (<code>:443</code>)</span></span>, re-checks uniqueness excluding
-          itself<span class="cite"><span> (<code>:446</code>)</span></span>, and delegates<span class="cite"><span> (<code>:450</code>)</span></span>. Every add, update and remove on this type reads a child
+          on the index as a generic data conflict), then checks name uniqueness<span class="cite"><span> (<code>:408</code>)</span></span>; <code>UpdateRoom</code> and
+          <code>RestoreRoom</code> trim the same way<span class="cite"><span> (<code>:444</code>, <code>:501</code>)</span></span>,
+          delegates to <code>Room.Create</code>, unwraps the child with <code>TryGetValue(out var room)</code><span class="cite"><span> (<code>:413</code>)</span></span>, adds, and
+          raises <code>RoomChanged(Added)</code><span class="cite"><span> (<code>:418</code>)</span></span>; <code>UpdateRoom</code><span class="cite"><span> (<code>:434</code>)</span></span>
+          resolves the child through the same <code>TryGetValue</code> unwrap<span class="cite"><span> (<code>:447</code>)</span></span>, re-checks uniqueness excluding
+          itself<span class="cite"><span> (<code>:450</code>)</span></span>, and delegates<span class="cite"><span> (<code>:454</code>)</span></span>. Every add, update and remove on this type reads a child
           result that way rather than through <code>.Value</code>, so the failure branch and the bound child come from one
           expression.
-          <code>RotateRoomCheckInCode</code><span class="cite"><span> (<code>:467-474</code>)</span></span> resolves the room through <code>GetRoomOrNotFound</code> and returns the
+          <code>RotateRoomCheckInCode</code><span class="cite"><span> (<code>:471-478</code>)</span></span> resolves the room through <code>GetRoomOrNotFound</code> and returns the
           new code from the room&#39;s <code>internal</code> <code>RotateCheckInCode</code> as a <code>Result&lt;string&gt;</code>. The doc comment<span class="cite"><span>
-          (<code>:459-464</code>)</span></span> states its consequences: every QR printed with the previous code (or with no code)
+          (<code>:463-468</code>)</span></span> states its consequences: every QR printed with the previous code (or with no code)
           stops recording room check-ins, so the door code must be re-printed, and it raises <strong>no</strong> domain
           event because the code is not part of any read model or cached response.
-          <code>RestoreRoom</code><span class="cite"><span> (<code>:492</code>)</span></span> is the BR-135
+          <code>RestoreRoom</code><span class="cite"><span> (<code>:496</code>)</span></span> is the BR-135
           reactivation path and the most defensive method on the type. It takes the room <strong>instance</strong> rather
           than an id because a soft-deleted row is excluded by the global query filter and so is not reachable
-          through the loaded collection<span class="cite"><span> (<code>:482-487</code>)</span></span>, and it then runs its guards in order: the room must belong
-          to <strong>this</strong> event (<span class="cite"><span><code>:504-511</code></span></span>, <code>Event.Room.WrongEvent</code>), whose comment at <span class="cite"><span><code>:499-503</code></span></span> explains the stakes
+          through the loaded collection<span class="cite"><span> (<code>:486-491</code>)</span></span>, and it then runs its guards in order: the room must belong
+          to <strong>this</strong> event (<span class="cite"><span><code>:508-515</code></span></span>, <code>Event.Room.WrongEvent</code>), whose comment at <span class="cite"><span><code>:503-507</code></span></span> explains the stakes
           precisely (<code>Room.EventId</code> has no setter and is populated purely by EF relationship fixup off this
           <code>Rooms</code> navigation, so adding a foreign room here would silently rewrite its <code>EventId</code> on save and
           move the row out of its real event); the incoming name must clear the same uniqueness bar as an add
-          (<span class="cite"><span><code>:516</code></span></span>, with the comment at <span class="cite"><span><code>:513-515</code></span></span> noting that otherwise a Sessionize refresh restoring a room
+          (<span class="cite"><span><code>:520</code></span></span>, with the comment at <span class="cite"><span><code>:517-519</code></span></span> noting that otherwise a Sessionize refresh restoring a room
           whose name an organizer has since reused would fail on the database index and abort the whole
-          refresh); and only then <code>room.Update</code> runs<span class="cite"><span> (<code>:522</code>)</span></span> <strong>before</strong> the base
-          <code>RestoreChild&lt;Room, RoomIdentifierType&gt;</code> helper<span class="cite"><span> (<code>:526-527</code>)</span></span>, so a rejected name leaves the room
+          refresh); and only then <code>room.Update</code> runs<span class="cite"><span> (<code>:526</code>)</span></span> <strong>before</strong> the base
+          <code>RestoreChild&lt;Room, RoomIdentifierType&gt;</code> helper<span class="cite"><span> (<code>:530-531</code>)</span></span>, so a rejected name leaves the room
           untouched and still deleted rather than half-restored. <code>RestoreChild</code> is where the &quot;must actually be
           soft-deleted&quot; guard lives, which is why the aggregate hands it the error code
-          <code>&quot;Event.Room.NotDeleted&quot;</code> as a parameter<span class="cite"><span> (<code>:527</code>)</span></span>: the framework enforces the rule, the module owns
-          the vocabulary. It raises <code>RoomChanged(Added)</code><span class="cite"><span> (<code>:531</code>)</span></span> because the room re-enters the visible set.
-          <code>RemoveRoom</code><span class="cite"><span> (<code>:541</code>)</span></span> delegates to <code>RemoveChildOrNotFound</code><span class="cite"><span> (<code>:543</code>)</span></span> and raises
-          <code>RoomChanged(Deleted)</code><span class="cite"><span> (<code>:547</code>)</span></span>.</li>
-          <li><strong>Event-speaker management</strong><span class="cite"><span> (<code>Event.cs:557-641</code>)</span></span>: the public static <code>DuplicateSpeakerError</code>
-          (<span class="cite"><span><code>:564-568</code></span></span>, code <code>Event.Speaker.Duplicate</code>) is the single definition of the duplicate failure, public
+          <code>&quot;Event.Room.NotDeleted&quot;</code> as a parameter<span class="cite"><span> (<code>:531</code>)</span></span>: the framework enforces the rule, the module owns
+          the vocabulary. It raises <code>RoomChanged(Added)</code><span class="cite"><span> (<code>:535</code>)</span></span> because the room re-enters the visible set.
+          <code>RemoveRoom</code><span class="cite"><span> (<code>:545</code>)</span></span> delegates to <code>RemoveChildOrNotFound</code><span class="cite"><span> (<code>:547</code>)</span></span> and raises
+          <code>RoomChanged(Deleted)</code><span class="cite"><span> (<code>:551</code>)</span></span>.</li>
+          <li><strong>Event-speaker management</strong><span class="cite"><span> (<code>Event.cs:561-645</code>)</span></span>: the public static <code>DuplicateSpeakerError</code>
+          (<span class="cite"><span><code>:568-572</code></span></span>, code <code>Event.Speaker.Duplicate</code>) is the single definition of the duplicate failure, public
           so a handler that loses the insert race to a concurrent identical add (the unique index fires after
-          the in-memory check passed) can answer with the same error. <code>AddEventSpeaker</code><span class="cite"><span> (<code>:576</code>)</span></span> guards
-          duplicates in memory and returns <code>DuplicateSpeakerError</code><span class="cite"><span> (<code>:580-583</code>)</span></span>; <code>RestoreEventSpeaker</code><span class="cite"><span> (<code>:607</code>)</span></span> is the join-entity
+          the in-memory check passed) can answer with the same error. <code>AddEventSpeaker</code><span class="cite"><span> (<code>:580</code>)</span></span> guards
+          duplicates in memory and returns <code>DuplicateSpeakerError</code><span class="cite"><span> (<code>:584-587</code>)</span></span>; <code>RestoreEventSpeaker</code><span class="cite"><span> (<code>:611</code>)</span></span> is the join-entity
           counterpart to <code>RestoreRoom</code> and is far shorter, a single <code>RestoreChild</code> call with
-          <code>&quot;Event.Speaker.NotDeleted&quot;</code><span class="cite"><span> (<code>:611-612</code>)</span></span>, because the join carries no organizer-entered data, so
-          there is nothing to re-apply and no uniqueness to re-check; <code>RemoveEventSpeaker</code><span class="cite"><span> (<code>:626</code>)</span></span>
+          <code>&quot;Event.Speaker.NotDeleted&quot;</code><span class="cite"><span> (<code>:615-616</code>)</span></span>, because the join carries no organizer-entered data, so
+          there is nothing to re-apply and no uniqueness to re-check; <code>RemoveEventSpeaker</code><span class="cite"><span> (<code>:630</code>)</span></span>
           soft-deletes through <code>RemoveChildOrNotFound</code>.</li>
-          <li><strong>Answer management</strong><span class="cite"><span> (<code>Event.cs:643-711</code>)</span></span>: <code>AddEventQuestionAnswer</code><span class="cite"><span> (<code>:652</code>)</span></span>,
-          <code>UpdateEventQuestionAnswer</code><span class="cite"><span> (<code>:674</code>)</span></span>, <code>RemoveEventQuestionAnswer</code><span class="cite"><span> (<code>:696</code>)</span></span>. Unlike the two collections
+          <li><strong>Answer management</strong><span class="cite"><span> (<code>Event.cs:647-715</code>)</span></span>: <code>AddEventQuestionAnswer</code><span class="cite"><span> (<code>:656</code>)</span></span>,
+          <code>UpdateEventQuestionAnswer</code><span class="cite"><span> (<code>:678</code>)</span></span>, <code>RemoveEventQuestionAnswer</code><span class="cite"><span> (<code>:700</code>)</span></span>. Unlike the two collections
           above, the add has <strong>no</strong> duplicate guard: an event answering the same question twice is not blocked
           in the domain.</li>
-          <li><strong>Populator hooks</strong><span class="cite"><span> (<code>Event.cs:554</code>, <code>:640</code>, <code>:710</code>)</span></span>: <code>SetRooms</code>, <code>SetEventSpeakers</code>, and
+          <li><strong>Populator hooks</strong><span class="cite"><span> (<code>Event.cs:558</code>, <code>:644</code>, <code>:714</code>)</span></span>: <code>SetRooms</code>, <code>SetEventSpeakers</code>, and
           <code>SetEventQuestionAnswers</code> are <code>internal</code> and call the base <code>SetItems</code>, raising no events
           (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</li>
-          <li><strong>Private helpers</strong><span class="cite"><span> (<code>Event.cs:713-751</code>)</span></span>: <code>EnsureRoomNameIsUnique</code><span class="cite"><span> (<code>:724</code>)</span></span>, whose doc comment notes
+          <li><strong>Private helpers</strong><span class="cite"><span> (<code>Event.cs:717-755</code>)</span></span>: <code>EnsureRoomNameIsUnique</code><span class="cite"><span> (<code>:728</code>)</span></span>, whose doc comment notes
           the ordinal-ignore-case comparison is chosen to match the database uniqueness index under the server&#39;s
           default case-insensitive collation, and which uses the same nullable-exclusion shape as
-          <a href="#categoryinvariants"><code>CategoryInvariants</code></a><span class="cite"><span> (<code>:732</code>)</span></span>; plus two <code>Get...OrNotFound</code> wrappers over the
+          <a href="#categoryinvariants"><code>CategoryInvariants</code></a><span class="cite"><span> (<code>:736</code>)</span></span>; plus two <code>Get...OrNotFound</code> wrappers over the
           base <code>GetChildOrNotFound</code> so a missing child returns an
-          <a href="group-01-result-error-handling.html#error"><code>Error</code></a> rather than a null, <code>GetRoomOrNotFound</code> (<span class="cite"><span><code>:743</code></span></span>,
-          shared by <code>UpdateRoom</code> and <code>RotateRoomCheckInCode</code>) and <code>GetEventQuestionAnswerOrNotFound</code><span class="cite"><span> (<code>:748</code>)</span></span>.
+          <a href="group-01-result-error-handling.html#error"><code>Error</code></a> rather than a null, <code>GetRoomOrNotFound</code> (<span class="cite"><span><code>:747</code></span></span>,
+          shared by <code>UpdateRoom</code> and <code>RotateRoomCheckInCode</code>) and <code>GetEventQuestionAnswerOrNotFound</code><span class="cite"><span> (<code>:752</code>)</span></span>.
           There is no event-speaker equivalent, because no method on this type needs to resolve a join by id
           and then act on it: add guards in memory, restore takes the instance, and remove goes straight
           through <code>RemoveChildOrNotFound</code>.</li>
@@ -5252,9 +5285,10 @@
           of collection manipulations.</li>
           <li><strong>Where it&#39;s used</strong>: loaded and mutated by the Conference application-layer command handlers (Group 18),
           including <a href="group-18-conference-application.html#rotateroomcheckincodehandler"><code>RotateRoomCheckInCodeHandler</code></a>
-          for the room check-in code; persisted through
+          for the room check-in code, and queried by
+          <a href="group-18-conference-application.html#eventsessionizecodeuniqueness"><code>EventSessionizeCodeUniqueness</code></a>
+          for the Sessionize-code uniqueness read<span class="cite"><span> (<code>EventSessionizeCodeUniqueness.cs:42-45</code>)</span></span>; persisted through
           <a href="group-19-conference-infrastructure.html#eventconfiguration"><code>EventConfiguration</code></a>;
-          hydrated by <a href="group-18-conference-application.html#eventnavigationpopulator"><code>EventNavigationPopulator</code></a>;
           projected to <a href="#eventdto"><code>EventDTO</code></a> for the read endpoints; and referenced by FK from
           <a href="#activity"><code>Activity</code></a>, <a href="#room"><code>Room</code></a>, <a href="#eventspeaker"><code>EventSpeaker</code></a>, and
           <a href="#eventquestionanswer"><code>EventQuestionAnswer</code></a>.</li>
@@ -5353,7 +5387,7 @@
           it is what makes the soft-delete-then-reactivate cycle possible under a repeatedly re-run import.</li>
           <li><strong>Where it&#39;s used</strong>: created, restored, and removed only through <a href="#event"><code>Event</code></a>&#39;s <code>AddEventSpeaker</code>,
           <code>RestoreEventSpeaker</code>, and <code>RemoveEventSpeaker</code>; the duplicate-speaker guard lives in the root<span class="cite"><span>
-          (<code>Event.cs:580</code>)</span></span>, not here. Mapped by
+          (<code>Event.cs:584</code>)</span></span>, not here. Mapped by
           <a href="group-19-conference-infrastructure.html#eventspeakerconfiguration"><code>EventSpeakerConfiguration</code></a>.</li>
           </ul>
           <h3 id="room">Room</h3>
@@ -5403,11 +5437,11 @@
           <li><strong>Why it&#39;s built this way</strong>: preserving the Sessionize id as the PK keeps imported rooms stable across
           refreshes, so a re-import updates in place instead of creating duplicates, and the reserved manual range
           lets organizers add rooms without an id clash. Note the room-name uniqueness rule is <strong>not</strong> here: it
-          lives in <a href="#event"><code>Event</code></a><span class="cite"><span> (<code>Event.cs:724</code>)</span></span>, because uniqueness is a statement about the collection,
+          lives in <a href="#event"><code>Event</code></a><span class="cite"><span> (<code>Event.cs:728</code>)</span></span>, because uniqueness is a statement about the collection,
           which only the root can see. The same reasoning puts the &quot;does this room belong to this event&quot; check in
-          the root as well<span class="cite"><span> (<code>Event.cs:504</code>)</span></span>: <code>EventId</code> is get-only here<span class="cite"><span> (<code>Room.cs:46</code>)</span></span>, so only EF relationship
+          the root as well<span class="cite"><span> (<code>Event.cs:508</code>)</span></span>: <code>EventId</code> is get-only here<span class="cite"><span> (<code>Room.cs:46</code>)</span></span>, so only EF relationship
           fixup ever sets it. <code>RotateCheckInCode</code> is <code>internal</code> for the same reason: the only door to it is
-          <code>Event.RotateRoomCheckInCode</code><span class="cite"><span> (<code>Event.cs:467-474</code>)</span></span>, so a rotation always goes through the aggregate
+          <code>Event.RotateRoomCheckInCode</code><span class="cite"><span> (<code>Event.cs:471-478</code>)</span></span>, so a rotation always goes through the aggregate
           root.</li>
           <li><strong>Where it&#39;s used</strong>: created, updated, restored, and removed through <a href="#event"><code>Event</code></a>&#39;s <code>AddRoom</code>,
           <code>UpdateRoom</code>, <code>RestoreRoom</code>, and <code>RemoveRoom</code>, each of which raises <a href="#roomchanged"><code>RoomChanged</code></a>, and
@@ -5447,7 +5481,7 @@
           database rather than an externally supplied value. What is new for this part is the generic
           write-side CRUD adoption: ADC&#39;s Conference module registers <code>Partner</code> as a fourth <code>AddEntityCrud</code>
           aggregate alongside <code>Category</code>, <code>Activity</code>, and <code>Sponsor</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:160</code>)</span></span>,
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:140</code>)</span></span>,
           which is the mechanism ADR-099 (Generic Write-Side Entity Commands) adds: the create, update, and
           delete handlers come from the framework rather than being hand-written per aggregate, and a
           <code>PartnerUpdateApplier</code> supplies the piece that is still aggregate-specific, translating the generic
@@ -5708,7 +5742,7 @@
           <code>Result.Failure&lt;Sponsor&gt;(result.Errors)</code> on any failure<span class="cite"><span> (<code>:124-125</code>)</span></span> so <strong>all</strong> validation errors
           surface at once rather than the first one.</li>
           <li><code>typeof(Sponsor).IsIdValueGenerated</code><span class="cite"><span> (<code>:127</code>)</span></span> reads the <code>[IdValueGenerated]</code> marker by
-          reflection<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:19</code>)</span></span>.</li>
+          reflection<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:48-50</code>)</span></span>.</li>
           <li>Construction with <code>Id = isIdValueGenerated ? default : id!.Value</code><span class="cite"><span> (<code>:131</code>)</span></span>: the caller may pass
           an explicit ID, but with the marker present it is ignored and the database assigns one.</li>
           <li><code>AddDomainEvent(new SponsorChanged(DomainEntityState.Added, sponsor.Id, sponsor.Name))</code><span class="cite"><span>
@@ -5739,8 +5773,7 @@
           <a href="group-18-conference-application.html#sponsorupdateapplier"><code>SponsorUpdateApplier</code></a>; cascade-deleted by
           <a href="#eventcascadedeletiondomainservice"><code>EventCascadeDeletionDomainService</code></a>; projected to
           <a href="#sponsordto"><code>SponsorDTO</code></a> by
-          <a href="group-18-conference-application.html#sponsordtomapper"><code>SponsorDTOMapper</code></a>; hydrated by
-          <a href="group-18-conference-application.html#sponsornavigationpopulator"><code>SponsorNavigationPopulator</code></a>;
+          <a href="group-18-conference-application.html#sponsordtomapper"><code>SponsorDTOMapper</code></a>;
           exposed over REST by <a href="group-20-conference-api-grpc.html#sponsorscontroller"><code>SponsorsController</code></a>;
           mapped by <a href="group-19-conference-infrastructure.html#sponsorconfiguration"><code>SponsorConfiguration</code></a>;
           seeded by <a href="group-19-conference-infrastructure.html#conferencemoduledbseeder"><code>ConferenceModuleDbSeeder</code></a><span class="cite"><span>
