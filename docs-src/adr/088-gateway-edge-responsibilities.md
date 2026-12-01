@@ -57,6 +57,7 @@ Revised 2026-10-26: edge 429s now carry a `Retry-After` header when the rejectin
 Revised 2026-10-28: the Store gateway's source comments now match its five package references, its Azure calls and its disabled active probe, and anchors are refreshed after the v1.265.1 release; see the Revision (2026-10-28) below.
 Revised 2026-11-12: `AddMmcaGateway` can install an opt-in connect-failure retry confined to a body-less GET or HEAD that never reached its destination, so the proxy-hop retry delegation now names its one exception, and the `Wire` anchors are refreshed; see What the edge delegates below.
 Revised 2026-11-23: a trusted internal caller is now metered in its end visitor's window by default (`TrustedCallerMode.PerVisitor`) instead of being exempt from the per-IP and route limiters, the Gateway package adds a second request transform that strips the bypass headers and a Kestrel header-encoding post-configuration, gateway hosts take `MMCA.Common.Azure.Startup` rather than `MMCA.Common.Azure`, and anchors are refreshed after the v1.315.0 release; see the Revision (2026-11-23) below.
+Revised 2026-12-01: the downstream health checks are tagged `Optional` instead of `Ready`, so they still run on `/health` and still fail as Unhealthy (availability tests alert) but never gate `/health/ready`, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
 
 ## Context
 [ADR-008](008-service-extraction-topology.md) made the Gateway the only client entry point and gave it
@@ -96,7 +97,9 @@ shared choke point had no cap at all on the traffic class that most needs one.
 **A gateway that is "healthy" while every downstream is unreachable still receives traffic.** The
 Gateway's readiness endpoint reported only that the Gateway process was up. Azure Container Apps then
 routed to it and it forwarded to services that were not answering, converting a downstream outage into
-a wall of 502s from a replica the platform believed was ready.
+a wall of 502s from a replica the platform believed was ready. Readiness that fails on any one
+downstream is no answer either: a single gateway fronts every route, so it would take the healthy
+routes down with the failed one (item 3 below).
 
 One packaging constraint shapes where the fix can live. A YARP host has no controllers, so it does not
 take `MMCA.Common.API`, where `CorrelationIdMiddleware` and `AddCommonRateLimiting` live. At the time
@@ -284,27 +287,35 @@ from Key Vault (`MMCA.ADC/infra/main.bicep:2990` and `:3149`, `MMCA.Store/infra/
 deployed, never a browser, so it must never reach client-side code.
 [ADR-019](019-rate-limiting.md) records the same tier from the limiter-policy side.
 
-**3. Readiness reflects the downstreams; liveness does not.**
+**3. Downstream checks report on `/health`; they gate neither readiness nor liveness.**
 `AddGatewayDownstreamHealthChecks(params string[] serviceNames)`
-(`.../Gateway/GatewayHealthCheckExtensions.cs:131`) registers one check per named downstream with an
-`HttpClient` whose `BaseAddress` is the Aspire service-discovery name `http://{name}` (`:195`),
-deduplicated through a registry so a repeated name cannot double-probe (`:177-182`, `:255-300`). Each
+(`.../Gateway/GatewayHealthCheckExtensions.cs:135`) registers one check per named downstream with an
+`HttpClient` whose `BaseAddress` is the Aspire service-discovery name `http://{name}` (`:199`),
+deduplicated through a registry so a repeated name cannot double-probe (`:181`, `:186`). Each
 check probes `/alive` (`DownstreamServiceHealthCheck.cs:48`) under a 2 second budget
-(`GatewayHealthCheckExtensions.cs:85`) applied at both the client (`:196`) and the registration
-(`:242`), reports `Unhealthy` on failure (`:240`) and carries the `Ready` tag (`:241`). A second
-overload (`:149`) takes `GatewayDownstreamHealthCheckOptions`, whose `ProbeVersion` pins the HTTP
+(`GatewayHealthCheckExtensions.cs:86`) applied at both the client (`:200`) and the registration
+(`:246`), reports `Unhealthy` on failure (`:244`) and carries the `Optional` tag (`:245`). A second
+overload (`:153-156`) takes `GatewayDownstreamHealthCheckOptions`, whose `ProbeVersion` pins the HTTP
 version the probe requests (negotiated by default), and the probe client has the standard resilience
-handler stripped (`:204-221`), because a retry inside a two second budget only turns a healthy
+handler stripped (`:208-225`), because a retry inside a two second budget only turns a healthy
 downstream into a timed-out one.
 
-The tag is the whole design. The Aspire defaults map `/alive` to checks tagged `Live`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:160`) and `/health/ready` to
-everything not tagged `Live` or `Optional` (`:176`), so a `Ready`-tagged downstream check reaches
-readiness and never reaches liveness. Liveness must stay process-local, or a downstream outage restarts
-a perfectly healthy Gateway and makes the outage worse. `/alive` answers "is this process wedged",
-`/health/ready` answers "can this process do useful work", and only the second depends on anything
-else. That is [ADR-025](025-startup-warmup-readiness.md)'s split, applied to a dependency rather than
-to a startup task.
+The tag is the whole design. The Aspire defaults map `/health` to every check
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:154`), `/alive` to checks
+tagged `Live` (`:160`) and `/health/ready` to everything not tagged `Live` or `Optional` (`:176`), so
+an `Optional`-tagged downstream check reaches `/health` and neither probe. Readiness stays off the
+downstreams because a deployment usually runs one gateway in front of every route: a gateway made
+unready by one downstream outage stops serving the healthy routes too, so one failed service becomes
+a whole-site outage, and a downstream that scales to zero or rolls a deployment looks like one
+(`GatewayHealthCheckExtensions.cs:117-123`). Liveness stays process-local because restarting the
+gateway fixes nothing about a downstream outage (`:124`). The gateway's readiness is its own warm-up,
+and a request to a service that is down fails on that service's routes alone (`:125-126`). The
+failure status stays `Unhealthy` rather than `Degraded` because `/health` answers 503 only for
+Unhealthy, so an availability test or dashboard polling the gateway's `/health` still alerts on a
+downstream outage, and the report names the service that failed (`:129-132`). That is
+[ADR-025](025-startup-warmup-readiness.md)'s split, applied to a dependency rather than to a startup
+task: `/alive` answers "is this process wedged", `/health/ready` answers "can this process do useful
+work", and only `/health` reports on what the process fronts.
 
 **4. One call composes the YARP-level extension points (2026-08-27).** `AddMmcaGateway` has two
 overloads on `IReverseProxyBuilder`
@@ -519,9 +530,11 @@ off, the deployed answer is off, and passive checking stays on in both.
 - **Bypasses are split by kind because they fail differently.** A throttled health probe or JWKS fetch
   is an immediate self-inflicted outage, so it is not a setting. A throttled webhook or hub is
   application-specific and its correct list differs per app, so it is.
-- **`Ready` and not `Live` keeps a dependency failure from becoming a restart loop.** Wiring downstream
-  probes into liveness is the classic version of this mistake, and it turns a recoverable downstream
-  blip into a fleet-wide restart at the worst moment.
+- **`Optional`, neither `Ready` nor `Live`, keeps a downstream failure on its own routes.** Wiring
+  downstream probes into liveness turns a recoverable downstream blip into a fleet-wide restart at
+  the worst moment, and wiring them into the readiness of the one gateway that fronts every route
+  turns one service's outage into a whole-site outage. Tagged `Optional`, the checks still surface
+  the failure on `/health` without either self-inflicted consequence.
 - **Declining JWT validation is a real decision with a cost.** It is recorded because the alternative
   is that someone reads the edge kit, notices the obvious missing piece, and adds it without knowing
   ADR-004 already placed the authority elsewhere.
@@ -545,10 +558,12 @@ off, the deployed answer is off, and passive checking stays on in both.
 - **`BypassPathPrefixes` is a prefix match, so it is only as precise as the value given.** A broad
   prefix exempts more than intended and nothing warns; the two entries named above are narrow, and a
   third added carelessly is an unlimited path through the only choke point.
-- **Downstream health checks add fan-out and an all-or-nothing readiness.** Every Gateway replica
-  probes every named downstream on the health interval, and a slow-but-alive service can exceed the 2
-  second budget and mark the Gateway not-ready while it is still perfectly able to serve every other
-  service's routes.
+- **Downstream health checks add fan-out, and readiness no longer signals a dead downstream.** Every
+  Gateway replica probes every named downstream on the health interval. Because the checks are
+  `Optional`, the platform keeps routing to the Gateway while a downstream is down, and requests for
+  that service's routes fail there; the signal is the Unhealthy `/health` report and the
+  availability tests that poll it (`GatewayHealthCheckExtensions.cs:129-132`), not a replica leaving
+  rotation.
 - **Two correlation middlewares now exist with two literals written twice.** The gateway type and
   the API type are separate, in separate packages, each declaring the header name and the 64
   character `MaxLength` its sanitizing rule cuts to (`GatewayCorrelationMiddleware.cs:37`, `:44`).
@@ -556,13 +571,14 @@ off, the deployed answer is off, and passive checking stays on in both.
   same Aspire package.
 - **Two different `/alive` probes now exist, and they answer different questions.** The Aspire kit's
   `AddGatewayDownstreamHealthChecks` probes `/alive` under a 2 second budget and feeds the
-  **Gateway's own readiness**, so a downstream outage takes the Gateway out of ACA's rotation. The
+  **Gateway's `/health` report** (tagged `Optional`, never its readiness), so a downstream outage
+  raises an alert while the Gateway stays in ACA's rotation. The
   Gateway package's active health check, when a host enables it (neither consumer does), probes the
 same path under a 5 second default and feeds
   **YARP destination ejection**, so a failing destination stops receiving forwards. Same path, same
   word "health", different mechanism and different consequence, and a reader who conflates them will
-  misdiagnose the next incident. They are also tuned differently on purpose: the readiness probe is
-  the tighter budget because it gates traffic to the whole process.
+  misdiagnose the next incident. They are also tuned differently: the `/health` probe keeps the
+  tighter 2 second budget (`GatewayHealthCheckExtensions.cs:86`).
 - **`AddMmcaGateway`'s configuration overload closes over an eagerly-bound copy too**
   (`GatewayReverseProxyExtensions.cs:73`), so the per-route limiter policies never see an
   `IOptionsMonitor` reload, exactly as the Aspire kit's limiter does not. The config filters share
@@ -1165,6 +1181,35 @@ Store `Program.cs:67` and `:74`, `GatewaySettings.cs:15` and `:49`); item 7 list
      `IsRetryableException` `:230`; `EntityServiceBase.cs` `:285`, `:313`. The kit's release entry
      is `MMCA.Common/CHANGELOG.md:2337` (`[1.206.0]`).
 
+## Revision (2026-12-01)
+
+The downstream health checks change tag in MMCA.Common v1.326.0 (PR #833,
+`MMCA.Common/CHANGELOG.md:21`). The three edge responsibilities, the three declines, the delegations
+and the bypass tiers are unchanged.
+
+1. **Downstream checks are `Optional`, not `Ready`.** `AddGatewayDownstreamHealthChecks` tags each
+   check `Optional`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:245`), so
+   it runs on `/health` and stays off `/health/ready` and `/alive`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:154`, `:160`, `:176`). It
+   still fails as `Unhealthy` (`GatewayHealthCheckExtensions.cs:244`), so availability tests polling
+   `/health` still alert (`:129-132`). The reason is recorded beside the registration (`:117-126`):
+   one gateway fronts every route, so a gateway made unready by one unreachable downstream took every
+   healthy route down with it.
+2. **Passages amended.** Decision item 3 (heading and both paragraphs), the Context paragraph on a
+   gateway that is "healthy" while its downstreams are not, the Rationale bullet on the tag, the
+   Trade-offs on downstream checks and on the two `/alive` probes, and the ADR-025 entry under
+   Related. Earlier revisions that describe these checks as readiness checks (2026-09-07 item 1 and
+   later) are left as written and are superseded by this one.
+3. **The shared hardening fact is renamed.** `MmcaGatewayHardeningTestsBase`'s
+   `Readiness_IncludesADownstreamCheckPerService` is now
+   `Health_ReportsADownstreamCheckPerService_OutsideReadiness` (`MMCA.Common/CHANGELOG.md:21`).
+4. Anchors re-verified against current source: `GatewayHealthCheckExtensions.cs` (budget `:86`,
+   `AddGatewayDownstreamHealthChecks` `:135`, options overload `:153-156`, registry `:181` and
+   `:186`, service-discovery address `:199`, client timeout `:200`, stripped resilience handler
+   `:208-225`, registration `:241-246`); `Extensions.Health.cs` (`/health` `:154`, `Live` `:160`,
+   readiness `:176`). The anchors for item 3 in earlier revisions are superseded by these.
+
 ## Related
 [ADR-008](008-service-extraction-topology.md) (the record that made the Gateway the only entry point
 and gave it routing, CORS and auth forwarding; this is the first record to add cross-cutting behavior
@@ -1176,8 +1221,8 @@ of, which is what left these three behaviors unowned),
 duplicated-literal cost the second header-name declaration repeats),
 [ADR-004](004-authentication-dual-fetch.md) (the validation authority the edge declines to duplicate,
 and the JWKS discovery path the unconditional bypass protects),
-[ADR-025](025-startup-warmup-readiness.md) (the readiness model these downstream checks join, including
-why liveness stays process-local),
+[ADR-025](025-startup-warmup-readiness.md) (the readiness model these downstream checks stay out of:
+they report on `/health` only, and liveness stays process-local),
 [ADR-070](070-fail-fast-configuration-contract.md) (the fail-fast contract this kit's settings honor on
 both construction paths, the options pipeline and the registration-time check the closed-over copy
 requires),
