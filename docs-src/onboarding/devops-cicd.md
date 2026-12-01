@@ -1803,22 +1803,33 @@ foundation:
 
 `infra/foundation.bicep` (`deploy.yml:1575-1581`) provisions the durable resources that must exist
 before a container image can be pushed at all: the Log Analytics workspace
-(`infra/foundation.bicep:28-29`) and the Basic-tier Azure Container Registry
-(`infra/foundation.bicep:50-56`), whose admin user is disabled because both the apps (AcrPull) and the
-deploy (AcrPush) authenticate as managed identities (`infra/foundation.bicep:58-60`). It was split out
+(`infra/foundation.bicep:33-34`) and the Basic-tier Azure Container Registry
+(`infra/foundation.bicep:62-68`), whose admin user is disabled because both the apps (AcrPull) and the
+deploy (AcrPush) authenticate as managed identities (`infra/foundation.bicep:70-72`). It was split out
 of `deploy` on 2026-07-21 so image builds can run **concurrently with** the roughly 20-minute
 `e2e-gate` instead of serially after it (`deploy.yml:1541-1548`).
 
+The workspace (PerGB2018, 30-day retention, `infra/foundation.bicep:38-41`) carries a daily ingestion
+cap, `dailyQuotaGb`, defaulting to 5 GB (`infra/foundation.bicep:15`, applied at `:53-55`). The
+parameter description is explicit that this is a runaway-cost guard, not a budget
+(`infra/foundation.bicep:14`): once the cap is hit Azure stops ingesting for the rest of the UTC day,
+which blinds every log-based alert in `main.bicep`, so the ceiling sits at roughly 10x the expected
+daily volume. The comment records why it was raised from a hard-coded 1 GB on 2026-09-07
+(`infra/foundation.bicep:42-52`): a ceiling only about 2.5x above baseline was an attack surface, since
+an error loop could push past it and leave the actual incident unlogged, and no individual table can be
+exempted from a workspace cap. Reaching the cap is itself alerted on, from the cap-exempt
+`_LogOperation` table (`infra/foundation.bicep:51-52`).
+
 A third resource rides along, and it is the reason the registry does not grow without bound: a
-scheduled ACR task named `purge-old-images` (`infra/foundation.bicep:99-101`) that runs daily at
-05:00 UTC (`infra/foundation.bicep:115-121`). Basic-tier ACR has no retention-policy feature, that is
+scheduled ACR task named `purge-old-images` (`infra/foundation.bicep:140-142`) that runs daily at
+05:00 UTC (`infra/foundation.bicep:156-163`). Basic-tier ACR has no retention-policy feature, that is
 Premium only, so image garbage collection has to be a task rather than a setting
-(`infra/foundation.bicep:67-70`). Its encoded YAML runs `acr-cli` twice
-(`infra/foundation.bicep:88-97`): the first step ages out tags untouched for 3 days while keeping the
+(`infra/foundation.bicep:108-109`). Its encoded YAML runs `acr-cli` twice
+(`infra/foundation.bicep:129-138`): the first step ages out tags untouched for 3 days while keeping the
 3 most recent per repository, which is enough because a rollback only ever reaches the previous
 revision; the second step, added 2026-09-02, targets the `buildcache` repository specifically with
 `--ago 1h --keep 10 --untagged`. The comment records what forced the second step
-(`infra/foundation.bicep:77-87`): `mode=max` cache exports write one tag per image, refreshed on every
+(`infra/foundation.bicep:118-128`): `mode=max` cache exports write one tag per image, refreshed on every
 deploy and therefore never old enough for the 3-day rule, behind a large tree of untagged layer
 manifests that nothing swept. That backlog had reached about 111 GB and carried registry storage to
 74 GB against the 10 GB the Basic tier includes. `--keep 10` is deliberately larger than the six live
@@ -2028,8 +2039,8 @@ defaults to `westus2` but honors the `AZURE_SQL_LOCATION` repo variable (passed 
 `main.bicep` provisions the Container Apps Environment, six Container Apps (one per service + Gateway +
 UI), Azure Service Bus (Standard tier; its topics, queues and forwarding subscriptions are declared in
 the template and every service runs with `MessageBus__ProvisionTopology=false`, so the framework's native
-Service Bus transport creates nothing at runtime, `infra/main.bicep:1521-1534`, and the per-service SAS
-rules carry Send and Listen only, never Manage, `infra/main.bicep:1653-1658`), Azure SQL Server
+Service Bus transport creates nothing at runtime, `infra/main.bicep:1522-1535`, and the per-service SAS
+rules carry Send and Listen only, never Manage, `infra/main.bicep:1654-1659`), Azure SQL Server
 and four per-service databases, App Insights, SLO alerts, and the monthly cost budget. (See the IaC
 chapter for the full resource inventory, note Redis is *not* provisioned by `main.bicep`.) The
 `environmentName=prod` parameter selects the environment-specific naming convention.
@@ -2479,11 +2490,15 @@ The conference-day surge is declared in IaC: `conferenceMode` in `main.bicep` mo
 hot-path databases from Basic to S2 and raises the scaled Container Apps' replica cap from 2 to 4
 (`MMCA.ADC/infra/main.bicep:203`, `:214`). One repository variable, `CONFERENCE_MODE_UNTIL`,
 switches it: every deploy on or before that date applies the surge and the first deploy after it
-reverts it (`MMCA.ADC/infra/OPERATIONS.md:401-406`). The cost-guard reads the same variable
+reverts it (`MMCA.ADC/infra/OPERATIONS.md:824-826`). The cost-guard reads the same variable
 (`MMCA.ADC/.github/workflows/cost-guard.yml:67-81`): inside the window a surged footprint is
 expected; after it, a surge still live fails the scheduled run as the reminder but passes as the deploy
 gate, because that deploy IS the revert; with the variable unset, any surge is an out-of-band scale-up
-and blocks every production deploy until it is reset (`MMCA.ADC/infra/OPERATIONS.md:459`).
+and blocks every production deploy (`MMCA.ADC/infra/OPERATIONS.md:827`). A plain re-run cannot clear
+that block, because the deploy job itself needs `cost-guard` to pass, so the runbook routes the revert
+through an expired conference window, the one state in which the gate lets a surged footprint through
+(`MMCA.ADC/infra/OPERATIONS.md:906-911`); the failing run's summary names that runbook entry
+(`cost-guard.yml:130`).
 
 The cost-guard exists because a forgotten surge is not cheap: each surged database runs at S2
 (50 DTU) instead of Basic (5 DTU) (`MMCA.ADC/infra/main.bicep:203`), around the clock until reverted.
@@ -2505,7 +2520,7 @@ on:
 
 Daily at 07:00 UTC (`cost-guard.yml:14`), so an expired conference window or an out-of-band scale-up is
 reported within a day; the operations runbook leans on exactly that run as the reminder that a revert
-deploy is still owed (`MMCA.ADC/infra/OPERATIONS.md:702`). A daily cadence costs little because the job is
+deploy is still owed (`MMCA.ADC/infra/OPERATIONS.md:887-890`). A daily cadence costs little because the job is
 a handful of read-only `az` queries under a 10-minute cap (`cost-guard.yml:49`). `workflow_dispatch`
 allows a manual run at any time (e.g. to verify that a revert applied correctly). The `workflow_call`
 trigger (`cost-guard.yml:16-24`) is what promotes the check to a deploy gate, and the comment notes that

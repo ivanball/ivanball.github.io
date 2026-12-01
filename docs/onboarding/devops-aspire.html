@@ -314,13 +314,16 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           hammers the not-yet-started gateway with 30 second Polly timeouts until warm-up fails open at roughly
           90 seconds. The default path in the framework helper is <code>/alive</code> for the same reason
           (<code>DefaultProbePath</code>, H2cHealthCheckExtensions.cs:53, with the rationale at 44-52).</p>
-          <p>The gateway resource carries the same rule in its sharpest form (Program.cs:337-343): its readiness
-          aggregate includes the <code>downstream-{name}</code> probes, so gating the Aspire startup edge on that aggregate
-          means any single unreachable downstream stops <code>ui.WaitFor(gateway)</code> from ever releasing. That is the
-          2026-08-29 UI WaitFor wedge, and how Store&#39;s run 33237319737 died before it: the stack never became
-          ready and a whole E2E run reported zero tests executed. The gateway therefore gates on <code>/alive</code>
-          (Program.cs:354), and <code>/health/ready</code> stays the load-balancer signal in deployed environments where the
-          ACA probe owns it. Only the UI, which nothing <code>WaitFor</code>s, gates on <code>/health/ready</code>
+          <p>The gateway resource stays on <code>/alive</code> too (Program.cs:353-359), because <code>/alive</code> proves Kestrel is
+          serving, which is all <code>ui.WaitFor(gateway)</code> needs. Its <code>downstream-{name}</code> probes are tagged
+          <code>optional</code> and sit outside <code>/health/ready</code> (see
+          <a href="#readiness-that-reflects-the-edges-job">Readiness that reflects the edge&#39;s job</a>), but a startup gate on
+          any aggregate that fans out to the downstreams would let one unreachable service stop
+          <code>ui.WaitFor(gateway)</code> from ever releasing. That is the 2026-08-29 UI WaitFor wedge, from when the
+          gateway&#39;s readiness still included those probes, and how Store&#39;s run 33237319737 died before it: the
+          stack never became ready and a whole E2E run reported zero tests executed. Deployed environments own
+          their own probes, and the deployed gateway&#39;s readiness probe targets <code>/alive</code> as well<span class="cite"><span>
+          (<code>MMCA.ADC/infra/main.bicep:3230-3238</code>)</span></span>. Only the UI, which nothing <code>WaitFor</code>s, gates on <code>/health/ready</code>
           (Program.cs:396).</p>
           <p>[Rubric §29, Resilience and Business Continuity] assesses whether the system survives partial failure.
           The liveness-versus-readiness split here is that rubric applied to startup: readiness is the correct
@@ -707,7 +710,7 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           <p>One more AI signal is worth noting because ADC&#39;s session scorer is its only producer. Conference
           subscribes its host to the <code>&quot;MMCA.Common.AI&quot;</code> meter and activity source explicitly
           (Conference.Service/Program.cs:178-180), a name <code>AddServiceDefaults</code> also registers<span class="cite"><span>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:85</code> and <code>:314</code>)</span></span>. It carries the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:117</code> and <code>:73</code>)</span></span>. It carries the
           paid-call cost counters <code>mmca.ai.input_tokens</code> and <code>mmca.ai.output_tokens</code>, emitted by the governed chat
           client rather than by ADC code and tagged with <code>model</code>, <code>prompt_name</code>, <code>prompt_version</code> and <code>provider</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI/Observability/AiUsageMeter.cs:26-32</code></span></span>, tags at <span class="cite"><span><code>:161-164</code></span></span>).
@@ -739,30 +742,36 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           <p>This package is the canonical, and the only, service-defaults implementation. Each ADC service
           host calls its methods directly; there is no ADC-local copy that shadows or extends it.</p>
           <h3 id="addservicedefaultstbuilder"><code>AddServiceDefaults&lt;TBuilder&gt;</code></h3>
-          <p><span class="cite"><span><code>MMCA.Common.Aspire/Extensions.cs:30-90</code></span></span>. The <code>Extensions</code> class is partial: this file holds the
+          <p><span class="cite"><span><code>MMCA.Common.Aspire/Extensions.cs:35-121</code></span></span>. The <code>Extensions</code> class is partial: this file holds the
           service defaults and the warm-up registration, while the health half lives in <code>Extensions.Health.cs</code> and
           the telemetry half in <code>Extensions.Telemetry.cs</code>. Called early in each service&#39;s <code>Program.cs</code>,
-          <code>AddServiceDefaults</code> chains <code>ConfigureOpenTelemetry()</code> (Extensions.cs:32), <code>AddDefaultHealthChecks()</code>,
-          which adds a <code>&quot;self&quot;</code> check tagged <code>&quot;live&quot;</code> (Extensions.cs:33; <span class="cite"><span><code>Extensions.Health.cs:25-28</code></span></span>),
-          <code>AddWarmupReadiness()</code> (Extensions.cs:34), and <code>Services.AddServiceDiscovery()</code> (Extensions.cs:35). It
+          <code>AddServiceDefaults</code> chains <code>ConfigureOpenTelemetry()</code> (Extensions.cs:37), <code>AddDefaultHealthChecks()</code>,
+          which adds a <code>&quot;self&quot;</code> check tagged <code>&quot;live&quot;</code> (Extensions.cs:38; <span class="cite"><span><code>Extensions.Health.cs:25-28</code></span></span>),
+          <code>AddWarmupReadiness()</code> (Extensions.cs:39), and <code>Services.AddServiceDiscovery()</code> (Extensions.cs:40). It
           then applies a Polly resilience pipeline to every <code>HttpClient</code> (<code>ConfigureHttpClientDefaults</code>,
-          Extensions.cs:39-87) with 30 s per-attempt / 60 s circuit-breaker sampling / 90 s total-request timeouts
-          and <strong>one</strong> retry per hop (Extensions.cs:49-54). That one retry is switched off for POST and PATCH
-          (Extensions.cs:63): an attempt that timed out may still be running server-side, and most hops carry no
+          Extensions.cs:57-119) with 30 s per-attempt / 60 s circuit-breaker sampling / 90 s total-request timeouts
+          and <strong>one</strong> retry per hop (Extensions.cs:59-73). That one retry is switched off for POST and PATCH
+          (Extensions.cs:82): an attempt that timed out may still be running server-side, and most hops carry no
           idempotency key, since a server-to-server call never does and the UI&#39;s <code>&quot;APIClient&quot;</code> stamps one only on
-          <code>EntityServiceBase</code> creates, whose replay the UI service base classes own (Extensions.cs:56-59). GET,
+          <code>EntityServiceBase</code> creates and updates, whose replay the UI service base classes own (Extensions.cs:75-78). GET,
           PUT, DELETE and the other idempotent verbs keep their retry, which is why the code names the two verbs
           instead of calling <code>DisableForUnsafeHttpMethods</code>, a helper that would also switch the retry off for PUT
-          and DELETE (Extensions.cs:60-62). Finally it installs a <code>SocketsHttpHandler</code> tuned explicitly for Azure
-          Container Apps Consumption plan (Extensions.cs:78-86):</p>
+          and DELETE (Extensions.cs:79-81). The retry also waits out a 429&#39;s <code>Retry-After</code> only within budget: a 429
+          asking for longer than <code>MaxRetryAfterWait</code> is not retried, matching the UI service base classes, so a
+          refused action stays one request rather than a request held for up to a minute (Extensions.cs:84-92).
+          Finally it installs a <code>SocketsHttpHandler</code> tuned explicitly for Azure Container Apps Consumption plan
+          (Extensions.cs:109-116):</p>
           <ul>
           <li><code>PooledConnectionLifetime = 10 min</code>, forces connection recycling so DNS changes during ACA replica
           rollovers are picked up without an app restart.</li>
           <li><code>PooledConnectionIdleTimeout = 5 min</code>, keeps idle connections in the pool long enough for low-traffic
           inter-service calls to reuse them.</li>
-          <li><code>KeepAlivePingDelay = 60 s</code> with <code>KeepAlivePingTimeout = 30 s</code>, socket-level keep-alive pings prevent
-          idle TCP connections from being dropped by Azure&#39;s load balancer, without generating HTTP traffic that
-          would shift the replica from idle-vCPU billing (roughly 8x cheaper) to active billing.</li>
+          <li><code>KeepAlivePingDelay = 60 s</code> with <code>KeepAlivePingTimeout = 30 s</code> under
+          <code>KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests</code> (Extensions.cs:113-115), HTTP/2 PING
+          frames sent only while the connection has a request in flight, so a peer that dies during a long call
+          or stream is detected within the ping timeout. An idle connection is never pinged and sends nothing at
+          all, which is what keeps an idle replica on idle-vCPU billing (roughly 8x cheaper than active);
+          <code>PooledConnectionIdleTimeout</code> alone decides how long it stays pooled (comment at Extensions.cs:101-106).</li>
           <li><code>EnableMultipleHttp2Connections = true</code>, avoids a single multiplexed connection becoming a bottleneck
           under concurrent requests.</li>
           </ul>
@@ -789,7 +798,7 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           added to <code>MapDefaultEndpoints</code> is automatically a probe route everywhere else
           (HealthEndpointPaths.cs:3-7).</p>
           <h3 id="warmup-infrastructure">Warmup infrastructure</h3>
-          <p><code>AddWarmupReadiness&lt;TBuilder&gt;</code> (Common.Aspire/Extensions.cs:101-112) registers:</p>
+          <p><code>AddWarmupReadiness&lt;TBuilder&gt;</code> (Common.Aspire/Extensions.cs:132-143) registers:</p>
           <ul>
           <li><code>WarmupReadinessGate</code> (singleton), a boolean gate that opens when all warm-up tasks finish.</li>
           <li><code>WarmupHostedService</code>, runs all registered <code>IWarmupTask</code> implementations on startup, then opens the
@@ -798,7 +807,7 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           (<code>TaskTimeoutSeconds</code>, WarmupHostedService.cs:42), a backstop rather than a latency budget: the built-in
           OIDC task is already bounded at 90 s by the resilience pipeline, so a task reaching this limit is one
           waiting on something that will never arrive (WarmupHostedService.cs:36-41).</li>
-          <li><code>WarmupReadinessHealthCheck</code> tagged <code>&quot;ready&quot;</code> (Extensions.cs:108-109), reports unhealthy until the gate
+          <li><code>WarmupReadinessHealthCheck</code> tagged <code>&quot;ready&quot;</code> (Extensions.cs:139-140), reports unhealthy until the gate
           opens. Because it appears on <code>/health/ready</code> (the readiness probe) but not on <code>/alive</code>, ACA ingress
           holds back user traffic from a replica that is still warming up.</li>
           <li><code>OpenIdConnectMetadataWarmupTask</code>, pre-fetches <code>{authority}/.well-known/openid-configuration</code>, where
@@ -815,7 +824,7 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           first authenticated request still performs its own fetch over a connection of its own. What the
           warm-up buys is a warmed authority, not a shared warm connection.</li>
           </ul>
-          <p>Hosts can contribute their own tasks with <code>services.AddWarmupTask&lt;TTask&gt;()</code> (Extensions.cs:124), and
+          <p>Hosts can contribute their own tasks with <code>services.AddWarmupTask&lt;TTask&gt;()</code> (Extensions.cs:155), and
           three ADC services do. Identity (Program.cs:169), Engagement (Program.cs:157) and Conference
           (Program.cs:257) each register a subclass of the framework&#39;s <code>SelfHttpWarmupTaskBase</code><span class="cite"><span>
           (<code>Warmup/SelfHttpWarmupTaskBase.cs:28-33</code>)</span></span>, which replays a short list of hot read paths against the
@@ -835,41 +844,46 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           Consumption plan cold-starts and idle-replica penalties. Solving them in the framework means every
           consumer inherits the fix.</p>
           <h3 id="configureopentelemetrytbuilder"><code>ConfigureOpenTelemetry&lt;TBuilder&gt;</code></h3>
-          <p><span class="cite"><span><code>MMCA.Common.Aspire/Extensions.Telemetry.cs:71-145</code></span></span>. Configures OTel logging (<code>IncludeFormattedMessage</code> +
-          <code>IncludeScopes</code>, Extensions.Telemetry.cs:73-77), metrics (<code>ConfigureMetrics</code>, Extensions.Telemetry.cs:244-342:
+          <p><span class="cite"><span><code>MMCA.Common.Aspire/Extensions.Telemetry.cs:101-182</code></span></span>. Configures OTel logging (<code>IncludeFormattedMessage</code> +
+          <code>IncludeScopes</code>, Extensions.Telemetry.cs:103-107), metrics (<code>ConfigureMetrics</code>, Extensions.Telemetry.cs:271-357:
           ASP.NET Core, HttpClient, .NET runtime), and tracing (the application&#39;s own source plus
-          <code>&quot;MMCA.Common.Outbox&quot;</code>, <code>&quot;MMCA.Common.InternalCommands&quot;</code> and the optional AI package&#39;s <code>&quot;MMCA.Common.AI&quot;</code>,
-          Extensions.Telemetry.cs:83-86 and 44, with ASP.NET Core and HttpClient instrumentation). Four
+          <code>&quot;MMCA.Common.Outbox&quot;</code>, <code>&quot;MMCA.Common.Messaging&quot;</code>, <code>&quot;MMCA.Common.InternalCommands&quot;</code> and the optional AI
+          package&#39;s <code>&quot;MMCA.Common.AI&quot;</code>, Extensions.Telemetry.cs:113-117 and 43, with ASP.NET Core and HttpClient instrumentation). Four
           MMCA.Common-specific additions stand out:</p>
           <ol>
-          <li><p><strong>MMCA.Common meters, nine of them</strong> (Extensions.Telemetry.cs:308-316). Seven are the operational
-          meters below; the other two are <code>&quot;MMCA.Common.InternalCommands&quot;</code> (the internal-command queue&#39;s meter)
-          and <code>&quot;MMCA.Common.AI&quot;</code> (the optional AI package&#39;s token spend plus call duration, inert until a host
-          adds that package and enables <code>Ai:Enabled</code>, Extensions.Telemetry.cs:305-307). <code>&quot;MMCA.Common.Outbox&quot;</code>
+          <li><p><strong>MMCA.Common meters, eleven of them, from one list</strong> (<code>FrameworkMeterNames</code>,
+          Extensions.Telemetry.cs:61-74, subscribed in a single <code>AddMeter</code> call at 331). <code>&quot;MMCA.Common.Outbox&quot;</code>
           (outbox counters and dispatch lag), <code>&quot;MMCA.Common.Cqrs&quot;</code> (RED histograms for command/query handlers
           plus query cache hit/miss), <code>&quot;MMCA.Common.Idempotency&quot;</code> (the idempotency filter&#39;s replay, conflict
           and degraded counters), <code>&quot;MMCA.Common.Scheduler&quot;</code> (the recurring runner&#39;s run outcomes, duration and
           schedule lag, inert in a host that never sets <code>Scheduler:Enabled</code>), <code>&quot;MMCA.Common.Broker&quot;</code> (consumer
           faults plus outbox circuit-breaker openings, inert on the in-process bus),
-          <code>&quot;MMCA.Common.OutputCache&quot;</code> (the eviction consumer&#39;s failed tag evictions) and
-          <code>&quot;MMCA.Common.BestEffort&quot;</code> (swallowed failures of best-effort side effects). They are registered by
-          literal name because the Aspire package has no project reference to the assemblies that define them
-          (Extensions.Telemetry.cs:297-307).</p>
+          <code>&quot;MMCA.Common.OutputCache&quot;</code> (the eviction consumer&#39;s failed tag evictions),
+          <code>&quot;MMCA.Common.BestEffort&quot;</code> (swallowed failures of best-effort side effects),
+          <code>&quot;MMCA.Common.InternalCommands&quot;</code> (the internal-command queue&#39;s completions, dead letters, latency and
+          backlog), <code>&quot;MMCA.Common.Persistence&quot;</code> (the optimistic-concurrency conflicts the API answers),
+          <code>&quot;MMCA.Common.Auth&quot;</code> (password sign-in outcomes) and <code>&quot;MMCA.Common.AI&quot;</code> (the optional AI package&#39;s
+          token spend plus call duration, inert until a host adds that package and enables <code>Ai:Enabled</code>)
+          (Extensions.Telemetry.cs:45-55, 327-330). They are literal names because the Aspire package references
+          none of the defining assemblies, and a meter with no publisher in a host is inert, so subscribing all
+          of them costs nothing where a capability is off. The list is a public property rather than an inline
+          chain so a fitness test can hold it equal to the meters the Common packages actually create: a new
+          meter cannot ship unexported (remarks at Extensions.Telemetry.cs:56-60).</p>
           </li>
-          <li><p><strong>Polly&#39;s own meter</strong> (Extensions.Telemetry.cs:323, <code>PollyMeterName = &quot;Polly&quot;</code> at 31). The standard
+          <li><p><strong>Polly&#39;s own meter</strong> (Extensions.Telemetry.cs:338, <code>PollyMeterName = &quot;Polly&quot;</code> at 30). The standard
           resilience handler runs on every <code>HttpClient</code> and every gRPC typed client, so it is the component that
           decides whether an inter-service call is retried, timed out or refused by an open circuit; until this
           meter was subscribed none of that left the process, and a brownout looked from the outside exactly
-          like latency (Extensions.Telemetry.cs:318-322, citing ADR-009).</p>
+          like latency (Extensions.Telemetry.cs:333-337, citing ADR-009).</p>
           </li>
-          <li><p><strong><code>OutboxPollFilterProcessor</code></strong> is added to the tracing pipeline (Extensions.Telemetry.cs:122)
-          before the exporters, so its <code>OnEnd</code> runs first (comment at Extensions.Telemetry.cs:117-121).</p>
+          <li><p><strong><code>OutboxPollFilterProcessor</code></strong> is added to the tracing pipeline (Extensions.Telemetry.cs:155)
+          before the exporters, so its <code>OnEnd</code> runs first (comment at Extensions.Telemetry.cs:148-154).</p>
           </li>
           <li><p><strong>Six cost knobs</strong> ([Rubric §31, Cost and FinOps]): four that change nothing until a host sets
           them, and two whose saving is the default.
-          <code>Telemetry:DisableHttpClientMetrics</code> (Extensions.Telemetry.cs:250-272) and <code>Telemetry:DisableRuntimeMetrics</code>
-          (Extensions.Telemetry.cs:274-291) each drop a metric family. Both branches are more than &quot;skip the
-          instrumentation call&quot;, and the comments explain why (Extensions.Telemetry.cs:252-258 and 280-282): a deployed
+          <code>Telemetry:DisableHttpClientMetrics</code> (Extensions.Telemetry.cs:282-304) and <code>Telemetry:DisableRuntimeMetrics</code>
+          (Extensions.Telemetry.cs:310-325) each drop a metric family. Both branches are more than &quot;skip the
+          instrumentation call&quot;, and the comments explain why (Extensions.Telemetry.cs:284-294 and 312-314): a deployed
           host also registers the Azure Monitor distro (<code>AddAzureMonitorExporter()</code> from <code>MMCA.Common.Azure</code>
           calls <code>UseAzureMonitor()</code>), and that distro adds the <code>System.Net.Http</code> and
           <code>System.Runtime</code> meters itself, so skipping <code>AddHttpClientInstrumentation</code> left
@@ -879,26 +893,26 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           authoritative instead of advisory (<code>System.Net.NameResolution</code> rides along because DNS-lookup metrics
           carry no signal without the rest of the family). The third knob,
           <code>Telemetry:TracesSampleRatio</code>, installs a <code>ParentBasedSampler</code> over a <code>TraceIdRatioBasedSampler</code> for
-          head-based trace sampling (Extensions.Telemetry.cs:138-139). Traces are the largest observability
-          line item while unsampled; once sampled, metrics can outweigh them (Extensions.Telemetry.cs:132-137,
+          head-based trace sampling (Extensions.Telemetry.cs:171-172). Traces are the largest observability
+          line item while unsampled; once sampled, metrics can outweigh them (Extensions.Telemetry.cs:165-170,
           pointing at ADR-041). A value outside the open interval (0,1), or one
           that fails to parse, falls back to &quot;sample everything&quot; rather than silently blinding the host
-          (<code>TryGetTraceSampleRatio</code>, Extensions.Telemetry.cs:186-199; the same defensive shape in
-          <code>IsInstrumentationDisabled</code>, Extensions.Telemetry.cs:209-210). The fourth,
+          (<code>TryGetTraceSampleRatio</code>, Extensions.Telemetry.cs:213-226; the same defensive shape in
+          <code>IsInstrumentationDisabled</code>, Extensions.Telemetry.cs:236-237). The fourth,
           <code>Telemetry:FilterProbeTelemetry</code>, is the first of the two that default <strong>on</strong> and is covered on its
-          own below (<code>IsProbeTelemetryFilterEnabled</code>, Extensions.Telemetry.cs:234-235). A fifth,
+          own below (<code>IsProbeTelemetryFilterEnabled</code>, Extensions.Telemetry.cs:261-262). A fifth,
           <code>Telemetry:DisableAspNetCoreMetrics</code>, drops the ASP.NET Core meter family (<code>http.server.*</code>,
           <code>kestrel.*</code>, <code>aspnetcore.*</code>, <code>signalr.server.*</code>) with the same whole-provider <code>Drop</code> View, matched on
           the <code>Microsoft.AspNetCore.</code> meter-name prefix, for the same reason: the distro adds those meters on its
-          own (<code>ConfigureAspNetCoreMetrics</code>, <span class="cite"><span><code>MMCA.Common.Aspire/Extensions.Telemetry.cs:353-369</code></span></span>). The sixth,
-          <code>Telemetry:EnablePollyDurationMetrics</code> (Extensions.Telemetry.cs:25), is the second default-on saving:
+          own (<code>ConfigureAspNetCoreMetrics</code>, <span class="cite"><span><code>MMCA.Common.Aspire/Extensions.Telemetry.cs:368-384</code></span></span>). The sixth,
+          <code>Telemetry:EnablePollyDurationMetrics</code> (Extensions.Telemetry.cs:24), is the second default-on saving:
           unless a host sets it to <code>true</code> (while debugging a retry storm, say), a <code>Drop</code> View removes Polly&#39;s two
           duration histograms, <code>resilience.polly.strategy.attempt.duration</code> and
-          <code>resilience.polly.pipeline.duration</code> (Extensions.Telemetry.cs:333-341). They are per-bucket streams on
+          <code>resilience.polly.pipeline.duration</code> (Extensions.Telemetry.cs:348-356). They are per-bucket streams on
           a pipeline that runs on every outbound call and re-measure what <code>http.client.request.duration</code> and the
           dependency traces already report, while the <code>resilience.polly.strategy.events</code> counter (retries,
           circuit opens and closes, timeouts) is never dropped, because it is the signal the meter exists for
-          (Extensions.Telemetry.cs:325-332). ADC&#39;s production Bicep sets four of the first five explicitly:
+          (Extensions.Telemetry.cs:340-347). ADC&#39;s production Bicep sets four of the first five explicitly:
           <code>Telemetry__TracesSampleRatio=0.25</code> (<span class="cite"><span><code>MMCA.ADC/infra/main.bicep:309-312</code></span></span>, rationale at 305-308),
           <code>Telemetry__DisableHttpClientMetrics=true</code> (main.bicep:342-345)
           and <code>Telemetry__DisableRuntimeMetrics=true</code> (main.bicep:346-349), those two measured at roughly 65% of
@@ -975,8 +989,8 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           quietly registering no check and reporting healthy (throw at Extensions.Health.cs:217-223).</p>
           <h3 id="dual-telemetry-export">Dual telemetry export</h3>
           <p>Two exporters can run, and they come from two packages. <code>AddServiceDefaults</code> enables only the
-          vendor-neutral one: <code>AddOpenTelemetryExporters</code><span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:152-171</code>)</span></span> turns
-          on <strong>OTLP</strong> when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is present (Extensions.Telemetry.cs:165-170). The Aspire
+          vendor-neutral one: <code>AddOpenTelemetryExporters</code><span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:195-204</code>)</span></span> turns
+          on <strong>OTLP</strong> when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is present (Extensions.Telemetry.cs:197-203). The Aspire
           dashboard sets this automatically; standalone deployments must supply it.</p>
           <p><strong>Azure Monitor</strong> is an adapter call each host makes itself: <code>AddAzureMonitorExporter()</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42-68</code>)</span></span> calls
@@ -1021,7 +1035,7 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           Matching on both avoids suppressing an unrelated consumer span that happens to share a poll&#39;s name
           (OutboxPollFilterProcessor.cs:40-41). When a match is found it clears the <code>ActivityTraceFlags.Recorded</code>
           flag (line 49), which tells the batch export processors to skip the span. It is registered before the
-          exporters<span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:122</code>)</span></span> so its <code>OnEnd</code> runs before the batch
+          exporters<span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:155</code>)</span></span> so its <code>OnEnd</code> runs before the batch
           processors check the flag. A null activity returns early rather than throwing, because a telemetry
           callback must never throw (OutboxPollFilterProcessor.cs:34-38).</p>
           <p>Real work is unaffected: per-message <code>OutboxProcess</code> and per-command <code>InternalCommandExecute</code> spans
@@ -1045,21 +1059,21 @@ gateway.WithE2eGatewayRateLimitLift(alsoLiftWhen: forceWasm);               <spa
           HttpClient call to each backend&#39;s <code>/alive</code>) for most of the <code>AppDependencies</code> rows
           (ProbeTelemetryFilter.cs:6-11, ProbeTelemetryFilterProcessor.cs:6-12). None of it carries end-user
           signal, and none of it is touched by <code>Telemetry:TracesSampleRatio</code>, because proportional sampling keeps
-          a proportion of exactly the traffic you did not want<span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:88-99</code>)</span></span>.</p>
+          a proportion of exactly the traffic you did not want<span class="cite"><span> (<code>MMCA.Common.Aspire/Extensions.Telemetry.cs:119-130</code>)</span></span>.</p>
           <p>The knob is <code>Telemetry:FilterProbeTelemetry</code> and it is the one that defaults to <strong>on</strong>: absent, blank or
           unparseable all mean &quot;filter&quot;, and only an explicit <code>false</code> turns it off, for a host debugging its own
-          probes (<code>IsProbeTelemetryFilterEnabled</code>, Extensions.Telemetry.cs:234-235, rationale at 96-97). Enabled, it
+          probes (<code>IsProbeTelemetryFilterEnabled</code>, Extensions.Telemetry.cs:261-262, rationale at 127-128). Enabled, it
           installs two halves:</p>
           <ul>
-          <li><strong>Instrumentation predicates</strong> (Extensions.Telemetry.cs:100-115). <code>ShouldCollectRequest</code> refuses an inbound
+          <li><strong>Instrumentation predicates</strong> (Extensions.Telemetry.cs:131-146). <code>ShouldCollectRequest</code> refuses an inbound
           request whose path <code>HealthEndpointPaths.IsProbePath</code> matches (ProbeTelemetryFilter.cs:40-55) and
           <code>ShouldCollectOutgoing</code> refuses an outbound call to a probe path (ProbeTelemetryFilter.cs:62-63).
           Both configure the DEFAULT-named instrumentation options, which is why they are authoritative without
-          a View, unlike the metric toggles (Extensions.Telemetry.cs:103-105). The outbound half exists because the
+          a View, unlike the metric toggles (Extensions.Telemetry.cs:134-136). The outbound half exists because the
           gateway&#39;s <code>DownstreamServiceHealthCheck</code> calls and YARP&#39;s active checks are driven by background
           timers and are nobody&#39;s descendants, so a processor would never see them
           (ProbeTelemetryFilter.cs:20-25).</li>
-          <li><strong><code>ProbeTelemetryFilterProcessor</code></strong> (Extensions.Telemetry.cs:129), registered under the same condition and,
+          <li><strong><code>ProbeTelemetryFilterProcessor</code></strong> (Extensions.Telemetry.cs:162), registered under the same condition and,
           like the outbox processor, before the exporters. It walks the in-process parent chain and unrecords
           any span sitting under a probe request (ProbeTelemetryFilterProcessor.cs:42-64), because the probe&#39;s
           children are sampled independently of the request the predicate just refused.</li>
@@ -1643,32 +1657,39 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           starve Container Apps&#39; own probe), and without a cache that exemption turns one anonymous request into
           four live internal GETs against a 0.25 vCPU gateway. <code>MMCA.Common.Aspire</code> now serves both paths from a
           single-flight <code>CachedHealthReportProvider</code> whose window is <code>HealthChecks:CacheSeconds</code>, pinned to 10 here
-          (appsettings.json:40-41, rationale at Program.cs:90-96). The Container Apps readiness probe does not read
+          (appsettings.json:40-41, rationale at Program.cs:107-113). The Container Apps readiness probe does not read
           this report (it targets <code>/alive</code>, see below), so its consumers are the availability web test and
           operators, and ten seconds keeps a real outage visible almost immediately (appsettings.json:34-39).</p>
           <h3 id="readiness-that-reflects-the-edges-job">Readiness that reflects the edge&#39;s job</h3>
           <p><code>AddGatewayDownstreamHealthChecks(&quot;identity&quot;, &quot;conference&quot;, &quot;engagement&quot;, &quot;notification&quot;)</code>
-          (Gateway/Program.cs:88) registers one <code>downstream-{name}</code> check per service, each GETting <code>/alive</code>
-          through a service-discovery-resolved client, tagged <code>Ready</code><span class="cite"><span>
-          (<code>MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:130, 211</code>)</span></span>. Tagging matters: a downstream
-          outage pulls the gateway out of the load balancer without ever failing liveness, because restarting the
-          gateway fixes nothing about a downstream being down (Gateway/Program.cs:76-79).</p>
-          <p>Production does not point the platform&#39;s readiness probe at that aggregate. The gateway container app
-          probes <code>/alive</code> for startup, liveness <strong>and</strong> readiness, all on port 8080<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:3204-3236</code>)</span></span>,
-          and the comment on the readiness entry records why (main.bicep:3220-3226). <code>/health/ready</code> fans out to
-          every downstream&#39;s <code>/alive</code>, so a 30 second probe there was an HTTP request on every service every 30
-          seconds, which alone keeps an idle replica off the Container Apps idle rate; and one failed downstream
-          marked the <strong>only</strong> gateway replica unready and took the whole site down, healthy routes included. The
-          full aggregate stays on <code>/health</code> for the availability web test and its alert. No cold-revision
+          (Gateway/Program.cs:105) registers one <code>downstream-{name}</code> check per service, each GETting <code>/alive</code>
+          through a service-discovery-resolved client, tagged <code>Optional</code><span class="cite"><span>
+          (<code>MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:135, 245</code>)</span></span>. The tag is the decision: the
+          checks show on <code>/health</code> but stay off both <code>/health/ready</code> and <code>/alive</code>
+          (GatewayHealthCheckExtensions.cs:117-126). A deployment usually runs a single gateway in front of every
+          route, so a gateway made unready by one downstream outage would stop serving the healthy routes too: one
+          failed service becomes a whole-site outage, and a downstream that scales to zero or rolls a deployment
+          looks like one. Restarting the gateway fixes nothing about a downstream being down either, so the checks
+          gate neither probe, and the gateway&#39;s readiness is its own warm-up (Gateway/Program.cs:91-96). Failure
+          status stays <code>Unhealthy</code> rather than <code>Degraded</code>, because <code>/health</code> answers <code>503</code> only for Unhealthy,
+          so the availability web test polling <code>/health</code> still alerts on a downstream outage and the report names
+          the service that failed (GatewayHealthCheckExtensions.cs:129-132).</p>
+          <p>Production points the platform&#39;s readiness probe at <code>/alive</code> as well. The gateway container app probes
+          <code>/alive</code> for startup, liveness <strong>and</strong> readiness, all on port 8080<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:3207-3238</code>)</span></span>,
+          and the comment on the readiness entry records why (main.bicep:3223-3229): <code>/alive</code> makes no downstream
+          request, so a 30 second probe never keeps an idle service replica off the Container Apps idle rate, and
+          because the downstream checks sit outside <code>/health/ready</code>, one failed downstream never marks the
+          <strong>only</strong> gateway replica unready and takes the whole site down, healthy routes included. The full
+          aggregate stays on <code>/health</code> for the availability web test and its alert. No cold-revision
           protection is lost, because the gateway registers no JwtBearer scheme, so the OIDC metadata warm-up task
           <code>AddServiceDefaults</code> would otherwise wait on has nothing to fetch. This is the gateway&#39;s exception to the
           service pattern in the parity table, where readiness stays on <code>/health/ready</code>.</p>
           <p>One call covers all four because the probe no longer needs to be told which protocol each downstream
           speaks. <code>DownstreamProbeVersion.Auto</code> is the default
-          (GatewayHealthCheckExtensions.cs:59); it negotiates per downstream and latches the answer for the life of
+          (GatewayHealthCheckExtensions.cs:60); it negotiates per downstream and latches the answer for the life of
           the process, so the three h2c REST services latch HTTP/2 on their first poll and Notification answers
           <code>HTTP_1_1_REQUIRED</code> once and latches HTTP/1.1. The fallback is a one-time cost per downstream, not a
-          per-poll one (Gateway/Program.cs:80-87).</p>
+          per-poll one (Gateway/Program.cs:97-104).</p>
           <p>Whatever still probes that aggregate has an observable cost, and the gateway&#39;s <code>appsettings.json</code> pays it
           down at the logging layer (appsettings.json:2-15): at <code>Information</code> three categories (<code>Polly</code> retry
           attempts, the per-request <code>System.Net.Http.HttpClient</code> logs for the <code>gateway-downstream-*</code> clients, and
@@ -1766,7 +1787,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td>§13 Observability &amp; Operability</td>
-          <td>Dual OTLP / Azure Monitor export from one binary (Extensions.Telemetry.cs:160-177); nine MMCA.Common meters registered by literal name (Extensions.Telemetry.cs:308-316); probe-trace filtering that raises the signal ratio of <code>AppRequests</code> rather than only cutting volume</td>
+          <td>Dual OTLP / Azure Monitor export from one binary (Extensions.Telemetry.cs:195-204); eleven MMCA.Common meters registered by literal name from one <code>FrameworkMeterNames</code> list (Extensions.Telemetry.cs:61-74, 331); probe-trace filtering that raises the signal ratio of <code>AppRequests</code> rather than only cutting volume</td>
           </tr>
           <tr>
           <td>§14 Testability &amp; Test Strategy</td>

@@ -46,29 +46,29 @@ capabilities. Keeping the contracts in the shared UI layer and the platform type
 **Composition: safe defaults first, head overrides last.** The wiring is a two-phase, last-wins
 registration and it is the load-bearing mechanism of the group. `AddUIShared` (in the wider UI group)
 calls `AddDeviceCapabilityDefaults`
-(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:38`), which `TryAdd`-registers a
+(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39`), which `TryAdd`-registers a
 neutral implementation for **every** contract, so any shared component can resolve any capability on
 any head and get a well-defined no-op rather than a missing-service exception
-(`DependencyInjection.cs:41-91`). That method is public for a second reason spelled out on it: a
+(`DependencyInjection.cs:41-97`). That method is public for a second reason spelled out on it: a
 consumer's bUnit test base registers the same set the production host gets instead of mirroring the
 list by hand, because a hand-mirrored list rots the moment a new contract ships and the component
-test fails with a DI resolution error rather than a useful one (`DependencyInjection.cs:31-36`,
+test fails with a DI resolution error rather than a useful one (`DependencyInjection.cs:33-36`,
 `[Rubric §14, Testability]`). A head then calls its own registration **after** `AddUIShared` with
 plain `Add` calls, and because the last single-service registration wins, those override the
-defaults, a rule spelled out on both DI classes (`DependencyInjection.cs:16-23`,
-`MMCA.Common.UI.Maui/DependencyInjection.cs:28-34`). Browser heads call
-`AddBrowserDeviceCapabilities` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:104`);
-native heads call `AddMauiDeviceCapabilities` (`MMCA.Common.UI.Maui/DependencyInjection.cs:45`), which
+defaults, a rule spelled out on both DI classes (`DependencyInjection.cs:18-23`,
+`MMCA.Common.UI.Maui/DependencyInjection.cs:30-35`). Browser heads call
+`AddBrowserDeviceCapabilities` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:110`);
+native heads call `AddMauiDeviceCapabilities` (`MMCA.Common.UI.Maui/DependencyInjection.cs:53`), which
 ships in the separate MAUI-TFM package `MMCA.Common.UI.Maui`, the one package built outside
 `MMCA.Common.slnx`
 ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). Both DI
 classes use the C# `extension(IServiceCollection)` member idiom this codebase favors for
-registration (`DependencyInjection.cs:26`, `MMCA.Common.UI.Maui/DependencyInjection.cs:37`; see the
+registration (`DependencyInjection.cs:27`, `MMCA.Common.UI.Maui/DependencyInjection.cs:39`; see the
 [primer](00-primer.md#c-extensiont-types-read-this-once)). The lifetime choices are deliberate and
 commented in place: the browser services are `Scoped`, so each Blazor circuit gets its own set over
-one shared JS module import (`DependencyInjection.cs:106-119`), while the MAUI services are `Singleton`
+one shared JS module import (`DependencyInjection.cs:112-123`), while the MAUI services are `Singleton`
 because a native head is single-user and its stateful services (connectivity, battery) wrap
-app-global platform events (`MMCA.Common.UI.Maui/DependencyInjection.cs:47-84`).
+app-global platform events (`MMCA.Common.UI.Maui/DependencyInjection.cs:62-80`).
 
 **Three adapter families.** Each contract has up to three implementations, split across three
 namespaces. The **fallback** family lives in `MMCA.Common.UI.Services.Capabilities.Fallbacks` and is
@@ -113,7 +113,7 @@ it never calls `IJSRuntime` directly. Every browser service depends on
 (`MMCA.Common.UI/Services/Capabilities/CapabilitiesJsModule.cs:12`), a lazy accessor built
 over [LazyJsModule](group-15-common-ui-framework.md#lazyjsmodule) for the single
 `./_content/MMCA.Common.UI/capabilities-interop.js` module (`CapabilitiesJsModule.cs:14,19`)
-registered once per circuit (`DependencyInjection.cs:106-107`). Its `InvokeOrDefaultAsync<T>`
+registered once per circuit (`DependencyInjection.cs:112-113`). Its `InvokeOrDefaultAsync<T>`
 (`CapabilitiesJsModule.cs:26`) is the degradation contract that makes browser capabilities usable
 during server-side prerender: it wraps the import-and-invoke in a `try` that swallows the entire
 JS-unavailable exception family (`InvalidOperationException` for an un-hydrated prerender,
@@ -135,11 +135,11 @@ module: [BrowserMapNavigationService](#browsermapnavigationservice)
 host's [IExternalLinkService](#iexternallinkservice) instead, because the web has no native maps
 app, so it escapes the address onto the public Google Maps search URL and opens that in a new tab
 (`BrowserMapNavigationService.cs:5-7,14,24-29`), registered `Scoped` with its browser siblings
-(`DependencyInjection.cs:116`). The module is not browser-only either: a MAUI head registers the same
+(`DependencyInjection.cs:122`). The module is not browser-only either: a MAUI head registers the same
 scoped `CapabilitiesJsModule` through
 [MauiCapabilitiesJsModuleRegistration](#mauicapabilitiesjsmoduleregistration)
 (`MMCA.Common.UI.Maui/Capabilities/Interop/MauiCapabilitiesJsModuleRegistration.cs:23,28-31`), called
-at the end of `AddMauiDeviceCapabilities` (`MMCA.Common.UI.Maui/DependencyInjection.cs:91-94`),
+at the end of `AddMauiDeviceCapabilities` (`MMCA.Common.UI.Maui/DependencyInjection.cs:106-109`),
 because the sign-in-link, confirm-email and reset-password pages read their credential out of the URL
 fragment through it and resolve it optionally, so a head without it silently read a null fragment and
 reported every link as incomplete; `BlazorWebView` serves the RCL assets under `_content/` like a
@@ -164,25 +164,29 @@ endpoints take and return, so nothing in between has to understand them
 (`IPasskeyCapability.cs:11-15`), and the autofill probe is asked before any sign-in options are
 requested, so a browser without autofill never makes the server store a challenge
 (`IPasskeyCapability.cs:33-37`). [BrowserPasskeyCapability](#browserpasskeycapability)
-(`MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:13`) does not use the shared
+(`MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:14`) does not use the shared
 capabilities module: it owns a [LazyJsModule](group-15-common-ui-framework.md#lazyjsmodule) over
-`./_content/MMCA.Common.UI/passkeys.js` (`BrowserPasskeyCapability.cs:15,21,26`). It reports
+`./_content/MMCA.Common.UI/passkeys.js` (`BrowserPasskeyCapability.cs:16,22,27`). It reports
 `IsAvailable` as always true on a browser head and leaves the per-browser WebAuthn check to the
-module at ceremony time (`BrowserPasskeyCapability.cs:28-33`). Each ceremony runs under its own
+module at ceremony time (`BrowserPasskeyCapability.cs:29-34`). Each ceremony runs under its own
 five-minute `CeremonyTimeout`, linked to the caller's token, because the prompt waits on a person
-finding a security key (`BrowserPasskeyCapability.cs:17-19,106-113`), and the same JS-unavailable
-family `CapabilitiesJsModule` swallows, plus `TaskCanceledException`, degrades to a `null` credential;
-the filter lets the caller's own cancellation propagate (`BrowserPasskeyCapability.cs:103-104,115-120`).
+finding a security key (`BrowserPasskeyCapability.cs:18-20,104-107`). Every interop call is guarded by
+the shared `JsInteropFailure.IsUnavailable` filter, which matches `InvalidOperationException`
+(prerender), `JSDisconnectedException`, `JSException` and `OperationCanceledException` (so also the
+`TaskCanceledException` of an outlived timeout) (`MMCA.Common.UI/Common/JsInteropFailure.cs:27-31`):
+the autofill probe and start answer `false` (`BrowserPasskeyCapability.cs:52-56,71-74`), and a ceremony
+degrades to a `null` credential, with an extra condition on the ceremony filter that lets the caller's
+own cancellation propagate (`BrowserPasskeyCapability.cs:113-118`).
 Autofill needs a callback from JS into .NET: [AutofillCallback](#autofillcallback), an internal
 nested class whose `[JSInvokable]` `OnAutofillCredential` hands the picked assertion to the caller's
-delegate (`BrowserPasskeyCapability.cs:123-132`), wrapped in a `DotNetObjectReference` that is
+delegate (`BrowserPasskeyCapability.cs:121-130`), wrapped in a `DotNetObjectReference` that is
 replaced on every `StartAutofillAsync` and released on dispose
-(`BrowserPasskeyCapability.cs:22,63-64,96-101`); `CancelAutofillAsync` is a no-op when the module was
-never imported (`BrowserPasskeyCapability.cs:79-82`). Holding that callback is why the registration
-is `Scoped`, one per circuit (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:118-119`).
+(`BrowserPasskeyCapability.cs:23,64-65,97-102`); `CancelAutofillAsync` is a no-op when the module was
+never imported (`BrowserPasskeyCapability.cs:78-83`). Holding that callback is why the registration
+is `Scoped`, one per circuit (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:125-126`).
 Every other head, MAUI included, keeps the `TryAdd` default
 [UnavailablePasskeyCapability](#unavailablepasskeycapability)
-(`DependencyInjection.cs:58-60`), which reports unavailable and answers `null` or `false` from every
+(`DependencyInjection.cs:59-61`), which reports unavailable and answers `null` or `false` from every
 member (`MMCA.Common.UI/Services/Capabilities/Auth/UnavailablePasskeyCapability.cs:10,13-31`), so the
 shared [Login](group-15-common-ui-framework.md#login) page and
 [PasskeysPanel](group-15-common-ui-framework.md#passkeyspanel) hide their passkey affordances there
@@ -199,9 +203,9 @@ different, hoisted implementations: [WebFormFactor](#webformfactor)
 (`MMCA.Common.UI/Services/WasmFormFactor.cs:9`) reports `"WebAssembly"` for the browser runtime
 (`WasmFormFactor.cs:12`), and [MauiFormFactor](#mauiformfactor) reports the real device idiom plus
 platform and version (`MauiFormFactor.cs:15,18`). Each head registers its own, and
-`AddMauiFormFactor` (`MMCA.Common.UI.Maui/DependencyInjection.cs:161-162`) is kept deliberately
+`AddMauiFormFactor` (`MMCA.Common.UI.Maui/DependencyInjection.cs:176-177`) is kept deliberately
 separate from the capability bundle so a head that still registers its own implementation keeps
-last-registration-wins control (`MMCA.Common.UI.Maui/DependencyInjection.cs:155-160`). The trio is
+last-registration-wins control (`MMCA.Common.UI.Maui/DependencyInjection.cs:171-174`). The trio is
 the concrete illustration of why this whole group exists: identical shared components read
 `GetFormFactor()` and `GetPlatform()` and adapt, and the answer to "what am I running on" is
 injected, not detected inline.
@@ -209,39 +213,69 @@ injected, not detected inline.
 **Camera scanning, the opt-in capability.** Barcode and QR scanning is the one capability that even a
 native head does not get by default, and it shows the composition rule taken one step further.
 [IBarcodeScannerService](#ibarcodescannerservice)
-(`MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:12`) is three members, an
-`IsSupported` flag, an `EnsureCameraAccessAsync` that requests the camera permission and answers
-`false` when it is denied so the caller can explain why scanning did not start, and a `ScanAsync` that
-returns the decoded payload or `null` (`IBarcodeScannerService.cs:15,17-22,28`); in `ScanAsync` a
-denied permission, a cancelled scan, an unsupported head, and a cancelled token all collapse to the
-same `null`, and the contract states outright that the scanned
-payload is untrusted input to validate before acting on it
-(`IBarcodeScannerService.cs:3-10`, `[Rubric §26, Front-End Security]`). Browsers have no shared
+(`MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:16`) is an `IsSupported`
+flag, an `EnsureCameraAccessAsync` that requests the camera permission and answers `false` when it
+is denied so the caller can explain why scanning did not start, a `ScanAsync` that returns the first
+decoded payload or `null`, and a `ScanContinuouslyAsync` session for scanning code after code
+(`IBarcodeScannerService.cs:19,21-26,28-32,57`). A denied permission, a cancelled scan, an
+unsupported head, and a cancelled token all collapse to the same `null` (or, for a session, to a
+session that simply ends); the one exception that escapes is the caller's own, thrown from its
+`onScanned` callback and handed back after the camera surface closes, because swallowing it would
+hide the caller's bug; and the contract states outright that the scanned payload is untrusted input
+to validate before acting on it (`IBarcodeScannerService.cs:3-14`, `[Rubric §26, Front-End Security]`).
+The session member exists for a check-in desk: each payload goes to the callback, which returns
+outcome text to show the operator (for example "Checked in"), and the next scan waits for it
+(`IBarcodeScannerService.cs:34-48`). It is a default interface member that loops `ScanAsync` until a
+`null`, so an implementation with no continuous surface needs no change; it has nowhere to show the
+outcome text, and it treats an `OperationCanceledException` after cancellation as the session ending
+rather than a fault (`IBarcodeScannerService.cs:51-56,63-84`). Both the default and the MAUI session
+skip repeats through [RepeatScanFilter](#repeatscanfilter)
+(`MMCA.Common.UI/Services/Capabilities/Media/RepeatScanFilter.cs:12`), an internal class over an
+injected `TimeProvider`: a camera decodes the code in its frame again and again, and without the
+filter the check-in loop submitted the same code about once a second while the operator held it up
+(`RepeatScanFilter.cs:3-9`). It remembers only the latest payload, compares ordinally, and restarts
+the window on every sighting, so a code held in view is handled once and again only after it has
+been out of view for the five-second `RepeatWindow`, a constant because it is a property of handheld
+scanning rather than of an app (`RepeatScanFilter.cs:14-20,31-41`; used at
+`IBarcodeScannerService.cs:64,75`). Browsers have no shared
 camera-scanning primitive, so web heads keep [NullBarcodeScannerService](#nullbarcodescannerservice)
 (`MMCA.Common.UI/Services/Capabilities/Media/NullBarcodeScannerService.cs:9`) and hide the button
 (`NullBarcodeScannerService.cs:12`). On MAUI the override is opt-in through `UseCommonBarcodeScanner`
 rather than folded into the bundle, because a head that never scans should ship neither the ZXing
 camera handler nor a camera permission declaration
-(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:86-87,104-115`, and the default's own comment at
-`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:76-79`).
+(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:92-97,114-125`, and the default's own comment at
+`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:77-80`).
 [MauiBarcodeScannerService](#mauibarcodescannerservice)
-(`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:24`) reports support on Android and
-iOS only (`MauiBarcodeScannerService.cs:51-53`), requests the camera permission on the main thread
+(`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:26`) reports support on Android and
+iOS only (`MauiBarcodeScannerService.cs:48-55`), requests the camera permission on the main thread
 before any page opens, because a camera view opened without it stays black, so a denial or an
 undeclared permission reads as `null` with no page shown
-(`MauiBarcodeScannerService.cs:5-11,56-73,78-81,99-109`), then pushes
-[BarcodeScanPage](#barcodescanpage) modally over the current window page and pops it on every exit
-path (`MauiBarcodeScannerService.cs:111-135`). The page itself is built in code rather than XAML so the
-package ships no compiled resource dictionary, restricts decoding to two-dimensional formats to cut
-false positives on a shaky handheld frame, and resolves a single `TaskCompletionSource` exactly once
-from first decode, cancel button, back gesture, or disappearance
-(`MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:21,23-24,36,72-89`). The subtlest detail is
+(`MauiBarcodeScannerService.cs:10-13,58-75,78-83,153-163`), then pushes
+[BarcodeScanPage](#barcodescanpage) modally over the current window page and pops it once, in a
+`finally` (`MauiBarcodeScannerService.cs:165-191,282-291`). Its continuous session keeps one modal page
+open for the whole session rather than one per code: on a decode the camera pauses, the callback runs
+on the main thread with a token that is also cancelled when the operator ends the session, the text it
+returns replaces the previous outcome over the camera view, and detection resumes after a 1.5-second
+`OutcomeDwell`, which a repeat waits out too (`MauiBarcodeScannerService.cs:102-116,151,198-242,249-280`).
+A callback exception is captured and rethrown with its original stack only after the page is popped,
+while a denied camera or a missing window ends the session quietly
+(`MauiBarcodeScannerService.cs:123-142,267-272`). The page itself is built in code rather than XAML so
+the package ships no compiled resource dictionary, and it is `partial` only because CsWinRT1028
+requires it on the windows TFM (`MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:9-10,21-26`).
+It restricts decoding to two-dimensional formats to cut false positives on a shaky handheld frame
+(`BarcodeScanPage.cs:52-54`) and detects only while the service waits on `NextDecodeAsync`: an
+interlocked flag lets exactly one frame through per wait and the camera pauses on the hit
+(`BarcodeScanPage.cs:12-13,35-39,110-122,178-190`). The outcome line sits over the bottom of the camera
+view and is announced to a screen reader (`BarcodeScanPage.cs:63-74,124-139`), and `Cancel` ends the
+session exactly once from any exit path (cancel button, a consumed back gesture so the service keeps
+the single pop, disappearance, the caller's token)
+(`BarcodeScanPage.cs:15-18,141-167`). The subtlest detail is
 localization: the two page strings are passed as `Func<string>` delegates and invoked once per scan,
 because the singleton service is constructed while the app is being built, which is before
 [MauiCultureInitializer](#mauicultureinitializer) restores the user's persisted language, so
 resolving the text at construction would pin the modal to the device language forever
-(`MauiBarcodeScannerService.cs:16-22,85-88`; the registration takes only the delegate form, so there
-is no way to hand it fixed text, `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-113`). That
+(`MauiBarcodeScannerService.cs:18-24,87-90`; the registration takes only the delegate form, so there
+is no way to hand it fixed text, `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:99-104,114-123`). That
 is `[Rubric §27, i18n]` showing up inside a device capability.
 
 **Deep links: one funnel from native navigation into Blazor routing.** The most involved runtime flow
@@ -257,7 +291,7 @@ either receives it live via the `RouteRequested` event (`IDeepLinkDispatcher.cs:
 from a buffer after first render (`IDeepLinkDispatcher.cs:22`). The default
 [DeepLinkDispatcher](#deeplinkdispatcher)
 (`MMCA.Common.UI/Services/Capabilities/Navigation/DeepLinkDispatcher.cs:22`) is registered as a singleton
-(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:87`) because native callers publish
+(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:91-93`) because native callers publish
 into it from outside any scope, and it does three jobs. First it validates the shape of the route:
 `Publish` throws unless `IsAppRelativeRoute` passes, meaning exactly one leading slash followed by a
 non-slash character, no backslash, no control character, and no scheme
@@ -298,14 +332,14 @@ end of that loop is [MauiLocalNotificationService](#mauilocalnotificationservice
 `ReturningData` when it schedules
 (`MMCA.Common.UI.Maui/Capabilities/Notifications/MauiLocalNotificationService.cs:56`). All of that wiring is
 installed by `UseMauiDeviceCapabilities` on the `MauiAppBuilder`
-(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:30`), which also calls `UseLocalNotification()`
-and registers the native capability bundle (`HostingDependencyInjection.cs:32-34`).
+(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:40`), which also calls `UseLocalNotification()`
+and registers the native capability bundle (`HostingDependencyInjection.cs:42-44`).
 
 **Culture is applied through the same last-wins boundary.** Switching language is host-specific too,
 so it hides behind [ICultureApplier](group-15-common-ui-framework.md#icultureapplier): `AddUIShared`
 `TryAdd`s the web default that force-loads the server `/culture/set` endpoint, and `UseMauiCulture()`
-(folded into `UseMauiDeviceCapabilities` at `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:41`,
-defined at `HostingDependencyInjection.cs:128-133`) replaces it with
+(folded into `UseMauiDeviceCapabilities` at `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:51`,
+defined at `HostingDependencyInjection.cs:138-143`) replaces it with
 [MauiCultureApplier](#mauicultureapplier) plus the [MauiCultureInitializer](#mauicultureinitializer)
 startup restore, because a hybrid head has no ASP.NET pipeline and would resolve that URL through the
 Blazor router, matching no page and rendering not-found
@@ -344,7 +378,7 @@ of the first WebView frame (`MMCA.Common.UI.Maui/MainPageBase.cs:23-28`); and
 store on every access rather than caching it, so `MmcaThemeProviders` renders its first frame in the
 stored mode instead of light-then-dark and a value saved later in the session is never stale
 (`MauiInitialThemeModeSource.cs:5-11,15`). The source is registered as a singleton in the native
-bundle (`MMCA.Common.UI.Maui/DependencyInjection.cs:67-69`), so the shared theme components ask one
+bundle (`MMCA.Common.UI.Maui/DependencyInjection.cs:82-84`), so the shared theme components ask one
 injected question and only the hybrid head answers it from native storage, the
 `[Rubric §18, UI Architecture]` move this whole group is built on.
 
@@ -355,7 +389,7 @@ a later feature wave. Native push
 `Website/docs-src/adr/044-native-push-delivery.md`) registers a real
 [IPushRegistrationService](#ipushregistrationservice)
 (`MMCA.Common.UI/Services/Capabilities/Notifications/IPushRegistrationService.cs:10`) on MAUI heads
-(`MMCA.Common.UI.Maui/DependencyInjection.cs:74`), and
+(`MMCA.Common.UI.Maui/DependencyInjection.cs:89`), and
 [MauiPushRegistrationService](#mauipushregistrationservice) does the real orchestration, minting a
 stable installation id into device preferences and `PUT`ting the installation to the API's
 `Notifications/Devices` endpoint over the authenticated client
@@ -369,17 +403,17 @@ inert is the token end: the [IPushDeviceTokenProvider](#ipushdevicetokenprovider
 [NullPushDeviceTokenProvider](#nullpushdevicetokenprovider), which always yields `null`
 (`MMCA.Common.UI/Services/Capabilities/Notifications/NullPushDeviceTokenProvider.cs:12-13`), so a head
 that does not opt in stays registered-but-tokenless
-(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:63-67`). The credentialed providers do
+(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:64-68`). The credentialed providers do
 exist in the MAUI package behind TFM guards, `FcmPushDeviceTokenProvider` on Android and
 `ApnsPushDeviceTokenProvider` on iOS/MacCatalyst, registered by `AddMauiPushDeviceTokenProvider`
-(`MMCA.Common.UI.Maui/DependencyInjection.cs:136-144`), but both are configuration-gated
+(`MMCA.Common.UI.Maui/DependencyInjection.cs:151-159`), but both are configuration-gated
 (`Push:Fcm` credentials, `Push:Apns:Enabled`), so a head with no push configuration stays inert even
 after calling it (`MMCA.Common.UI.Maui/Capabilities/Notifications/FcmPushDeviceTokenProvider.cs:14-16`,
 `MMCA.Common.UI.Maui/Capabilities/Notifications/ApnsPushDeviceTokenProvider.cs:13-15`). The
 [IExternalAuthBroker](#iexternalauthbroker)
 (`MMCA.Common.UI/Services/Capabilities/Auth/IExternalAuthBroker.cs:10`) defaults to
 [UnavailableExternalAuthBroker](#unavailableexternalauthbroker) so web heads keep their existing
-anchor-href OAuth flow (`DependencyInjection.cs:56`); its `SignInAsync` answers
+anchor-href OAuth flow (`DependencyInjection.cs:57`); its `SignInAsync` answers
 `ExternalSignInResult.Failed()`
 (`MMCA.Common.UI/Services/Capabilities/Auth/UnavailableExternalAuthBroker.cs:13-14`). The broker
 returns [ExternalSignInResult](#externalsigninresult) rather than a bare `bool`
@@ -394,7 +428,7 @@ callback's server error flows straight into that factory, and a received code en
 configures `OAuth:MobileRedirectScheme`
 (`MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:50,54`), which is also why it is the one
 `Scoped` registration in the native bundle: it navigates through the circuit's `NavigationManager`
-after the system-browser round trip (`MMCA.Common.UI.Maui/DependencyInjection.cs:86-89`). Media
+after the system-browser round trip (`MMCA.Common.UI.Maui/DependencyInjection.cs:101-104`). Media
 picking is the same shape read the other way: [IMediaPickerService](#imediapickerservice) exposes
 `IsSupported` (`MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:12`) so web heads render
 a plain `InputFile` instead, "the affordance switch, not a degraded path"
@@ -404,7 +438,7 @@ are the same shape resolved: web heads keep [NullBiometricAuthenticator](#nullbi
 which reports unavailable so the app-lock toggle stays hidden
 (`MMCA.Common.UI/Services/Capabilities/Auth/NullBiometricAuthenticator.cs:3-4`), while native heads
 register [MauiBiometricAuthenticator](#mauibiometricauthenticator)
-(`MMCA.Common.UI.Maui/DependencyInjection.cs:64`) and the feature stays behind the opt-in
+(`MMCA.Common.UI.Maui/DependencyInjection.cs:79`) and the feature stays behind the opt-in
 [DevicePreferenceKeys](#devicepreferencekeys) `AppLockEnabled` preference
 (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/DevicePreferenceKeys.cs:9-10`). This "contract present,
 behavior inert" pattern is what lets shared components be written against the full capability surface
@@ -422,7 +456,7 @@ these events, which is the correct answer there because there is no app lock on 
 (`IAppLifecycleNotifier.cs:6-11`). The default [AppLifecycleNotifier](#applifecyclenotifier)
 (`MMCA.Common.UI/Services/Capabilities/DeviceStatus/AppLifecycleNotifier.cs:9`) is TryAdd-registered
 as a singleton for the same reason the deep-link dispatcher is, the native callbacks run outside any
-scope (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:89-91`). It timestamps the
+scope (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:95-97`). It timestamps the
 background entry under a `Lock` against an injectable `TimeProvider` that defaults to the system
 clock, so the interval is testable rather than wall-clock bound (`AppLifecycleNotifier.cs:9,11-12,20-26`),
 then raises `Resumed` with the elapsed time, falling back to `TimeSpan.Zero` for a resume with no
@@ -459,7 +493,7 @@ to native `Preferences.Default` under an `mmca.devicePrefs.` prefix
 through the shared JS module
 (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:12,27-28`), and
 [InMemoryDevicePreferences](#inmemorydevicepreferences) is registered `Scoped`
-(`DependencyInjection.cs:83`) so the Blazor Server fallback holds per-circuit state in a
+(`DependencyInjection.cs:87-89`) so the Blazor Server fallback holds per-circuit state in a
 `ConcurrentDictionary` and reports `IsPersistent == false`
 (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/InMemoryDevicePreferences.cs:12,15`). Never storing
 secrets here is a documented rule, tokens belong in platform secure storage
@@ -480,18 +514,18 @@ and every store that actually persists must override it
 (`ILocalCacheStore.cs:25-36`, `[Rubric §26, Front-End Security]`). All three adapters are here.
 [NullLocalCacheStore](#nulllocalcachestore) is the TryAdd default, unavailable with reads returning
 `default` (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/NullLocalCacheStore.cs:4,7,14-15`,
-registered at `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`), which is the right
+registered at `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:62`), which is the right
 answer on Blazor Server where SSR always has the live API. [BrowserLocalCacheStore](#browserlocalcachestore)
 puts the documents in `localStorage` under an `mmca.localCache.` prefix through the shared JS module
 (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:10,12,29`) and clears
 by prefix rather than wiping the origin's storage (`BrowserLocalCacheStore.cs:67-70`), registered
-`Scoped` for browser heads (`DependencyInjection.cs:115`). [MauiLocalCacheStore](#mauilocalcachestore)
+`Scoped` for browser heads (`DependencyInjection.cs:121`). [MauiLocalCacheStore](#mauilocalcachestore)
 writes one JSON file per key into an `mmca-cache` folder under the app data directory, mapping keys
 to file names through a conservative character filter because keys are code-controlled rather than
 user input, and every IO path is best-effort: a failed write only means a colder next launch, and a
 failed or corrupt read returns `default`
 (`MMCA.Common.UI.Maui/Capabilities/DeviceStorage/MauiLocalCacheStore.cs:6-14,27-34,53-64`), registered
-as a singleton in the native bundle (`MMCA.Common.UI.Maui/DependencyInjection.cs:63`).
+as a singleton in the native bundle (`MMCA.Common.UI.Maui/DependencyInjection.cs:78`).
 
 **The native shell pieces that ship beside the contracts.** Several members of this group are not
 capability contracts at all but the MAUI-side plumbing that ships with them. The token pipeline is
@@ -508,10 +542,10 @@ drops both entries on a partial failure so storage is never a mismatched pair
 [ITokenStorageService](group-15-common-ui-framework.md#itokenstorageservice) that adds the expiry
 check, the single-flight refresh and the end-of-session clear (`MauiSecureTokenStore.cs:16-20`).
 Both halves are registered `Scoped` together by `AddCommonMauiTokenStorage()`
-(`MMCA.Common.UI.Maui/DependencyInjection.cs:115-119`); the split is what keeps the graph acyclic,
+(`MMCA.Common.UI.Maui/DependencyInjection.cs:130-134`); the split is what keeps the graph acyclic,
 since storage depends on the refresher and the refresher depends on the raw store rather than back on
 storage, and the `Scoped` lifetime matches the browser siblings so component code depends on one
-lifetime everywhere (`MMCA.Common.UI.Maui/DependencyInjection.cs:98-114`).
+lifetime everywhere (`MMCA.Common.UI.Maui/DependencyInjection.cs:121-127`).
 [MauiDeviceMetadataReporter](#mauidevicemetadatareporter)
 (`MMCA.Common.UI.Maui/Services/MauiDeviceMetadataReporter.cs:22`) is the native
 [IDeviceMetadataReporter](group-15-common-ui-framework.md#idevicemetadatareporter): it reads the
@@ -527,10 +561,10 @@ retries and the session keeps its user-agent description
 (`MauiDeviceMetadataReporter.cs:17-18,49-65,81-85`). Web heads keep the `TryAdd` default
 [NullDeviceMetadataReporter](group-15-common-ui-framework.md#nulldevicemetadatareporter), since their
 sessions are described from the user agent
-(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:69-71`); the MAUI bundle registers the
+(`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:70-72`); the MAUI bundle registers the
 reporter as a singleton because the once-per-process backfill is tracked per reporter instance, and it
 is sent after each sign-in and, until one report succeeds, after a token refresh
-(`MMCA.Common.UI.Maui/DependencyInjection.cs:76-80`). [MauiAppUserAgentHandler](#mauiappuseragenthandler)
+(`MMCA.Common.UI.Maui/DependencyInjection.cs:91-95`). [MauiAppUserAgentHandler](#mauiappuseragenthandler)
 (`MMCA.Common.UI.Maui/Services/MauiAppUserAgentHandler.cs:14`) is the native head's identity on the
 wire: an internal `DelegatingHandler` that replaces, rather than appends to, the platform's default
 `User-Agent` on every `APIClient` request with one built once per process by
@@ -541,7 +575,7 @@ rather than "Unrecognized device"; the browser heads get the visitor's own heade
 [BrowserOriginHandler](group-15-common-ui-framework.md#browseroriginhandler) instead
 (`MauiAppUserAgentHandler.cs:5-12`). `AddCommonMauiAppUserAgent()` registers it transient and
 appends it to the `APIClient` that `AddUIShared` already registered, so it is called after
-`AddUIShared` (`MMCA.Common.UI.Maui/DependencyInjection.cs:164-182`). [MainPageBase](#mainpagebase)
+`AddUIShared` (`MMCA.Common.UI.Maui/DependencyInjection.cs:187-197`). [MainPageBase](#mainpagebase)
 (`MMCA.Common.UI.Maui/MainPageBase.cs:21`) is the `ContentPage` base a hybrid head's XAML points at:
 its constructor applies the stored Day/Dark mode described above (`MainPageBase.cs:28`), it consumes
 the platform back gesture (`MainPageBase.cs:216-221`), captures the renderer-scoped `IJSRuntime` out
@@ -570,10 +604,10 @@ affordances emit the public web URL pinned in `PublicSite:BaseUrl` rather than t
 origin, and it throws at construction when that key is missing
 (`MauiPublicLinkBuilder.cs:17,28-32`). Finally [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer)
 (`MMCA.Common.UI.Maui/MauiErrorHandlingInitializer.cs:18`), installed by `UseMmcaMauiErrorHandling`
-(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:76-80`), hooks the two process-wide last-chance
+(`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:86-90`), hooks the two process-wide last-chance
 handlers (`AppDomain.UnhandledException` and `TaskScheduler.UnobservedTaskException`) behind a static
 guard so a head that calls the extension twice does not report every crash twice
-(`MauiErrorHandlingInitializer.cs:21-31`). These are the `[Rubric §11, Security]`,
+(`MauiErrorHandlingInitializer.cs:6-8,28-31`). These are the `[Rubric §11, Security]`,
 `[Rubric §25, Navigation & IA]` and `[Rubric §13, Observability & Operability]` concerns that would
 otherwise be hand-written in every native head.
 
@@ -608,33 +642,37 @@ the browser-only WebAuthn capability).
   - `[Rubric §29, Resilience & Business Continuity]` §29 assesses graceful behavior at the edges. The unobserved-task path is not just reporting: calling `SetObserved()` is what keeps a faulted fire-and-forget task from escalating into a process kill at the next collection (`MauiErrorHandlingInitializer.cs:100-103`).
   - `[Rubric §29, Resilience, Reliability & Business Continuity]` §29 assesses whether infrastructure concerns are composed once instead of scattered. One registration in `MauiProgram` covers the whole process, and no component has to remember anything.
 - **Walkthrough**: two public constants name the source tags handed to the callback, `AppDomainSource` = `"AppDomain"` and `TaskSchedulerSource` = `"TaskScheduler"` (`MauiErrorHandlingInitializer.cs:21,24`), so a crash reporter can branch on which path fired without string-matching a message. The logger category is a private constant (`MauiErrorHandlingInitializer.cs:26`). The once-guard is deliberately **static**: `HookSync` (a `Lock`) and the `_hooked` flag (`MauiErrorHandlingInitializer.cs:30-31`), because the events themselves are process-wide statics and a head that called the builder extension twice would otherwise report every crash twice (`MauiErrorHandlingInitializer.cs:28-29`). Instance state is only the optional callback `_onUnhandled` (`MauiErrorHandlingInitializer.cs:33`) and the resolved `_logger` (`MauiErrorHandlingInitializer.cs:35`). The constructor takes the callback and nothing else (`MauiErrorHandlingInitializer.cs:42-43`). `Initialize(IServiceProvider)` null-guards its argument, resolves the logger with `GetService<ILoggerFactory>()?.CreateLogger(...)` rather than `GetRequiredService` so a head that configured no logging still gets the handlers and the callback (it just has nowhere to write), then calls `HookOnce(this)` (`MauiErrorHandlingInitializer.cs:46-55`). `HookOnce` takes the lock, returns immediately if already hooked, otherwise sets the flag and subscribes both handlers; the write lives in a static method precisely because the state it writes is static (S2696), and the first initializer instance to run owns the handlers for the life of the process (`MauiErrorHandlingInitializer.cs:57-73`). `OnAppDomainUnhandledException` reads `e.ExceptionObject`, which is typed as `object` because the runtime can surface a throw that is not a CLR exception at all, and substitutes a stand-in `InvalidOperationException` so the report shape stays uniform for every callback consumer (`MauiErrorHandlingInitializer.cs:75-86`). `OnUnobservedTaskException` calls `e.SetObserved()` **first**, ahead of anything that can throw, then reports `e.Exception` or a stand-in (`MauiErrorHandlingInitializer.cs:96-107`). Both handler bodies wrap everything in a catch-all with CA1031 suppressed and the reason inline: on the last-chance path there is no outer handler left to tell, and the logger may be the very thing that just failed (`MauiErrorHandlingInitializer.cs:87-93,108-114`). `Report` logs when a logger exists and then invokes the callback (`MauiErrorHandlingInitializer.cs:117-125`), and the log itself is a source-generated `[LoggerMessage]` at `LogLevel.Critical` (`MauiErrorHandlingInitializer.cs:127-128`), so the hot-path allocation of a formatted message is avoided even here.
-- **Why it's built this way**: the ordering rules that govern the rest of this group do not apply to this one call, and the XML doc on `UseMmcaMauiErrorHandling` says so: because the handlers are installed when the app is *built*, a logging provider registered after the call is still picked up (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:61-67`). The swallow-everything handler bodies are a deliberate trade: a crash reporter that throws on the last-chance path replaces one crash with a worse one (`MauiErrorHandlingInitializer.cs:87,108-114`). The static once-guard is the only correct shape given that the underlying events are process-wide.
-- **Where it's used**: registered as an `IMauiInitializeService` singleton **instance** (not a type registration, because the callback has to be captured) by `UseMmcaMauiErrorHandling(...)` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:76-80`). Both MAUI heads call it with no callback: ADC at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:119` and Store at `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:74`, each with an inline comment restating that the call is ordering-insensitive (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:114-118`).
-- **Caveats / not-in-source**: this catches managed exceptions only. Anything that never becomes a CLR exception (a native crash such as SIGSEGV, an Objective-C `NSException` on iOS, an Android ANR, a stack overflow, or a fail-fast) tears the process down below the runtime and no managed handler runs, so a head needing full crash coverage still pairs this with a platform crash reporter (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:53-60`). Not determinable from source: whether any head actually supplies an `onUnhandled` callback in a shipped configuration; both call sites read as parameterless today.
+- **Why it's built this way**: the ordering rules that govern the rest of this group do not apply to this one call, and the XML doc on `UseMmcaMauiErrorHandling` says so: because the handlers are installed when the app is *built*, a logging provider registered after the call is still picked up (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:72-76`). The swallow-everything handler bodies are a deliberate trade: a crash reporter that throws on the last-chance path replaces one crash with a worse one (`MauiErrorHandlingInitializer.cs:87,108-114`). The static once-guard is the only correct shape given that the underlying events are process-wide.
+- **Where it's used**: registered as an `IMauiInitializeService` singleton **instance** (not a type registration, because the callback has to be captured) by `UseMmcaMauiErrorHandling(...)` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:86-90`). Both MAUI heads call it with no callback: ADC at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:119` and Store at `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:74`, each with an inline comment restating that the call is ordering-insensitive (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:114-118`).
+- **Caveats / not-in-source**: this catches managed exceptions only. Anything that never becomes a CLR exception (a native crash such as SIGSEGV, an Objective-C `NSException` on iOS, an Android ANR, a stack overflow, or a fail-fast) tears the process down below the runtime and no managed handler runs, so a head needing full crash coverage still pairs this with a platform crash reporter (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:64-68`). Not determinable from source: whether any head actually supplies an `onUnhandled` callback in a shipped configuration; both call sites read as parameterless today.
 
 ### BarcodeScanPage
 
-> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Media` · `MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:21` · Level 0 · class (internal sealed partial)
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Media` · `MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:26` · Level 0 · class (internal sealed partial)
 
-- **What it is**: the modal scan surface behind [MauiBarcodeScannerService](#mauibarcodescannerservice): a full-bleed ZXing camera reader with a cancel button underneath, built in C# rather than XAML so the package ships no compiled resource dictionary and the page stays an implementation detail of the service (`MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:6-9`).
-- **Depends on**: no first-party types (it is `internal`, and only its owning service constructs it). Externals: `ZXing.Net.Maui` / `ZXing.Net.Maui.Controls` for `CameraBarcodeReaderView`, `BarcodeReaderOptions` and `BarcodeDetectionEventArgs` (`BarcodeScanPage.cs:1-2`), MAUI's `ContentPage`, `Grid`, `Button` and `SemanticProperties`, and BCL `TaskCompletionSource<T>`.
-- **Concept introduced**: *one completion source, many exit paths*. A camera scan can end four different ways (a decode, the cancel button, the platform back gesture, or the page simply disappearing), and every one of them must produce exactly one answer for the awaiting caller and must release the camera. The page centralizes that by owning a single `TaskCompletionSource<string?>` and routing every exit through `TrySetResult`, which is idempotent by construction: the first exit wins and the rest are silently no-ops (`BarcodeScanPage.cs:10-14`, `:72`).
-  - `[Rubric §2, Design Patterns]` §2 assesses whether recognized patterns are applied deliberately rather than improvised. This is a promise/completion-source adapter over an event-driven control, the same mechanism [MauiSpeechToTextService](#mauispeechtotextservice) uses for the recognizer, applied here to a whole navigation surface.
-  - `[Rubric §21, Accessibility]` §21 assesses whether every interactive surface is reachable and describable without sight. Both controls get an explicit `SemanticProperties.SetDescription` (`BarcodeScanPage.cs:43`, `:51`), and the page `Title` is the same camera description (`:64`), so a screen reader announces what the camera surface is and what the button does.
-  - `[Rubric §25, Navigation & IA]` §25 assesses whether navigation state stays coherent. `OnBackButtonPressed` deliberately consumes the gesture instead of letting the platform pop, because the service owns the single `PopModalAsync` and a double pop would remove whatever page came next (`BarcodeScanPage.cs:77-80`).
+- **What it is**: the modal scan surface behind [MauiBarcodeScannerService](#mauibarcodescannerservice): a full-bleed ZXing camera reader with a cancel button underneath and, for a continuous session, an outcome line over the bottom of the camera view. It is built in C# rather than XAML so the package ships no compiled resource dictionary and the page stays an implementation detail of the service (`MMCA.Common.UI.Maui/Capabilities/Media/BarcodeScanPage.cs:6-10`).
+- **Depends on**: no first-party types (it is `internal`, and only its owning service constructs it). Externals: `ZXing.Net.Maui` / `ZXing.Net.Maui.Controls` for `CameraBarcodeReaderView`, `BarcodeReaderOptions` and `BarcodeDetectionEventArgs` (`BarcodeScanPage.cs:1-2`), MAUI's `ContentPage`, `Grid`, `Label`, `Button`, `SemanticProperties` and `SemanticScreenReader`, and BCL `TaskCompletionSource<T>`, `Volatile` and `Interlocked`.
+- **Concept introduced**: *a session completion source separate from a per-wait decode source*. The page owns two kinds of completion. `_ended` is the session: it completes once, on whichever exit path comes first (the cancel button, the platform back gesture, the page disappearing, the caller's token, or the service closing it), and every one of those routes through `Cancel()`, whose `TrySetResult` makes the first exit win and the rest no-ops (`BarcodeScanPage.cs:16-18`, `:142-151`). `_decode` is one wait: each `NextDecodeAsync` call replaces it and turns detection on, and the first decoded frame resolves it and pauses the camera, so each wait yields exactly one payload however many frames the camera decodes in the meantime (`:12-13`, `:35-39`). A single-scan caller asks for one decode; a continuous session asks again and again on the same page.
+  - `[Rubric §2, Design Patterns]` §2 assesses whether recognized patterns are applied deliberately rather than improvised. This is a promise/completion-source adapter over an event-driven control, the same mechanism [MauiSpeechToTextService](#mauispeechtotextservice) uses for the recognizer, applied here to a whole navigation surface, with an `Interlocked.Exchange` gate as the one-frame-per-wait latch (`BarcodeScanPage.cs:181`).
+  - `[Rubric §21, Accessibility]` §21 assesses whether every interactive surface is reachable and describable without sight. The reader and the cancel button get an explicit `SemanticProperties.SetDescription` (`BarcodeScanPage.cs:61`, `:82`), the page `Title` is the same camera description (`:96`), and an outcome shown over the camera is both described and announced through `SemanticScreenReader.Default.Announce`, so a screen-reader user hears "Checked in" as a sighted operator sees it (`:134-137`).
+  - `[Rubric §25, Navigation & IA]` §25 assesses whether navigation state stays coherent. `OnBackButtonPressed` deliberately consumes the gesture instead of letting the platform pop, because the service owns the single `PopModalAsync` and a double pop would remove whatever page came next (`BarcodeScanPage.cs:154-160`).
 - **Walkthrough**
-  - `_completion` (`BarcodeScanPage.cs:23-24`): a `TaskCompletionSource<string?>` constructed with `TaskCreationOptions.RunContinuationsAsynchronously`, so the caller's continuation never runs inline on the camera callback thread.
-  - `_reader` (`BarcodeScanPage.cs:26`): the `CameraBarcodeReaderView` held as a field so detection can be stopped later.
-  - The constructor `BarcodeScanPage(string cancelText, string cameraDescription)` (`BarcodeScanPage.cs:28`) builds the reader with `Formats = BarcodeFormats.TwoDimensional`, `AutoRotate = true`, `Multiple = false` and `IsDetecting = true` (`:30-41`). Two-dimensional only is a deliberate accuracy choice: the affordance is a QR/DataMatrix scan, and admitting the 1D formats multiplies false positives on a shaky handheld frame (`:34-35`). It then subscribes `OnBarcodesDetected` (`:42`), sets the reader's semantic description (`:43`), creates the cancel `Button` with a 16-unit margin and its own semantic description (`:45-51`), and lays both out in a `Grid` whose first row is `GridLength.Star` (the camera) and second `GridLength.Auto` (the button) (`:53-62`). `Title` and `Content` are assigned last (`:64-65`).
-  - `Completion` (`BarcodeScanPage.cs:69`): the task the service awaits; it yields the first decoded payload or `null` on any cancel.
-  - `Cancel()` (`BarcodeScanPage.cs:72`): `_completion.TrySetResult(null)`. Safe to call repeatedly and from any exit path, which is what lets the three cancel routes share one method.
-  - `OnBackButtonPressed()` (`BarcodeScanPage.cs:75`): cancels and returns `true` to consume the gesture (`:79-80`).
-  - `OnDisappearing()` (`BarcodeScanPage.cs:84`): stops detection, cancels, then calls `base.OnDisappearing()` (`:86-88`). This is the backstop that guarantees the camera is released even if the page leaves the stack by a route the class did not anticipate.
-  - `OnCancelClicked(...)` (`BarcodeScanPage.cs:91`): forwards to `Cancel()`.
-  - `OnBarcodesDetected(...)` (`BarcodeScanPage.cs:93`): takes the first result with a non-blank `Value` (`:95`), returns without completing when there is none (`:96-99`), then stops detection *before* resolving (`:103-104`), because continued detection would keep raising the event against an already-completed source while the modal animates away (`:101-102`).
-  - `StopDetecting()` (`BarcodeScanPage.cs:107`): unsubscribes the handler and sets `IsDetecting = false` (`:109-110`).
-- **Why it's built this way**: `partial` is not stylistic here. It is required by CsWinRT1028 on the windows TFM because a `ContentPage` crosses the WinRT ABI, and the redundancy-style rules that object to it on the other three TFMs are silenced project-wide in the csproj (`BarcodeScanPage.cs:15-19`). Keeping the type `internal` means the scan surface is never part of the package's public contract: heads consume the capability through [IBarcodeScannerService](#ibarcodescannerservice) and can never take a dependency on the page's layout.
-- **Where it's used**: constructed exclusively by [MauiBarcodeScannerService](#mauibarcodescannerservice) on the main thread, pushed modally, and popped by the same service (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:122-135`).
+  - `_ended` (`BarcodeScanPage.cs:28-29`): the session's `TaskCompletionSource<string?>`, constructed with `TaskCreationOptions.RunContinuationsAsynchronously`, so a continuation never runs inline on the thread that ends the session.
+  - `_reader`, `_outcome`, `_onEnded` (`BarcodeScanPage.cs:31-33`): the `CameraBarcodeReaderView`, the outcome `Label`, and the optional callback run once when the session ends.
+  - `_decode` / `_wantDecode` (`BarcodeScanPage.cs:38-39`): the current wait's completion source and a 0/1 flag that is 1 while a decode is wanted. The camera raises `BarcodesDetected` off the main thread frame after frame, so the exchange on this flag lets exactly one frame through per wait (`:35-37`).
+  - The constructor `BarcodeScanPage(string cancelText, string cameraDescription, Action? onEnded = null)` (`BarcodeScanPage.cs:45`) stores `onEnded` (`:47`) and builds the reader with `Formats = BarcodeFormats.TwoDimensional`, `AutoRotate = true`, `Multiple = false` and `IsDetecting = false` (`:48-59`): detection stays off until the first `NextDecodeAsync`. Two-dimensional only is a deliberate accuracy choice: the affordance is a QR/DataMatrix scan, and admitting the 1D formats multiplies false positives on a shaky handheld frame (`:52-53`). It subscribes `OnBarcodesDetected` (`:60`), sets the reader's semantic description (`:61`), and builds the hidden outcome `Label` (white 20-point text, 16x12 padding, on a 75% black background, bottom-aligned) placed over the bottom of the camera view where the operator's eyes already are (`:63-74`). The cancel `Button` gets a 16-unit margin and its own semantic description (`:76-82`). A `Grid` with a `GridLength.Star` row and a `GridLength.Auto` row holds the reader and the outcome line in the first row and the button in the second (`:84-94`). `Title` and `Content` are assigned last (`:96-97`).
+  - `Ended` (`BarcodeScanPage.cs:101`) and `HasEnded` (`:104`): the session task and whether it has completed.
+  - `NextDecodeAsync()` (`BarcodeScanPage.cs:110`): returns `null` at once when the session has ended (`:112-115`); otherwise creates a fresh `_decode` source, sets `_wantDecode` to 1 with `Volatile.Write`, turns detection on, and returns `WaitForDecodeOrEndAsync` over the new task (`:117-121`). It is called on the main thread, one wait at a time (`:107-108`).
+  - `ShowOutcome(string?)` (`BarcodeScanPage.cs:129`): normalizes blank text to `null`, sets the label's text, visibility and semantic description, and announces non-null text to the screen reader (`:131-138`). Passing `null` hides the line.
+  - `Cancel()` (`BarcodeScanPage.cs:142`): returns early unless `_ended.TrySetResult(null)` succeeds (`:144-147`), so only the first call ends the session; that call stops detection and invokes `_onEnded` (`:149-150`).
+  - `OnBackButtonPressed()` (`BarcodeScanPage.cs:154`): cancels and returns `true` to consume the gesture (`:158-159`).
+  - `OnDisappearing()` (`BarcodeScanPage.cs:163`): cancels, then calls `base.OnDisappearing()` (`:165-166`). This is the backstop that guarantees the camera is released even if the page leaves the stack by a route the class did not anticipate.
+  - `WaitForDecodeOrEndAsync(...)` (`BarcodeScanPage.cs:169`): `Task.WhenAny` over the decode and the session, yielding the payload only when the decode won and the session has not ended, otherwise `null`; `ConfigureAwait(true)` because the service reads the result on the main thread it awaits from (`:171-173`).
+  - `OnCancelClicked(...)` (`BarcodeScanPage.cs:176`): forwards to `Cancel()`.
+  - `OnBarcodesDetected(...)` (`BarcodeScanPage.cs:178`): takes the first result with a non-blank `Value` (`:180`) and returns unless there is one and `Interlocked.Exchange(ref _wantDecode, 0)` finds a decode wanted (`:181-184`). It then pauses the camera before resolving `_decode` (`:188-189`), because continued detection would keep raising the event while the caller handles the payload or while a single-scan modal animates away (`:186-187`).
+  - `StopDetecting()` (`BarcodeScanPage.cs:192`): clears `_wantDecode`, unsubscribes the handler and sets `IsDetecting = false` (`:194-196`).
+- **Why it's built this way**: `partial` is not stylistic here. It is required by CsWinRT1028 on the windows TFM because a `ContentPage` crosses the WinRT ABI, and the redundancy-style rules that object to it on the other TFMs are silenced project-wide in the csproj (`BarcodeScanPage.cs:21-23`). Splitting the session from the per-wait decode is what lets one modal page serve a whole check-in line: the camera pauses on each hit, the outcome stays visible, and the next wait reopens detection on the same page instead of pushing a new one. Keeping the type `internal` means the scan surface is never part of the package's public contract: heads consume the capability through [IBarcodeScannerService](#ibarcodescannerservice) and can never take a dependency on the page's layout.
+- **Where it's used**: constructed exclusively by [MauiBarcodeScannerService](#mauibarcodescannerservice) on the main thread, pushed modally and popped by the same service, once per single scan (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:176-189`) and once per continuous session, where the service passes its linked token source's `Cancel` as `onEnded` (`MauiBarcodeScannerService.cs:212-213`, `:239-240`).
 
 ### IFormFactor
 > MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common.UI/Services/IFormFactor.cs:7` · Level 0 · interface
@@ -685,16 +723,16 @@ the browser-only WebAuthn capability).
   [WebFormFactor](#webformfactor) (Blazor Server), and [MauiFormFactor](#mauiformfactor) (native).
   Each head registers exactly one of them as a singleton in its composition root, and each registration
   helper's doc comment points at the other two so a host author cannot pick the wrong one
-  (`MMCA.Common.UI/DependencyInjection.cs:297-302`, `MMCA.Common.UI.Web/DependencyInjection.cs:80-84`,
-  `MMCA.Common.UI.Maui/DependencyInjection.cs:155-160`). The ADC WASM client calls
-  `AddWasmFormFactor()` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:79`), the
+  (`MMCA.Common.UI/DependencyInjection.cs:309-314`, `MMCA.Common.UI.Web/DependencyInjection.cs:80-84`,
+  `MMCA.Common.UI.Maui/DependencyInjection.cs:170-175`). The ADC WASM client calls
+  `AddWasmFormFactor()` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:75`), the
   Blazor Server head gets `AddCommonWebFormFactor()` from `AddMmcaBlazorWebHost`
   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26`, which registers it at
   `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:147`),
   and the MAUI head `AddMauiFormFactor()` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:182`).
-  Store wires the same three (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:63`,
+  Store wires the same three (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:67`,
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30` through `AddMmcaBlazorWebHost`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:102`).
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:134`).
 - **Caveats / not-in-source**: no shipped `.razor` component injects `IFormFactor` today, and no
   first-party `.cs` file outside the three implementations, the three registration helpers, the six
   host composition roots and the two test classes references the interface at all. In the current code
@@ -718,28 +756,6 @@ the browser-only WebAuthn capability).
 - **Why it's built this way**: first launch (nothing stored) keeps following the OS, exactly as the web preference does (`MauiThemeStore.cs:45-48`). The key's doc warns that renaming it silently drops every installed app back to the OS theme on its next cold launch (`:18-20`), so treat it as a persisted contract. Save is best-effort, mirroring the rest of the layer.
 - **Where it's used**: read by [MauiInitialThemeModeSource](#mauiinitialthememodesource) (`MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:15`) and applied from the [MainPageBase](#mainpagebase) constructor (`MMCA.Common.UI.Maui/MainPageBase.cs:28`).
 
-### MauiBarcodeScannerService
-
-> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Media` · `MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:24` · Level 1 · class (sealed)
-
-- **What it is**: the MAUI camera scanner for [IBarcodeScannerService](#ibarcodescannerservice), built on ZXing.Net.MAUI ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). It pushes [BarcodeScanPage](#barcodescanpage) modally over the current window page, resolves on the first decoded payload, and pops the page again on every exit path (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:5-11`).
-- **Depends on**: [IBarcodeScannerService](#ibarcodescannerservice) (the contract) and [BarcodeScanPage](#barcodescanpage) (the surface it drives). Externals: MAUI `Application`, `Page`, `MainThread`, `DeviceInfo` and `DevicePlatform`; MAUI Essentials `Permissions.Camera` and `PermissionStatus`; ZXing.Net.MAUI transitively through the page; BCL `Func<string>` and `CancellationToken.Register`.
-- **Concept introduced**: *lazily resolved localized text in a singleton*. The service is constructed while the app is being built, which is **before** `MauiCultureInitializer` restores the user's persisted language ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). Capturing the cancel label and camera description as strings at that moment would pin them to the device language for the life of the process, and no later in-app language switch would ever reach them. The class therefore takes `Func<string>` delegates only, and defers the resource lookup to the moment each scan page is built (`MauiBarcodeScannerService.cs:16-22`, `:85-89`). This is a general trap worth internalizing: anything captured during host construction predates culture restoration.
-  - `[Rubric §27, i18n]` §27 assesses whether the app follows the user's language everywhere, not just on pages rendered after a switch. There is no string-valued constructor to get this wrong with: the only way to build the service is to hand it the resource lookups themselves, which the XML doc spells out with a `() => Localizer["Cancel"]` example (`MauiBarcodeScannerService.cs:29-35`).
-  - `[Rubric §11, Security]` and `[Rubric §30, Compliance/Privacy]` both bear on the camera permission. The head declares the permission (Android `CAMERA`, iOS `NSCameraUsageDescription`) and the service requests it **before** the page opens, because the camera view of a page opened without it stays black. A user who denies it, or a head that never declared it, therefore gets `null` with no page shown, never an exception (`MauiBarcodeScannerService.cs:8-11`). The request is also exposed on its own as `EnsureCameraAccessAsync`, so a caller can ask up front and show its own message on a denial: ADC's check-in scan page does exactly that (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/CheckInScan.razor.cs:210`).
-  - `[Rubric §32, Dependency & Supply-Chain]` §32 assesses whether dependencies are carried only where needed. This service is registered by `UseCommonBarcodeScanner()` alone and is deliberately not folded into `UseMauiDeviceCapabilities()`, so a head that never scans ships neither the ZXing camera handler nor a camera permission declaration (`MauiBarcodeScannerService.cs:12-15`, `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:85-87`).
-- **Walkthrough**
-  - `_cancelText` / `_cameraDescription` (`MauiBarcodeScannerService.cs:26-27`): the two deferred text resolvers.
-  - The single constructor `MauiBarcodeScannerService(Func<string>, Func<string>)` (`MauiBarcodeScannerService.cs:36`) null-guards both delegates and stores them (`:38-42`).
-  - `IsSupported` (`MauiBarcodeScannerService.cs:51-53`): `DeviceInfo.Current.Platform` equal to `DevicePlatform.Android` or `DevicePlatform.iOS`. Mac Catalyst and Windows have cameras, but the scan affordance there is a desktop paste field in every head that uses this, and the ZXing camera view is not a supported surface on those targets (`:46-50`).
-  - `EnsureCameraAccessAsync(CancellationToken = default)` (`MauiBarcodeScannerService.cs:76`): returns `false` when unsupported or already cancelled (`:58-61`), otherwise runs `RequestCameraAsync` on the main thread (`:65`). A catch-all with a CA1031 suppression turns any throw into `false`, the justification being that a head that never declared the permission throws here and that must read as "no camera access" (`:67-72`).
-  - `ScanAsync(CancellationToken = default)` (`MauiBarcodeScannerService.cs:76`): returns `null` unless `EnsureCameraAccessAsync` granted access (`:78-81`), otherwise marshals to the main thread and invokes both delegates *there*, once per scan (`:85-89`). The scan sits under its own `catch`-all with an explicit CA1031 suppression whose justification is that scanning is best-effort: a missing window, a denied camera and a handler-less platform must all read as "no scan" (`:91-96`).
-  - `RequestCameraAsync()` (`MauiBarcodeScannerService.cs:99`): checks `Permissions.Camera` and prompts only when the status is not already `Granted` (`:102-106`), returning whether it ends up granted (`:108`). Both awaits use `ConfigureAwait(true)` because the platform prompt must be raised from the main thread (`:101`).
-  - `ScanOnMainThreadAsync(...)` (`MauiBarcodeScannerService.cs:111`): resolves the host page and returns `null` if there is none (`:116-120`), constructs the page (`:122`), pushes it modally (`:126`), registers the caller's cancellation token against `scanPage.Cancel` (`:129`), awaits `Completion` (`:130`), and pops the modal in a `finally` so the page leaves the stack on every path (`:132-135`). Every await here uses `ConfigureAwait(true)` on purpose: modal navigation and the camera view are main-thread bound and this method is already on that thread (`:124-125`).
-  - `CurrentPage` (`MauiBarcodeScannerService.cs:138`): reads `Application.Current?.Windows` and returns `windows[0].Page` when the collection is non-empty (`:144-145`). `Application.MainPage` is obsolete on the .NET 10 MAUI train, so the window's `Page` is the supported way to reach the active navigation stack (`:142-143`).
-- **Why it's built this way**: the single `PopModalAsync` living in the service's `finally`, paired with the page consuming the hardware back gesture, means exactly one pop happens per scan no matter how the scan ended. Combining that with the page's single completion source gives the caller a plain `Task<string?>` for what is really a four-way race.
-- **Where it's used**: registered as a singleton `IBarcodeScannerService` by `UseCommonBarcodeScanner(Func<string>, Func<string>)`, through a factory that closes over the two delegates (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-115`). That plain `AddSingleton` only beats the `TryAddSingleton` default of [NullBarcodeScannerService](#nullbarcodescannerservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:79`) because the head calls it after `AddUIShared` (`HostingDependencyInjection.cs:97-99`). ADC's MAUI head calls it with resource-lookup delegates for badge check-in QR scanning (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:166-168`).
-
 ### MauiInitialThemeModeSource
 
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Theme` · `MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:12` · Level 1 · class (internal sealed)
@@ -748,7 +764,7 @@ the browser-only WebAuthn capability).
 - **Depends on**: [MauiThemeStore](#mauithemestore) and the shared `IInitialThemeModeSource` contract.
 - **Concept introduced**: *a synchronous seed for the first paint*. Reading the stored preference through the store lets the theme provider choose Day or Dark for its first frame rather than painting light then switching to dark ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)). `null` means no stored choice, so the provider falls back to following the OS.
 - **Walkthrough**: a one-line expression-bodied property over `MauiThemeStore.ReadStoredIsDarkMode()` (`MauiInitialThemeModeSource.cs:15`).
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:67-69`), with a comment that it exists so `MmcaThemeProviders` paints its first frame in the stored mode. Not determinable from source in this unit: the consumer's behavior beyond that comment.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:82-84`), with a comment that it exists so `MmcaThemeProviders` paints its first frame in the stored mode. Not determinable from source in this unit: the consumer's behavior beyond that comment.
 
 ### MauiSpeechToTextService
 
@@ -762,8 +778,8 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`MauiSpeechToTextService.cs:17`): `true`.
   - `ListenAsync(CultureInfo culture, IProgress<string>? partialResults, CancellationToken = default)` (`MauiSpeechToTextService.cs:20`): null-guards `culture` (`:25`); requests recognition permissions and returns `null` when denied (`:29-32`); creates the completion source with `RunContinuationsAsynchronously` (`:34`); declares `OnUpdated` to forward interim text to `partialResults` (`:36-37`) and `OnCompleted` to resolve the final `Text` when the recognition result is successful and `null` otherwise (`:39-40`); subscribes both (`:42-43`); builds `SpeechToTextOptions` carrying the culture and `ShouldReportPartialResults` set only when a progress sink was supplied (`:46-50`); starts listening through `MainThread.InvokeOnMainThreadAsync` (`:52-56`); registers the caller's cancellation to resolve `null` (`:58-59`); and awaits the completion (`:60`). The `finally` unsubscribes both handlers and calls `StopListenAsync(CancellationToken.None)`, again marshalled to the main thread (`:62-68`). `OperationCanceledException` returns `null` (`:70-73`), and so does every other exception, via the filter `ex is not OperationCanceledException` (`:74-79`).
 - **Why it's built this way**: the platform recognizer must be created and driven from the main thread (Android's `SpeechRecognizer` refuses any other), and the permission await above it resumes on the thread pool, hence the main-thread hops around start and stop (`:52-54`). The catch is deliberately broad: the contract promises `null`, and a throw would surface as an unhandled error in the dictating form (`:76-77`). The guaranteed unsubscribe-and-stop in `finally` is what prevents a leaked recognizer session across dictations, and stopping with `CancellationToken.None` means a cancelled listen still shuts the microphone down rather than abandoning it. Reporting partial results only when the caller passed an `IProgress<string>` avoids paying for interim recognition events nobody consumes.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:65`); the fallback is [NullSpeechToTextService](#nullspeechtotextservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:55`). Consumed by dictation affordances on text inputs.
-- **Caveats / not-in-source**: heads must chain `.UseMauiCommunityToolkit()` onto their own `UseMauiApp<T>()` call for this adapter to work; the toolkit's MCT001 analyzer requires that call to appear in the app's own builder chain, so `UseMauiDeviceCapabilities()` cannot make it on the head's behalf (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:23-28`).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:80`); the fallback is [NullSpeechToTextService](#nullspeechtotextservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:56`). Consumed by dictation affordances on text inputs.
+- **Caveats / not-in-source**: heads must chain `.UseMauiCommunityToolkit()` onto their own `UseMauiApp<T>()` call for this adapter to work; the toolkit's MCT001 analyzer requires that call to appear in the app's own builder chain, so `UseMauiDeviceCapabilities()` cannot make it on the head's behalf (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:24-27`).
 
 ### MauiTextToSpeechService
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Media` · `MMCA.Common.UI.Maui/Capabilities/Media/MauiTextToSpeechService.cs:14` · Level 1 · class (sealed partial, `IDisposable`)
@@ -779,7 +795,7 @@ the browser-only WebAuthn capability).
   - `Dispose()` (`MauiTextToSpeechService.cs:86`): disposes and clears any active CTS under the lock.
   - `MatchLocaleAsync(CultureInfo culture)` (`MauiTextToSpeechService.cs:95`): fetches the installed locales and returns the first whose `Language` matches the culture's two-letter ISO code (`:97-99`), or `null` (meaning "platform default voice") on no match or on `FeatureNotSupportedException` (`:101-104`).
 - **Why it's built this way**: MAUI exposes no stop API, so `StopAsync` cancels the in-flight utterance's token instead (`MauiTextToSpeechService.cs:10`). The `Lock`-guarded single-utterance state keeps overlapping `SpeakAsync` calls from talking over each other, and returning `null` from locale matching lets the platform choose a voice rather than failing the whole call. The per-head selection itself is [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html).
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:58`), overriding the [`NullTextToSpeechService`](#nulltexttospeechservice) default that the shared [`DependencyInjection`](#dependencyinjection) `TryAdd`s at `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:49`. Consumed by read-aloud affordances in shared components.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:73`), overriding the [`NullTextToSpeechService`](#nulltexttospeechservice) default that the shared [`DependencyInjection`](#dependencyinjection) `TryAdd`s at `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:50`. Consumed by read-aloud affordances in shared components.
 
 ### WasmFormFactor
 > MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common.UI/Services/WasmFormFactor.cs:9` · Level 1 · class (sealed)
@@ -812,15 +828,42 @@ the browser-only WebAuthn capability).
   It lives in `MMCA.Common.UI` rather than in a WASM-specific package because it needs no
   WASM-specific reference: BCL only. That is what makes the registration helper
   `AddWasmFormFactor()` a plain singleton registration in the shared package
-  (`MMCA.Common.UI/DependencyInjection.cs:303-304`), and the surrounding doc comment is where the
-  three-way choice is documented for host authors (`MMCA.Common.UI/DependencyInjection.cs:297-302`).
+  (`MMCA.Common.UI/DependencyInjection.cs:315-316`), and the surrounding doc comment is where the
+  three-way choice is documented for host authors (`MMCA.Common.UI/DependencyInjection.cs:309-314`).
 - **Where it's used**: registered by `AddWasmFormFactor()`
-  (`MMCA.Common.UI/DependencyInjection.cs:303`) from the `.Client` WASM host only
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:79`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:63`). Covered by
+  (`MMCA.Common.UI/DependencyInjection.cs:315`) from the `.Client` WASM host only
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:75`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:67`). Covered by
   `WasmFormFactorTests`, which asserts the singleton lifetime, that exactly one `IFormFactor`
   descriptor is present, and that the two strings come back as documented
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/WasmFormFactorTests.cs:16-28,31-37`).
+
+### MauiBarcodeScannerService
+
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Media` · `MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:26` · Level 2 · class (sealed)
+
+- **What it is**: the MAUI camera scanner for [IBarcodeScannerService](#ibarcodescannerservice), built on ZXing.Net.MAUI ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). It pushes [BarcodeScanPage](#barcodescanpage) modally over the current window page, resolves on the first decoded payload (or, for a continuous session, keeps the page open until the session ends), and pops the page again on every exit path (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:6-13`).
+- **Depends on**: [IBarcodeScannerService](#ibarcodescannerservice) (the contract), [BarcodeScanPage](#barcodescanpage) (the surface it drives) and [RepeatScanFilter](#repeatscanfilter) (drops a code still held in view during a continuous session). Externals: MAUI `Application`, `Page`, `MainThread`, `DeviceInfo` and `DevicePlatform`; MAUI Essentials `Permissions.Camera` and `PermissionStatus`; ZXing.Net.MAUI transitively through the page; BCL `Func<string>`, `CancellationToken.Register`, `CancellationTokenSource.CreateLinkedTokenSource`, `TimeProvider` and `ExceptionDispatchInfo` (`MauiBarcodeScannerService.cs:1`).
+- **Concept introduced**: *lazily resolved localized text in a singleton*. The service is constructed while the app is being built, which is **before** `MauiCultureInitializer` restores the user's persisted language ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). Capturing the cancel label and camera description as strings at that moment would pin them to the device language for the life of the process, and no later in-app language switch would ever reach them. The class therefore takes `Func<string>` delegates only, and defers the resource lookup to the moment each scan page is built (`MauiBarcodeScannerService.cs:18-24`, `:87-91`, `:131-133`). This is a general trap worth internalizing: anything captured during host construction predates culture restoration.
+  - `[Rubric §27, i18n]` §27 assesses whether the app follows the user's language everywhere, not just on pages rendered after a switch. There is no string-valued constructor to get this wrong with: the only way to build the service is to hand it the resource lookups themselves, which the XML doc spells out with a `() => Localizer["Cancel"]` example (`MauiBarcodeScannerService.cs:31-37`).
+  - `[Rubric §11, Security]` and `[Rubric §30, Compliance/Privacy]` both bear on the camera permission. The head declares the permission (Android `CAMERA`, iOS `NSCameraUsageDescription`) and the service requests it **before** the page opens, because the camera view of a page opened without it stays black. A user who denies it, or a head that never declared it, therefore gets `null` with no page shown, never an exception (`MauiBarcodeScannerService.cs:10-13`). The request is also exposed on its own as `EnsureCameraAccessAsync`, so a caller can ask up front and show its own message on a denial: ADC's check-in scan page does exactly that before opening a continuous session (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/CheckInScan.razor.cs:215`, `:221`).
+  - `[Rubric §32, Dependency & Supply-Chain]` §32 assesses whether dependencies are carried only where needed. This service is registered by `UseCommonBarcodeScanner()` alone and is deliberately not folded into `UseMauiDeviceCapabilities()`, so a head that never scans ships neither the ZXing camera handler nor a camera permission declaration (`MauiBarcodeScannerService.cs:14-17`, `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:95-97`).
+  - `[Rubric §21, Accessibility]` §21 assesses whether outcomes reach every user. In a continuous session the text the caller returns for each code is shown over the camera view and announced to a screen reader, and it stays until the next new code is decoded, so the operator actually sees (or hears) "Checked in" before the camera looks again (`MauiBarcodeScannerService.cs:102-110`).
+- **Walkthrough**
+  - `_cancelText` / `_cameraDescription` (`MauiBarcodeScannerService.cs:28-29`): the two deferred text resolvers.
+  - The single constructor `MauiBarcodeScannerService(Func<string>, Func<string>)` (`MauiBarcodeScannerService.cs:38`) null-guards both delegates and stores them (`:40-44`).
+  - `IsSupported` (`MauiBarcodeScannerService.cs:53-55`): `DeviceInfo.Current.Platform` equal to `DevicePlatform.Android` or `DevicePlatform.iOS`. Mac Catalyst and Windows have cameras, but the scan affordance there is a desktop paste field in every head that uses this, and the ZXing camera view is not a supported surface on those targets (`:48-52`).
+  - `EnsureCameraAccessAsync(CancellationToken = default)` (`MauiBarcodeScannerService.cs:58`): returns `false` when unsupported or already cancelled (`:60-63`), otherwise runs `RequestCameraAsync` on the main thread (`:67`). A catch-all with a CA1031 suppression turns any throw into `false`, the justification being that a head that never declared the permission throws here and that must read as "no camera access" (`:69-74`).
+  - `ScanAsync(CancellationToken = default)` (`MauiBarcodeScannerService.cs:78`): returns `null` unless `EnsureCameraAccessAsync` granted access (`:80-83`), otherwise marshals to the main thread and invokes both delegates *there*, once per scan (`:87-91`). The scan sits under its own `catch`-all with an explicit CA1031 suppression whose justification is that scanning is best-effort: a missing window, a denied camera and a handler-less platform must all read as "no scan" (`:93-98`).
+  - `ScanContinuouslyAsync(Func<string, CancellationToken, Task<string?>> onScanned, CancellationToken = default)` (`MauiBarcodeScannerService.cs:117`): null-guards `onScanned` (`:121`), returns quietly unless camera access is granted (`:123-126`), then runs `RunSessionOnMainThreadAsync` on the main thread with both delegates invoked there (`:128-133`). A CA1031 catch-all makes a missing window, a denied camera or a handler-less platform read as "the session ended" (`:135-140`). A callback exception is not swallowed: the session returns it as an `ExceptionDispatchInfo` and it is rethrown with its original stack only after the page is popped (`:142`, `:113-114`).
+  - `OutcomeDwell` (`MauiBarcodeScannerService.cs:151`): `TimeSpan.FromMilliseconds(1500)`, how long a continuous session holds detection after a decode so the outcome is read before the camera looks again. It is a constant, like [RepeatScanFilter](#repeatscanfilter)'s `RepeatWindow` (5 seconds, `MMCA.Common.UI/Services/Capabilities/Media/RepeatScanFilter.cs:20`), because it is a property of handheld scanning rather than of an app (`:145-150`).
+  - `RequestCameraAsync()` (`MauiBarcodeScannerService.cs:153`): checks `Permissions.Camera` and prompts only when the status is not already `Granted` (`:156-160`), returning whether it ends up granted (`:162`). Both awaits use `ConfigureAwait(true)` because the platform prompt must be raised from the main thread (`:155`).
+  - `ScanOnMainThreadAsync(...)` (`MauiBarcodeScannerService.cs:165`): resolves the host page and returns `null` if there is none (`:170-174`), constructs the page (`:176`), pushes it modally (`:180`), registers the caller's cancellation token against `scanPage.Cancel` (`:183`), awaits one `NextDecodeAsync` (`:184`), and in a `finally` ends the page's session and pops the modal so the page leaves the stack on every path (`:186-190`). Every await here uses `ConfigureAwait(true)` on purpose: modal navigation and the camera view are main-thread bound and this method is already on that thread (`:178-179`).
+  - `RunSessionOnMainThreadAsync(...)` (`MauiBarcodeScannerService.cs:198`): resolves the host page or returns (`:204-208`), creates a token source linked to the caller's token and passes its `Cancel` to the page as `onEnded`, so a lookup still in flight when the operator taps Cancel is told to stop (`:210-213`). It pushes the page (`:215`), registers the caller's token against `scanPage.Cancel` (`:218`), and loops on `NextDecodeAsync` with a `RepeatScanFilter` over `TimeProvider.System` (`:219-220`): a new payload goes to `HandleDecodeAsync`, and a captured callback failure ends the loop and is returned (`:222-226`). After every decode, repeat or not, it waits `OutcomeDwell` or the session's end, whichever comes first, so a code held in view is not decoded at the camera's frame rate (`:228-230`). The `finally` ends the session before the token source is disposed and makes the single pop (`:235-241`).
+  - `HandleDecodeAsync(...)` (`MauiBarcodeScannerService.cs:249`): clears the previous outcome first (`:255`), awaits `onScanned(payload, sessionToken)` (`:260`), treats an `OperationCanceledException` raised after the session token was cancelled as "nothing left to show" (`:262-266`), captures any other exception under a CA1031 suppression (`:267-272`), and shows the returned text only while the session is still open (`:274-277`).
+  - `CurrentPage` (`MauiBarcodeScannerService.cs:282`): reads `Application.Current?.Windows` and returns `windows[0].Page` when the collection is non-empty (`:288-289`). `Application.MainPage` is obsolete on the .NET 10 MAUI train, so the window's `Page` is the supported way to reach the active navigation stack (`:286-287`).
+- **Why it's built this way**: the single `PopModalAsync` living in each main-thread method's `finally`, paired with the page consuming the hardware back gesture, means exactly one pop happens per scan or per session no matter how it ended. Running a continuous session on one modal page, rather than calling `ScanAsync` in a loop, is what keeps the outcome on screen: a loop pushing a fresh page per code would reopen the camera the moment the outcome rendered, so the operator would never see it (`MauiBarcodeScannerService.cs:104-108`). Returning the callback's exception instead of throwing it inside the session lets the page close before the caller sees the failure.
+- **Where it's used**: registered as a singleton `IBarcodeScannerService` by `UseCommonBarcodeScanner(Func<string>, Func<string>)`, through a factory that closes over the two delegates (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114-125`). That plain `AddSingleton` only beats the `TryAddSingleton` default of [NullBarcodeScannerService](#nullbarcodescannerservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:80`) because the head calls it after `AddUIShared` (`HostingDependencyInjection.cs:108-109`). ADC's MAUI head calls it with resource-lookup delegates for badge check-in QR scanning (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:166-168`), and ADC's check-in page drives it through `ScanContinuouslyAsync` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/CheckInScan.razor.cs:221`).
 
 ### MainPageBase
 
@@ -857,7 +900,7 @@ the browser-only WebAuthn capability).
   - `PickCoreAsync(Func<Task<FileResult?>> pick, CancellationToken)` (`MauiMediaPickerService.cs:53`): the shared body. It invokes the supplied picker (`:57`), returns `null` when the user cancelled the sheet (`:58-61`), performs the ownership-safe cancellation check (`:67`), opens the stream (`:69`), and wraps it in a [`PickedMedia`](#pickedmedia) with the file name and a content type defaulted to `application/octet-stream` when the platform reports none (`:70`).
   - A single catch with the filter `ex is not OperationCanceledException` (`:72`): the caller's own cancellation still propagates, and a denied permission, an unresolvable camera or any other platform failure becomes `null` (`:74-77`).
 - **Why it's built this way**: [ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) for avatars and managed file storage, [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) for the layer. Web heads do not need a native picker at all (they render an `InputFile`), so the entire native flow, including its permission prompts, lives here behind the capability contract and never reaches the shared component.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:84`), overriding [`NullMediaPickerService`](#nullmediapickerservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:74`). The registration comment records the out-of-code prerequisite: the head must declare the camera permission itself, Android `CAMERA` plus the iOS usage strings (`MMCA.Common.UI.Maui/DependencyInjection.cs:82-83`).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:99`), overriding [`NullMediaPickerService`](#nullmediapickerservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:75`). The registration comment records the out-of-code prerequisite: the head must declare the camera permission itself, Android `CAMERA` plus the iOS usage strings (`MMCA.Common.UI.Maui/DependencyInjection.cs:97-98`).
 - **Caveats / not-in-source**: `MediaPicker` owns the platform permission prompts (`MauiMediaPickerService.cs:6-7`), so no permission code appears in this class; a denied permission is one of the failures the filtered catch turns into `null`. Whether the platform actually honors the resize options on a given device is platform behavior: the class only states that the original file comes back when it cannot (`MauiMediaPickerService.cs:40-43`).
 
 ### WindowLifecycleExtensions
@@ -874,24 +917,37 @@ the browser-only WebAuthn capability).
 - **Where it's used**: not called from any first-party `.cs` file outside its own definition in this unit's source. Not determinable from source in this unit: whether ADC or Store invoke `AttachMmcaAppLifecycle` from their `Window`-creation path today.
 - **ADRs**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) (device capability abstraction) governs the layer this class ships in.
 
+### SensitiveFileStagingPurgeInitializer
+
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui` · `MMCA.Common.UI.Maui/SensitiveFileStagingPurgeInitializer.cs:11` · Level 2 · class (sealed)
+
+- **What it is**: a MAUI startup hook that empties the head's sensitive-file staging folder when the app is built, so a file a previous session staged for the share sheet (the personal-data export) does not outlive that session when no later export purged it (`MMCA.Common.UI.Maui/SensitiveFileStagingPurgeInitializer.cs:5-11`).
+- **Depends on**: first-party, [SensitiveFileStagingFolder](#sensitivefilestagingfolder) from `MMCA.Common.UI.Maui.Capabilities.Files` (`SensitiveFileStagingPurgeInitializer.cs:1,18`). Externals: `IMauiInitializeService` (MAUI hosting) as the contract it implements (`SensitiveFileStagingPurgeInitializer.cs:11`).
+- **Concept introduced**: **purge at app start as the second half of a stage-then-share hand-off.** The staging folder is emptied before each write, but a staged file is never deleted after the share, because Android's share request returns when the intent launches and a delete then would race the receiving app reading the file (`MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:11-16`). An export that is never followed by another one would therefore stay on disk; this initializer closes that gap by purging the whole folder on the next launch. It uses the same `IMauiInitializeService` startup point as [DeviceCapabilitiesInitializer](#devicecapabilitiesinitializer) and [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer).
+  - `[Rubric §30, Compliance/Privacy]` §30 assesses whether personal data is kept only as long as it is needed. A personal-data export copied to a temp folder for the share sheet is bounded to one app session instead of lingering until the OS clears its temp directory.
+- **Walkthrough**: the class is `sealed` and has no state of its own (`SensitiveFileStagingPurgeInitializer.cs:11`). `Initialize(IServiceProvider services)` null-guards its argument (`SensitiveFileStagingPurgeInitializer.cs:14-16`), then resolves [SensitiveFileStagingFolder](#sensitivefilestagingfolder) with `GetService` and calls `Purge()` on it only when one is registered (`SensitiveFileStagingPurgeInitializer.cs:18`). `Purge()` deletes the folder recursively and swallows `DirectoryNotFoundException` (nothing was staged), `IOException` (a file still in use) and `UnauthorizedAccessException`, leaving the folder for the next stage's own purge (`MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:71-93`).
+- **Why it's built this way**: the class doc calls the purge best effort, like the purge itself (`SensitiveFileStagingPurgeInitializer.cs:8-9`): a failed startup purge is not an error worth stopping the app for, because every later `StageAsync` empties the folder again before it writes (`MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:60-64`). Resolving the folder with `GetService` keeps the hook a no-op on a container that registered no folder.
+- **Where it's used**: registered as an `IMauiInitializeService` singleton by [DependencyInjection](#dependencyinjection)'s `AddMauiDeviceCapabilities(string sensitiveFileStagingFolderName)`, right after the folder and the `ISensitiveFileSaver` it backs (`MMCA.Common.UI.Maui/DependencyInjection.cs:58-60`), and so reached through [HostingDependencyInjection](#hostingdependencyinjection)'s `UseMauiDeviceCapabilities(...)` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:29-33,43`).
+- **Caveats / not-in-source**: no first-party head registers it yet. Both MAUI heads pin `MMCA.Common.UI.Maui` 1.326.0 (`MMCA.ADC/Directory.Packages.props:198`, `MMCA.Store/Directory.Packages.props:53`) and still call the parameterless `UseMauiDeviceCapabilities()` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:112`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:76`), the shape before the staging folder parameter existed. No test in MMCA.Common exercises this type directly.
+
 ### DependencyInjection
 
-> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui` · `MMCA.Common.UI.Maui/DependencyInjection.cs:35` · Level 3 · class (static)
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui` · `MMCA.Common.UI.Maui/DependencyInjection.cs:37` · Level 3 · class (static)
 
 - **What it is**: the service-level registration surface for the MAUI native device-capability layer ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). It binds every capability contract the framework backs natively to its MAUI implementation (`AddMauiDeviceCapabilities()`), and adds five deliberately separate opt-ins: the secure-enclave token pipeline (`AddCommonMauiTokenStorage()`), the platform push-token provider (`AddMauiPushDeviceTokenProvider()`), the public-URL link builder (`AddCommonMauiPublicLinkBuilder()`), the native [IFormFactor](#iformfactor) (`AddMauiFormFactor()`), and an app `User-Agent` for the shared `"APIClient"` (`AddCommonMauiAppUserAgent()`).
-- **Depends on**: first-party, the capability contract set in `MMCA.Common.UI.Services.Capabilities` with their `Maui*` bodies in `MMCA.Common.UI.Maui.Capabilities`, plus `MMCA.Common.UI.Maui.Services`, `MMCA.Common.UI.Services`, `MMCA.Common.UI.Services.Auth.Devices` and `MMCA.Common.UI.Services.Auth.Tokens` for [IFormFactor](#iformfactor), [IPublicLinkBuilder](group-15-common-ui-framework.md#ipubliclinkbuilder), [IDeviceMetadataReporter](group-15-common-ui-framework.md#idevicemetadatareporter), [ISecureTokenStore](group-15-common-ui-framework.md#isecuretokenstore), [ITokenStorageService](group-15-common-ui-framework.md#itokenstorageservice) and [SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:1-24`). Externals: `IServiceCollection` as the extended type.
-- **Concept introduced**: **`extension(IServiceCollection)` registration blocks, and lifetime choice as documented intent.** The class is `static` (`DependencyInjection.cs:35`) and every member lives inside an `extension(IServiceCollection services)` block (`DependencyInjection.cs:37`), the C# preview extension-member syntax this codebase uses for DI registration everywhere (see the [primer](00-primer.md#2-architectural-styles-this-codebase-commits-to)); the methods appear as instance methods on `IServiceCollection` at the call site. Two lifetimes appear here and the code explains both: **singleton** for the capability services, because a MAUI head is single-user and the stateful ones (connectivity, battery) wrap app-global platform events (`DependencyInjection.cs:47-48`), and **scoped** for [IExternalAuthBroker](#iexternalauthbroker), which navigates through the circuit's `NavigationManager` after a system-browser round trip (`DependencyInjection.cs:86-88`), and for the token pipeline so component code sees one lifetime across every head (`DependencyInjection.cs:110-113`).
+- **Depends on**: first-party, the capability contract set in `MMCA.Common.UI.Services.Capabilities` with their `Maui*` bodies in `MMCA.Common.UI.Maui.Capabilities`, plus `MMCA.Common.UI.Maui.Services`, `MMCA.Common.UI.Services`, `MMCA.Common.UI.Services.Auth.Devices` and `MMCA.Common.UI.Services.Auth.Tokens` for [IFormFactor](#iformfactor), [IPublicLinkBuilder](group-15-common-ui-framework.md#ipubliclinkbuilder), [IDeviceMetadataReporter](group-15-common-ui-framework.md#idevicemetadatareporter), [ISecureTokenStore](group-15-common-ui-framework.md#isecuretokenstore), [ITokenStorageService](group-15-common-ui-framework.md#itokenstorageservice) and [SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:1-26`). Externals: `IServiceCollection` as the extended type.
+- **Concept introduced**: **`extension(IServiceCollection)` registration blocks, and lifetime choice as documented intent.** The class is `static` (`DependencyInjection.cs:37`) and every member lives inside an `extension(IServiceCollection services)` block (`DependencyInjection.cs:39`), the C# preview extension-member syntax this codebase uses for DI registration everywhere (see the [primer](00-primer.md#2-architectural-styles-this-codebase-commits-to)); the methods appear as instance methods on `IServiceCollection` at the call site. Two lifetimes appear here and the code explains both: **singleton** for the capability services, because a MAUI head is single-user and the stateful ones (connectivity, battery) wrap app-global platform events (`DependencyInjection.cs:62-63`), and **scoped** for [IExternalAuthBroker](#iexternalauthbroker), which navigates through the circuit's `NavigationManager` after a system-browser round trip (`DependencyInjection.cs:101-103`), and for the token pipeline so component code sees one lifetime across every head (`DependencyInjection.cs:125-127`).
   - `[Rubric §1, SOLID]` §1 assesses dependency inversion in practice. Every consumer depends on a capability interface and never on a MAUI type, which is what makes the browser and fallback adapters in this group drop-in substitutes.
   - `[Rubric §29, Resilience, Reliability & Business Continuity]` §29 assesses whether infrastructure concerns are composed in one place instead of scattered. A single extension method carries the entire native binding set, so a head's `MauiProgram` stays short and no capability can be silently forgotten.
-  - `[Rubric §11, Security]` §11 assesses how credentials are stored and handled. The token half puts both tokens in the platform secure enclave and guards every read and write, so an OS-invalidated keystore entry degrades to one clean re-login rather than an unhandled throw on launch (`DependencyInjection.cs:99-104`).
-- **Walkthrough**: `AddMauiDeviceCapabilities()` (`DependencyInjection.cs:45`) registers seventeen capability contracts as singletons in one block (`DependencyInjection.cs:49-65`): connectivity, battery, share, clipboard, haptics, map navigation, geolocation, geocoding, external links, text-to-speech, accessibility announcer, local notifications, screenshot, device preferences, local cache, biometrics, and speech-to-text. The same block then registers [MauiInitialThemeModeSource](#mauiinitialthememodesource) as `IInitialThemeModeSource`, so the theme provider paints its first frame in the stored Day/Dark mode rather than light-then-dark ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html), `DependencyInjection.cs:67-69`). Four further registrations carry conditions or contracts and are commented for it. [IPushRegistrationService](#ipushregistrationservice) is bound to [MauiPushRegistrationService](#mauipushregistrationservice) but yields nothing until the app registers a credentialed [IPushDeviceTokenProvider](#ipushdevicetokenprovider), so it is wired-but-inert out of the box ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html), `DependencyInjection.cs:71-74`). [IDeviceMetadataReporter](group-15-common-ui-framework.md#idevicemetadatareporter) is bound to [MauiDeviceMetadataReporter](#mauidevicemetadatareporter), which sends `DeviceInfo` plus a per-install id after each sign-in ([AuthUIService](group-15-common-ui-framework.md#authuiservice)) and, until one report succeeds, after a token refresh ([SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice)), so the signed-in devices list names this device; it is a singleton by contract, because the once-per-process backfill is tracked per reporter instance (`DependencyInjection.cs:76-80`). [IMediaPickerService](#imediapickerservice) is bound to [MauiMediaPickerService](#mauimediapickerservice), whose capture path prompts for the camera permission the head must declare, Android `CAMERA` plus the iOS usage strings ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html), `DependencyInjection.cs:82-84`). [IExternalAuthBroker](#iexternalauthbroker) is `AddScoped` to [MauiExternalAuthBroker](#mauiexternalauthbroker) and stays inert (`IsAvailable == false`) until the head configures `OAuth:MobileRedirectScheme` and registers the platform callback (`DependencyInjection.cs:86-89`). Last, it calls `AddMauiCapabilitiesJsModule()` ([MauiCapabilitiesJsModuleRegistration](#mauicapabilitiesjsmoduleregistration)) to register the capabilities JS module the credential-link pages (sign-in link, confirm email, reset password) read the URL fragment through; without it they resolve `null` and report the link as incomplete on every MAUI head (`DependencyInjection.cs:91-94`). The method returns `services` for chaining (`DependencyInjection.cs:95`).
-  `AddCommonMauiTokenStorage()` registers the pipeline in two scoped halves: [MauiSecureTokenStore](#mauisecuretokenstore) as `ISecureTokenStore` and [SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice) as `ITokenStorageService` on top of it, the latter checking expiry and refreshing proactively instead of handing callers a stale bearer (`DependencyInjection.cs:115-118`). Both halves are required, and the split is what keeps the graph acyclic: storage depends on the refresher, and the refresher depends on the raw store rather than back on storage (`DependencyInjection.cs:105-108`).
-  `AddMauiPushDeviceTokenProvider()` is the one compile-time-conditional member: under `#if ANDROID` it registers `FcmPushDeviceTokenProvider`, under `IOS || MACCATALYST` it registers `ApnsPushDeviceTokenProvider`, and the windows TFM registers nothing at all so the pipeline stays inert there (`DependencyInjection.cs:136-143`). Both providers are additionally configuration-gated on `Push:Fcm` credentials and `Push:Apns:Enabled` (`DependencyInjection.cs:127-133`).
-  `AddCommonMauiPublicLinkBuilder()` binds [MauiPublicLinkBuilder](#mauipubliclinkbuilder) as the scoped `IPublicLinkBuilder`, so share, copy-link and QR affordances emit the public web URL from `PublicSite:BaseUrl` instead of the WebView's internal origin (`DependencyInjection.cs:146-153`). `AddMauiFormFactor()` binds [IFormFactor](#iformfactor) to [MauiFormFactor](#mauiformfactor) as a singleton, kept separate from `AddMauiDeviceCapabilities()` so heads that still register their own implementation keep last-registration-wins control (`DependencyInjection.cs:155-162`).
-  `AddCommonMauiAppUserAgent()` makes the head identify itself on every `"APIClient"` call: it registers [MauiAppUserAgentHandler](#mauiappuseragenthandler) as transient and appends it to that named client's pipeline (`DependencyInjection.cs:179-180`). The request then carries the app's `User-Agent` (app name and version from `AppInfo`, platform and OS version from `DeviceInfo`, with the `MmcaApp` marker), the server records it on the refresh session at login, register and refresh, and the signed-in devices list reads "{App} app on {Platform}" instead of "Unrecognized device" (`DependencyInjection.cs:164-172`). It must run after `AddUIShared`, which registers the `"APIClient"` itself; this only adds a handler to that registration (`DependencyInjection.cs:173-175`).
-- **Why it's built this way**: the class doc is explicit that these are plain `Add` calls (not `TryAdd`) and must run **after** `AddUIShared`, so the native bodies override the shared fallback defaults under last-registration-wins (`DependencyInjection.cs:28-34`). That is the whole selection mechanism of [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html): the shared package always `TryAdd`-registers an inert default so the DI graph resolves on every host, and a native head simply overwrites the entries it can do better. Splitting token storage, push tokens, the link builder, form factor and app user agent into their own methods preserves that same override control per concern for a head that wants its own implementation. Token storage is scoped rather than singleton purely to match its browser siblings, `AddCommonServerTokenStorage()` in MMCA.Common.UI.Web and the WASM [WasmTokenStorageService](group-15-common-ui-framework.md#wasmtokenstorageservice), so component code depends on one lifetime everywhere (`DependencyInjection.cs:110-113`).
-- **Where it's used**: `AddMauiDeviceCapabilities()` is called by [HostingDependencyInjection](#hostingdependencyinjection)'s `UseMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:33`), the builder-level entry point the class doc steers heads toward (`DependencyInjection.cs:29-31`). The five opt-ins are called directly by each head: ADC calls all five (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:104,135,156,176,182`), Store calls every opt-in except the push-token provider: the app user agent, the public link builder, token storage and form factor (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:71,116,128,134`).
-- **Caveats / not-in-source**: "wired but inert" is a real runtime state for push registration, media capture, external auth, and the push-token providers. Registration does not imply the capability works without the extra host configuration each comment names. The platform wiring the push providers depend on stays app-side: the Android `POST_NOTIFICATIONS` declaration and credentials, and on iOS the `aps-environment` entitlement plus the two AppDelegate callbacks that publish into `ApnsTokenBridge` (`DependencyInjection.cs:130-133`). Not determinable from source in this unit: the bodies of the individual `Maui*Service` implementations, which the other units of this group cover.
+  - `[Rubric §11, Security]` §11 assesses how credentials are stored and handled. The token half puts both tokens in the platform secure enclave and guards every read and write, so an OS-invalidated keystore entry degrades to one clean re-login rather than an unhandled throw on launch (`DependencyInjection.cs:114-117`).
+- **Walkthrough**: `AddMauiDeviceCapabilities(string sensitiveFileStagingFolderName)` (`DependencyInjection.cs:53`) takes the head's own temp sub-folder name for sensitive files handed to the share sheet; it is required, so no head is left on the browser-only default (`DependencyInjection.cs:47-52`). It first registers the sensitive file hand-off: a `SensitiveFileStagingFolder` singleton built from that name (validated at composition rather than on the first export), `MauiSensitiveFileSaver` as `ISensitiveFileSaver`, and [SensitiveFileStagingPurgeInitializer](#sensitivefilestagingpurgeinitializer) as an `IMauiInitializeService` (`DependencyInjection.cs:55-60`). It then registers seventeen capability contracts as singletons in one block (`DependencyInjection.cs:64-80`): connectivity, battery, share, clipboard, haptics, map navigation, geolocation, geocoding, external links, text-to-speech, accessibility announcer, local notifications, screenshot, device preferences, local cache, biometrics, and speech-to-text. The same block then registers [MauiInitialThemeModeSource](#mauiinitialthememodesource) as `IInitialThemeModeSource`, so the theme provider paints its first frame in the stored Day/Dark mode rather than light-then-dark ([ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html), `DependencyInjection.cs:82-84`). Four further registrations carry conditions or contracts and are commented for it. [IPushRegistrationService](#ipushregistrationservice) is bound to [MauiPushRegistrationService](#mauipushregistrationservice) but yields nothing until the app registers a credentialed [IPushDeviceTokenProvider](#ipushdevicetokenprovider), so it is wired-but-inert out of the box ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html), `DependencyInjection.cs:86-89`). [IDeviceMetadataReporter](group-15-common-ui-framework.md#idevicemetadatareporter) is bound to [MauiDeviceMetadataReporter](#mauidevicemetadatareporter), which sends `DeviceInfo` plus a per-install id after each sign-in ([AuthUIService](group-15-common-ui-framework.md#authuiservice)) and, until one report succeeds, after a token refresh ([SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice)), so the signed-in devices list names this device; it is a singleton by contract, because the once-per-process backfill is tracked per reporter instance (`DependencyInjection.cs:91-95`). [IMediaPickerService](#imediapickerservice) is bound to [MauiMediaPickerService](#mauimediapickerservice), whose capture path prompts for the camera permission the head must declare, Android `CAMERA` plus the iOS usage strings ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html), `DependencyInjection.cs:97-99`). [IExternalAuthBroker](#iexternalauthbroker) is `AddScoped` to [MauiExternalAuthBroker](#mauiexternalauthbroker) and stays inert (`IsAvailable == false`) until the head configures `OAuth:MobileRedirectScheme` and registers the platform callback (`DependencyInjection.cs:101-104`). Last, it calls `AddMauiCapabilitiesJsModule()` ([MauiCapabilitiesJsModuleRegistration](#mauicapabilitiesjsmoduleregistration)) to register the capabilities JS module the credential-link pages (sign-in link, confirm email, reset password) read the URL fragment through; without it they resolve `null` and report the link as incomplete on every MAUI head (`DependencyInjection.cs:106-109`). The method returns `services` for chaining (`DependencyInjection.cs:110`).
+  `AddCommonMauiTokenStorage()` registers the pipeline in two scoped halves: [MauiSecureTokenStore](#mauisecuretokenstore) as `ISecureTokenStore` and [SecureStoreTokenStorageService](group-15-common-ui-framework.md#securestoretokenstorageservice) as `ITokenStorageService` on top of it, the latter checking expiry and refreshing proactively instead of handing callers a stale bearer (`DependencyInjection.cs:130-134`). Both halves are required, and the split is what keeps the graph acyclic: storage depends on the refresher, and the refresher depends on the raw store rather than back on storage (`DependencyInjection.cs:121-122`).
+  `AddMauiPushDeviceTokenProvider()` is the one compile-time-conditional member: under `#if ANDROID` it registers `FcmPushDeviceTokenProvider`, under `IOS || MACCATALYST` it registers `ApnsPushDeviceTokenProvider`, and the windows TFM registers nothing at all so the pipeline stays inert there (`DependencyInjection.cs:151-159`). Both providers are additionally configuration-gated on `Push:Fcm` credentials and `Push:Apns:Enabled` (`DependencyInjection.cs:143-145`).
+  `AddCommonMauiPublicLinkBuilder()` binds [MauiPublicLinkBuilder](#mauipubliclinkbuilder) as the scoped `IPublicLinkBuilder`, so share, copy-link and QR affordances emit the public web URL from `PublicSite:BaseUrl` instead of the WebView's internal origin (`DependencyInjection.cs:161-168`). `AddMauiFormFactor()` binds [IFormFactor](#iformfactor) to [MauiFormFactor](#mauiformfactor) as a singleton, kept separate from `AddMauiDeviceCapabilities()` so heads that still register their own implementation keep last-registration-wins control (`DependencyInjection.cs:170-177`).
+  `AddCommonMauiAppUserAgent()` makes the head identify itself on every `"APIClient"` call: it registers [MauiAppUserAgentHandler](#mauiappuseragenthandler) as transient and appends it to that named client's pipeline (`DependencyInjection.cs:194-195`). The request then carries the app's `User-Agent` (app name and version from `AppInfo`, platform and OS version from `DeviceInfo`, with the `MmcaApp` marker), the server records it on the refresh session at login, register and refresh, and the signed-in devices list reads "{App} app on {Platform}" instead of "Unrecognized device" (`DependencyInjection.cs:180-186`). It must run after `AddUIShared`, which registers the `"APIClient"` itself; this only adds a handler to that registration (`DependencyInjection.cs:188-189`).
+- **Why it's built this way**: the class doc is explicit that these are plain `Add` calls (not `TryAdd`) and must run **after** `AddUIShared`, so the native bodies override the shared fallback defaults under last-registration-wins (`DependencyInjection.cs:33-35`). That is the whole selection mechanism of [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html): the shared package always `TryAdd`-registers an inert default so the DI graph resolves on every host, and a native head simply overwrites the entries it can do better. Splitting token storage, push tokens, the link builder, form factor and app user agent into their own methods preserves that same override control per concern for a head that wants its own implementation. Token storage is scoped rather than singleton purely to match its browser siblings, `AddCommonServerTokenStorage()` in MMCA.Common.UI.Web and the WASM [WasmTokenStorageService](group-15-common-ui-framework.md#wasmtokenstorageservice), so component code depends on one lifetime everywhere (`DependencyInjection.cs:125-127`).
+- **Where it's used**: `AddMauiDeviceCapabilities()` is called by [HostingDependencyInjection](#hostingdependencyinjection)'s `UseMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:43`), the builder-level entry point the class doc steers heads toward (`DependencyInjection.cs:31-33`). The five opt-ins are called directly by each head: ADC calls all five (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:104,135,156,176,182`), Store calls every opt-in except the push-token provider: the app user agent, the public link builder, token storage and form factor (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:71,116,128,134`).
+- **Caveats / not-in-source**: "wired but inert" is a real runtime state for push registration, media capture, external auth, and the push-token providers. Registration does not imply the capability works without the extra host configuration each comment names. The platform wiring the push providers depend on stays app-side: the Android `POST_NOTIFICATIONS` declaration and credentials, and on iOS the `aps-environment` entitlement plus the two AppDelegate callbacks that publish into `ApnsTokenBridge` (`DependencyInjection.cs:145-148`). Not determinable from source in this unit: the bodies of the individual `Maui*Service` implementations, which the other units of this group cover.
 
 ### DeviceCapabilitiesInitializer
 
@@ -904,7 +960,7 @@ the browser-only WebAuthn capability).
   - `[Rubric §29, Resilience & Business Continuity]` §29 assesses graceful handling of edge states. The cold-start buffer is what stops a tap that launched the process from being lost before there is anything to navigate.
 - **Walkthrough**: the class is `sealed` (`DeviceCapabilitiesInitializer.cs:14`). `Initialize(IServiceProvider services)` null-guards its argument (`DeviceCapabilitiesInitializer.cs:17-19`), then resolves [IDeepLinkDispatcher](#ideeplinkdispatcher) with `GetService` rather than `GetRequiredService` and returns early when none is registered (`DeviceCapabilitiesInitializer.cs:21-25`), so a head without the dispatcher gets a no-op instead of a startup crash. When one is present it subscribes to `LocalNotificationCenter.Current.NotificationActionTapped` with a lambda closing over the resolved dispatcher (`DeviceCapabilitiesInitializer.cs:27`). The static handler `OnNotificationTapped` (`DeviceCapabilitiesInitializer.cs:30`) ignores dismissals (`DeviceCapabilitiesInitializer.cs:32-35`), reads the app-relative route from `args.Request?.ReturningData` (`DeviceCapabilitiesInitializer.cs:37`), and publishes only when that route is non-blank (`DeviceCapabilitiesInitializer.cs:38-41`).
 - **Why it's built this way**: notification metadata is not routing. Translating the plugin's tap event into this codebase's own [IDeepLinkDispatcher](#ideeplinkdispatcher) vocabulary here means the shared listener component never references `Plugin.LocalNotification`, so the same component works on hosts that have no notification plugin at all ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). Wiring it as an `IMauiInitializeService` establishes the subscription exactly once, at app build time, before any UI renders. The defensive early return is what makes the hook safe to register unconditionally, which is why [HostingDependencyInjection](#hostingdependencyinjection) can add it with no condition.
-- **Where it's used**: registered by [HostingDependencyInjection](#hostingdependencyinjection) as an `IMauiInitializeService` singleton inside `UseMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:34`); the routes it publishes are consumed through [IDeepLinkDispatcher](#ideeplinkdispatcher) (implemented by [DeepLinkDispatcher](#deeplinkdispatcher)) by the shared `DeepLinkListener` component that ADC registers with its MAUI-only UI module (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:170-172`).
+- **Where it's used**: registered by [HostingDependencyInjection](#hostingdependencyinjection) as an `IMauiInitializeService` singleton inside `UseMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:44`); the routes it publishes are consumed through [IDeepLinkDispatcher](#ideeplinkdispatcher) (implemented by [DeepLinkDispatcher](#deeplinkdispatcher)) by the shared `DeepLinkListener` component that ADC registers with its MAUI-only UI module (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:170-172`).
 - **Caveats / not-in-source**: the route contract is entirely `ReturningData` on the scheduled notification, so a reminder created without an app-relative route in that field produces no navigation. Not determinable from source in this unit: the `DeepLinkListener` component body and the scheduling code that populates `ReturningData`, both outside this unit.
 
 ### HostingDependencyInjection
@@ -912,19 +968,19 @@ the browser-only WebAuthn capability).
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui` · `MMCA.Common.UI.Maui/HostingDependencyInjection.cs:15` · Level 4 · class (static)
 
 - **What it is**: the `MauiAppBuilder`-level entry point for the device-capability layer ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)), the hybrid culture wiring ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)), and the process-wide unhandled-exception hook. Four builder extensions: `UseMauiDeviceCapabilities()` composes the service registrations plus the platform hooks that need the builder itself, `UseMmcaMauiErrorHandling(...)` installs the last-chance handlers, `UseCommonBarcodeScanner(...)` is the opt-in camera-scanning add-on, and `UseMauiCulture()` is the separately callable culture half (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:10-15`).
-- **Depends on**: first-party, [DependencyInjection](#dependencyinjection)'s `AddMauiDeviceCapabilities()` (`HostingDependencyInjection.cs:33`), [DeviceCapabilitiesInitializer](#devicecapabilitiesinitializer) (`HostingDependencyInjection.cs:34`), [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer) (`HostingDependencyInjection.cs:78`), [MauiBarcodeScannerService](#mauibarcodescannerservice) behind [IBarcodeScannerService](#ibarcodescannerservice) (`HostingDependencyInjection.cs:112-113`), and the globalization pair [MauiCultureApplier](#mauicultureapplier) / [MauiCultureInitializer](#mauicultureinitializer) behind [ICultureApplier](group-15-common-ui-framework.md#icultureapplier) (`HostingDependencyInjection.cs:2,130-131`). Externals: `MauiAppBuilder` as the extended type, `Plugin.LocalNotification`'s `UseLocalNotification()` (`HostingDependencyInjection.cs:5,32`), and `ZXing.Net.Maui.Controls`' `UseBarcodeReader()` (`HostingDependencyInjection.cs:6,111`).
-- **Concept introduced**: **builder-level versus service-level composition.** This is the layered pairing that runs through MAUI hosting: [DependencyInjection](#dependencyinjection) registers services on `IServiceCollection`, while this class operates on `MauiAppBuilder` because some steps (the Plugin.LocalNotification lifecycle wiring, the ZXing handler registration, the `IMauiInitializeService` hooks) need more than a service collection. It uses the same `extension(MauiAppBuilder builder)` block syntax (`HostingDependencyInjection.cs:17`). The second concept, visible in `UseCommonBarcodeScanner`, is **lazy text resolution**: everything in this class runs while the app is being built, which is *before* [MauiCultureInitializer](#mauicultureinitializer) restores the user's persisted language, so any string captured eagerly here would be pinned to the startup device language for the life of the process. Taking `Func<string>` delegates instead, invoked once per scan when the page is built, is what makes the modal follow the in-app language switch (`HostingDependencyInjection.cs:88-95`).
+- **Depends on**: first-party, [DependencyInjection](#dependencyinjection)'s `AddMauiDeviceCapabilities(...)` (`HostingDependencyInjection.cs:43`), [DeviceCapabilitiesInitializer](#devicecapabilitiesinitializer) (`HostingDependencyInjection.cs:44`), [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer) (`HostingDependencyInjection.cs:88`), [MauiBarcodeScannerService](#mauibarcodescannerservice) behind [IBarcodeScannerService](#ibarcodescannerservice) (`HostingDependencyInjection.cs:122-123`), and the globalization pair [MauiCultureApplier](#mauicultureapplier) / [MauiCultureInitializer](#mauicultureinitializer) behind [ICultureApplier](group-15-common-ui-framework.md#icultureapplier) (`HostingDependencyInjection.cs:2,140-141`). Externals: `MauiAppBuilder` as the extended type, `Plugin.LocalNotification`'s `UseLocalNotification()` (`HostingDependencyInjection.cs:5,42`), and `ZXing.Net.Maui.Controls`' `UseBarcodeReader()` (`HostingDependencyInjection.cs:6,121`).
+- **Concept introduced**: **builder-level versus service-level composition.** This is the layered pairing that runs through MAUI hosting: [DependencyInjection](#dependencyinjection) registers services on `IServiceCollection`, while this class operates on `MauiAppBuilder` because some steps (the Plugin.LocalNotification lifecycle wiring, the ZXing handler registration, the `IMauiInitializeService` hooks) need more than a service collection. It uses the same `extension(MauiAppBuilder builder)` block syntax (`HostingDependencyInjection.cs:17`). The second concept, visible in `UseCommonBarcodeScanner`, is **lazy text resolution**: everything in this class runs while the app is being built, which is *before* [MauiCultureInitializer](#mauicultureinitializer) restores the user's persisted language, so any string captured eagerly here would be pinned to the startup device language for the life of the process. Taking `Func<string>` delegates instead, invoked once per scan when the page is built, is what makes the modal follow the in-app language switch (`HostingDependencyInjection.cs:99-104`).
   - `[Rubric §15, Best Practices & Code Quality]` §15 assesses how hard the framework is to adopt correctly. Folding four easy-to-forget steps into one fluent call removes most of the ways a head can be left half-configured.
   - `[Rubric §33, Developer Experience]` §33 assesses the ceremony a developer pays for a working host. One builder extension plus a small set of documented obligations is that ceremony, and the obligations the wrapper cannot absorb are spelled out in XML docs instead of failing silently.
   - `[Rubric §27, i18n]` §27 assesses whether localization reaches every surface. The `Func<string>` parameters exist precisely so the scan page follows the in-app language switch rather than the startup device language, and the culture fold-in guarantees a hybrid head has a working applier at all.
-  - `[Rubric §13, Observability & Operability]` §13 assesses whether failures become visible. `UseMmcaMauiErrorHandling` is the one line that makes a background-thread throw land in the app's logger at `Critical` under a dedicated category instead of vanishing (`HostingDependencyInjection.cs:45-52`).
-- **Walkthrough**: `UseMauiDeviceCapabilities()` (`HostingDependencyInjection.cs:30`) does four things in order: `builder.UseLocalNotification()` initializes the notification plugin (`:32`); `builder.Services.AddMauiDeviceCapabilities()` binds every native capability (`:33`); `AddSingleton<IMauiInitializeService, DeviceCapabilitiesInitializer>()` registers the notification-tap deep-link bridge (`:34`); and `builder.UseMauiCulture()` folds in the hybrid culture wiring (`:41`). It returns `builder` for chaining (`:42`).
-  `UseMmcaMauiErrorHandling(Action<Exception, string>? onUnhandled = null)` (`HostingDependencyInjection.cs:76-80`) is a single registration: an `IMauiInitializeService` singleton built from a **constructed instance** of [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer), because the optional crash-reporter callback has to be captured (`:78`). Its doc carries the operational contract: call it once, a second call is ignored rather than doubling every report, and ordering does not matter because the handlers are installed when the app is built (`HostingDependencyInjection.cs:61-67`).
-  `UseCommonBarcodeScanner(Func<string> cancelText, Func<string> cameraDescription)` (`HostingDependencyInjection.cs:104-115`) null-guards both delegates (`:108-109`), calls `builder.UseBarcodeReader()` to register the ZXing.Net.MAUI handlers (`:111`), and registers [IBarcodeScannerService](#ibarcodescannerservice) as a singleton built from a factory that hands both delegates to [MauiBarcodeScannerService](#mauibarcodescannerservice) (`:112-113`), which invokes them once per scan.
-  `UseMauiCulture()` (`HostingDependencyInjection.cs:128-133`) does two things: `AddScoped<ICultureApplier, MauiCultureApplier>()` replaces the web applier that round-trips a server `/culture/set` endpoint no hybrid head hosts (`:130`), and `AddSingleton<IMauiInitializeService, MauiCultureInitializer>()` restores the persisted culture at startup (`:131`). Calling it twice is harmless (`:123-124`).
-- **Why it's built this way**: the class doc pins the ordering constraint, call this **after** `AddUIShared` in `MauiProgram.CreateMauiApp` (`HostingDependencyInjection.cs:12-13`), because [DependencyInjection](#dependencyinjection) uses plain `Add` to override the shared TryAdd defaults. The culture fold-in is explained in an inline comment as a deliberate cross-ADR decision (`HostingDependencyInjection.cs:36-40`): culture belongs to ADR-027 rather than ADR-042, but a hybrid head that skips it ends up with a culture switcher that navigates to a server endpoint it does not host and renders the not-found page, so wiring it here means no head can be left half-configured, while `UseMauiCulture()` stays public for a head that composes by hand. Barcode scanning is deliberately **not** folded in (`HostingDependencyInjection.cs:85-87`): a head that never scans should ship neither the camera handler nor a camera permission declaration, and the head still declares the platform permission itself, Android `CAMERA` and iOS `NSCameraUsageDescription` (`HostingDependencyInjection.cs:96-100`). One step the wrapper cannot take at all is the MauiCommunityToolkit registration: speech-to-text ([MauiSpeechToTextService](#mauispeechtotextservice)) depends on it, and the toolkit's MCT001 analyzer requires `.UseMauiCommunityToolkit()` to appear in the app's own `UseMauiApp<T>()` chain, so the doc states the requirement rather than hiding it (`HostingDependencyInjection.cs:23-28`).
-- **Where it's used**: called per MAUI head in `MauiProgram.CreateMauiApp`. ADC calls `UseMauiDeviceCapabilities()` right after `AddUIShared` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:98,112`), `UseMmcaMauiErrorHandling()` with no callback (`:111`), and the barcode scanner with resource lookups, placed after the UI module that owns the check-in surface so the plain `Add` is the last registration to run (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:166-168`). Store calls `UseMauiDeviceCapabilities()` (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:66`) and `UseMmcaMauiErrorHandling()` (`:74`) but registers no scanner. Both heads chain `.UseMauiCommunityToolkit()` themselves (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:57`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:45`).
-- **Caveats / not-in-source**: the head keeps obligations this wrapper cannot fulfill: chaining `.UseMauiCommunityToolkit()`, declaring the camera permission when it scans, and supplying the per-capability configuration each inert service needs (push credentials, `OAuth:MobileRedirectScheme`). The error handler covers managed exceptions only; a native crash, a stack overflow or a fail-fast tears the process down below the runtime and no handler here runs (`HostingDependencyInjection.cs:53-60`). Not determinable from source in this unit: the scan page ZXing builds at runtime, covered with [MauiBarcodeScannerService](#mauibarcodescannerservice) elsewhere in this group.
+  - `[Rubric §13, Observability & Operability]` §13 assesses whether failures become visible. `UseMmcaMauiErrorHandling` is the one line that makes a background-thread throw land in the app's logger at `Critical` under a dedicated category instead of vanishing (`HostingDependencyInjection.cs:55-62`).
+- **Walkthrough**: `UseMauiDeviceCapabilities(string sensitiveFileStagingFolderName)` (`HostingDependencyInjection.cs:40`) takes the head's temp sub-folder name for sensitive files handed to the share sheet (`HostingDependencyInjection.cs:35-39`) and does four things in order: `builder.UseLocalNotification()` initializes the notification plugin (`:42`); `builder.Services.AddMauiDeviceCapabilities(sensitiveFileStagingFolderName)` binds every native capability plus the sensitive file hand-off and its app-start purge ([SensitiveFileStagingPurgeInitializer](#sensitivefilestagingpurgeinitializer), `:29-33`, `:43`); `AddSingleton<IMauiInitializeService, DeviceCapabilitiesInitializer>()` registers the notification-tap deep-link bridge (`:44`); and `builder.UseMauiCulture()` folds in the hybrid culture wiring (`:51`). It returns `builder` for chaining (`:52`).
+  `UseMmcaMauiErrorHandling(Action<Exception, string>? onUnhandled = null)` (`HostingDependencyInjection.cs:86-90`) is a single registration: an `IMauiInitializeService` singleton built from a **constructed instance** of [MauiErrorHandlingInitializer](#mauierrorhandlinginitializer), because the optional crash-reporter callback has to be captured (`:88`). Its doc carries the operational contract: call it once, a second call is ignored rather than doubling every report, and ordering does not matter because the handlers are installed when the app is built (`HostingDependencyInjection.cs:72-76`).
+  `UseCommonBarcodeScanner(Func<string> cancelText, Func<string> cameraDescription)` (`HostingDependencyInjection.cs:114-125`) null-guards both delegates (`:118-119`), calls `builder.UseBarcodeReader()` to register the ZXing.Net.MAUI handlers (`:121`), and registers [IBarcodeScannerService](#ibarcodescannerservice) as a singleton built from a factory that hands both delegates to [MauiBarcodeScannerService](#mauibarcodescannerservice) (`:122-123`), which invokes them once per scan.
+  `UseMauiCulture()` (`HostingDependencyInjection.cs:138-143`) does two things: `AddScoped<ICultureApplier, MauiCultureApplier>()` replaces the web applier that round-trips a server `/culture/set` endpoint no hybrid head hosts (`:140`), and `AddSingleton<IMauiInitializeService, MauiCultureInitializer>()` restores the persisted culture at startup (`:141`). Calling it twice is harmless (`:133`).
+- **Why it's built this way**: the class doc pins the ordering constraint, call this **after** `AddUIShared` in `MauiProgram.CreateMauiApp` (`HostingDependencyInjection.cs:12-13`), because [DependencyInjection](#dependencyinjection) uses plain `Add` to override the shared TryAdd defaults. The culture fold-in is explained in an inline comment as a deliberate cross-ADR decision (`HostingDependencyInjection.cs:46-50`): culture belongs to ADR-027 rather than ADR-042, but a hybrid head that skips it ends up with a culture switcher that navigates to a server endpoint it does not host and renders the not-found page, so wiring it here means no head can be left half-configured, while `UseMauiCulture()` stays public for a head that composes by hand. Barcode scanning is deliberately **not** folded in (`HostingDependencyInjection.cs:95-97`): a head that never scans should ship neither the camera handler nor a camera permission declaration, and the head still declares the platform permission itself, Android `CAMERA` and iOS `NSCameraUsageDescription` (`HostingDependencyInjection.cs:107-108`). One step the wrapper cannot take at all is the MauiCommunityToolkit registration: speech-to-text ([MauiSpeechToTextService](#mauispeechtotextservice)) depends on it, and the toolkit's MCT001 analyzer requires `.UseMauiCommunityToolkit()` to appear in the app's own `UseMauiApp<T>()` chain, so the doc states the requirement rather than hiding it (`HostingDependencyInjection.cs:24-27`).
+- **Where it's used**: called per MAUI head in `MauiProgram.CreateMauiApp`. ADC calls `UseMauiDeviceCapabilities()` right after `AddUIShared` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:98,112`), `UseMmcaMauiErrorHandling()` with no callback (`:119`), and the barcode scanner with resource lookups, placed after the UI module that owns the check-in surface so the plain `Add` is the last registration to run (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:166-168`). Store calls `UseMauiDeviceCapabilities()` (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:76`) and `UseMmcaMauiErrorHandling()` (`:84`) but registers no scanner. Both heads chain `.UseMauiCommunityToolkit()` themselves (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:57`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:43`).
+- **Caveats / not-in-source**: the head keeps obligations this wrapper cannot fulfill: chaining `.UseMauiCommunityToolkit()`, declaring the camera permission when it scans, and supplying the per-capability configuration each inert service needs (push credentials, `OAuth:MobileRedirectScheme`). The error handler covers managed exceptions only; a native crash, a stack overflow or a fail-fast tears the process down below the runtime and no handler here runs (`HostingDependencyInjection.cs:64-68`). Not determinable from source in this unit: the scan page ZXing builds at runtime, covered with [MauiBarcodeScannerService](#mauibarcodescannerservice) elsewhere in this group.
 
 ### IBiometricAuthenticator
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/IBiometricAuthenticator.cs:9` · Level 0 · interface
@@ -950,7 +1006,7 @@ the browser-only WebAuthn capability).
   `reason` is required because the platform surfaces it in the system prompt.
 - **Where it's used**: implemented by [`MauiBiometricAuthenticator`](#mauibiometricauthenticator) and
   the inert [`NullBiometricAuthenticator`](#nullbiometricauthenticator), the TryAdd default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:54`); consumed by the auto-login
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:55`); consumed by the auto-login
   app-lock gate, and faked in component tests by
   [`FakeBiometricAuthenticator`](group-29-testing-infrastructure.md#per-project-test-rollup).
 - **Caveats / not-in-source**: the actual token store and auto-login flow live in the head apps and
@@ -981,37 +1037,37 @@ the browser-only WebAuthn capability).
   fallback keeps call sites unconditional (they never branch on "is a screen reader present").
 - **Where it's used**: the framework default is the inert
   [`NullAccessibilityAnnouncer`](#nullaccessibilityannouncer), TryAdd-registered as a singleton in
-  `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:50`); web
+  `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:51`); web
   heads override it with [`BrowserAccessibilityAnnouncer`](#browseraccessibilityannouncer) in
-  `AddBrowserDeviceCapabilities` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:112`), and
+  `AddBrowserDeviceCapabilities` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:118`), and
   the native [`MauiAccessibilityAnnouncer`](#mauiaccessibilityannouncer) ships in the
   `MMCA.Common.UI.Maui` package. Called by live-update components in the head apps.
 
 ### AutofillCallback
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:125` · Level 0 · class (internal sealed, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:123` · Level 0 · class (internal sealed, nested)
 
 - **What it is**: the .NET object that `passkeys.js` calls back into when the user picks a passkey from
-  the browser's autofill suggestions (`BrowserPasskeyCapability.cs:123-124`). It is nested inside
+  the browser's autofill suggestions (`BrowserPasskeyCapability.cs:121-122`). It is nested inside
   [`BrowserPasskeyCapability`](#browserpasskeycapability) and is not public.
 - **Depends on**: BCL `Func<JsonElement, Task>` and `System.Text.Json.JsonElement`; the Blazor
   `[JSInvokable]` attribute.
 - **Concept**: a JS-to-.NET callback target. Every other capability in this group calls JS and awaits
   an answer; autofill inverts the direction, because the browser answers *later*, whenever the user
   picks a suggestion. The capability wraps the caller's delegate in this object and hands a
-  `DotNetObjectReference` to JS (`BrowserPasskeyCapability.cs:63-64`); JS invokes it by method name
+  `DotNetObjectReference` to JS (`BrowserPasskeyCapability.cs:64-65`); JS invokes it by method name
   (`MMCA.Common.UI/wwwroot/passkeys.js:164`). `[Rubric §18, UI Architecture]` assesses how UI code
   crosses the JS interop boundary; this keeps the interop-visible surface to one internal method
   rather than exposing a component.
-- **Walkthrough**: primary constructor capturing `onCredential` (`BrowserPasskeyCapability.cs:125`).
-  `OnAutofillCredential(JsonElement credential)` (`BrowserPasskeyCapability.cs:130-131`), marked
+- **Walkthrough**: primary constructor capturing `onCredential` (`BrowserPasskeyCapability.cs:123`).
+  `OnAutofillCredential(JsonElement credential)` (`BrowserPasskeyCapability.cs:128-129`), marked
   `[JSInvokable]`, forwards the assertion (the `AuthenticationResponseJSON` shape,
-  `BrowserPasskeyCapability.cs:128`) to the delegate and returns its task.
+  `BrowserPasskeyCapability.cs:126`) to the delegate and returns its task.
 - **Why it's built this way**: the reference is owned by the capability, which disposes the previous one
-  before creating a new one (`BrowserPasskeyCapability.cs:63`) and disposes it again in
-  `DisposeAsync` (`BrowserPasskeyCapability.cs:98`), so a restarted autofill never leaks a pinned
+  before creating a new one (`BrowserPasskeyCapability.cs:64`) and disposes it again in
+  `DisposeAsync` (`BrowserPasskeyCapability.cs:99`), so a restarted autofill never leaks a pinned
   .NET object.
 - **Where it's used**: created only by `BrowserPasskeyCapability.StartAutofillAsync`
-  (`BrowserPasskeyCapability.cs:64`); no usage outside the defining file.
+  (`BrowserPasskeyCapability.cs:65`); no usage outside the defining file.
 
 ### ExternalSignInResult
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/ExternalSignInResult.cs:9` · Level 0 · class (sealed)
@@ -1085,52 +1141,55 @@ the browser-only WebAuthn capability).
   [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) selects the capability per head. Every member answers null or false
   rather than throwing on cancel or no support, so a component treats "no credential" as one case.
 - **Where it's used**: TryAdd default [`UnavailablePasskeyCapability`](#unavailablepasskeycapability)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:60`), overridden on browser heads
-  (`DependencyInjection.cs:119`). The Login page offers passkeys only when `SignIn:OfferPasskeys` is on
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`), overridden on browser heads
+  (`DependencyInjection.cs:126`). The Login page offers passkeys only when `SignIn:OfferPasskeys` is on
   and the resolved capability reports `IsAvailable` (`MMCA.Common.UI/Pages/Auth/Login.razor.cs:200-203`).
   Injected by `PasskeySignInButton` (`MMCA.Common.UI/Components/Auth/PasskeySignInButton.razor.cs:42`) and
   `PasskeysPanel` (`MMCA.Common.UI/Components/Auth/PasskeysPanel.razor.cs:41`).
 
 ### BrowserPasskeyCapability
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:13` · Level 1 · class (sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:14` · Level 1 · class (sealed)
 
 - **What it is**: the browser adapter for [`IPasskeyCapability`](#ipasskeycapability): it runs the
   WebAuthn ceremony through `navigator.credentials` via the RCL's `passkeys.js` module.
 - **Depends on**: [`IPasskeyCapability`](#ipasskeycapability), the nested
-  [`AutofillCallback`](#autofillcallback), `LazyJsModule`, and Blazor's `IJSRuntime` and
-  `DotNetObjectReference`; implements `IAsyncDisposable`.
+  [`AutofillCallback`](#autofillcallback), `LazyJsModule`, the internal `JsInteropFailure` classifier,
+  and Blazor's `IJSRuntime` and `DotNetObjectReference`; implements `IAsyncDisposable`.
 - **Concept**: a ceremony that waits on a person. The browser prompt can sit for minutes while the user
   finds a security key or reads a phone, so the call carries its own limit, `CeremonyTimeout` of 5
-  minutes (`BrowserPasskeyCapability.cs:17-19`), instead of the circuit's default interop timeout.
+  minutes (`BrowserPasskeyCapability.cs:18-20`), instead of the circuit's default interop timeout.
   Every interop failure (prerender, a torn-down circuit, a browser that throws, a timeout) folds into
-  the same null or false answer a cancelled prompt gives (`BrowserPasskeyCapability.cs:103-104`).
+  the same null or false answer a cancelled prompt gives (`BrowserPasskeyCapability.cs:113-118`).
   `[Rubric §18, UI Architecture]` assesses JS interop discipline; the module is imported lazily and once.
 - **Walkthrough**
-  - `ModulePath` is `./_content/MMCA.Common.UI/passkeys.js` (`BrowserPasskeyCapability.cs:15`); the
-    constructor wraps it in a `LazyJsModule` over the host's `IJSRuntime` (`BrowserPasskeyCapability.cs:26`).
-  - `IsAvailable => true` (`BrowserPasskeyCapability.cs:33`): always true on a browser head; whether
+  - `ModulePath` is `./_content/MMCA.Common.UI/passkeys.js` (`BrowserPasskeyCapability.cs:16`); the
+    constructor wraps it in a `LazyJsModule` over the host's `IJSRuntime` (`BrowserPasskeyCapability.cs:27`).
+  - `IsAvailable => true` (`BrowserPasskeyCapability.cs:34`): always true on a browser head; whether
     this browser supports WebAuthn is checked by the module at ceremony time, which then answers null
-    (`BrowserPasskeyCapability.cs:29-32`).
-  - `CreateAsync` / `GetAsync` (`BrowserPasskeyCapability.cs:36-41`) both go through
-    `InvokeCeremonyAsync` (`BrowserPasskeyCapability.cs:106-121`), which links the caller's token to a
+    (`BrowserPasskeyCapability.cs:30-33`).
+  - `CreateAsync` / `GetAsync` (`BrowserPasskeyCapability.cs:37-42`) both go through
+    `InvokeCeremonyAsync` (`BrowserPasskeyCapability.cs:104-119`), which links the caller's token to a
     `CancelAfter(CeremonyTimeout)` source and returns null on an interop failure unless the CALLER
-    cancelled, in which case the cancellation propagates (`BrowserPasskeyCapability.cs:115`).
-  - `IsAutofillAvailableAsync` (`BrowserPasskeyCapability.cs:44-56`) invokes `isAutofillAvailable`,
+    cancelled, in which case the cancellation propagates (`BrowserPasskeyCapability.cs:113`).
+  - `IsAutofillAvailableAsync` (`BrowserPasskeyCapability.cs:45-57`) invokes `isAutofillAvailable`,
     false on failure.
-  - `StartAutofillAsync` (`BrowserPasskeyCapability.cs:59-74`) disposes any previous callback, creates a
+  - `StartAutofillAsync` (`BrowserPasskeyCapability.cs:60-75`) disposes any previous callback, creates a
     `DotNetObjectReference<AutofillCallback>` and passes it with the options to `startAutofill`.
-  - `CancelAutofillAsync` (`BrowserPasskeyCapability.cs:77-93`) is a no-op until the module was
+  - `CancelAutofillAsync` (`BrowserPasskeyCapability.cs:78-94`) is a no-op until the module was
     imported, then calls `cancelAutofill` and swallows interop failures.
-  - `DisposeAsync` (`BrowserPasskeyCapability.cs:96-101`) disposes the callback and the module.
-  - `IsInteropUnavailable` (`BrowserPasskeyCapability.cs:103-104`): `InvalidOperationException`,
-    `JSDisconnectedException`, `JSException` or `TaskCanceledException`.
+  - `DisposeAsync` (`BrowserPasskeyCapability.cs:97-102`) disposes the callback and the module.
+  - Every catch filter (`BrowserPasskeyCapability.cs:52,71,90,113`) calls the shared
+    `JsInteropFailure.IsUnavailable` (`MMCA.Common.UI/Common/JsInteropFailure.cs:27-31`), the one
+    definition of an interop failure used by every best-effort interop call in the framework:
+    `InvalidOperationException`, `JSDisconnectedException`, `JSException` or
+    `OperationCanceledException` (which covers the `TaskCanceledException` of an interop timeout).
   - The JS exports it calls are `create`, `get`, `isAutofillAvailable`, `startAutofill` and
     `cancelAutofill` (`MMCA.Common.UI/wwwroot/passkeys.js:97,104,120,139,149`).
 - **Why it's built this way**: [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html) passkey sign-in on browser heads,
   selected per head under [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Collapsing failures to null keeps callers
   from branching on interop exception types.
 - **Where it's used**: registered scoped as `IPasskeyCapability` by `AddBrowserDeviceCapabilities()`
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:119`); covered by
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:126`); covered by
   `BrowserPasskeyCapabilityTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Auth/BrowserPasskeyCapabilityTests.cs`).
 
@@ -1159,9 +1218,9 @@ the browser-only WebAuthn capability).
   every head ([ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html)). Returning the server's error code lets the native path show the same
   refusal text as the web flow (`MMCA.Common.UI/Pages/Auth/Login.razor:335-342`).
 - **Where it's used**: implemented by [`MauiExternalAuthBroker`](#mauiexternalauthbroker) (native,
-  `MMCA.Common.UI.Maui/DependencyInjection.cs:89`) and the fallback
+  `MMCA.Common.UI.Maui/DependencyInjection.cs:104`) and the fallback
   [`UnavailableExternalAuthBroker`](#unavailableexternalauthbroker), which is the TryAdd default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:56`); consumed by the login page's
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:57`); consumed by the login page's
   external-provider buttons (`MMCA.Common.UI/Pages/Auth/Login.razor:339`).
 
 ### NullBiometricAuthenticator
@@ -1176,7 +1235,7 @@ the browser-only WebAuthn capability).
   - `IsAvailableAsync(CancellationToken)` (`NullBiometricAuthenticator.cs:7-8`): `Task.FromResult(false)`; the UI hides the app-lock setting.
   - `AuthenticateAsync(string reason, CancellationToken)` (`NullBiometricAuthenticator.cs:11-12`): `Task.FromResult(false)`, ignoring the reason string that a real prompt would display.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). App lock is a native-only affordance, and web heads already sit behind the normal auth pipeline, so the framework does not simulate a biometric prompt in a browser.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:65`); [`MauiBiometricAuthenticator`](#mauibiometricauthenticator) is the only override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:64`). Both members are asserted false in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:152-153`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:55`); [`MauiBiometricAuthenticator`](#mauibiometricauthenticator) is the only override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:79`). Both members are asserted false in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:152-153`).
 
 ### NullAccessibilityAnnouncer
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Accessibility` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Accessibility/NullAccessibilityAnnouncer.cs:4` · Level 1 · class (sealed)
@@ -1187,7 +1246,7 @@ the browser-only WebAuthn capability).
   - `[Rubric §21, Accessibility]` assesses whether non-visual users receive the information sighted users get. This default is the *absence* of that channel, which is why both real heads implement it: [`BrowserAccessibilityAnnouncer`](#browseraccessibilityannouncer) writes into an `aria-live` region and [`MauiAccessibilityAnnouncer`](#mauiaccessibilityannouncer) pushes to the OS screen reader. A head that keeps this default silently loses live-region announcements.
 - **Walkthrough**: one member. `AnnounceAsync(string message, CancellationToken)` (`NullAccessibilityAnnouncer.cs:7`) ignores both arguments and returns `Task.CompletedTask`.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Call sites stay unconditional: a component announces a change without first checking whether an assistive channel exists, and the container decides whether that announcement goes anywhere.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:61`); overridden on web heads (`DependencyInjection.cs:126`) and on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:59`), so in practice only a head that calls neither override keeps it. Asserted non-throwing in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:164`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:51`); overridden on web heads (`DependencyInjection.cs:118`) and on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:74`), so in practice only a head that calls neither override keeps it. Asserted non-throwing in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:164`).
 
 ### UnavailablePasskeyCapability
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Auth` · `MMCA.Common.UI/Services/Capabilities/Auth/UnavailablePasskeyCapability.cs:10` · Level 1 · class (sealed)
@@ -1210,8 +1269,8 @@ the browser-only WebAuthn capability).
   the zero-configuration answer is "not on this head", and a head gains passkeys by registering the
   browser adapter.
 - **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()`
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:58-60`); replaced on browser heads by
-  [`BrowserPasskeyCapability`](#browserpasskeycapability) (`DependencyInjection.cs:119`). With it resolved,
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:59-61`); replaced on browser heads by
+  [`BrowserPasskeyCapability`](#browserpasskeycapability) (`DependencyInjection.cs:126`). With it resolved,
   the Login page does not offer passkeys (`MMCA.Common.UI/Pages/Auth/Login.razor.cs:200-203`). Used as
   the head stand-in by `PasskeysPanelTests`, `LoginPasskeyTests` and the ADC `ProfilePasskeysTests`.
 
@@ -1223,7 +1282,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced**: the **live region** as the web's equivalent of a screen-reader announce call. The JS side (`MMCA.Common.UI/wwwroot/capabilities-interop.js:52-71`) creates one `div` on first use with `aria-live="polite"` and `role="status"` (`:57-58`), styled inline (absolute, 1px, `clip-path: inset(50%)`, `:59-67`) so it is invisible but not hidden from assistive tech, and appended to `document.body` (`:68`). `announce` clears the region's text before setting it after a 50 ms timeout (`:77-80`) so that repeating the same message is re-announced rather than ignored as an unchanged node. `[Rubric §21, Accessibility]` assesses whether non-visual users receive information a sighted user gets from a purely visual change; this is the single mechanism the whole web head uses for that. `[Rubric §18, UI Architecture]` applies because the live region is created by the capability layer rather than by each page's markup, so no component has to remember to render one.
 - **Walkthrough**: the constructor captures the shared module into `_module` (`MMCA.Common.UI/Services/Capabilities/Accessibility/BrowserAccessibilityAnnouncer.cs:10`, `:13`). `AnnounceAsync(string message, CancellationToken = default)` (`:16-19`) is one awaited `InvokeOrDefaultAsync<bool?>("announce", [message], cancellationToken)` whose result is discarded: the contract returns `Task`, and there is no useful caller response to "the announcement did not land".
 - **Why it's built this way**: routing through [`CapabilitiesJsModule`](#capabilitiesjsmodule) means an announcement fired during prerender (before any DOM exists) is a silent no-op instead of an exception, which matters because announcements are typically triggered from lifecycle methods that also run server-side. Creating the region lazily in JS keeps the RCL free of any required markup or stylesheet (`MMCA.Common.UI/wwwroot/capabilities-interop.js:47-48`).
-- **Where it's used**: registered scoped as `IAccessibilityAnnouncer` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:112`); siblings are [`MauiAccessibilityAnnouncer`](#mauiaccessibilityannouncer) and [`NullAccessibilityAnnouncer`](#nullaccessibilityannouncer). Consumed by components announcing live updates.
+- **Where it's used**: registered scoped as `IAccessibilityAnnouncer` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:118`); siblings are [`MauiAccessibilityAnnouncer`](#mauiaccessibilityannouncer) and [`NullAccessibilityAnnouncer`](#nullaccessibilityannouncer). Consumed by components announcing live updates.
 
 ### UnavailableExternalAuthBroker
 
@@ -1238,7 +1297,7 @@ the browser-only WebAuthn capability).
   - [Rubric §2 - Design Patterns] §2 assesses pattern fit; structurally this is the same Null Object shape taught at [`NullGeocodingService`](#nullgeocodingservice), here applied to a two-member contract.
 - **Walkthrough** - `sealed class` implementing the interface (`UnavailableExternalAuthBroker.cs:7`). `IsAvailable => false` (`UnavailableExternalAuthBroker.cs:10`) is the probe the login page reads to decide whether to draw a brokered button at all. `SignInAsync(string provider, CancellationToken cancellationToken = default)` (`UnavailableExternalAuthBroker.cs:13-14`) ignores both arguments and returns `Task.FromResult(ExternalSignInResult.Failed())`, an already-completed task, so a caller that skips the probe and calls anyway gets a clean "not authenticated" answer with no server error code instead of an exception (`MMCA.Common.UI/Services/Capabilities/Auth/IExternalAuthBroker.cs:15-21`).
 - **Why it's built this way** - [ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html) (mobile deep links and native OAuth callback) governs the native path, and [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) governs the per-head selection. One Login page has to serve three heads; giving it a resolved broker with an availability probe means it never needs to know which head it is on, and this default makes the web behavior the zero-configuration one.
-- **Where it's used** - `TryAdd`-registered as a singleton by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:56`), and resolved by the shared Login page, which injects the broker (`MMCA.Common.UI/Pages/Auth/Login.razor:22`), gates each brokered provider button (Apple, Google, GitHub) on `ExternalAuthBroker.IsAvailable` (`Login.razor:194,216,238`), routes a provider click to the broker or the redirect on the same probe (`MMCA.Common.UI/Pages/Auth/Login.razor.cs:265`), and calls `SignInAsync(provider)` from `SignInWithBrokerAsync` (`Login.razor:331,339`). With this default resolved, the brokered buttons stay hidden and the anchor-href path is the only one rendered. The MAUI head overrides it with [`MauiExternalAuthBroker`](#mauiexternalauthbroker), registered `AddScoped` (`MMCA.Common.UI.Maui/DependencyInjection.cs:89`); web and Server heads keep this default, since `AddBrowserDeviceCapabilities` contains no broker override (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:104-122`). The framework's own bUnit base registers this exact pair by hand so shared-page tests exercise the production web default (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:36`), and `CapabilityFallbackTests` covers it.
+- **Where it's used** - `TryAdd`-registered as a singleton by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:57`), and resolved by the shared Login page, which injects the broker (`MMCA.Common.UI/Pages/Auth/Login.razor:22`), gates each brokered provider button (Apple, Google, GitHub) on `ExternalAuthBroker.IsAvailable` (`Login.razor:194,216,238`), routes a provider click to the broker or the redirect on the same probe (`MMCA.Common.UI/Pages/Auth/Login.razor.cs:265`), and calls `SignInAsync(provider)` from `SignInWithBrokerAsync` (`Login.razor:331,339`). With this default resolved, the brokered buttons stay hidden and the anchor-href path is the only one rendered. The MAUI head overrides it with [`MauiExternalAuthBroker`](#mauiexternalauthbroker), registered `AddScoped` (`MMCA.Common.UI.Maui/DependencyInjection.cs:104`); web and Server heads keep this default, since `AddBrowserDeviceCapabilities` contains no broker override (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:110-129`). The framework's own bUnit base registers this exact pair by hand so shared-page tests exercise the production web default (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:37`), and `CapabilityFallbackTests` covers it.
 
 ### AppResumedEventArgs
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStatus` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStatus/AppResumedEventArgs.cs:8` · Level 0 · class (sealed)
@@ -1285,7 +1344,7 @@ the browser-only WebAuthn capability).
   the throttling logic branch-free on non-native heads.
 - **Where it's used**: implemented by [`MauiBatteryStatusService`](#mauibatterystatusservice) and the
   fallback [`NullBatteryStatusService`](#nullbatterystatusservice), which is the TryAdd default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:53`); consumed by live and real-time
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:54`); consumed by live and real-time
   components deciding whether to auto-join channels.
 
 ### IConnectivityStatusService
@@ -1315,9 +1374,9 @@ the browser-only WebAuthn capability).
   (JS interop is unavailable during prerender).
 - **Where it's used**: implemented by [`MauiConnectivityStatusService`](#mauiconnectivitystatusservice),
   [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice) (the scoped browser override,
-  `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:113`), and the framework default
+  `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:119`), and the framework default
   [`AlwaysOnlineConnectivityStatusService`](#alwaysonlineconnectivitystatusservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:41`); consumed by the offline banner and
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:42`); consumed by the offline banner and
   request-skipping guards, and faked in component tests by
   [`FakeConnectivityService`](group-29-testing-infrastructure.md#per-project-test-rollup).
 
@@ -1342,7 +1401,7 @@ the browser-only WebAuthn capability).
   correctness path.
 - **Where it's used**: implemented by [`MauiHapticFeedbackService`](#mauihapticfeedbackservice) and the
   no-op [`NullHapticFeedbackService`](#nullhapticfeedbackservice), the TryAdd default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:44`); consumed by interactive
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:45`); consumed by interactive
   components.
 
 ### AlwaysOnlineConnectivityStatusService
@@ -1350,7 +1409,7 @@ the browser-only WebAuthn capability).
 
 - **What it is**: the default [`IConnectivityStatusService`](#iconnectivitystatusservice) for any head with no better answer: it reports the device permanently online and never raises a change event. The class summary states the reasoning directly, that this is the *correct* behavior for Blazor Server, where a lost connection tears down the circuit itself (`AlwaysOnlineConnectivityStatusService.cs:3-6`).
 - **Depends on**: [`IConnectivityStatusService`](#iconnectivitystatusservice) only. Externals: BCL `EventHandler` and `ValueTask`.
-- **Concept introduced, the neutral capability default.** This is the first of the sixteen fallback implementations in this unit, so the shared shape is worth teaching once. Every device capability in this group is a narrow interface that shared Blazor components inject directly, and a component cannot ask "am I on MAUI or in a browser" without becoming host-aware. So the framework guarantees that *every* contract always resolves: `AddDeviceCapabilityDefaults()` `TryAdd`-registers one of these fallbacks for each interface (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:38`, block `:33-71`), and a head that can do better calls a plain `Add` afterwards, so last-registration-wins swaps in the real implementation with no component change (`DependencyInjection.cs:17-22`). Note the vocabulary distinction this class draws: most siblings are Null Objects (they report the capability absent), but this one is a *neutral* default that asserts a genuinely true value on its target host, which is why it is named `AlwaysOnline...` rather than `Null...`.
+- **Concept introduced, the neutral capability default.** This is the first of the sixteen fallback implementations in this unit, so the shared shape is worth teaching once. Every device capability in this group is a narrow interface that shared Blazor components inject directly, and a component cannot ask "am I on MAUI or in a browser" without becoming host-aware. So the framework guarantees that *every* contract always resolves: `AddDeviceCapabilityDefaults()` `TryAdd`-registers one of these fallbacks for each interface (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39`, block `:39-100`), and a head that can do better calls a plain `Add` afterwards, so last-registration-wins swaps in the real implementation with no component change (`DependencyInjection.cs:17-22`). Note the vocabulary distinction this class draws: most siblings are Null Objects (they report the capability absent), but this one is a *neutral* default that asserts a genuinely true value on its target host, which is why it is named `AlwaysOnline...` rather than `Null...`.
   - Also worth reading closely: the `ConnectivityChanged` event is declared with explicit empty `add`/`remove` accessors (`AlwaysOnlineConnectivityStatusService.cs:10-21`) rather than as a field-like event. Subscribing therefore compiles and costs nothing, but the instance never stores a delegate, so this process-lifetime singleton can never root a subscriber component. A field-like event would have kept every disposed component alive until it unsubscribed.
   - `[Rubric §2, Design Patterns]` assesses whether classic patterns are used where they earn their keep. Null Object plus Adapter is the pairing that runs through this whole capability family: one inert default, one platform adapter per head.
   - `[Rubric §1, SOLID]` assesses SOLID adherence. Liskov substitutability is the entire mechanism here, since a component holds only the interface and cannot tell which implementation it received.
@@ -1360,7 +1419,7 @@ the browser-only WebAuthn capability).
   - `IsOnline` (`AlwaysOnlineConnectivityStatusService.cs:24`): a constant `true`.
   - `InitializeAsync(CancellationToken)` (`AlwaysOnlineConnectivityStatusService.cs:27`): returns `ValueTask.CompletedTask`. The contract asks callers to invoke this from `OnAfterRenderAsync` and promises it is a safe repeat call on every implementation (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStatus/IConnectivityStatusService.cs:18-22`); here there is nothing to start.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). On Blazor Server the render tree lives on the server, so "the device went offline" is not a state the UI can render: the circuit drops and the framework reconnect overlay takes over. Reporting a fabricated offline state would double up on that overlay, so the honest answer for this host is a constant `true`.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:52`); overridden by [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice) in `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:127`) and by [`MauiConnectivityStatusService`](#mauiconnectivitystatusservice) on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:49`). The visible consumer is the shared `OfflineBanner` component, which renders nothing while `IsOnline` is true (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/OfflineBanner.razor:12-17`, `:27-28`). MMCA.Common's bUnit base registers it explicitly so component tests get a deterministic online state (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:37`), ADC's Conference bUnit base gets it through `AddDeviceCapabilityDefaults()` instead of a hand-mirrored list (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:31`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts `IsOnline` stays true across `InitializeAsync` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/CapabilityFallbackTests.cs:69-77`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:42`); overridden by [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice) in `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:119`) and by [`MauiConnectivityStatusService`](#mauiconnectivitystatusservice) on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:64`). The visible consumer is the shared `OfflineBanner` component, which renders nothing while `IsOnline` is true (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/OfflineBanner.razor:12-17`, `:27-28`). MMCA.Common's bUnit base registers it explicitly so component tests get a deterministic online state (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:38`), ADC's Conference bUnit base gets it through `AddDeviceCapabilityDefaults()` instead of a hand-mirrored list (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:31`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts `IsOnline` stays true across `InitializeAsync` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/CapabilityFallbackTests.cs:69-77`).
 
 ### IAppLifecycleNotifier
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStatus` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStatus/IAppLifecycleNotifier.cs:13` · Level 1 · interface
@@ -1406,7 +1465,7 @@ the browser-only WebAuthn capability).
   - `EnergySaverChanged` (`NullBatteryStatusService.cs:7-18`): explicit empty `add`/`remove`, documented as never raised because there is no battery state on this host.
   - `IsEnergySaverOn` (`NullBatteryStatusService.cs:21`): constant `false`.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). A live feature asks this before deciding to poll or auto-join a real-time channel; on a host with no power constraint the honest answer is "not conserving", so the feature runs at full fidelity.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:64`); [`MauiBatteryStatusService`](#mauibatterystatusservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:50`), and `AddBrowserDeviceCapabilities()` registers no battery implementation (`DependencyInjection.cs:106-121`), so web heads keep this default. Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:157`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:54`); [`MauiBatteryStatusService`](#mauibatterystatusservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:65`), and `AddBrowserDeviceCapabilities()` registers no battery implementation (`DependencyInjection.cs:110-129`), so web heads keep this default. Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:157`).
 
 ### NullHapticFeedbackService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStatus` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStatus/NullHapticFeedbackService.cs:4` · Level 1 · class (sealed)
@@ -1419,7 +1478,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`NullHapticFeedbackService.cs:7`): constant `false`, so a settings page can hide a haptics toggle.
   - `Click()` (`NullHapticFeedbackService.cs:10-13`), `LongPress()` (`:16-19`) and `Vibrate(TimeSpan duration)` (`:22-25`): three empty bodies, each carrying the explanatory comment "No haptics on this host" so the emptiness reads as deliberate rather than unfinished.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Haptics are pure enhancement, never the carrier of information, so silently doing nothing is a complete implementation of the contract on a host without a vibrator.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:55`); [`MauiHapticFeedbackService`](#mauihapticfeedbackservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:53`) and `AddBrowserDeviceCapabilities()` registers no haptics implementation (`DependencyInjection.cs:106-121`), so web heads keep this. ADC registers it explicitly in a bUnit test so the live-channel page renders without hardware (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/LiveChannelJoinTests.cs:60-61`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts all three calls are silent and non-throwing (`CapabilityFallbackTests.cs:36-49`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:45`); [`MauiHapticFeedbackService`](#mauihapticfeedbackservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:68`) and `AddBrowserDeviceCapabilities()` registers no haptics implementation (`DependencyInjection.cs:110-129`), so web heads keep this. ADC registers it explicitly in a bUnit test so the live-channel page renders without hardware (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/LiveChannelJoinTests.cs:60-61`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts all three calls are silent and non-throwing (`CapabilityFallbackTests.cs:36-49`).
 
 ### AppLifecycleNotifier
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStatus` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStatus/AppLifecycleNotifier.cs:9` · Level 2 · class (sealed)
@@ -1467,7 +1526,7 @@ the browser-only WebAuthn capability).
   - `DisposeAsync()` (`:54-63`): calls `unwatchOnline` only when it actually subscribed, with `CancellationToken.None` (teardown must not be cancelled, `:58`), then disposes and nulls `_selfReference` (`:61-62`).
   - `UpdateStatus(bool isOnline)` (`:65-74`): the single mutation path. It returns early when the value is unchanged (`:67-70`), so the event fires only on a real transition, then sets `IsOnline` and raises `ConnectivityChanged` (`:72-73`).
 - **Why it's built this way**: the class doc instructs callers to invoke `InitializeAsync` from `OnAfterRenderAsync` (`MMCA.Common.UI/Services/Capabilities/DeviceStatus/BrowserConnectivityStatusService.cs:8-9`), which is the first lifecycle point where JS is guaranteed available; the `null`-means-retry path is what makes a call from a too-early lifecycle method harmless rather than permanently broken. `watchOnline` itself calls `unwatchOnline` first (`MMCA.Common.UI/wwwroot/capabilities-interop.js:93`), so a double subscribe cannot stack listeners. The change-only event contract keeps the offline banner from re-rendering on every duplicate browser event.
-- **Where it's used**: registered scoped as `IConnectivityStatusService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:113`); siblings are [`MauiConnectivityStatusService`](#mauiconnectivitystatusservice) and the Server default [`AlwaysOnlineConnectivityStatusService`](#alwaysonlineconnectivitystatusservice).
+- **Where it's used**: registered scoped as `IConnectivityStatusService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:119`); siblings are [`MauiConnectivityStatusService`](#mauiconnectivitystatusservice) and the Server default [`AlwaysOnlineConnectivityStatusService`](#alwaysonlineconnectivitystatusservice).
 - **Caveats / not-in-source**: `navigator.onLine` reports link-layer connectivity, not gateway reachability, so a captive-portal network reads as online here. Note also that the JS `catch` arm returns `true` (`MMCA.Common.UI/wwwroot/capabilities-interop.js:105-109`), so a browser that refuses `addEventListener` still latches `_watching` and reports online without ever pushing a change.
 
 ### DevicePreferenceKeys
@@ -1494,38 +1553,6 @@ the browser-only WebAuthn capability).
   cannot disagree.
 - **Where it's used**: read and written through [`IDevicePreferences`](#idevicepreferences) by the
   app-lock gate and device-settings screens in the head apps ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-
-### GeoPoint
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common.UI/Services/Capabilities/Geo/GeoPoint.cs:9` · Level 0 · record (sealed)
-
-- **What it is**: a transport-agnostic latitude/longitude pair returned by
-  [`IGeolocationService`](#igeolocationservice), with a helper to measure great-circle distance to
-  another point.
-- **Depends on**: BCL only (`System.Math`, `System.ArgumentNullException`).
-- **Concept introduced, a platform-free geo primitive.** `[Rubric §18, UI Architecture]` assesses
-  whether shared UI code stays decoupled from platform types; `GeoPoint` exists so shared components
-  "never touch platform location types" (`GeoPoint.cs:5`): the MAUI `Location` or browser Geolocation
-  result is mapped into this record at the adapter boundary. Being a `record` gives it value equality
-  and immutability for free (the Value Object idea, see
-  [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to)), though it lives in the UI
-  layer rather than the domain.
-- **Walkthrough**
-  - Positional parameters `Latitude`/`Longitude` in decimal degrees (`GeoPoint.cs:9`, documented at
-    `GeoPoint.cs:7-8`).
-  - `EarthRadiusKm = 6371.0` (`GeoPoint.cs:11`): the mean Earth radius constant the distance formula
-    uses.
-  - `DistanceKmTo(GeoPoint other)` (`GeoPoint.cs:17`): null-guards `other` with
-    `ArgumentNullException.ThrowIfNull` (`GeoPoint.cs:19`), then computes the haversine great-circle
-    distance in kilometers (`GeoPoint.cs:21-28`). The doc comment scopes it honestly: good enough for
-    "how far is the venue" hints, not for navigation (`GeoPoint.cs:15`).
-  - `ToRadians(double degrees)` (`GeoPoint.cs:31`): a private static degree-to-radian conversion, an
-    expression-bodied member.
-- **Why it's built this way**: keeping the math on the value type (rather than in a service) means any
-  caller holding two points can compute a distance without a service dependency; the sealed record
-  keeps it cheap and comparable.
-- **Where it's used**: produced by [`IGeolocationService`](#igeolocationservice) implementations
-  ([`MauiGeolocationService`](#mauigeolocationservice), [`NullGeolocationService`](#nullgeolocationservice))
-  and consumed by proximity hints in the head apps.
 
 ### IDevicePreferences
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common.UI/Services/Capabilities/DeviceStorage/IDevicePreferences.cs:11` · Level 0 · interface
@@ -1557,12 +1584,12 @@ the browser-only WebAuthn capability).
   writes keep a cosmetic preference from ever throwing into a render path.
 - **Where it's used**: implemented by [`MauiDevicePreferences`](#mauidevicepreferences),
   [`BrowserDevicePreferences`](#browserdevicepreferences)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:114`), and the
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:120`), and the
   [`InMemoryDevicePreferences`](#inmemorydevicepreferences) fallback. This is the one capability whose
   default is registered `TryAddScoped` rather than `TryAddSingleton`
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:83`), because the in-memory Blazor
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:89`), because the in-memory Blazor
   Server fallback must hold per-circuit (per-user) state and never cross-user state
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:81-82`). Read and written by
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:87-88`). Read and written by
   device-settings screens and the app-lock gate, and faked in component tests by
   [`FakeDevicePreferences`](group-29-testing-infrastructure.md#per-project-test-rollup).
 
@@ -1598,10 +1625,160 @@ the browser-only WebAuthn capability).
   required override so it could be added without breaking a third-party `ILocalCacheStore` implementation.
 - **Where it's used**: implemented by [`MauiLocalCacheStore`](#mauilocalcachestore),
   [`BrowserLocalCacheStore`](#browserlocalcachestore)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:115`), and the unavailable
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:121`), and the unavailable
   [`NullLocalCacheStore`](#nulllocalcachestore) default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`); consumed by offline-schedule
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:62`); consumed by offline-schedule
   components.
+
+### InMemoryDevicePreferences
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/InMemoryDevicePreferences.cs:10` · Level 1 · class (sealed)
+
+- **What it is**: the default [`IDevicePreferences`](#idevicepreferences), a working key/value store that keeps its values in a dictionary and loses them when the scope ends. It is honest about that through `IsPersistent`, which hosts consult to hide device-settings UI that would not survive a restart (`InMemoryDevicePreferences.cs:5-9`).
+- **Depends on**: [`IDevicePreferences`](#idevicepreferences). Externals: BCL `ConcurrentDictionary<TKey, TValue>` (`InMemoryDevicePreferences.cs:1`), `StringComparer.Ordinal`, `ArgumentException.ThrowIfNullOrWhiteSpace`.
+- **Concept introduced, the fallback that carries state, and the one scoped registration.** Every other default in this unit is stateless and registered as a singleton. This one holds a dictionary, and that single difference changes its lifetime: `AddDeviceCapabilityDefaults()` registers it with `TryAddScoped`, with the reason spelled out at the call site, so the Blazor Server fallback holds per-circuit (per-user) state and never cross-user state (`DependencyInjection.cs:87-89`). A singleton here would be a real defect: one user's reminder lead time or haptics toggle would become everyone's. The second idea worth taking away is the difference between a *capability* failure and a *programming* error. This family never throws when the device cannot do something, but a blank preference key is a caller bug, so all three methods guard it with `ArgumentException.ThrowIfNullOrWhiteSpace` and do throw (`InMemoryDevicePreferences.cs:20`, `:30`, `:39`).
+  - `[Rubric §19, State Management]` assesses where client state lives and how long it survives. This class makes the volatility explicit through `IsPersistent` instead of pretending durability, so a feature can decide whether to offer a setting at all.
+  - `[Rubric §11, Security]` assesses handling of sensitive data. Scoping to the circuit is the isolation boundary, and the contract reinforces the rule that secrets never belong here: tokens go to platform secure storage (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/IDevicePreferences.cs:5-7`).
+  - `[Rubric §14, Testability]` assesses how easily behavior can be exercised without infrastructure. Because it is a real, dependency-free implementation rather than a no-op, downstream tests use it directly as a preferences double.
+- **Walkthrough**
+  - `_values` (`InMemoryDevicePreferences.cs:12`): a `ConcurrentDictionary<string, object?>` built with `StringComparer.Ordinal`. Ordinal comparison means preference keys are exact byte-for-byte matches, never culture-folded.
+  - `IsPersistent` (`InMemoryDevicePreferences.cs:15`): constant `false`.
+  - `GetAsync<T>(string key, T fallback, CancellationToken)` (`InMemoryDevicePreferences.cs:18`): guards the key (`:20`), then returns the stored value only when the entry exists *and* the boxed value pattern-matches `T` (`stored is T typed`, `:22`); anything else yields `fallback` (`:22-24`). That type test is what implements the contract's "returns fallback when absent or unreadable" rule (`IDevicePreferences.cs:20`).
+  - `SetAsync<T>(string key, T value, CancellationToken)` (`InMemoryDevicePreferences.cs:28`): guards the key, assigns through the indexer (an upsert), and returns `Task.CompletedTask` (`:30-33`).
+  - `RemoveAsync(string key, CancellationToken)` (`InMemoryDevicePreferences.cs:37`): guards the key and calls `TryRemove` with a discard, so an unknown key is silently ignored as the contract requires (`:39-42`).
+  - Every method is synchronous under an async signature: the interface is `Task`-shaped because the persistent implementations do real I/O, and this one satisfies it with already-completed tasks rather than an offloaded call.
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Device preferences describe *this device* and deliberately never roam, which is why they are separate from the server-side per-user preferences (`IDevicePreferences.cs:4-6`). A Blazor Server circuit is not a device and has no durable per-device store, so the truthful default is a volatile one plus a flag that lets the UI adapt (`IDevicePreferences.cs:13-18`).
+- **Where it's used**: `TryAddScoped` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:89`); overridden by [`BrowserDevicePreferences`](#browserdevicepreferences) (localStorage) in `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:120`) and by [`MauiDevicePreferences`](#mauidevicepreferences) on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:77`). ADC's Engagement UI tests instantiate it as the preferences double for [`SessionReminderCoordinator`](group-22-engagement-module.md#sessionremindercoordinator) and [`SessionBookmarkUIService`](group-22-engagement-module.md#sessionbookmarkuiservice) (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Services/HappeningNow/SessionReminderCoordinatorTests.cs:27`, `.../SessionBookmarkUIServiceTests.cs:128`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) covers the round trip plus the not-persistent flag (`CapabilityFallbackTests.cs:95-108`).
+- **Caveats / not-in-source**: values are stored boxed as `object?`, so a `GetAsync<int>` against a key written as `string` returns the fallback rather than reporting a type mismatch (`InMemoryDevicePreferences.cs:22`). The interface enumerates the supported value types (`IDevicePreferences.cs:8-9`); nothing in this class enforces that list.
+
+### NullLocalCacheStore
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/NullLocalCacheStore.cs:4` · Level 1 · class (sealed)
+
+- **What it is**: the default [`ILocalCacheStore`](#ilocalcachestore): nothing is cached and reads return `default` (`NullLocalCacheStore.cs:3`).
+- **Depends on**: [`ILocalCacheStore`](#ilocalcachestore); BCL `Task`.
+- **Concept**: the *write-succeeds, read-misses* fallback. `SetAsync` completes normally while `GetAsync` still answers `null`, which is deliberately not a contradiction: a cache write is advisory, and every caller must already handle a miss because a real cache can evict at any moment. Treating a completed write as a promise of a later hit would be a bug against any cache implementation, not just this one.
+  - `[Rubric §29, Resilience & Business Continuity]` assesses degradation when a dependency is absent. Offline-first features stay compilable and runnable on a host with no local storage; they just never serve a cached document.
+  - `[Rubric §12, Performance & Scalability]` assesses avoidable work. `IsAvailable` lets a feature skip building and serializing a cache payload it knows will be discarded.
+- **Walkthrough**
+  - `IsAvailable` (`NullLocalCacheStore.cs:7`): constant `false`.
+  - `SetAsync<T>(string key, T value, CancellationToken)` (`NullLocalCacheStore.cs:10-11`): returns `Task.CompletedTask`, discarding the value.
+  - `GetAsync<T>(string key, CancellationToken)` (`NullLocalCacheStore.cs:14-15`): returns `Task.FromResult<T?>(default)`, so reference types read back as `null` and value types as zero.
+  - `RemoveAsync(string key, CancellationToken)` (`NullLocalCacheStore.cs:18`): `Task.CompletedTask`.
+  - `ClearAsync(CancellationToken)` (`NullLocalCacheStore.cs:21-22`): `Task.CompletedTask`, an explicit override rather than relying on the interface's default no-op.
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Offline caching is a per-head capability (browser `localStorage`, native file or preference storage), and a Blazor Server circuit has no client-side store it can reach without JavaScript, so the default is the empty cache.
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:62`); overridden by [`BrowserLocalCacheStore`](#browserlocalcachestore) (`DependencyInjection.cs:121`) and [`MauiLocalCacheStore`](#mauilocalcachestore) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:78`). [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) writes then reads back `null` to pin the behavior (`CapabilityFallbackTests.cs:110-118`).
+
+### BrowserDevicePreferences
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:10` · Level 2 · class (sealed)
+
+- **What it is**: the web adapter for [`IDevicePreferences`](#idevicepreferences), a typed key/value store for per-device settings backed by `localStorage` with JSON-encoded values under the `mmca.devicePrefs.` prefix.
+- **Depends on**: [`IDevicePreferences`](#idevicepreferences) and [`CapabilitiesJsModule`](#capabilitiesjsmodule) (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:14`, `:17`); BCL `System.Text.Json` (`:1`); the `storageGet`/`storageSet`/`storageRemove` exports (`MMCA.Common.UI/wwwroot/capabilities-interop.js:130`, `:138`, `:147`).
+- **Concept introduced, cross-head storage parity by convention.** This adapter and [`MauiDevicePreferences`](#mauidevicepreferences) independently agree on the same key prefix and the same encoding (one JSON document per value), so a setting written by a component behaves identically on either head with no per-type platform code. `[Rubric §19, State Management]` assesses whether state has a clear owner and lifetime; these values describe one device or browser profile and never roam to the server. `[Rubric §26, Front-End Security]` applies by exclusion: `localStorage` is readable by any script on the origin, which is why tokens live in [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) instead.
+- **Walkthrough**
+  - `KeyPrefix = "mmca.devicePrefs."` (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:12`) and the injected module (`:14`, `:17`).
+  - `IsPersistent => true` (`:20`): values survive a session on the same browser profile.
+  - `GetAsync<T>(string key, T fallback, CancellationToken = default)` (`:23-44`): guards the key (`:25`), reads the prefixed raw string (`:27-29`), returns `fallback` when it is `null` (which covers both "absent" and "JS unavailable", `:30-33`), then `JsonSerializer.Deserialize<T>` inside a `try`, returning `fallback` on a null result or a `JsonException` (`:35-43`).
+  - `SetAsync<T>(string key, T value, CancellationToken = default)` (`:47-55`): guards the key (`:49`), serializes to JSON (`:51`), and invokes `storageSet` with the prefixed key (`:52-54`); the `bool?` result is discarded.
+  - `RemoveAsync(string key, CancellationToken = default)` (`:58-65`): guards (`:60`) and invokes `storageRemove` (`:62-64`).
+- **Why it's built this way**: `ArgumentException.ThrowIfNullOrWhiteSpace(key)` is the one place this class does throw, because an empty key is a programming error, not an environment condition. Everything environmental (Safari Private Browsing, an iframe with storage disabled, a corrupt value) degrades to the caller's `fallback`, so a preferences read can never break a render path (`:5-8`). Discarding the write result is consistent: there is no useful UI response to "the browser refused to persist your preference".
+- **Where it's used**: registered scoped as `IDevicePreferences` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:120`); siblings are [`MauiDevicePreferences`](#mauidevicepreferences) and the in-memory Server default [`InMemoryDevicePreferences`](#inmemorydevicepreferences), which is `TryAddScoped` precisely so a Blazor Server circuit holds per-user rather than cross-user state (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:87-89`). Keys come from [`DevicePreferenceKeys`](#devicepreferencekeys).
+
+### BrowserLocalCacheStore
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:10` · Level 2 · class (sealed)
+
+- **What it is**: the web adapter for [`ILocalCacheStore`](#ilocalcachestore), holding last-known-good JSON snapshots in `localStorage` under the `mmca.localCache.` prefix so a page can still render something when the API is unreachable.
+- **Depends on**: [`ILocalCacheStore`](#ilocalcachestore) and [`CapabilitiesJsModule`](#capabilitiesjsmodule) (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:14`, `:17`); BCL `System.Text.Json` (`:1`); the same three `storage*` exports [`BrowserDevicePreferences`](#browserdevicepreferences) uses.
+- **Concept introduced**: nothing new mechanically (it is the storage shape [`BrowserDevicePreferences`](#browserdevicepreferences) introduces), but the **separation of the two stores under different prefixes** is the point: preferences are the user's settings and should never be evicted to make room for a stale snapshot, while cache entries are disposable. The class doc records the practical ceiling: browsers cap `localStorage` around 5 MB, so callers keep documents lean (`:7-8`). `[Rubric §29, Resilience & Business Continuity]` assesses whether the client degrades usefully when a dependency is down; this store is what an offline view renders from. `[Rubric §23, Front-End Performance]` applies because a warm snapshot removes a blocking fetch from first paint.
+- **Walkthrough**
+  - `KeyPrefix = "mmca.localCache."` (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:12`); `IsAvailable => true` (`:20`), since a browser head always has `localStorage` to attempt (a refusal degrades per call rather than being predicted here).
+  - `SetAsync<T>(...)` (`:23-31`): guards the key (`:25`), `JsonSerializer.Serialize` (`:27`), invokes `storageSet` (`:28-30`), discards the result. A failed write only means a colder next visit.
+  - `GetAsync<T>(...)` (`:34-54`): guards the key (`:36`), reads the raw string (`:38-40`), returns `default` when it is `null` (`:41-44`), and deserializes inside a `try` that maps `JsonException` to `default` (`:46-53`). The `JsonException` arm is what makes a schema change survivable: a document written by an older version of the app that no longer deserializes is treated as a cache miss, not an error.
+  - `RemoveAsync(...)` (`:57-64`): guards (`:59`) and invokes `storageRemove` (`:61-63`).
+  - `ClearAsync(CancellationToken = default)` (`:66-69`): invokes `storageClearPrefix` with `KeyPrefix`, removing every `mmca.localCache.*` entry in one call rather than the caller tracking and removing keys one at a time.
+- **Why it's built this way**: `default` on every failure means a cache miss and a corrupt entry are the same event to the caller: fetch live. Storing pre-serialized strings from C# (the JS helpers deliberately treat values as opaque raw strings, `MMCA.Common.UI/wwwroot/capabilities-interop.js:127-128`) keeps all typing on the .NET side, so the same `T` round-trips identically on every head. `ClearAsync` is the store's half of sign-out cleanup: a prefix-scoped wipe leaves `mmca.devicePrefs.*` untouched so device preferences survive across accounts on a shared device while cached snapshots do not.
+- **Where it's used**: registered scoped as `ILocalCacheStore` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:121`); siblings are [`MauiLocalCacheStore`](#mauilocalcachestore) (file-per-key on disk) and the unavailable [`NullLocalCacheStore`](#nulllocalcachestore).
+- **Caveats / not-in-source**: nothing here evicts or expires entries, and `IsAvailable` is a constant rather than a probe, so a quota-exhausted profile still reports available and simply fails each write.
+
+### ISensitiveFileSaver
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Files` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Files/ISensitiveFileSaver.cs:20` · Level 0 · interface
+
+- **What it is**: the capability contract for handing the user a sensitive file the caller already holds in memory, such as the personal-data export, in whatever way the current head can receive one (`ISensitiveFileSaver.cs:3-5`).
+- **Depends on**: BCL only. The contract names [`SafeFileName`](#safefilename) as the rule its `fileName` goes through (`ISensitiveFileSaver.cs:26`).
+- **Concept introduced, one hand-off contract with three head-specific meanings.** The doc comment spells out each head (`ISensitiveFileSaver.cs:6-18`). A browser head saves through `file-download.js` as a temporary object URL, and the reason this is a capability at all is stated there: an endpoint that needs the caller's bearer token cannot be a plain download link, so the caller fetches the bytes through its authenticated client and passes them in (`ISensitiveFileSaver.cs:7-10`). A MAUI head cannot download through the WebView, so it stages the file in the head's own temp folder and opens the share sheet, purging that folder before each write and at app start, and never deleting the staged copy after the share because Android's share request returns when the intent launches (`ISensitiveFileSaver.cs:11-16`). The default presents nothing (`ISensitiveFileSaver.cs:17`).
+  - `[Rubric §30, Compliance/Privacy/Data Governance]` assesses how personal data is handled at rest and in transit. The contract exists for the data-subject export, and it keeps that payload out of a plain link and, on native heads, confined to one purged folder.
+  - `[Rubric §26, Front-End Security]` assesses client-side handling of credentials. Fetching through the authenticated client and handing over bytes keeps the bearer token out of any URL.
+- **Walkthrough**
+  - `SaveAsync(string fileName, string contentType, byte[] content, string shareTitle, CancellationToken = default)` (`ISensitiveFileSaver.cs:41-46`): `fileName` is reduced with `SafeFileName.Reduce`, and a value with nothing usable left throws `ArgumentException`, so a caller holding a server-suggested name reduces it first and supplies its own fallback (`ISensitiveFileSaver.cs:25-28`, `:40`). `contentType` is what the native share sheet uses to pick target apps (`:30`); `shareTitle` is shown on the native share sheet and unused by browser heads (`:32`).
+  - Return value: `true` when a save or share surface was presented, `false` when none was (no share sheet accepted the file, the browser circuit is gone, or the head offers no way to save), so the caller can tell the user; a failed staging write or a failed browser save throws (`ISensitiveFileSaver.cs:34-39`).
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). The `bool` separates "this head has nothing to present" (an expected capability gap the UI reports) from a genuine failure (an exception), the same split the rest of this family draws.
+- **Where it's used**: defaulted to [`NullSensitiveFileSaver`](#nullsensitivefilesaver) by `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:85`), overridden by [`BrowserSensitiveFileSaver`](#browsersensitivefilesaver) in `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:123`) and by [`MauiSensitiveFileSaver`](#mauisensitivefilesaver) on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:59`), which `UseMauiDeviceCapabilities(string sensitiveFileStagingFolderName)` wires together with the app-start staging purge (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:30-32`, `:40`).
+- **Caveats / not-in-source**: the MAUI hosting doc comment describes it as used by the personal-data download (`HostingDependencyInjection.cs:30-31`), but no component in the Common, ADC or Store source trees injects `ISensitiveFileSaver` at these commits; [`ApiFileDownloadButton`](group-15-common-ui-framework.md#apifiledownloadbutton) invokes `file-download.js`'s `saveFile` itself (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:268`).
+
+### SafeFileName
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Files` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Files/SafeFileName.cs:14` · Level 0 · class (static)
+
+- **What it is**: a one-method helper that reduces a caller- or server-supplied name to a bare file name before anything is written under it, so the value cannot steer a write out of the folder it is meant for (`SafeFileName.cs:3-5`).
+- **Depends on**: BCL `Path.GetFileName` and `StringComparison.Ordinal`.
+- **Concept introduced, a file name is untrusted input.** The remarks give the mechanism: `Path.Combine` discards the root outright when its second argument is rooted, and `..` segments walk out of it, so a name built from entity data or taken from a response header would otherwise decide where a staging delete and write land on a native head's filesystem (`SafeFileName.cs:8-11`). `Path.GetFileName` strips separators and directory segments; the two relative-directory names it leaves intact are rejected explicitly (`SafeFileName.cs:11-12`).
+  - `[Rubric §11, Security]` assesses input validation at trust boundaries. This is path-traversal defense applied at the point a name turns into a path, rather than trusted because it came from the framework's own server.
+- **Walkthrough**: `Reduce(string? fileName)` (`SafeFileName.cs:23`) trims and takes `Path.GetFileName` (`:25`), then returns `null` when the result is empty, `.` or `..` (ordinal comparison), else the bare name (`:27-31`). A value that ends in a separator reduces to empty and so also yields `null` (`:17-19`).
+- **Why it's built this way**: returning `null` instead of throwing lets each caller pick its own policy: [`BrowserSensitiveFileSaver`](#browsersensitivefilesaver) throws `ArgumentException` (`BrowserSensitiveFileSaver.cs:30-31`), [`ApiFileDownloadButton`](group-15-common-ui-framework.md#apifiledownloadbutton) reduces both its `FileName` and its `StagingFolderName` (`ApiFileDownloadButton.razor.cs:240`, `:242`), and [`SensitiveFileStagingFolder`](#sensitivefilestagingfolder) requires its folder name to come back unchanged (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:30`) and reduces each file name (`SensitiveFileStagingFolder.cs:57`).
+- **Where it's used**: the callers above; pinned by [`SafeFileNameTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`SafeFileNameTests.cs:17`, `:21`, `:31`).
+
+### BrowserSensitiveFileSaver
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Files` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Files/BrowserSensitiveFileSaver.cs:10` · Level 1 · class (sealed)
+
+- **What it is**: the browser [`ISensitiveFileSaver`](#isensitivefilesaver): it hands the bytes to MMCA.Common.UI's `file-download.js` as a stream, which saves them through a temporary object URL under the given name; nothing is staged on a server or device filesystem (`BrowserSensitiveFileSaver.cs:5-8`).
+- **Depends on**: [`ISensitiveFileSaver`](#isensitivefilesaver), [`SafeFileName`](#safefilename). Externals: `Microsoft.JSInterop` (`IJSRuntime`, `IJSObjectReference`, `DotNetStreamReference`, `JSDisconnectedException`, `BrowserSensitiveFileSaver.cs:1`) and the `saveFile` export (`MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/file-download.js:6`), which wraps the bytes in a `Blob` object URL (`file-download.js:8`) and revokes it afterwards (`file-download.js:20`).
+- **Concept**: the per-head hand-off [`ISensitiveFileSaver`](#isensitivefilesaver) introduces, in its browser form.
+- **Walkthrough**
+  - `SaveFileModulePath = "./_content/MMCA.Common.UI/file-download.js"` (`BrowserSensitiveFileSaver.cs:13`); the constructor takes the circuit's or WebAssembly app's `IJSRuntime` (`:19`).
+  - `SaveAsync(...)` (`:22-54`): null-guards `content` (`:29`), reduces the name through `SafeFileName.Reduce` and throws `ArgumentException` when nothing usable is left (`:30-31`), wraps the bytes in a `DotNetStreamReference` over a `MemoryStream` that the reference owns and disposes (`:33-34`), imports the module and disposes the module reference when done (`:37-40`), invokes `saveFile(safeName, contentType, stream)` (`:42-44`) and returns `true` (`:47`). `shareTitle` is not used.
+  - `JSDisconnectedException` maps to `false` (`:49-53`): with the circuit gone there is no browser left to save into, so nothing was presented (`:51`).
+- **Why it's built this way**: streaming the bytes rather than passing a URL keeps an authenticated download off a plain link (`ISensitiveFileSaver.cs:8-10`), and mapping only the disconnect to `false` keeps a genuine JS failure visible as an exception, as the contract requires (`ISensitiveFileSaver.cs:38`).
+- **Where it's used**: registered scoped as `ISensitiveFileSaver` by `AddBrowserDeviceCapabilities()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:123`); covered by [`BrowserSensitiveFileSaverTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`BrowserSensitiveFileSaverTests.cs:23`, `:39`, `:55`, `:69`). Native sibling: [`MauiSensitiveFileSaver`](#mauisensitivefilesaver).
+
+### NullSensitiveFileSaver
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Files` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Files/NullSensitiveFileSaver.cs:7` · Level 1 · class (sealed)
+
+- **What it is**: the default [`ISensitiveFileSaver`](#isensitivefilesaver): no way to save, so every call reports `false` and writes nothing; browser and MAUI heads override it (`NullSensitiveFileSaver.cs:3-5`).
+- **Depends on**: [`ISensitiveFileSaver`](#isensitivefilesaver); BCL `Task`.
+- **Concept**: the report-don't-throw default introduced by [`NullLocalCacheStore`](#nulllocalcachestore); here the `false` is the contract's "no save surface was presented" answer, which lets the caller tell the user.
+- **Walkthrough**: `SaveAsync(...)` (`NullSensitiveFileSaver.cs:10-16`) returns `Task.FromResult(false)` unconditionally.
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). A head with no save or share primitive still resolves the contract, so shared components compile and run on every head.
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:85`); [`BrowserSensitiveFileSaverTests`](group-29-testing-infrastructure.md#per-project-test-rollup) pins both the `false` result and the default-then-browser-override registration (`BrowserSensitiveFileSaverTests.cs:64`, `:69`).
+- **Caveats / not-in-source**: unlike [`BrowserSensitiveFileSaver`](#browsersensitivefilesaver) and the MAUI staging path (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:57-58`), it does not reduce or validate `fileName`, so a name with nothing usable left returns `false` here instead of throwing the `ArgumentException` the contract documents (`ISensitiveFileSaver.cs:40`).
+
+### GeoPoint
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common.UI/Services/Capabilities/Geo/GeoPoint.cs:9` · Level 0 · record (sealed)
+
+- **What it is**: a transport-agnostic latitude/longitude pair returned by
+  [`IGeolocationService`](#igeolocationservice), with a helper to measure great-circle distance to
+  another point.
+- **Depends on**: BCL only (`System.Math`, `System.ArgumentNullException`).
+- **Concept introduced, a platform-free geo primitive.** `[Rubric §18, UI Architecture]` assesses
+  whether shared UI code stays decoupled from platform types; `GeoPoint` exists so shared components
+  "never touch platform location types" (`GeoPoint.cs:5`): the MAUI `Location` or browser Geolocation
+  result is mapped into this record at the adapter boundary. Being a `record` gives it value equality
+  and immutability for free (the Value Object idea, see
+  [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to)), though it lives in the UI
+  layer rather than the domain.
+- **Walkthrough**
+  - Positional parameters `Latitude`/`Longitude` in decimal degrees (`GeoPoint.cs:9`, documented at
+    `GeoPoint.cs:7-8`).
+  - `EarthRadiusKm = 6371.0` (`GeoPoint.cs:11`): the mean Earth radius constant the distance formula
+    uses.
+  - `DistanceKmTo(GeoPoint other)` (`GeoPoint.cs:17`): null-guards `other` with
+    `ArgumentNullException.ThrowIfNull` (`GeoPoint.cs:19`), then computes the haversine great-circle
+    distance in kilometers (`GeoPoint.cs:21-28`). The doc comment scopes it honestly: good enough for
+    "how far is the venue" hints, not for navigation (`GeoPoint.cs:15`).
+  - `ToRadians(double degrees)` (`GeoPoint.cs:31`): a private static degree-to-radian conversion, an
+    expression-bodied member.
+- **Why it's built this way**: keeping the math on the value type (rather than in a service) means any
+  caller holding two points can compute a distance without a service dependency; the sealed record
+  keeps it cheap and comparable.
+- **Where it's used**: produced by [`IGeolocationService`](#igeolocationservice) implementations
+  ([`MauiGeolocationService`](#mauigeolocationservice), [`NullGeolocationService`](#nullgeolocationservice))
+  and consumed by proximity hints in the head apps.
 
 ### IMapNavigationService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common.UI/Services/Capabilities/Geo/IMapNavigationService.cs:8` · Level 0 · interface
@@ -1620,9 +1797,9 @@ the browser-only WebAuthn capability).
   address-shaped domain data and avoids a geocoding round-trip.
 - **Where it's used**: implemented by [`MauiMapNavigationService`](#mauimapnavigationservice),
   [`BrowserMapNavigationService`](#browsermapnavigationservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:116`), and the default
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:122`), and the default
   [`NullMapNavigationService`](#nullmapnavigationservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:45`); consumed by venue and location
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`); consumed by venue and location
   components.
 
 ### IGeocodingService
@@ -1636,7 +1813,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`IGeocodingService.cs:12`): whether the platform can geocode at all; web and null fallbacks report `false`.
   - `GeocodeAsync(string, CancellationToken)` (`IGeocodingService.cs:15`): returns the first coordinate match for the address, or `null`.
 - **Why it's built this way**: geocoding is a native and optional concern, so it hides behind a platform-free interface with a null default and a native override selected per host ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered with the [NullGeocodingService](#nullgeocodingservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`), overridden on native heads by [MauiGeocodingService](#mauigeocodingservice); consumed by venue-proximity UI.
+- **Where it's used**: registered with the [NullGeocodingService](#nullgeocodingservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`), overridden on native heads by [MauiGeocodingService](#mauigeocodingservice); consumed by venue-proximity UI.
 
 ### IGeolocationService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common.UI/Services/Capabilities/Geo/IGeolocationService.cs:8` · Level 1 · interface
@@ -1649,7 +1826,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`IGeolocationService.cs:11`): whether the platform can provide a location at all.
   - `GetCurrentOrLastKnownAsync(CancellationToken)` (`IGeolocationService.cs:18`): the fresh-last-known-or-single-read behavior described above.
 - **Why it's built this way**: same per-host swappable design as its geocoding sibling, a platform-free contract with an inert default ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered with the [NullGeolocationService](#nullgeolocationservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`), overridden by [MauiGeolocationService](#mauigeolocationservice); consumed alongside geocoding for proximity hints, whose distance math lives on [GeoPoint](#geopoint).
+- **Where it's used**: registered with the [NullGeolocationService](#nullgeolocationservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`), overridden by [MauiGeolocationService](#mauigeolocationservice); consumed alongside geocoding for proximity hints, whose distance math lives on [GeoPoint](#geopoint).
 
 ### BrowserMapNavigationService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common.UI/Services/Capabilities/Geo/BrowserMapNavigationService.cs:9` · Level 1 · class (sealed)
@@ -1662,45 +1839,8 @@ the browser-only WebAuthn capability).
   - The constructor (`:20-21`) is an expression body capturing the injected [`IExternalLinkService`](#iexternallinkservice) into `_externalLinkService` (`:17`).
   - `OpenAddressAsync(string address, string? label, CancellationToken = default)` (`:24`): guards with `ArgumentException.ThrowIfNullOrWhiteSpace(address)` (`:26`), appends `Uri.EscapeDataString(address)` to the constant to build the `Uri` (`:28`), and returns the `Task<bool>` from `_externalLinkService.OpenAsync(uri, cancellationToken)` directly (`:29`), without `async`/`await`, so the caller sees whatever the link opener reported. The method is not `async`, so the guard on `:26` throws synchronously rather than faulting a returned task. The `label` parameter is accepted for contract parity and is unused here.
 - **Why it's built this way**: the web has no address-to-map handoff of its own, so a search URL is the honest equivalent; escaping the address is what keeps a street name containing `&` or `#` from truncating the query. Delegating the open (rather than calling `window.open` directly) keeps the `noopener,noreferrer` hardening in one place ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered scoped as `IMapNavigationService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:116`); its siblings are [`MauiMapNavigationService`](#mauimapnavigationservice) and [`NullMapNavigationService`](#nullmapnavigationservice). Consumed by venue and location components.
+- **Where it's used**: registered scoped as `IMapNavigationService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:122`); its siblings are [`MauiMapNavigationService`](#mauimapnavigationservice) and [`NullMapNavigationService`](#nullmapnavigationservice). Consumed by venue and location components.
 - **Caveats / not-in-source**: the returned `bool` is only as precise as the opener beneath it. [`IExternalLinkService`](#iexternallinkservice)`.OpenAsync` returns `Task<bool>` (`MMCA.Common.UI/Services/Capabilities/Interop/IExternalLinkService.cs:23`), and [`BrowserExternalLinkService`](#browserexternallinkservice) yields `false` when JS interop is unavailable (prerender, a torn-down circuit) (`MMCA.Common.UI/Services/Capabilities/Interop/BrowserExternalLinkService.cs:23-27`). But the JS `openExternal` returns `true` unless `window.open` threw (`MMCA.Common.UI/wwwroot/capabilities-interop.js:37-46`): with `noopener` the spec makes `window.open` return `null` even on success, so a popup blocked by the browser still reports `true`. Not determinable from source: whether any consumer branches on that `bool` today.
-
-### InMemoryDevicePreferences
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/InMemoryDevicePreferences.cs:10` · Level 1 · class (sealed)
-
-- **What it is**: the default [`IDevicePreferences`](#idevicepreferences), a working key/value store that keeps its values in a dictionary and loses them when the scope ends. It is honest about that through `IsPersistent`, which hosts consult to hide device-settings UI that would not survive a restart (`InMemoryDevicePreferences.cs:5-9`).
-- **Depends on**: [`IDevicePreferences`](#idevicepreferences). Externals: BCL `ConcurrentDictionary<TKey, TValue>` (`InMemoryDevicePreferences.cs:1`), `StringComparer.Ordinal`, `ArgumentException.ThrowIfNullOrWhiteSpace`.
-- **Concept introduced, the fallback that carries state, and the one scoped registration.** Every other default in this unit is stateless and registered as a singleton. This one holds a dictionary, and that single difference changes its lifetime: `AddDeviceCapabilityDefaults()` registers it with `TryAddScoped`, with the reason spelled out at the call site, so the Blazor Server fallback holds per-circuit (per-user) state and never cross-user state (`DependencyInjection.cs:99-101`). A singleton here would be a real defect: one user's reminder lead time or haptics toggle would become everyone's. The second idea worth taking away is the difference between a *capability* failure and a *programming* error. This family never throws when the device cannot do something, but a blank preference key is a caller bug, so all three methods guard it with `ArgumentException.ThrowIfNullOrWhiteSpace` and do throw (`InMemoryDevicePreferences.cs:20`, `:30`, `:39`).
-  - `[Rubric §19, State Management]` assesses where client state lives and how long it survives. This class makes the volatility explicit through `IsPersistent` instead of pretending durability, so a feature can decide whether to offer a setting at all.
-  - `[Rubric §11, Security]` assesses handling of sensitive data. Scoping to the circuit is the isolation boundary, and the contract reinforces the rule that secrets never belong here: tokens go to platform secure storage (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/IDevicePreferences.cs:5-7`).
-  - `[Rubric §14, Testability]` assesses how easily behavior can be exercised without infrastructure. Because it is a real, dependency-free implementation rather than a no-op, downstream tests use it directly as a preferences double.
-- **Walkthrough**
-  - `_values` (`InMemoryDevicePreferences.cs:12`): a `ConcurrentDictionary<string, object?>` built with `StringComparer.Ordinal`. Ordinal comparison means preference keys are exact byte-for-byte matches, never culture-folded.
-  - `IsPersistent` (`InMemoryDevicePreferences.cs:15`): constant `false`.
-  - `GetAsync<T>(string key, T fallback, CancellationToken)` (`InMemoryDevicePreferences.cs:18`): guards the key (`:20`), then returns the stored value only when the entry exists *and* the boxed value pattern-matches `T` (`stored is T typed`, `:22`); anything else yields `fallback` (`:22-24`). That type test is what implements the contract's "returns fallback when absent or unreadable" rule (`IDevicePreferences.cs:20`).
-  - `SetAsync<T>(string key, T value, CancellationToken)` (`InMemoryDevicePreferences.cs:28`): guards the key, assigns through the indexer (an upsert), and returns `Task.CompletedTask` (`:30-33`).
-  - `RemoveAsync(string key, CancellationToken)` (`InMemoryDevicePreferences.cs:37`): guards the key and calls `TryRemove` with a discard, so an unknown key is silently ignored as the contract requires (`:39-42`).
-  - Every method is synchronous under an async signature: the interface is `Task`-shaped because the persistent implementations do real I/O, and this one satisfies it with already-completed tasks rather than an offloaded call.
-- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Device preferences describe *this device* and deliberately never roam, which is why they are separate from the server-side per-user preferences (`IDevicePreferences.cs:4-6`). A Blazor Server circuit is not a device and has no durable per-device store, so the truthful default is a volatile one plus a flag that lets the UI adapt (`IDevicePreferences.cs:13-18`).
-- **Where it's used**: `TryAddScoped` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:101`); overridden by [`BrowserDevicePreferences`](#browserdevicepreferences) (localStorage) in `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:128`) and by [`MauiDevicePreferences`](#mauidevicepreferences) on native heads (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:62`). ADC's Engagement UI tests instantiate it as the preferences double for [`SessionReminderCoordinator`](group-22-engagement-module.md#sessionremindercoordinator) and [`SessionBookmarkUIService`](group-22-engagement-module.md#sessionbookmarkuiservice) (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Services/HappeningNow/SessionReminderCoordinatorTests.cs:27`, `.../SessionBookmarkUIServiceTests.cs:128`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) covers the round trip plus the not-persistent flag (`CapabilityFallbackTests.cs:95-108`).
-- **Caveats / not-in-source**: values are stored boxed as `object?`, so a `GetAsync<int>` against a key written as `string` returns the fallback rather than reporting a type mismatch (`InMemoryDevicePreferences.cs:22`). The interface enumerates the supported value types (`IDevicePreferences.cs:8-9`); nothing in this class enforces that list.
-
-### NullLocalCacheStore
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DeviceStorage/NullLocalCacheStore.cs:4` · Level 1 · class (sealed)
-
-- **What it is**: the default [`ILocalCacheStore`](#ilocalcachestore): nothing is cached and reads return `default` (`NullLocalCacheStore.cs:3`).
-- **Depends on**: [`ILocalCacheStore`](#ilocalcachestore); BCL `Task`.
-- **Concept**: the *write-succeeds, read-misses* fallback. `SetAsync` completes normally while `GetAsync` still answers `null`, which is deliberately not a contradiction: a cache write is advisory, and every caller must already handle a miss because a real cache can evict at any moment. Treating a completed write as a promise of a later hit would be a bug against any cache implementation, not just this one.
-  - `[Rubric §29, Resilience & Business Continuity]` assesses degradation when a dependency is absent. Offline-first features stay compilable and runnable on a host with no local storage; they just never serve a cached document.
-  - `[Rubric §12, Performance & Scalability]` assesses avoidable work. `IsAvailable` lets a feature skip building and serializing a cache payload it knows will be discarded.
-- **Walkthrough**
-  - `IsAvailable` (`NullLocalCacheStore.cs:7`): constant `false`.
-  - `SetAsync<T>(string key, T value, CancellationToken)` (`NullLocalCacheStore.cs:10-11`): returns `Task.CompletedTask`, discarding the value.
-  - `GetAsync<T>(string key, CancellationToken)` (`NullLocalCacheStore.cs:14-15`): returns `Task.FromResult<T?>(default)`, so reference types read back as `null` and value types as zero.
-  - `RemoveAsync(string key, CancellationToken)` (`NullLocalCacheStore.cs:18`): `Task.CompletedTask`.
-  - `ClearAsync(CancellationToken)` (`NullLocalCacheStore.cs:21-22`): `Task.CompletedTask`, an explicit override rather than relying on the interface's default no-op.
-- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Offline caching is a per-head capability (browser `localStorage`, native file or preference storage), and a Blazor Server circuit has no client-side store it can reach without JavaScript, so the default is the empty cache.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:72`); overridden by [`BrowserLocalCacheStore`](#browserlocalcachestore) (`DependencyInjection.cs:129`) and [`MauiLocalCacheStore`](#mauilocalcachestore) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:63`). [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) writes then reads back `null` to pin the behavior (`CapabilityFallbackTests.cs:110-118`).
 
 ### NullMapNavigationService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Geo` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Geo/NullMapNavigationService.cs:4` · Level 1 · class (sealed)
@@ -1710,38 +1850,7 @@ the browser-only WebAuthn capability).
 - **Concept**: an outcome-returning fallback in the same shape as [`NullClipboardService`](#nullclipboardservice), with no `IsSupported` probe. A `false` answer is the component's cue to leave the address as plain text rather than a tappable "open in maps" affordance.
 - **Walkthrough**: one member. `OpenAddressAsync(string address, string? label, CancellationToken)` (`NullMapNavigationService.cs:7-8`) returns `Task.FromResult(false)`, ignoring both the address and the optional pin label.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Launching a map is a platform handoff (a native maps app, or a maps URL in a new tab), and a head that has neither should not fabricate one.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:56`); overridden by [`BrowserMapNavigationService`](#browsermapnavigationservice) (`DependencyInjection.cs:130`) and [`MauiMapNavigationService`](#mauimapnavigationservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:54`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:151`).
-
-### BrowserDevicePreferences
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:10` · Level 2 · class (sealed)
-
-- **What it is**: the web adapter for [`IDevicePreferences`](#idevicepreferences), a typed key/value store for per-device settings backed by `localStorage` with JSON-encoded values under the `mmca.devicePrefs.` prefix.
-- **Depends on**: [`IDevicePreferences`](#idevicepreferences) and [`CapabilitiesJsModule`](#capabilitiesjsmodule) (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:14`, `:17`); BCL `System.Text.Json` (`:1`); the `storageGet`/`storageSet`/`storageRemove` exports (`MMCA.Common.UI/wwwroot/capabilities-interop.js:130`, `:138`, `:147`).
-- **Concept introduced, cross-head storage parity by convention.** This adapter and [`MauiDevicePreferences`](#mauidevicepreferences) independently agree on the same key prefix and the same encoding (one JSON document per value), so a setting written by a component behaves identically on either head with no per-type platform code. `[Rubric §19, State Management]` assesses whether state has a clear owner and lifetime; these values describe one device or browser profile and never roam to the server. `[Rubric §26, Front-End Security]` applies by exclusion: `localStorage` is readable by any script on the origin, which is why tokens live in [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) instead.
-- **Walkthrough**
-  - `KeyPrefix = "mmca.devicePrefs."` (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserDevicePreferences.cs:12`) and the injected module (`:14`, `:17`).
-  - `IsPersistent => true` (`:20`): values survive a session on the same browser profile.
-  - `GetAsync<T>(string key, T fallback, CancellationToken = default)` (`:23-44`): guards the key (`:25`), reads the prefixed raw string (`:27-29`), returns `fallback` when it is `null` (which covers both "absent" and "JS unavailable", `:30-33`), then `JsonSerializer.Deserialize<T>` inside a `try`, returning `fallback` on a null result or a `JsonException` (`:35-43`).
-  - `SetAsync<T>(string key, T value, CancellationToken = default)` (`:47-55`): guards the key (`:49`), serializes to JSON (`:51`), and invokes `storageSet` with the prefixed key (`:52-54`); the `bool?` result is discarded.
-  - `RemoveAsync(string key, CancellationToken = default)` (`:58-65`): guards (`:60`) and invokes `storageRemove` (`:62-64`).
-- **Why it's built this way**: `ArgumentException.ThrowIfNullOrWhiteSpace(key)` is the one place this class does throw, because an empty key is a programming error, not an environment condition. Everything environmental (Safari Private Browsing, an iframe with storage disabled, a corrupt value) degrades to the caller's `fallback`, so a preferences read can never break a render path (`:5-8`). Discarding the write result is consistent: there is no useful UI response to "the browser refused to persist your preference".
-- **Where it's used**: registered scoped as `IDevicePreferences` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:114`); siblings are [`MauiDevicePreferences`](#mauidevicepreferences) and the in-memory Server default [`InMemoryDevicePreferences`](#inmemorydevicepreferences), which is `TryAddScoped` precisely so a Blazor Server circuit holds per-user rather than cross-user state (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:81-83`). Keys come from [`DevicePreferenceKeys`](#devicepreferencekeys).
-
-### BrowserLocalCacheStore
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.DeviceStorage` · `MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:10` · Level 2 · class (sealed)
-
-- **What it is**: the web adapter for [`ILocalCacheStore`](#ilocalcachestore), holding last-known-good JSON snapshots in `localStorage` under the `mmca.localCache.` prefix so a page can still render something when the API is unreachable.
-- **Depends on**: [`ILocalCacheStore`](#ilocalcachestore) and [`CapabilitiesJsModule`](#capabilitiesjsmodule) (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:14`, `:17`); BCL `System.Text.Json` (`:1`); the same three `storage*` exports [`BrowserDevicePreferences`](#browserdevicepreferences) uses.
-- **Concept introduced**: nothing new mechanically (it is the storage shape [`BrowserDevicePreferences`](#browserdevicepreferences) introduces), but the **separation of the two stores under different prefixes** is the point: preferences are the user's settings and should never be evicted to make room for a stale snapshot, while cache entries are disposable. The class doc records the practical ceiling: browsers cap `localStorage` around 5 MB, so callers keep documents lean (`:7-8`). `[Rubric §29, Resilience & Business Continuity]` assesses whether the client degrades usefully when a dependency is down; this store is what an offline view renders from. `[Rubric §23, Front-End Performance]` applies because a warm snapshot removes a blocking fetch from first paint.
-- **Walkthrough**
-  - `KeyPrefix = "mmca.localCache."` (`MMCA.Common.UI/Services/Capabilities/DeviceStorage/BrowserLocalCacheStore.cs:12`); `IsAvailable => true` (`:20`), since a browser head always has `localStorage` to attempt (a refusal degrades per call rather than being predicted here).
-  - `SetAsync<T>(...)` (`:23-31`): guards the key (`:25`), `JsonSerializer.Serialize` (`:27`), invokes `storageSet` (`:28-30`), discards the result. A failed write only means a colder next visit.
-  - `GetAsync<T>(...)` (`:34-54`): guards the key (`:36`), reads the raw string (`:38-40`), returns `default` when it is `null` (`:41-44`), and deserializes inside a `try` that maps `JsonException` to `default` (`:46-53`). The `JsonException` arm is what makes a schema change survivable: a document written by an older version of the app that no longer deserializes is treated as a cache miss, not an error.
-  - `RemoveAsync(...)` (`:57-64`): guards (`:59`) and invokes `storageRemove` (`:61-63`).
-  - `ClearAsync(CancellationToken = default)` (`:66-69`): invokes `storageClearPrefix` with `KeyPrefix`, removing every `mmca.localCache.*` entry in one call rather than the caller tracking and removing keys one at a time.
-- **Why it's built this way**: `default` on every failure means a cache miss and a corrupt entry are the same event to the caller: fetch live. Storing pre-serialized strings from C# (the JS helpers deliberately treat values as opaque raw strings, `MMCA.Common.UI/wwwroot/capabilities-interop.js:127-128`) keeps all typing on the .NET side, so the same `T` round-trips identically on every head. `ClearAsync` is the store's half of sign-out cleanup: a prefix-scoped wipe leaves `mmca.devicePrefs.*` untouched so device preferences survive across accounts on a shared device while cached snapshots do not.
-- **Where it's used**: registered scoped as `ILocalCacheStore` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:115`); siblings are [`MauiLocalCacheStore`](#mauilocalcachestore) (file-per-key on disk) and the unavailable [`NullLocalCacheStore`](#nulllocalcachestore).
-- **Caveats / not-in-source**: nothing here evicts or expires entries, and `IsAvailable` is a constant rather than a probe, so a quota-exhausted profile still reports available and simply fails each write.
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`); overridden by [`BrowserMapNavigationService`](#browsermapnavigationservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:122`) and [`MauiMapNavigationService`](#mauimapnavigationservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:69`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:151`).
 
 ### NullGeocodingService
 
@@ -1749,13 +1858,13 @@ the browser-only WebAuthn capability).
 
 - **What it is** - the inert default for [`IGeocodingService`](#igeocodingservice): a geocoder that geocodes nothing. It reports itself unsupported and hands back `null` for every address, which is exactly the "no coordinate hint available" state the contract is designed around (`NullGeocodingService.cs:3`).
 - **Depends on** - implements [`IGeocodingService`](#igeocodingservice); returns [`GeoPoint`](#geopoint)`?`. No other first-party or external dependency beyond `System.Threading.Tasks` (`Task.FromResult`).
-- **Concept introduced - the null-object capability fallback.** This is the first of five inert `Null...` defaults in this unit, so the shape is worth teaching once here. Every device capability in this group is an interface (geocoding, geolocation, notifications, media picking, push, and so on), and shared Blazor components resolve those interfaces directly by injection. But a plain web head has no native geocoder, and a prerendering circuit has no JavaScript yet, so *something* must be in the container or resolution throws. The framework fills the container with a Null Object implementation for every contract: a real, substitutable instance whose methods do nothing observable, rather than a `null` reference the caller has to check for. The two moving parts are the `IsSupported` flag (a component reads it and hides the affordance) and the operation itself (a component that ignores `IsSupported` and calls anyway still gets a safe answer, never an exception). `AddDeviceCapabilityDefaults` `TryAdd`-registers this class as a singleton (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`), and a native or richer head later overrides it with a plain `Add`, so last-registration-wins swaps the real implementation in without the shared component knowing (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:17-22`). Every other fallback in this chapter, including the stateless siblings such as [`NullShareService`](#nullshareservice), follows this same shape.
+- **Concept introduced - the null-object capability fallback.** This is the first of five inert `Null...` defaults in this unit, so the shape is worth teaching once here. Every device capability in this group is an interface (geocoding, geolocation, notifications, media picking, push, and so on), and shared Blazor components resolve those interfaces directly by injection. But a plain web head has no native geocoder, and a prerendering circuit has no JavaScript yet, so *something* must be in the container or resolution throws. The framework fills the container with a Null Object implementation for every contract: a real, substitutable instance whose methods do nothing observable, rather than a `null` reference the caller has to check for. The two moving parts are the `IsSupported` flag (a component reads it and hides the affordance) and the operation itself (a component that ignores `IsSupported` and calls anyway still gets a safe answer, never an exception). `AddDeviceCapabilityDefaults` `TryAdd`-registers this class as a singleton (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`), and a native or richer head later overrides it with a plain `Add`, so last-registration-wins swaps the real implementation in without the shared component knowing (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:17-22`). Every other fallback in this chapter, including the stateless siblings such as [`NullShareService`](#nullshareservice), follows this same shape.
   - [Rubric §2 - Design Patterns] §2 assesses whether classic patterns are applied where they earn their keep; this is a textbook Null Object, a do-nothing implementation that removes null-checks and host-detection branches from every caller.
   - [Rubric §1 - SOLID] §1 assesses SOLID adherence; the substitutability here is Liskov and Dependency Inversion in practice, components depend on the abstraction and any implementation (null or native) satisfies it interchangeably.
   - [Rubric §22 - Responsive / Cross-Browser] §22 assesses graceful behavior across heads and browsers; the null default is what lets one shared component tree run unchanged on web, where geocoding does not exist.
 - **Walkthrough** - `sealed class` implementing the interface (`NullGeocodingService.cs:4`). `IsSupported => false` (`NullGeocodingService.cs:7`) tells callers to omit the proximity hint entirely. `GeocodeAsync` (`NullGeocodingService.cs:10-11`) ignores its `address` and `cancellationToken` arguments and returns `Task.FromResult<GeoPoint?>(null)`, an already-completed task, so there is no async state machine and no thread hop.
 - **Why it's built this way** - [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) (device capability abstraction). The domain model deliberately carries addresses and no coordinates, so geocoding is a pure presentation-time convenience and this contract is "the only place they ever exist" (`MMCA.Common.UI/Services/Capabilities/Geo/IGeocodingService.cs:3-8`). Making the unsupported case a first-class `null` (rather than an exception or a feature flag the caller must invent) keeps proximity hints optional everywhere.
-- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`) and resolved by any component that shows a distance-from-venue hint, for example ADC's public event detail page, which injects both location contracts and bails out of the hint when either reports unsupported (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/PublicEventDetail.razor.cs:26-27,232`). The MAUI head replaces it with [`MauiGeocodingService`](#mauigeocodingservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:56`); there is no browser override, so web and Server heads keep this null default.
+- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`) and resolved by any component that shows a distance-from-venue hint, for example ADC's public event detail page, which injects both location contracts and bails out of the hint when either reports unsupported (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/PublicEventDetail.razor.cs:26-27,232`). The MAUI head replaces it with [`MauiGeocodingService`](#mauigeocodingservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:71`); there is no browser override, so web and Server heads keep this null default.
 
 ### NullGeolocationService
 
@@ -1766,7 +1875,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced** - none new. This is the sibling of [`NullGeocodingService`](#nullgeocodingservice) for the "where is *this device*" half of the location story (geocoding turns an address into a point, geolocation reads the device's own point). The same [Rubric §1 - SOLID], [Rubric §2 - Design Patterns], and [Rubric §22 - Responsive / Cross-Browser] notes apply.
 - **Walkthrough** - `sealed class` (`NullGeolocationService.cs:4`). `IsSupported => false` (`NullGeolocationService.cs:7`). `GetCurrentOrLastKnownAsync` returns `Task.FromResult<GeoPoint?>(null)` (`NullGeolocationService.cs:10-11`); because it never touches the platform it also never fires the OS permission prompt the real contract warns about (`MMCA.Common.UI/Services/Capabilities/Geo/IGeolocationService.cs:13-18`), which is the desired behavior on a head that could not honor a grant anyway.
 - **Why it's built this way** - [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Location is soft and best-effort by contract: permission denial, timeout, or any platform failure already yields `null` (`MMCA.Common.UI/Services/Capabilities/Geo/IGeolocationService.cs:3-6,14-16`), so a head with no location provider is just the permanent version of that same "no fix" outcome, and no caller needs a second code path for it.
-- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`); consumed alongside the geocoder by ADC's public event detail page (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/PublicEventDetail.razor.cs:26,232`). The MAUI head overrides it with [`MauiGeolocationService`](#mauigeolocationservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:55`); web and Server heads keep this default, since `AddBrowserDeviceCapabilities` registers no geolocation implementation (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:104-122`).
+- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`); consumed alongside the geocoder by ADC's public event detail page (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/PublicEventDetail.razor.cs:26,232`). The MAUI head overrides it with [`MauiGeolocationService`](#mauigeolocationservice) (`MMCA.Common.UI.Maui/DependencyInjection.cs:70`); web and Server heads keep this default, since `AddBrowserDeviceCapabilities` registers no geolocation implementation (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:110-129`).
 
 ### IClipboardService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common.UI/Services/Capabilities/Interop/IClipboardService.cs:7` · Level 0 · interface
@@ -1785,9 +1894,9 @@ the browser-only WebAuthn capability).
   return.
 - **Where it's used**: implemented by [`MauiClipboardService`](#mauiclipboardservice),
   [`BrowserClipboardService`](#browserclipboardservice) (registered per scope in
-  `AddBrowserDeviceCapabilities`, `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:110`), and
+  `AddBrowserDeviceCapabilities`, `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:116`), and
   the default [`NullClipboardService`](#nullclipboardservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:43`); it is the copy-link fallback path
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:44`); it is the copy-link fallback path
   of [`IShareService`](#ishareservice).
 
 ### IExternalLinkService
@@ -1818,9 +1927,9 @@ the browser-only WebAuthn capability).
   semantics (middle-click, open-in-new-tab) while only WebView heads pay the interop cost ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
 - **Where it's used**: implemented by [`MauiExternalLinkService`](#mauiexternallinkservice),
   [`BrowserExternalLinkService`](#browserexternallinkservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:111`), and the default
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:117`), and the default
   [`NullExternalLinkService`](#nullexternallinkservice)
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`); consumed by the `ExternalLink`
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:49`); consumed by the `ExternalLink`
   component (its fake counterpart
   [`FakeExternalLinkService`](group-29-testing-infrastructure.md#per-project-test-rollup) backs the
   component tests) and composed over by [`BrowserMapNavigationService`](#browsermapnavigationservice).
@@ -1846,7 +1955,7 @@ the browser-only WebAuthn capability).
   unsupported or fails.
 - **Where it's used**: implemented by [`MauiScreenshotService`](#mauiscreenshotservice) and the
   unsupported [`NullScreenshotService`](#nullscreenshotservice), the TryAdd default
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:52`); its output is handed to
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:53`); its output is handed to
   [`IShareService.ShareFileAsync`](#ishareservice).
 
 ### IShareService
@@ -1862,7 +1971,7 @@ the browser-only WebAuthn capability).
   - `ShareFileAsync(string title, string filePath, string contentType, CancellationToken = default)` (`IShareService.cs:17`): shares a local file (a screenshot, for example); browser implementations report `false` because they have no local file access (`IShareService.cs:13-16`).
   - `ShareTextAsync(string title, string text, CancellationToken = default)` (`IShareService.cs:24-25`): shares plain text, such as the in-app diagnostics log. It is a default interface member that returns `Task.FromResult(false)`, so an implementation that does not override it reports "unavailable" and the caller falls back to [IClipboardService](#iclipboardservice) (`IShareService.cs:19-23`). Only [MauiShareService](#mauishareservice) overrides it, opening the native share sheet (`MMCA.Common.UI.Maui/Capabilities/Interop/MauiShareService.cs:53`); the shared `InAppDiagnosticsLog` component tries it first and copies the log when it returns `false` (`MMCA.Common.UI/Components/Diagnostics/InAppDiagnosticsLog.razor:113-119`).
 - **Why it's built this way**: sharing is the capability with the widest spread between heads (full sheet, partial web support, none at all), so the contract encodes the failure as a return value instead of an exception and lets one shared component degrade deterministically ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered with the [NullShareService](#nullshareservice) default in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:42`), overridden by [BrowserShareService](#browsershareservice) on web heads (`DependencyInjection.cs:109`) and by [MauiShareService](#mauishareservice) on native ones. It consumes [IScreenshotService](#iscreenshotservice) output for image sharing and pairs with [IClipboardService](#iclipboardservice) as its fallback.
+- **Where it's used**: registered with the [NullShareService](#nullshareservice) default in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:43`), overridden by [BrowserShareService](#browsershareservice) on web heads (`DependencyInjection.cs:115`) and by [MauiShareService](#mauishareservice) on native ones. It consumes [IScreenshotService](#iscreenshotservice) output for image sharing and pairs with [IClipboardService](#iclipboardservice) as its fallback.
 
 ### NullClipboardService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/NullClipboardService.cs:4` · Level 1 · class (sealed)
@@ -1873,7 +1982,7 @@ the browser-only WebAuthn capability).
   - `[Rubric §24, Forms / Validation / UX Safety]` assesses whether the UI tells the truth about what happened. Reporting the failure keeps the user informed rather than silently discarding their action.
 - **Walkthrough**: one member. `SetTextAsync(string text, CancellationToken)` (`NullClipboardService.cs:7-8`) returns `Task.FromResult(false)`.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Clipboard write is permission-gated and can fail on real hosts too (a non-secure browser context, for example), so the contract already has a failure path and the null default simply takes it always.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:54`); overridden by [`BrowserClipboardService`](#browserclipboardservice) (`DependencyInjection.cs:124`) and [`MauiClipboardService`](#mauiclipboardservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:52`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:32-34`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:44`); overridden by [`BrowserClipboardService`](#browserclipboardservice) (`DependencyInjection.cs:116`) and [`MauiClipboardService`](#mauiclipboardservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:67`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:32-34`).
 
 ### NullExternalLinkService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/NullExternalLinkService.cs:7` · Level 1 · class (sealed)
@@ -1887,7 +1996,7 @@ the browser-only WebAuthn capability).
   - `InterceptsLinks` (`NullExternalLinkService.cs:10`): constant `false`, the "let the anchor do its job" answer.
   - `OpenAsync(Uri uri, CancellationToken)` (`NullExternalLinkService.cs:13`): returns `Task.FromResult(false)`, dropping the URI and reporting truthfully that nothing was opened. Reached only if a caller ignores `InterceptsLinks` and calls it anyway, and a caller that forwards the result (such as [`BrowserMapNavigationService`](#browsermapnavigationservice), `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Geo/BrowserMapNavigationService.cs:29`) then sees a failure rather than a false success.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). The framework routes every external link through one component so the WebView problem is solved once; on hosts without that problem the cheapest correct behavior is the browser's own.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:50`); overridden by [`BrowserExternalLinkService`](#browserexternallinkservice) (`DependencyInjection.cs:120`) and by [`MauiExternalLinkService`](#mauiexternallinkservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:57`), which is the implementation that actually sets `InterceptsLinks` to true. [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts the flag is false and `OpenAsync` does not throw (`CapabilityFallbackTests.cs:159`, `:162`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:49`); overridden by [`BrowserExternalLinkService`](#browserexternallinkservice) (`DependencyInjection.cs:117`) and by [`MauiExternalLinkService`](#mauiexternallinkservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:72`), which is the implementation that actually sets `InterceptsLinks` to true. [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts the flag is false and `OpenAsync` does not throw (`CapabilityFallbackTests.cs:159`, `:162`).
 
 ### NullScreenshotService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/NullScreenshotService.cs:4` · Level 1 · class (sealed)
@@ -1899,7 +2008,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`NullScreenshotService.cs:7`): constant `false`.
   - `CaptureToFileAsync(CancellationToken)` (`NullScreenshotService.cs:10-11`): returns `Task.FromResult<string?>(null)`.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Capturing the screen is a native-only operation with privacy weight, and there is no browser equivalent the framework wires, so this default is what every web head runs.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:63`); [`MauiScreenshotService`](#mauiscreenshotservice) is the only override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:61`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:154`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:53`); [`MauiScreenshotService`](#mauiscreenshotservice) is the only override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:76`). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:154`).
 
 ### NullShareService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Interop/NullShareService.cs:4` · Level 1 · class (sealed)
@@ -1912,7 +2021,7 @@ the browser-only WebAuthn capability).
   - `ShareLinkAsync(string title, Uri uri, CancellationToken)` (`NullShareService.cs:7-8`): `Task.FromResult(false)`.
   - `ShareFileAsync(string title, string filePath, string contentType, CancellationToken)` (`NullShareService.cs:11-12`): `Task.FromResult(false)`. Note it takes a path plus a MIME type rather than a stream, so the null implementation owns no resource and has nothing to dispose.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). `navigator.share` is not universally available even in browsers, so the contract already had to model "sharing did not happen" as an ordinary outcome; the null default is that outcome, always.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:53`); overridden by [`BrowserShareService`](#browsershareservice) (`DependencyInjection.cs:123`) and [`MauiShareService`](#mauishareservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:51`). Both members are asserted false in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:20-27`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:43`); overridden by [`BrowserShareService`](#browsershareservice) (`DependencyInjection.cs:115`) and [`MauiShareService`](#mauishareservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:66`). Both members are asserted false in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) (`CapabilityFallbackTests.cs:20-27`).
 
 ### BrowserClipboardService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common.UI/Services/Capabilities/Interop/BrowserClipboardService.cs:4` · Level 2 · class (sealed)
@@ -1922,7 +2031,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced**: the group's **tri-state to bool collapse**, worth stating once because several adapters repeat it. [`CapabilitiesJsModule`](#capabilitiesjsmodule) returns `bool?`: `true` (the browser did it), `false` (the browser refused), or `null` (JS never ran). Adapters whose contract returns `bool` collapse the last two with `== true`, so "not attempted" and "attempted and failed" are equally honest answers to "did the copy land". `[Rubric §18, UI Architecture]` assesses whether the UI can tell the user the truth about what happened; the boolean is what lets a caller show a "copied" snackbar only on a real success.
 - **Walkthrough**: the constructor captures the module (`MMCA.Common.UI/Services/Capabilities/Interop/BrowserClipboardService.cs:9`). `SetTextAsync(string text, CancellationToken = default)` (`:12-18`) invokes `copyText` with the text (`:14-16`) and returns `copied == true` (`:17`). On the JS side, `copyText` returns `false` up front when `navigator.clipboard` is absent (an insecure context or an older browser) and catches a rejected `writeText` (a denied permission) to `false` (`MMCA.Common.UI/wwwroot/capabilities-interop.js:26-34`).
 - **Why it's built this way**: the Clipboard API is permission-gated and unavailable over plain HTTP, so a `bool` return rather than a throw lets the copy-link affordance simply do nothing visible where it is unsupported.
-- **Where it's used**: registered scoped as `IClipboardService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:110`); siblings are [`MauiClipboardService`](#mauiclipboardservice) and [`NullClipboardService`](#nullclipboardservice). It is the copy-link fallback for [`IShareService`](#ishareservice) callers, usually paired with [`IPublicLinkBuilder`](group-15-common-ui-framework.md#ipubliclinkbuilder) to produce the URL.
+- **Where it's used**: registered scoped as `IClipboardService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:116`); siblings are [`MauiClipboardService`](#mauiclipboardservice) and [`NullClipboardService`](#nullclipboardservice). It is the copy-link fallback for [`IShareService`](#ishareservice) callers, usually paired with [`IPublicLinkBuilder`](group-15-common-ui-framework.md#ipubliclinkbuilder) to produce the URL.
 
 ### BrowserExternalLinkService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Interop` · `MMCA.Common.UI/Services/Capabilities/Interop/BrowserExternalLinkService.cs:8` · Level 2 · class (sealed)
@@ -1932,7 +2041,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced**: the `InterceptsLinks` **capability flag**, the group's answer to "should the component render a plain anchor or route through the service". A native head inside a `BlazorWebView` must intercept, because `target="_blank"` dead-ends there; a browser head must not, because intercepting would replace working native anchor behavior (middle-click, open-in-new-tab, the browser's own popup policy) with a worse imitation (`:3-6`). `[Rubric §25, Navigation & IA]` assesses whether navigation is coherent and predictable across the app; one flag lets a single shared link component be correct on both heads. `[Rubric §26, Front-End Security]` applies to the JS side: `window.open(url, '_blank', 'noopener,noreferrer')` (`MMCA.Common.UI/wwwroot/capabilities-interop.js:42`) prevents the opened page from reaching back through `window.opener` and strips the referrer.
 - **Walkthrough**: the constructor captures the module (`MMCA.Common.UI/Services/Capabilities/Interop/BrowserExternalLinkService.cs:13`). `InterceptsLinks => false` (`:16`). `OpenAsync(Uri uri, CancellationToken = default)` (`:19-28`) null-guards `uri` (`:21`), invokes `openExternal` with `uri.ToString()` through `InvokeOrDefaultAsync<bool?>` (`:24-26`), and returns `opened ?? false` (`:27`): the JS boolean when the call ran, `false` when interop was unavailable (prerender, a torn-down circuit) and nothing was opened (`:23`).
 - **Why it's built this way**: leaving anchors alone on the web is the cheaper and more correct default; the programmatic path exists only for callers like [`BrowserMapNavigationService`](#browsermapnavigationservice) that have no anchor to click.
-- **Where it's used**: registered scoped as `IExternalLinkService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:111`); siblings are [`MauiExternalLinkService`](#mauiexternallinkservice) and [`NullExternalLinkService`](#nullexternallinkservice). Consumed by the shared external-link component and by [`BrowserMapNavigationService`](#browsermapnavigationservice).
+- **Where it's used**: registered scoped as `IExternalLinkService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:117`); siblings are [`MauiExternalLinkService`](#mauiexternallinkservice) and [`NullExternalLinkService`](#nullexternallinkservice). Consumed by the shared external-link component and by [`BrowserMapNavigationService`](#browsermapnavigationservice).
 - **Caveats / not-in-source**: `true` means only that `window.open` did not throw. The JS reports `true` unless it catches a throw (`MMCA.Common.UI/wwwroot/capabilities-interop.js:41-46`), and its comment states why it cannot do better: with the `noopener` feature the HTML spec makes `window.open` return `null` even when the tab opened, so a blocked popup cannot be told apart from an opened one (`capabilities-interop.js:37-39`). A popup silently blocked by the browser is therefore still reported as opened.
 
 ### BrowserShareService
@@ -1946,73 +2055,7 @@ the browser-only WebAuthn capability).
   - `ShareLinkAsync(string title, Uri uri, CancellationToken = default)` (`:16-24`): null-guards `uri` (`:18`), invokes `shareLink` with the title and the URI string (`:20-22`), and returns `shared == true` (`:23`). On the JS side, `shareLink` returns `false` when `navigator.share` is absent and catches the dismissal and permission rejections (`AbortError`, `NotAllowedError`) to `false` (`MMCA.Common.UI/wwwroot/capabilities-interop.js:13-22`), so a user who closes the share sheet is reported as "not shared".
   - `ShareFileAsync(string title, string filePath, string contentType, CancellationToken = default)` (`:27-28`): `Task.FromResult(false)`, unconditionally. A browser has no local file path to share.
 - **Why it's built this way**: collapsing "user dismissed" into `false` alongside "unsupported" is the same simplification the clipboard adapter makes, and it is right here because both outcomes mean the link was not shared. Returning a constant `false` for files, rather than throwing `NotSupportedException`, keeps the contract uniform so callers branch on a value instead of catching.
-- **Where it's used**: registered scoped as `IShareService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:109`); siblings are [`MauiShareService`](#mauishareservice) and [`NullShareService`](#nullshareservice), with [`IClipboardService`](#iclipboardservice) as the fallback path and [`IPublicLinkBuilder`](group-15-common-ui-framework.md#ipubliclinkbuilder) supplying the URL.
-
-### IBarcodeScannerService
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:12` · Level 0 · interface
-
-- **What it is**: opens the device camera to scan a QR code or barcode and hands back the first decoded
-  payload, or `null` when the scan did not produce one.
-- **Depends on**: BCL only (`System.Threading.Tasks.Task`, `System.Threading.CancellationToken`).
-- **Concept introduced, the affordance switch (as opposed to a degraded path).** Most contracts in this
-  group have a plausible web story, so their browser adapter does a lesser version of the same thing.
-  Camera scanning has none: there is no browser primitive the framework wraps, so web heads keep the
-  inert default and the UI *hides the scan affordance entirely* rather than offering a control that
-  cannot work. The doc comment names this distinction explicitly, "the affordance switch, not a degraded
-  path" (`IBarcodeScannerService.cs:7-10`), and `IsSupported` is the switch components read.
-  - `[Rubric §18, UI Architecture]` assesses whether shared components can serve several hosts without
-    branching on host type; a capability boolean plus a hidden affordance is that branch expressed as
-    data instead of `#if` or host sniffing.
-  - `[Rubric §26, Front-End Security]` assesses how untrusted client-side input is handled. The contract
-    states the rule in the contract itself: "the scanned payload is untrusted input: validate it before
-    acting on it" (`IBarcodeScannerService.cs:10`). A camera can decode any code that is pointed at it,
-    so the decoded string is attacker-supplied by construction.
-  - `[Rubric §29, Resilience & Business Continuity]` assesses graceful degradation. The implementations
-    "never throw": a denied camera permission, a cancelled scan, an unsupported head, and a cancelled
-    token all collapse to one `null` from the scan (`IBarcodeScannerService.cs:6-7`). The permission is
-    requested before any camera surface opens (`IBarcodeScannerService.cs:4-5`), and that request is its
-    own member returning a plain `bool`, so a caller that needs to explain *why* scanning did not start
-    asks first instead of trying to read a reason out of the scan's `null`.
-- **Walkthrough**
-  - `IsSupported` (`IBarcodeScannerService.cs:15`): whether camera scanning is available on this head.
-    False on web heads and on any native head that did not opt in (see below).
-  - `EnsureCameraAccessAsync(CancellationToken = default)` (`IBarcodeScannerService.cs:22`): requests the
-    camera permission, prompting if the user has not decided yet, and returns `false` when denied or
-    unavailable, "so the caller can explain why scanning did not start, which a `null` from `ScanAsync`
-    cannot" (`IBarcodeScannerService.cs:17-21`). It is still a never-throw member: the answer is a
-    boolean, not an exception.
-  - `ScanAsync(CancellationToken = default)` (`IBarcodeScannerService.cs:28`): opens the camera scanner
-    and returns the first decoded payload, or `null` when cancelled, denied, or unavailable
-    (`IBarcodeScannerService.cs:24-27`). One call, one payload: the contract is a modal "scan one thing"
-    operation, not a continuous decode stream, which is what keeps it expressible as a plain `Task`.
-- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) puts every device capability behind an interface, and the
-  registration for this one is doubly conservative. The framework default is the inert
-  [`NullBarcodeScannerService`](#nullbarcodescannerservice), registered with `TryAddSingleton`
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:79`), and the comment above it records
-  that even a MAUI head keeps that default "until it asks for the camera"
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:76-78`). The native adapter arrives only
-  through the opt-in `UseCommonBarcodeScanner(...)` builder extension
-  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-115`), which registers the ZXing.Net.MAUI
-  handlers with `UseBarcodeReader()` and overrides the registration with a factory that builds
-  [`MauiBarcodeScannerService`](#mauibarcodescannerservice)
-  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:111-113`). It is deliberately *not* folded into
-  `UseMauiDeviceCapabilities` so that "a head that never scans should ship neither the camera handler nor
-  a camera permission declaration" (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:86-87`), a
-  privacy and store-review consideration as much as a size one. The opt-in takes the scan page's cancel
-  and camera-description text as two `Func<string>` delegates
-  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-106`), invoked once per scan when the page is
-  built so the modal follows the user's in-app language choice rather than the device language that was
-  active at startup (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:88-95`). The head still declares
-  the platform permission itself (Android CAMERA, iOS NSCameraUsageDescription) and must call the opt-in
-  after `AddUIShared` so the plain Add beats the TryAdd default
-  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:96-100`).
-- **Where it's used**: implemented by [`MauiBarcodeScannerService`](#mauibarcodescannerservice) (which
-  drives [`BarcodeScanPage`](#barcodescanpage)) and the inert
-  [`NullBarcodeScannerService`](#nullbarcodescannerservice); consumed by ADC's QR check-in scan page
-  ([`CheckInScan`](group-22-engagement-module.md#checkinscan)), which reads `IsSupported` to show the
-  camera affordance (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/CheckInScan.razor.cs:46`),
-  calls `EnsureCameraAccessAsync` before entering its scan loop (`CheckInScan.razor.cs:210`), and then
-  calls `ScanAsync` once per payload (`CheckInScan.razor.cs:218`).
+- **Where it's used**: registered scoped as `IShareService` by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:115`); siblings are [`MauiShareService`](#mauishareservice) and [`NullShareService`](#nullshareservice), with [`IClipboardService`](#iclipboardservice) as the fallback path and [`IPublicLinkBuilder`](group-15-common-ui-framework.md#ipubliclinkbuilder) supplying the URL.
 
 ### ISpeechToTextService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/ISpeechToTextService.cs:10` · Level 0 · interface
@@ -2026,7 +2069,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`ISpeechToTextService.cs:13`): whether speech recognition is available on this platform.
   - `ListenAsync(CultureInfo, IProgress<string>?, CancellationToken)` (`ISpeechToTextService.cs:20-23`): listens until the recognizer finalizes or the token cancels, streaming partial hypotheses through the `partialResults` progress sink, and returns the final transcript, or `null` on permission denial, cancellation, or recognizer failure (`ISpeechToTextService.cs:16-19`). The null-on-failure contract is the never-throw discipline the whole layer follows: a caller can only fall back to typing, never to a broken path.
 - **Why it's built this way**: keeping recognition behind an interface that names no platform type lets the MAUI head supply a real recognizer while browser and null heads register an inert one, all selected at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html), `Website/docs-src/adr/042-device-capability-abstraction.md`).
-- **Where it's used**: registered as a singleton with the [NullSpeechToTextService](#nullspeechtotextservice) default in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:55`); the native override is [MauiSpeechToTextService](#mauispeechtotextservice) in the `MMCA.Common.UI.Maui` package. Consumed by shared components that offer voice input on feedback and Q&A forms.
+- **Where it's used**: registered as a singleton with the [NullSpeechToTextService](#nullspeechtotextservice) default in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:56`); the native override is [MauiSpeechToTextService](#mauispeechtotextservice) in the `MMCA.Common.UI.Maui` package. Consumed by shared components that offer voice input on feedback and Q&A forms.
 
 ### ITextToSpeechService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/ITextToSpeechService.cs:9` · Level 0 · interface
@@ -2041,7 +2084,7 @@ the browser-only WebAuthn capability).
   - `SpeakAsync(string, CancellationToken)` (`ITextToSpeechService.cs:19`): speaks the text and completes when playback ends; cancel the token or call `StopAsync` to interrupt.
   - `StopAsync()` (`ITextToSpeechService.cs:22`): stops any in-progress speech.
 - **Why it's built this way**: same rationale as the dictation contract, one narrow capability behind a platform-free interface, real on MAUI and inert elsewhere ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered with the [NullTextToSpeechService](#nulltexttospeechservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:49`); [MauiTextToSpeechService](#mauitexttospeechservice) overrides it on native heads. Consumed by components that read session and announcement text aloud.
+- **Where it's used**: registered with the [NullTextToSpeechService](#nulltexttospeechservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:50`); [MauiTextToSpeechService](#mauitexttospeechservice) overrides it on native heads. Consumed by components that read session and announcement text aloud.
 
 ### PickedMedia
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:29` · Level 0 · class
@@ -2058,6 +2101,113 @@ the browser-only WebAuthn capability).
 - **Why it's built this way**: keeping the picked-photo shape as a framework type (rather than a MAUI `FileResult`) lets a shared avatar-upload component consume it identically on every head, while the class-over-record choice keeps the native windows AOT build green ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) for media picking, [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) for the layer).
 - **Where it's used**: the return type of `IMediaPickerService.PickPhotoAsync` / `CapturePhotoAsync` (`MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:15`, `:18`), produced on native heads by [MauiMediaPickerService](#mauimediapickerservice); shared avatar-upload UI consumes the stream and disposes it.
 
+### RepeatScanFilter
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/RepeatScanFilter.cs:12` · Level 0 · class (internal sealed)
+
+- **What it is**: the small stateful guard a continuous scan session asks "is this decode the code I just handled, still in view?" A camera decodes the code in its frame again and again; without this filter the ADC check-in loop submitted the same code about once a second while the operator held it up (`RepeatScanFilter.cs:3-9`).
+- **Depends on**: BCL `System.TimeProvider` only, taken as a primary-constructor parameter (`RepeatScanFilter.cs:11-12`); [`IBarcodeScannerService`](#ibarcodescannerservice) appears only in its doc comment.
+- **Concept introduced, a sliding repeat window over the last payload only.** The filter remembers exactly one payload and the timestamp of its last sighting (`RepeatScanFilter.cs:22-23`), and every sighting of that payload restarts the window. So a code held in view is handled once and handled again only after it has been out of view for `RepeatWindow`, not merely `RepeatWindow` after its first sighting (`RepeatScanFilter.cs:7-9`). A different code is handled at once and replaces the remembered one, so the filter never grows and two attendees scanned back to back are both checked in.
+  - `[Rubric §29, Resilience & Business Continuity]` assesses whether the system behaves predictably under real-world input. A camera's frame-rate decode stream is noisy input by nature; collapsing it to one submission per presented code keeps a scan loop from hammering the check-in command with duplicates.
+  - `[Rubric §15, Best Practices & Code Quality]` assesses idiomatic, testable code. The clock is an injected `TimeProvider` (`TimeProvider.System` outside tests, `RepeatScanFilter.cs:11`), and elapsed time is measured with `GetTimestamp` / `GetElapsedTime` (`RepeatScanFilter.cs:33,36`) rather than wall-clock `DateTime`, so the window is immune to clock changes and the tests drive it with a `FakeTimeProvider` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Media/RepeatScanFilterTests.cs:14`).
+- **Walkthrough**
+  - `RepeatWindow` (`RepeatScanFilter.cs:20`): `internal static readonly TimeSpan` of 5 seconds. The comment explains the size: long enough to outlast an operator lowering a badge after the outcome shows (about a second plus the outcome dwell), short enough that a deliberate second scan of the same code goes through. It is a constant rather than an option because "it is a property of handheld scanning, not of an app" (`RepeatScanFilter.cs:14-19`).
+  - `IsRepeat(string payload)` (`RepeatScanFilter.cs:31`): reads the current timestamp, reports a repeat only when a payload was remembered, the new one is equal under `StringComparison.Ordinal`, and less than `RepeatWindow` has elapsed since its last sighting (`RepeatScanFilter.cs:33-36`). It then records the payload and timestamp unconditionally (`RepeatScanFilter.cs:38-39`), which is what makes the window slide. `true` means skip, `false` means handle (`RepeatScanFilter.cs:30`). The ordinal comparison makes codes that differ only in case different codes, pinned by `CodesDifferingOnlyInCase_AreDifferentCodes` (`RepeatScanFilterTests.cs:72`).
+- **Why it's built this way**: the dedupe lives in one internal type so both continuous-scan paths share it: the default interface method on [`IBarcodeScannerService`](#ibarcodescannerservice) and the MAUI session in [`MauiBarcodeScannerService`](#mauibarcodescannerservice). It is `internal` and reaches the MAUI package through `InternalsVisibleTo` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj:25`), so it adds nothing to the public API. It holds plain fields and no lock: each session creates its own instance and calls it from one loop. The layer's governing decision is [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html).
+- **Where it's used**: constructed once per session by the `ScanContinuouslyAsync` default (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:64`, consulted at `:75`) and by the MAUI session loop (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:219`, consulted at `:222`), whose `OutcomeDwell` comment cites `RepeatWindow` as the same kind of constant (`MauiBarcodeScannerService.cs:145-151`). Covered by `RepeatScanFilterTests` (`RepeatScanFilterTests.cs:17-72`, six cases including a code held in view staying a repeat past the window from its first sighting at `:49`).
+
+### IBarcodeScannerService
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:16` · Level 1 · interface
+
+- **What it is**: opens the device camera to scan a QR code or barcode. `ScanAsync` hands back the first decoded payload, or `null` when the scan did not produce one; `ScanContinuouslyAsync` runs a session that hands each new code to a caller callback until the user or the token ends it.
+- **Depends on**: [`RepeatScanFilter`](#repeatscanfilter), used by the continuous-scan default method (`IBarcodeScannerService.cs:64`); otherwise BCL only (`Task`, `CancellationToken`, `Func<string, CancellationToken, Task<string?>>`, `TimeProvider`).
+- **Concept introduced, the affordance switch (as opposed to a degraded path).** Most contracts in this
+  group have a plausible web story, so their browser adapter does a lesser version of the same thing.
+  Camera scanning has none: there is no browser primitive the framework wraps, so web heads keep the
+  inert default and the UI *hides the scan affordance entirely* rather than offering a control that
+  cannot work. The doc comment names this distinction explicitly, "the affordance switch, not a degraded
+  path" (`IBarcodeScannerService.cs:11-13`), and `IsSupported` is the switch components read.
+  - `[Rubric §18, UI Architecture]` assesses whether shared components can serve several hosts without
+    branching on host type; a capability boolean plus a hidden affordance is that branch expressed as
+    data instead of `#if` or host sniffing.
+  - `[Rubric §26, Front-End Security]` assesses how untrusted client-side input is handled. The contract
+    states the rule in the contract itself: "the scanned payload is untrusted input: validate it before
+    acting on it" (`IBarcodeScannerService.cs:14`). A camera can decode any code that is pointed at it,
+    so the decoded string is attacker-supplied by construction.
+  - `[Rubric §29, Resilience & Business Continuity]` assesses graceful degradation. The implementations
+    "never throw": a denied camera permission, a cancelled scan, an unsupported head, and a cancelled
+    token all collapse to one `null` from the scan, or, for a continuous session, to a session that
+    simply ends (`IBarcodeScannerService.cs:6-8`). The one stated exception is an exception thrown by the
+    caller's own `onScanned` callback, which the session hands back after closing the camera surface:
+    "it is the caller's failure, not the scanner's, and swallowing it would hide the bug"
+    (`IBarcodeScannerService.cs:8-11`). The permission is requested before any camera surface opens
+    (`IBarcodeScannerService.cs:4-5`), and that request is its own member returning a plain `bool`, so a
+    caller that needs to explain *why* scanning did not start asks first instead of trying to read a
+    reason out of the scan's `null`.
+- **Walkthrough**
+  - `IsSupported` (`IBarcodeScannerService.cs:19`): whether camera scanning is available on this head.
+    False on web heads and on any native head that did not opt in (see below).
+  - `EnsureCameraAccessAsync(CancellationToken = default)` (`IBarcodeScannerService.cs:26`): requests the
+    camera permission, prompting if the user has not decided yet, and returns `false` when denied or
+    unavailable, "so the caller can explain why scanning did not start, which a `null` from `ScanAsync`
+    cannot" (`IBarcodeScannerService.cs:21-25`). It is still a never-throw member: the answer is a
+    boolean, not an exception.
+  - `ScanAsync(CancellationToken = default)` (`IBarcodeScannerService.cs:32`): opens the camera scanner
+    and returns the first decoded payload, or `null` when cancelled, denied, or unavailable
+    (`IBarcodeScannerService.cs:28-31`). One call, one payload: the modal "scan one thing" operation.
+  - `ScanContinuouslyAsync(Func<string, CancellationToken, Task<string?>> onScanned, CancellationToken = default)`
+    (`IBarcodeScannerService.cs:57-59`): scans code after code, handing each payload to `onScanned` and
+    awaiting it before the next scan; a payload equal to the one just handed over, seen again within a
+    few seconds, is not handed over again, so a code held in view is submitted once
+    (`IBarcodeScannerService.cs:34-40`). The callback returns the outcome text to show the operator over
+    the camera surface (for example "Checked in") or `null` for nothing
+    (`IBarcodeScannerService.cs:41-45`). It is a **default interface method**: the body loops `ScanAsync`
+    until it returns `null`, skips repeats through a [`RepeatScanFilter`](#repeatscanfilter) over
+    `TimeProvider.System`, and awaits `onScanned` for each new payload (`IBarcodeScannerService.cs:61-79`).
+    So an implementation without a continuous surface (the null default included) needs no change, but
+    it also has nowhere to show the outcome text, so a caller that needs the outcome seen keeps rendering
+    it itself (`IBarcodeScannerService.cs:51-56`). The default deliberately omits `ConfigureAwait(false)`
+    so `onScanned` runs on the caller's context, where a Blazor component can update its state
+    (`IBarcodeScannerService.cs:63`, `:44-45`). An exception from `onScanned` ends the session and is
+    rethrown, except an `OperationCanceledException` once the token is cancelled, which is swallowed as
+    the session ending (`IBarcodeScannerService.cs:46-48`, `:81-84`). A `null` callback throws
+    `ArgumentNullException` (`IBarcodeScannerService.cs:61`).
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) puts every device capability behind an interface, and
+  [ADR-071](https://ivanball.github.io/docs/adr/071-barcode-scanning-and-qr-display.html) covers scanning and QR display. The registration for this one is doubly conservative. The framework default is the inert
+  [`NullBarcodeScannerService`](#nullbarcodescannerservice), registered with `TryAddSingleton`
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:80`), and the comment above it records
+  that even a MAUI head keeps that default "until it asks for the camera"
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:77-79`). The native adapter arrives only
+  through the opt-in `UseCommonBarcodeScanner(...)` builder extension
+  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114-125`), which registers the ZXing.Net.MAUI
+  handlers with `UseBarcodeReader()` and overrides the registration with a factory that builds
+  [`MauiBarcodeScannerService`](#mauibarcodescannerservice)
+  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:121-123`). It is deliberately *not* folded into
+  `UseMauiDeviceCapabilities` so that "a head that never scans should ship neither the camera handler nor
+  a camera permission declaration" (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:96-97`), a
+  privacy and store-review consideration as much as a size one. The opt-in takes the scan page's cancel
+  and camera-description text as two `Func<string>` delegates
+  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114-116`), invoked once per scan when the page is
+  built so the modal follows the user's in-app language choice rather than the device language that was
+  active at startup (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:99-104`). The head still declares
+  the platform permission itself (Android CAMERA, iOS NSCameraUsageDescription) and must call the opt-in
+  after `AddUIShared` so the plain Add beats the TryAdd default
+  (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:107-109`). The continuous-scan member is a default
+  method rather than an abstract one so "an implementation without a continuous surface needs no
+  change" (`IBarcodeScannerService.cs:54-55`), while the MAUI adapter overrides it to keep one camera page open for the whole session and
+  show the outcome text there (`IBarcodeScannerService.cs:54-56`;
+  `MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:117-143`).
+- **Where it's used**: implemented by [`MauiBarcodeScannerService`](#mauibarcodescannerservice) (which
+  drives [`BarcodeScanPage`](#barcodescanpage) and overrides `ScanContinuouslyAsync`) and the inert
+  [`NullBarcodeScannerService`](#nullbarcodescannerservice); consumed by ADC's QR check-in scan page
+  ([`CheckInScan`](group-22-engagement-module.md#checkinscan)), which reads `IsSupported` to show the
+  camera affordance (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/CheckInScan.razor.cs:46`),
+  calls `EnsureCameraAccessAsync` before starting a session (`CheckInScan.razor.cs:215`), and then runs
+  one `ScanContinuouslyAsync` session with its own callback (`CheckInScan.razor.cs:221`). The default
+  method is pinned by `ContinuousScanDefaultTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Media/ContinuousScanDefaultTests.cs:17-78`:
+  loop until `null`, a repeat handed over once, a callback exception reaching the caller, cancellation
+  during the callback ending quietly, and a `null` callback throwing).
+
 ### IMediaPickerService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:9` · Level 1 · interface
 
@@ -2070,22 +2220,7 @@ the browser-only WebAuthn capability).
   - `PickPhotoAsync(CancellationToken)` (`:15`): opens the photo picker; returns `null` when cancelled or unavailable.
   - `CapturePhotoAsync(CancellationToken)` (`:18`): opens the camera; returns `null` when cancelled, denied, or unavailable.
 - **Why it's built this way**: media picking is native-only, so it hides behind a platform-free contract with an inert default and a MAUI override ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) for media picking, [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) for the layer).
-- **Where it's used**: registered with the [NullMediaPickerService](#nullmediapickerservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:74`), overridden by [MauiMediaPickerService](#mauimediapickerservice); consumed by the shared avatar-upload UI, which disposes the returned [PickedMedia](#pickedmedia) stream after upload.
-
-### NullBarcodeScannerService
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/NullBarcodeScannerService.cs:9` · Level 1 · class (sealed)
-
-- **What it is**: the no-op camera scanner for [`IBarcodeScannerService`](#ibarcodescannerservice). Browsers have no shared camera-scanning primitive the framework can rely on, so web heads keep this default and simply hide the scan button, and the native override ships in `MMCA.Common.UI.Maui` as an opt-in (`NullBarcodeScannerService.cs:3-8`).
-- **Depends on**: [`IBarcodeScannerService`](#ibarcodescannerservice); BCL `Task`.
-- **Concept introduced, the default that survives even on the capable host.** Most fallbacks in this unit are replaced automatically on the head that can do the job. This one is not: `UseMauiDeviceCapabilities()` deliberately leaves it alone (no `IBarcodeScannerService` registration appears in `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:45-65`), and a MAUI head keeps this null scanner until it separately calls `UseCommonBarcodeScanner()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-113`), because pulling in the camera adapter also means shipping a camera permission declaration (`HostingDependencyInjection.cs:86-87`). "Unsupported" here therefore encodes two different situations behind one flag: the platform cannot scan, or the app chose not to.
-  - `[Rubric §22, Responsive / Cross-Browser]` assesses graceful degradation across heads. The `IsSupported` flag is what lets one shared page render a scan button on a phone and omit it in a browser without host detection.
-  - `[Rubric §11, Security]` assesses least-privilege posture. Keeping the camera adapter opt-in means an app that never scans requests no camera permission at all.
-- **Walkthrough**
-  - `IsSupported` (`NullBarcodeScannerService.cs:12`): constant `false`; components hide the affordance.
-  - `EnsureCameraAccessAsync(CancellationToken)` (`NullBarcodeScannerService.cs:15-16`): returns `Task.FromResult(false)` without prompting, so a caller that asks for access before scanning gets the same "no camera" answer as one that checked `IsSupported`.
-  - `ScanAsync(CancellationToken)` (`NullBarcodeScannerService.cs:19-20`): returns `Task.FromResult<string?>(null)`, ignoring the token. That is deliberate and pinned by a test: even a pre-cancelled token must come back as a plain `null` rather than an `OperationCanceledException`, because the contract is that the scan affordance is simply absent, not that a scan was interrupted (`CapabilityFallbackTests.cs:140-145`).
-- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). A cancelled-token exception would force every caller into a `try`/`catch` for a case that is not an error, so the null result carries both "no camera" and "no scan happened" uniformly.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:79`), under its own explanatory comment (`DependencyInjection.cs:76-78`); the opt-in native override is [`MauiBarcodeScannerService`](#mauibarcodescannerservice). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup), which pins all three members: `IsSupported` false, `EnsureCameraAccessAsync` false, and `ScanAsync` null even on a cancelled token (`CapabilityFallbackTests.cs:131-146`).
+- **Where it's used**: registered with the [NullMediaPickerService](#nullmediapickerservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:75`), overridden by [MauiMediaPickerService](#mauimediapickerservice); consumed by the shared avatar-upload UI, which disposes the returned [PickedMedia](#pickedmedia) stream after upload.
 
 ### NullSpeechToTextService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/NullSpeechToTextService.cs:6` · Level 1 · class (sealed)
@@ -2098,7 +2233,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`NullSpeechToTextService.cs:9`): constant `false`.
   - `ListenAsync(CultureInfo culture, IProgress<string>? partialResults, CancellationToken)` (`NullSpeechToTextService.cs:12-16`): returns `Task.FromResult<string?>(null)`, ignoring the requested recognition culture and never calling back into `partialResults`.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Speech recognition is a platform service with a microphone permission attached, so an unavailable recognizer must be an ordinary, prompt-free `null` rather than an exception a form has to handle.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:66`); [`MauiSpeechToTextService`](#mauispeechtotextservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:65`). ADC registers it explicitly in a bUnit test so the live-channel page renders without a recognizer (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/LiveChannelJoinTests.cs:62-63`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) pins the `null` result (`CapabilityFallbackTests.cs:155-156`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:56`); [`MauiSpeechToTextService`](#mauispeechtotextservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:80`). ADC registers it explicitly in a bUnit test so the live-channel page renders without a recognizer (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/LiveChannelJoinTests.cs:62-63`), and [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) pins the `null` result (`CapabilityFallbackTests.cs:155-156`).
 
 ### NullTextToSpeechService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/NullTextToSpeechService.cs:4` · Level 1 · class (sealed)
@@ -2112,7 +2247,22 @@ the browser-only WebAuthn capability).
   - `SpeakAsync(string text, CancellationToken)` (`NullTextToSpeechService.cs:10`): `Task.CompletedTask`, discarding the text.
   - `StopAsync()` (`NullTextToSpeechService.cs:13`): `Task.CompletedTask`. It takes no cancellation token, matching the contract: stopping is itself the cancellation.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). Synthesis is a platform service with no framework-wired browser equivalent, and the affordance is an enhancement, so the inert default costs the feature nothing but the button.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:60`); [`MauiTextToSpeechService`](#mauitexttospeechservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:58`). [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts `IsSupported` is false and that both calls are non-throwing (`CapabilityFallbackTests.cs:158`, `:153-154`).
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:50`); [`MauiTextToSpeechService`](#mauitexttospeechservice) is the native override (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:73`). [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup) asserts `IsSupported` is false and that both calls are non-throwing (`CapabilityFallbackTests.cs:158`, `:153-154`).
+
+### NullBarcodeScannerService
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Media` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/NullBarcodeScannerService.cs:9` · Level 1 · class (sealed)
+
+- **What it is**: the no-op camera scanner for [`IBarcodeScannerService`](#ibarcodescannerservice). Browsers have no shared camera-scanning primitive the framework can rely on, so web heads keep this default and simply hide the scan button, and the native override ships in `MMCA.Common.UI.Maui` as an opt-in (`NullBarcodeScannerService.cs:3-8`).
+- **Depends on**: [`IBarcodeScannerService`](#ibarcodescannerservice); BCL `Task`.
+- **Concept introduced, the default that survives even on the capable host.** Most fallbacks in this unit are replaced automatically on the head that can do the job. This one is not: `UseMauiDeviceCapabilities()` deliberately leaves it alone (no `IBarcodeScannerService` registration appears in `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:53-111`), and a MAUI head keeps this null scanner until it separately calls `UseCommonBarcodeScanner()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114-123`), because pulling in the camera adapter also means shipping a camera permission declaration (`HostingDependencyInjection.cs:96-97`). "Unsupported" here therefore encodes two different situations behind one flag: the platform cannot scan, or the app chose not to.
+  - `[Rubric §22, Responsive / Cross-Browser]` assesses graceful degradation across heads. The `IsSupported` flag is what lets one shared page render a scan button on a phone and omit it in a browser without host detection.
+  - `[Rubric §11, Security]` assesses least-privilege posture. Keeping the camera adapter opt-in means an app that never scans requests no camera permission at all.
+- **Walkthrough**
+  - `IsSupported` (`NullBarcodeScannerService.cs:12`): constant `false`; components hide the affordance.
+  - `EnsureCameraAccessAsync(CancellationToken)` (`NullBarcodeScannerService.cs:15-16`): returns `Task.FromResult(false)` without prompting, so a caller that asks for access before scanning gets the same "no camera" answer as one that checked `IsSupported`.
+  - `ScanAsync(CancellationToken)` (`NullBarcodeScannerService.cs:19-20`): returns `Task.FromResult<string?>(null)`, ignoring the token. That is deliberate and pinned by a test: even a pre-cancelled token must come back as a plain `null` rather than an `OperationCanceledException`, because the contract is that the scan affordance is simply absent, not that a scan was interrupted (`CapabilityFallbackTests.cs:140-145`).
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). A cancelled-token exception would force every caller into a `try`/`catch` for a case that is not an error, so the null result carries both "no camera" and "no scan happened" uniformly.
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:80`), under its own explanatory comment (`DependencyInjection.cs:77-79`); the opt-in native override is [`MauiBarcodeScannerService`](#mauibarcodescannerservice). Covered in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup), which pins all three members: `IsSupported` false, `EnsureCameraAccessAsync` false, and `ScanAsync` null even on a cancelled token (`CapabilityFallbackTests.cs:131-146`).
 
 ### NullMediaPickerService
 
@@ -2123,7 +2273,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced - the affordance switch, not a degraded path.** Unlike geocoding, which simply vanishes when unsupported, media picking has a full web alternative: the browser's own file input. So `IsSupported == false` here does not mean "you cannot upload a photo," it means "do not draw the *native* picker button; draw the standard file input instead." The contract itself says so in as many words (`MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:6-7`), and the null default's only job is to signal that switch. Same [Rubric §2 - Design Patterns] and [Rubric §1 - SOLID] framing as [`NullGeocodingService`](#nullgeocodingservice); additionally [Rubric §18 - UI Architecture], which assesses how cleanly presentation concerns are separated, is visible here because the choice between native picker and file input is driven by a resolved capability rather than by host-detection code inside the component.
 - **Walkthrough** - `sealed class` (`NullMediaPickerService.cs:7`). `IsSupported => false` (`NullMediaPickerService.cs:10`). `PickPhotoAsync` (`NullMediaPickerService.cs:13-14`) and `CapturePhotoAsync` (`NullMediaPickerService.cs:17-18`) both return `Task.FromResult<PickedMedia?>(null)`. Returning `null` rather than an empty [`PickedMedia`](#pickedmedia) matters for ownership: [`PickedMedia`](#pickedmedia) is `IDisposable` and owns a `Stream` the caller must dispose after upload (`MMCA.Common.UI/Services/Capabilities/Media/IMediaPickerService.cs:21-22,29,41`), so a fallback that handed back an instance would be handing back a disposal obligation for nothing.
 - **Why it's built this way** - [ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) (managed file storage and avatars), cited directly in the class summary (`NullMediaPickerService.cs:4`). Web avatar upload rides on the browser file input, so the native picker abstraction exists only to give MAUI heads a camera and photo-library flow; making the default inert keeps the shared avatar surface host-agnostic.
-- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:74`); overridden by [`MauiMediaPickerService`](#mauimediapickerservice) on native heads (`MMCA.Common.UI.Maui/DependencyInjection.cs:84`). ADC's profile page is the worked consumer: it injects the contract (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs:24`), routes its pick and capture actions through it (`Profile.razor.cs:108,110`), and gates the native buttons on `MediaPicker.IsSupported`, falling through to an `InputFile` element when the default is resolved (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:23,47,60`). Web and Server heads keep this default.
+- **Where it's used** - registered by `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:75`); overridden by [`MauiMediaPickerService`](#mauimediapickerservice) on native heads (`MMCA.Common.UI.Maui/DependencyInjection.cs:99`). ADC's profile page is the worked consumer: it injects the contract (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs:25`), routes its pick and capture actions through it (`Profile.razor.cs:109,111`), and gates the native buttons on `MediaPicker.IsSupported`, falling through to an `InputFile` element when the default is resolved (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:23,47,60`). Web and Server heads keep this default.
 
 ### LocalNotificationRequest
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Notifications` · `MMCA.Common.UI/Services/Capabilities/Notifications/LocalNotificationRequest.cs:17` · Level 0 · record
@@ -2183,11 +2333,11 @@ the browser-only WebAuthn capability).
 - **Where it's used**: implemented by [`MauiPushRegistrationService`](#mauipushregistrationservice)
   (over [`IPushDeviceTokenProvider`](#ipushdevicetokenprovider)) and the no-op
   [`NullPushRegistrationService`](#nullpushregistrationservice). Both this contract and its token
-  provider default to inert (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:66-67`), and
+  provider default to inert (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67-68`), and
   the comment above them records the split: `MMCA.Common.UI.Maui` overrides the registration service
   while the app overrides the token provider once real FCM/APNs credentials exist, so until then even
   native heads stay registered-but-tokenless
-  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:63-65`). Driven by the head apps'
+  (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:64-66`). Driven by the head apps'
   sign-in and sign-out lifecycle and syncing to the server's Devices endpoint ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html)).
 
 ### ILocalNotificationService
@@ -2212,12 +2362,12 @@ the browser-only WebAuthn capability).
 
 - **What it is**: supplies the platform push handle for this device, returning [PushDeviceToken](#pushdevicetoken) or `null` (`IPushDeviceTokenProvider.cs:3-9`). Apps plug in their credentialed implementation: a Firebase messaging token on Android, an APNs device token on iOS.
 - **Depends on**: [PushDeviceToken](#pushdevicetoken), its return shape; `System.Threading.CancellationToken`.
-- **Concept introduced**: the **inert-until-credentialed** default. The out-of-box default returns `null`, which keeps the whole registration pipeline inert until real push credentials exist (`IPushDeviceTokenProvider.cs:6-9`). Even a native MAUI head stays registered-but-tokenless until the app supplies a credentialed provider, which is stated again at the registration site (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:63-65`), so no half-wired push path ships by accident.
+- **Concept introduced**: the **inert-until-credentialed** default. The out-of-box default returns `null`, which keeps the whole registration pipeline inert until real push credentials exist (`IPushDeviceTokenProvider.cs:6-9`). Even a native MAUI head stays registered-but-tokenless until the app supplies a credentialed provider, which is stated again at the registration site (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:64-66`), so no half-wired push path ships by accident.
   - `[Rubric §26, Front-End Security]` §26 assesses credential handling. Push credentials are an app-owned edge concern; the framework contract carries no keys and stays inert without them.
 - **Walkthrough**: one member.
   - `GetTokenAsync(CancellationToken)` (`IPushDeviceTokenProvider.cs:13`): the current platform token, or `null` when unavailable. Implementations request notification permission as needed and never throw (`:7-8`).
 - **Why it's built this way**: separating the token provider (app-owned, credentialed) from the registration service (framework-owned) means the framework ships a complete push pipeline that stays dormant until an app drops in real FCM or APNs credentials ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html)).
-- **Where it's used**: registered with the [NullPushDeviceTokenProvider](#nullpushdevicetokenprovider) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67`); the `MMCA.Common.UI.Maui` package ships FCM and APNs providers an app can opt into, and [IPushRegistrationService](#ipushregistrationservice) forwards the token to the backend.
+- **Where it's used**: registered with the [NullPushDeviceTokenProvider](#nullpushdevicetokenprovider) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:68`); the `MMCA.Common.UI.Maui` package ships FCM and APNs providers an app can opt into, and [IPushRegistrationService](#ipushregistrationservice) forwards the token to the backend.
 
 ### MauiAccessibilityAnnouncer
 
@@ -2247,7 +2397,7 @@ the browser-only WebAuthn capability).
   - `Dispose()` (`MauiBatteryStatusService.cs:22`): unsubscribes from the platform event.
   - `OnEnergySaverStatusChanged(...)` (`MauiBatteryStatusService.cs:24-25`): forwards the platform notification as `EnergySaverChanged` with `EventArgs.Empty`.
 - **Why it's built this way**: subscribe-in-constructor and unsubscribe-in-`Dispose` is the correct lifetime for a DI singleton holding a handler on a process-lifetime static. Re-reading the property rather than caching the args keeps one source of truth for the current state, which matters because a subscriber may handle the event after another transition has already occurred.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:50`); its fallback sibling is [NullBatteryStatusService](#nullbatterystatusservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:53`). Consumed by live and real-time components deciding whether to auto-join channels.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:65`); its fallback sibling is [NullBatteryStatusService](#nullbatterystatusservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:54`). Consumed by live and real-time components deciding whether to auto-join channels.
 
 ### MauiBiometricAuthenticator
 
@@ -2263,7 +2413,7 @@ the browser-only WebAuthn capability).
   - iOS and Mac Catalyst (`MauiBiometricAuthenticator.cs:70-92`): both methods create a `using` `LAContext` and work against `LAPolicy.DeviceOwnerAuthentication` (Face ID or Touch ID with passcode fallback). `IsAvailableAsync` returns `CanEvaluatePolicy` (`:74-76`); `AuthenticateAsync` re-checks it, returns `false` when it fails (`:83-86`), and otherwise returns the `success` half of the policy evaluation tuple (`:88-91`).
   - Every other head, Windows included (`MauiBiometricAuthenticator.cs:93-101`): both methods return `Task.FromResult(false)`, because the unpackaged WinUI head cannot present `UserConsentVerifier` (`:9-10`).
 - **Why it's built this way**: folding every non-success into `false` forbids a partial-success path at the call site. Allowing device credentials alongside biometrics means a user with no enrolled biometric can still pass the app lock instead of being locked out of the feature. Not completing on a single failed attempt matches the platform prompt's own retry loop, which stays on screen until the user succeeds, cancels, or is locked out.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:64`); the inert fallback is [NullBiometricAuthenticator](#nullbiometricauthenticator) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:54`). Consumed by the stored-token auto-login app-lock gate, whose opt-in is persisted under a key from [DevicePreferenceKeys](#devicepreferencekeys).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:79`); the inert fallback is [NullBiometricAuthenticator](#nullbiometricauthenticator) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:55`). Consumed by the stored-token auto-login app-lock gate, whose opt-in is persisted under a key from [DevicePreferenceKeys](#devicepreferencekeys).
 - **Caveats / not-in-source**: the token store and the auto-login flow live in the head apps and the Identity layer. This class only answers "is the enrolled device owner present right now".
 
 ### MauiConnectivityStatusService
@@ -2281,7 +2431,7 @@ the browser-only WebAuthn capability).
   - `InitializeAsync(CancellationToken = default)` (`MauiConnectivityStatusService.cs:24`): returns `ValueTask.CompletedTask`. The native adapter subscribes in its constructor and needs no post-render listener setup, unlike the browser adapter that the contract's initialize method exists for.
   - `Dispose()` (`MauiConnectivityStatusService.cs:27`): unsubscribes. `OnPlatformConnectivityChanged` (`:29-30`) forwards the event.
 - **Why it's built this way**: mapping only full `Internet` access to online (rather than "some network exists") makes the banner honest about gateway reachability. The no-op `InitializeAsync` keeps the always-ready native adapter allocation-free while still satisfying a contract shaped by the browser's needs.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:49`); siblings are [BrowserConnectivityStatusService](#browserconnectivitystatusservice) and the shared default [AlwaysOnlineConnectivityStatusService](#alwaysonlineconnectivitystatusservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:41`). Consumed by the offline banner and request-skipping guards.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:64`); siblings are [BrowserConnectivityStatusService](#browserconnectivitystatusservice) and the shared default [AlwaysOnlineConnectivityStatusService](#alwaysonlineconnectivitystatusservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:42`). Consumed by the offline banner and request-skipping guards.
 
 ### MauiFormFactor
 
@@ -2311,21 +2461,21 @@ the browser-only WebAuthn capability).
   - `Vibrate(TimeSpan duration)` (`MauiHapticFeedbackService.cs:23`): calls `Vibration.Default.Vibrate(duration)` (`:27`), catching `FeatureNotSupportedException` (no motor or no platform support, `:29-32`) and `PermissionException` (the Android `VIBRATE` permission missing from the host manifest, `:33-36`).
   - `Perform(HapticFeedbackType type)` (`MauiHapticFeedbackService.cs:39`): calls `HapticFeedback.Default.Perform(type)` (`:43`), catching the same two exception types (`:45-52`).
 - **Why it's built this way**: synchronous `void` methods match the fire-and-forget nature of a UI micro-cue, and catching both the not-supported and the permission-missing cases means a head that forgot a manifest entry gets a silently plainer experience rather than an exception on a button click.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:53`); the no-op fallback is [NullHapticFeedbackService](#nullhapticfeedbackservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:44`). Consumed by interactive components such as bookmark toggles and poll votes.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:68`); the no-op fallback is [NullHapticFeedbackService](#nullhapticfeedbackservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:45`). Consumed by interactive components such as bookmark toggles and poll votes.
 
 ### NullPushRegistrationService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Notifications/NullPushRegistrationService.cs:7` · Level 1 · class (sealed)
 
 - **What it is**: the no-op push registration for [`IPushRegistrationService`](#ipushregistrationservice). Its summary explains why that is sufficient rather than a gap: web heads receive real-time notifications over the SignalR hub while the page is open and have no OS-level installation to manage (`NullPushRegistrationService.cs:3-6`).
 - **Depends on**: [`IPushRegistrationService`](#ipushregistrationservice); BCL `Task`.
-- **Concept**: the *two-half* capability. Native push needs both a registration service and a token provider, and the framework defaults both to inert but replaces them at different times: `MMCA.Common.UI.Maui` overrides this registration service (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:74`), while the token provider stays [`NullPushDeviceTokenProvider`](#nullpushdevicetokenprovider) until the app opts in with real FCM or APNs credentials through a separate call (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:136-141`), so even a native head is registered-but-tokenless out of the box (`DependencyInjection.cs:74-84`). Reading those two defaults together is what makes the push pipeline's staged activation legible.
+- **Concept**: the *two-half* capability. Native push needs both a registration service and a token provider, and the framework defaults both to inert but replaces them at different times: `MMCA.Common.UI.Maui` overrides this registration service (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:89`), while the token provider stays [`NullPushDeviceTokenProvider`](#nullpushdevicetokenprovider) until the app opts in with real FCM or APNs credentials through a separate call (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:151-157`), so even a native head is registered-but-tokenless out of the box (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:64-68`). Reading those two defaults together is what makes the push pipeline's staged activation legible.
   - `[Rubric §22, Responsive / Cross-Browser]` assesses per-head behavior. Web heads are not degraded here, they use a different delivery channel entirely (the SignalR hub), so `IsSupported` false means "no OS registration to do", not "no notifications".
 - **Walkthrough**
   - `IsSupported` (`NullPushRegistrationService.cs:10`): constant `false`; the notification-settings UI hides the native-push toggle.
   - `RegisterAsync(CancellationToken)` (`NullPushRegistrationService.cs:13`): `Task.FromResult(false)`, reporting that no registration was established.
   - `UnregisterAsync(CancellationToken)` (`NullPushRegistrationService.cs:16`): `Task.CompletedTask`. Unregistering something that was never registered is a success, not a failure, which is why the two members differ in return shape.
 - **Why it's built this way**: [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html), cited in the class summary (`NullPushRegistrationService.cs:4`). Native push delivery is an additional channel layered on the existing hub, so the absence of a device registration must never be treated as the absence of notifications.
-- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:83`), directly beside its token-provider counterpart (`:55`); [`MauiPushRegistrationService`](#mauipushregistrationservice) is the native override.
+- **Where it's used**: `TryAddSingleton` in `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67`), directly beside its token-provider counterpart (`:68`); [`MauiPushRegistrationService`](#mauipushregistrationservice) is the native override.
 - **Caveats / not-in-source**: unlike its siblings this class has no case in [`CapabilityFallbackTests`](group-29-testing-infrastructure.md#per-project-test-rollup); its behavior is covered only through the DI defaults and the native override's own tests.
 
 ### MauiExternalAuthBroker
@@ -2395,7 +2545,7 @@ the browser-only WebAuthn capability).
   - `[Rubric §18, UI Architecture]` §18 assesses whether the presentation layer gives components what they need to render honestly. The `bool` result is what lets a caller show a "copied" confirmation only when the write actually landed, rather than lying on a head with no clipboard.
 - **Walkthrough**: one member. `SetTextAsync(string text, CancellationToken cancellationToken = default)` (`MauiClipboardService.cs:9`) awaits `Clipboard.Default.SetTextAsync(text)` and returns `true` (`:13-14`), or returns `false` on `FeatureNotSupportedException` (`:16-19`).
 - **Why it's built this way**: reporting success rather than returning `void` makes this adapter the copy-link fallback signal for [IShareService](#ishareservice) callers on heads where a native share sheet is unavailable.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:52`), next to [BrowserClipboardService](#browserclipboardservice) and the TryAdd default [NullClipboardService](#nullclipboardservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:43`) on the other heads. Consumed by the copy-link fallback path of [IShareService](#ishareservice).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:67`), next to [BrowserClipboardService](#browserclipboardservice) and the TryAdd default [NullClipboardService](#nullclipboardservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:44`) on the other heads. Consumed by the copy-link fallback path of [IShareService](#ishareservice).
 
 ### MauiDevicePreferences
 
@@ -2413,7 +2563,7 @@ the browser-only WebAuthn capability).
   - `SetAsync<T>(string key, T value, CancellationToken = default)` (`MauiDevicePreferences.cs:42`): guards the key, then writes `JsonSerializer.Serialize(value)` under the prefixed key (`:46`).
   - `RemoveAsync(string key, CancellationToken = default)` (`MauiDevicePreferences.cs:51`): guards the key and removes the prefixed entry (`:55`).
 - **Why it's built this way**: JSON-encoding every value under one prefix gives the same typed store across MAUI and browser heads with no per-type platform code, and a bad key is caught immediately while a corrupt value degrades to the caller's `fallback` rather than throwing into a render path.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:62`); siblings are [BrowserDevicePreferences](#browserdevicepreferences) and the volatile Blazor Server default [InMemoryDevicePreferences](#inmemorydevicepreferences), which is the one capability default registered *scoped* rather than singleton so a circuit's preferences never leak across users (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:81-83`). Read and written by device-settings screens and the app-lock gate.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:77`); siblings are [BrowserDevicePreferences](#browserdevicepreferences) and the volatile Blazor Server default [InMemoryDevicePreferences](#inmemorydevicepreferences), which is the one capability default registered *scoped* rather than singleton so a circuit's preferences never leak across users (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:87-89`). Read and written by device-settings screens and the app-lock gate.
 
 ### MauiExternalLinkService
 
@@ -2428,7 +2578,7 @@ the browser-only WebAuthn capability).
   - `InterceptsLinks` (`MauiExternalLinkService.cs:13`): `true`, telling shared components to route through `OpenAsync` rather than render a raw anchor.
   - `Task<bool> OpenAsync(Uri uri, CancellationToken = default)` (`MauiExternalLinkService.cs:16`): null-guards `uri` (`:18`); for `http` and `https` (compared with `Uri.UriSchemeHttp`/`Https` under `OrdinalIgnoreCase`) it uses `Browser.Default.OpenAsync(uri, BrowserLaunchMode.SystemPreferred)` and returns `true` (`:22-27`); everything else (`mailto:`, `tel:`, `sms:`) goes to `Launcher.Default.TryOpenAsync`, whose own `bool` is returned as the result (`:31`), because `Browser.Default` only accepts http(s) (`:29-30`). `FeatureNotSupportedException` is swallowed and reported as `false`: the link is a convenience, not a workflow (`:33-37`). The `bool` honours the contract's "the platform reported the URL was opened" meaning (`MMCA.Common.UI/Services/Capabilities/Interop/IExternalLinkService.cs:21-23`), so a caller can tell an unhandled scheme from a successful launch.
 - **Why it's built this way**: splitting web schemes (system browser) from contact schemes (OS launcher) is what makes `mailto:` and `tel:` links work from inside the WebView, where a plain anchor would silently do nothing and the browser API would reject the scheme outright.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:57`); siblings are [BrowserExternalLinkService](#browserexternallinkservice) and the TryAdd default [NullExternalLinkService](#nullexternallinkservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`). Consumed by the shared external-link component.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:72`); siblings are [BrowserExternalLinkService](#browserexternallinkservice) and the TryAdd default [NullExternalLinkService](#nullexternallinkservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:49`). Consumed by the shared external-link component.
 
 ### MauiLocalCacheStore
 
@@ -2446,7 +2596,7 @@ the browser-only WebAuthn capability).
   - `ClearAsync(CancellationToken = default)` (`MauiLocalCacheStore.cs:89`): deletes the whole `mmca-cache` directory recursively when it exists (`:93-97`), swallowing the same `IOException`/`UnauthorizedAccessException` pair as the other members (`:99-106`), and returns a completed task (`:108`).
   - `GetPath(string key, bool ensureDirectory)` (`MauiLocalCacheStore.cs:111`): builds `mmca-cache` under `FileSystem.AppDataDirectory` (`:113`), optionally creates it (`:114-117`), and maps the key to a file name through a conservative character filter that keeps ASCII letters, digits, `-` and `.` and replaces everything else with `_`, then appends `.json` (`:119-120`). The class doc notes keys are code-controlled, not user input (`:8-9`).
 - **Why it's built this way**: file-per-key JSON keeps the store dependency-free (no embedded database to ship or migrate), and best-effort IO with `default` returns means a cache miss or a corrupt file degrades to a live fetch rather than surfacing an error to the user; `ClearAsync` reuses the same best-effort disposition so a full-cache wipe cannot itself throw.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:63`); siblings are [BrowserLocalCacheStore](#browserlocalcachestore) and the permanently unavailable [NullLocalCacheStore](#nulllocalcachestore) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`). Consumed by offline-capable list and schedule components.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:78`); siblings are [BrowserLocalCacheStore](#browserlocalcachestore) and the permanently unavailable [NullLocalCacheStore](#nulllocalcachestore) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:62`). Consumed by offline-capable list and schedule components.
 - **Caveats / not-in-source**: the filter maps distinct keys onto the same file name when they differ only in filtered characters. Nothing in this class detects that collision; the doc comment's "keys are code-controlled" is the mitigation.
 
 ### MauiMapNavigationService
@@ -2461,7 +2611,7 @@ the browser-only WebAuthn capability).
   - `OpenAddressAsync(string address, string? label, CancellationToken = default)` (`MauiMapNavigationService.cs:14`): guards the address (`:16`), URL-escapes it with `Uri.EscapeDataString` (`:18`), builds the platform URI (`:19`), and returns the result of `Launcher.Default.TryOpenAsync(uri)` (`:23`), or `false` on `FeatureNotSupportedException` (`:25-28`). The `label` parameter is accepted by the contract but unused by this adapter.
   - `BuildPlatformUri(string escapedQuery)` (`MauiMapNavigationService.cs:31`): `geo:0,0?q=...` on Android (`:36-39`), `https://maps.apple.com/?q=...` on iOS and Mac Catalyst (`:41-44`), and `bingmaps:?q=...` everywhere else (`:46`). The method brackets its body with a SonarAnalyzer `S1075` suppression (`:35`, `:47`) whose comment records the reasoning: these launcher URIs *are* the per-platform maps integration point, fixed by the OS rather than environment-dependent, which is what S1075 actually targets (`:33-34`).
 - **Why it's built this way**: routing through the OS launcher instead of an in-app map control needs no location permission, no map SDK and no geocoding round-trip. Hard-coding the scheme per platform is correct here because these are OS contracts, and the class doc notes Android hosts must declare a `geo` intent in the manifest `<queries>` block for the launcher to resolve it (`MauiMapNavigationService.cs:9`).
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:54`); siblings are [BrowserMapNavigationService](#browsermapnavigationservice) and [NullMapNavigationService](#nullmapnavigationservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:45`). Consumed by venue and location components.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:69`); siblings are [BrowserMapNavigationService](#browsermapnavigationservice) and [NullMapNavigationService](#nullmapnavigationservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`). Consumed by venue and location components.
 
 ### MauiScreenshotService
 
@@ -2475,7 +2625,7 @@ the browser-only WebAuthn capability).
   - `IsSupported` (`MauiScreenshotService.cs:13`): `Screenshot.Default.IsCaptureSupported`.
   - `CaptureToFileAsync(CancellationToken = default)` (`MauiScreenshotService.cs:16`): re-checks capture support and returns `null` early when it is unavailable (`:18-21`); otherwise captures (`:25`), builds a path of `mmca-screenshot-{guid:N}.png` under `FileSystem.CacheDirectory` (`:26`), opens the capture as a PNG stream and copies it to a created file through nested `await using` blocks that dispose both streams deterministically (`:28-36`), and returns the path (`:38`). Any exception other than `OperationCanceledException` returns `null` (`catch (Exception ex) when (ex is not OperationCanceledException)`, `:40-45`), covering an unsupported capture, an IO or access fault on the cache file, or any other platform error; cancellation still propagates.
 - **Why it's built this way**: writing to the cache directory keeps the feature permission-free, and the nullable path return lets the share flow abort quietly when capture is unsupported or the write fails, rather than forcing every caller into a try/catch.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:61`); the unsupported fallback is [NullScreenshotService](#nullscreenshotservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:52`). Its output path is handed straight to [IShareService](#ishareservice) for image sharing.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:76`); the unsupported fallback is [NullScreenshotService](#nullscreenshotservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:53`). Its output path is handed straight to [IShareService](#ishareservice) for image sharing.
 
 ### MauiShareService
 
@@ -2490,7 +2640,25 @@ the browser-only WebAuthn capability).
   - `ShareFileAsync(string title, string filePath, string contentType, CancellationToken = default)` (`MauiShareService.cs:31`): guards `filePath` with `ArgumentException.ThrowIfNullOrWhiteSpace` (`:33`), requests a `ShareFileRequest` wrapping `new ShareFile(filePath, contentType)` (`:37-41`), and returns `true` (`:42`), or `false` under the same `when (ex is not OperationCanceledException)` filter (`:44-49`), so an unsupported feature, an unreadable file or any other platform failure reports `false` rather than throwing.
   - `ShareTextAsync(string title, string text, CancellationToken = default)` (`MauiShareService.cs:53`): null-guards `text` (`:55`), requests a `ShareTextRequest` carrying `Title` and `Text` (`:60-64`), and returns `true` (`:65`), or `false` under the same filter (`:67-72`) so the caller falls back to the clipboard. The comment at `:59` records why this is text rather than a file: the diagnostics log is never written to disk to be shared.
 - **Why it's built this way**: presenting the OS share sheet reuses the platform's own target picker, so the app never has to enumerate or authenticate against individual destinations. Reporting failure as `false` lets the calling component degrade to copy-link instead of showing an error.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:51`); siblings are [BrowserShareService](#browsershareservice) and [NullShareService](#nullshareservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:42`). Consumes [IScreenshotService](#iscreenshotservice) output for image sharing and falls back to [IClipboardService](#iclipboardservice). `ShareTextAsync` is called by the in-app diagnostics log component (`MMCA.Common.UI/Components/Diagnostics/InAppDiagnosticsLog.razor:113`).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:66`); siblings are [BrowserShareService](#browsershareservice) and [NullShareService](#nullshareservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:43`). Consumes [IScreenshotService](#iscreenshotservice) output for image sharing and falls back to [IClipboardService](#iclipboardservice). `ShareTextAsync` is called by the in-app diagnostics log component (`MMCA.Common.UI/Components/Diagnostics/InAppDiagnosticsLog.razor:113`).
+
+### SensitiveFileStagingFolder
+
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Files` · `MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:19` · Level 1 · class (sealed)
+
+- **What it is**: the dedicated temp sub-folder a MAUI head stages sensitive files in (the personal-data export) before handing them to the share sheet (`MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:5-9`). The folder name is the head's own, supplied to `UseMauiDeviceCapabilities`, so a head that already staged files under a given name keeps purging them (`:7-9`).
+- **Depends on**: [SafeFileName](#safefilename) (`MMCA.Common.UI.Services.Capabilities.Files`, `:1`); BCL `System.IO` (`Path`, `Directory`, `File`).
+- **Concept introduced**: a folder that exists only to be emptied. Because nothing else lives in it, it can be cleared wholesale: of every file before each write, and entirely at app start, so an export never followed by another one does not outlive the app session (`:10-14`). The class doc also records why a staged file is never deleted right after the share: Android's share request returns when the intent launches, so a delete then would race the receiving app reading the file (`:14-16`).
+  - `[Rubric §30, Compliance/Privacy]`: a personal-data export is the most sensitive file the app hands out, and the purge-before-write plus purge-at-start pair bounds how long a copy stays on the device.
+  - `[Rubric §26, Front-End Security]`: both the folder name and every staged file name pass through `SafeFileName.Reduce`, whose purpose is that a supplied name cannot steer a write out of the folder it is meant for (`MMCA.Common.UI/Services/Capabilities/Files/SafeFileName.cs:4-5`).
+- **Walkthrough**
+  - `SensitiveFileStagingFolder(string folderName)` (`SensitiveFileStagingFolder.cs:27`): guards with `ArgumentException.ThrowIfNullOrWhiteSpace` (`:29`), then throws `ArgumentException` for any value `SafeFileName.Reduce` would change, so the name must be a single folder name, never a path (`:30-33`, doc `:22-25`). It sets `FolderName` and `FolderPath = Path.Combine(Path.GetTempPath(), folderName)` (`:35-36`).
+  - `FolderName` (`:40`) and `FolderPath` (`:43`): get-only.
+  - `StageAsync(string fileName, byte[] content, CancellationToken = default)` (`:54`): null-guards `content` (`:56`), reduces `fileName` and throws `ArgumentException` when nothing usable is left (`:57-58`), creates the folder (`:60`), deletes every file already in it (`:61-64`), writes the bytes with `File.WriteAllBytesAsync` (`:66-67`), and returns the full path (`:68`).
+  - `Purge()` (`:75`): `Directory.Delete(FolderPath, recursive: true)` (`:79`), swallowing `DirectoryNotFoundException` (nothing was staged), `IOException` and `UnauthorizedAccessException` (`:81-92`), because a purge that fails leaves the folder for the next stage's own purge (`:72-73`).
+- **Why it's built this way**: validating the name in the constructor makes a bad name fail at composition rather than on the first export, which is why `AddMauiDeviceCapabilities` constructs the instance eagerly (`MMCA.Common.UI.Maui/DependencyInjection.cs:55-58`). Purging by folder rather than by tracked file is also what lets a head clear files a previous app version staged under the same name (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:36-38`).
+- **Where it's used**: registered as a singleton instance by `AddMauiDeviceCapabilities(string sensitiveFileStagingFolderName)` (`MMCA.Common.UI.Maui/DependencyInjection.cs:53`, `:58`), reached from `UseMauiDeviceCapabilities(string)` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:40`, `:43`). Consumed by [MauiSensitiveFileSaver](#mauisensitivefilesaver) for `StageAsync` and by [SensitiveFileStagingPurgeInitializer](#sensitivefilestagingpurgeinitializer), which calls `Purge()` when the app is built (`MMCA.Common.UI.Maui/SensitiveFileStagingPurgeInitializer.cs:18`). Covered by `MauiSensitiveFileSaverTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Files/MauiSensitiveFileSaverTests.cs:20`).
+- **Caveats / not-in-source**: the ADC and Store heads at the pinned commits call the parameterless `UseMauiDeviceCapabilities()` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:112`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:76`), and ADC pins `MMCA.Common.UI.Maui` at 1.326.0 (`MMCA.ADC/Directory.Packages.props:198`), so neither head constructs this type.
 
 ### MauiCapabilitiesJsModuleRegistration
 
@@ -2502,7 +2670,7 @@ the browser-only WebAuthn capability).
   - `[Rubric §18, UI Architecture]`: the credential-link pages stay head-agnostic; the head-specific part is only which registration call puts the module in the container.
 - **Walkthrough**: one member. `AddMauiCapabilitiesJsModule(this IServiceCollection services)` (`MauiCapabilitiesJsModuleRegistration.cs:28`) calls `services.TryAddScoped<CapabilitiesJsModule>()` (`:30`) and returns the same collection for chaining (`:31`).
 - **Why it's built this way**: `TryAdd` keeps exactly one registration when a hybrid head also calls `AddBrowserDeviceCapabilities` (`:20`). The class is kept free of MAUI APIs so the framework's net10.0/net11.0 test project can compile it as linked source (`:19`), which is also why the `Microsoft.Extensions.DependencyInjection` using is conditional on a non-MAUI TFM (`:1-5`).
-- **Where it's used**: called at the end of `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:94`), whose comment names the credential-link pages that need it (`:91-93`). Covered by `MauiCapabilitiesJsModuleRegistrationTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Interop/MauiCapabilitiesJsModuleRegistrationTests.cs`).
+- **Where it's used**: called at the end of `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:109`), whose comment names the credential-link pages that need it (`:106-108`). Covered by `MauiCapabilitiesJsModuleRegistrationTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Interop/MauiCapabilitiesJsModuleRegistrationTests.cs`).
 
 ### MauiCultureApplier
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Globalization` · `MMCA.Common.UI.Maui/Globalization/MauiCultureApplier.cs:22` · Level 2 · class (sealed)
@@ -2512,7 +2680,7 @@ the browser-only WebAuthn capability).
 - **Concept introduced, force-load as a re-render mechanism.** The class doc (`:13-19`) explains the reasoning: resource strings are resolved from `CultureInfo.CurrentUICulture` at render time, and Blazor exposes no API to re-render an entire component tree in place, so a full reload is the only way to make the switch visible everywhere at once. Inside a `BlazorWebView` this is cheap in a way it is not on the web: the force-load re-boots the Blazor app inside the WebView while the .NET process (and therefore the culture just set) stays alive. It also introduces the **head-specific replacement of a shared default**: the web default [`EndpointCultureApplier`](group-15-common-ui-framework.md#endpointcultureapplier) navigates to the server `/culture/set` endpoint, which on a hybrid head is resolved by the Blazor `Router`, matches no page, and renders the not-found page (`:8-12`). `[Rubric §27, i18n]` assesses whether language is a first-class, switchable concern; this is the switch. `[Rubric §18, UI Architecture]` applies because one language-switcher component works on every head purely by resolving a different `ICultureApplier`.
 - **Walkthrough**: `ApplyAsync(string culture, string returnPath, CancellationToken = default)` (`MMCA.Common.UI.Maui/Globalization/MauiCultureApplier.cs:25-48`) guards the culture string (`:27`), then checks `SupportedCultures.IsSupported(culture)` and returns a completed task unchanged when it fails (`:32-35`), which is exact parity with the web endpoint's allowlist behavior. The comment at `:29-31` records that the pseudo locale is unreachable here: the switcher only offers it when `IHostEnvironment` reports Development, and a MAUI head registers no such service. It then calls `MauiCultureStore.Save(culture)` and `MauiCultureStore.ApplyToProcess(culture)` (`:41-42`), resolves the target as `returnPath` or `/` when blank (`:44`), calls `navigation.NavigateTo(target, forceLoad: true)` (`:45`), and returns `Task.CompletedTask` (`:47`).
 - **Why it's built this way**: the ordering comment (`:37-40`) is the load-bearing part: persist and activate BEFORE the reload, so the new culture is already the process default when the tree re-renders. Doing it the other way would reload under the old culture. The comment also points at [`MauiCultureStore`](#mauiculturestore)'s `ApplyToProcess` remarks for why assigning `CurrentUICulture` here would pin the app to its startup language for the rest of the session.
-- **Where it's used**: registered scoped as `ICultureApplier` by `UseMauiCulture()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:130`), which is itself already called by `UseMauiDeviceCapabilities()` (`:41`, folded in deliberately so no head can be left half-configured, `:36-40`) and must run after `AddUIShared` so the plain `Add` overrides that `TryAdd` default (`:124-125`). Consumed by the shared language-switcher UI.
+- **Where it's used**: registered scoped as `ICultureApplier` by `UseMauiCulture()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:140`), which is itself already called by `UseMauiDeviceCapabilities()` (`:51`, folded in deliberately so no head can be left half-configured, `:46-50`) and must run after `AddUIShared` so the plain `Add` overrides that `TryAdd` default (`:134-135`). Consumed by the shared language-switcher UI.
 
 ### MauiCultureInitializer
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Globalization` · `MMCA.Common.UI.Maui/Globalization/MauiCultureInitializer.cs:14` · Level 2 · class (sealed)
@@ -2521,8 +2689,8 @@ the browser-only WebAuthn capability).
 - **Depends on**: [`MauiCultureStore`](#mauiculturestore) (`Resolve` plus `ApplyToProcess`, `MMCA.Common.UI.Maui/Globalization/MauiCultureInitializer.cs:22`) and the MAUI `IMauiInitializeService` hook (`:14`).
 - **Concept introduced**: the **pre-window initialization hook**. `IMauiInitializeService.Initialize` runs inside `MauiAppBuilder.Build()`, so it is the earliest point at which app code can set process state, and the class doc names the two consequences that make it the right place (`:5-8`): the very first Blazor render already happens under the correct culture (no flash of the wrong language), and the user does not have to re-pick their language on every launch. It is the hybrid counterpart to the WASM head's [`MmcaCultureBootstrap`](group-15-common-ui-framework.md#mmcaculturebootstrap). `[Rubric §27, i18n]` assesses end-to-end language support including startup; without this, a hybrid head has no culture state of its own and always starts at the device locale, which is why persisting the choice in [`MauiCultureApplier`](#mauicultureapplier) alone is not enough (`:9-12`).
 - **Walkthrough**: one member. `Initialize(IServiceProvider services)` (`MMCA.Common.UI.Maui/Globalization/MauiCultureInitializer.cs:21-22`) is an expression body calling `MauiCultureStore.ApplyToProcess(MauiCultureStore.Resolve())`. The `services` parameter is unused, and the remarks say why (`:17-20`): the culture lives in device preferences and process state, both reachable without DI, so the parameter belongs to the interface rather than to this restore.
-- **Why it's built this way**: running before the container is meaningfully usable is exactly what forces [`MauiCultureStore`](#mauiculturestore) to read `Preferences.Default` directly rather than through the async [`IDevicePreferences`](#idevicepreferences) contract; the two constraints (a synchronous hook and pre-window timing) are what shape the whole storage design. This same timing is why other singletons built during app construction must resolve their localized strings lazily rather than at construction: [`MauiBarcodeScannerService`](#mauibarcodescannerservice)'s doc records the identical hazard (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:17-21`).
-- **Where it's used**: registered as a singleton `IMauiInitializeService` by `UseMauiCulture()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:131`), alongside [`MauiCultureApplier`](#mauicultureapplier) (`:130`). MAUI invokes it during `MauiAppBuilder.Build()`; nothing in app code calls it directly.
+- **Why it's built this way**: running before the container is meaningfully usable is exactly what forces [`MauiCultureStore`](#mauiculturestore) to read `Preferences.Default` directly rather than through the async [`IDevicePreferences`](#idevicepreferences) contract; the two constraints (a synchronous hook and pre-window timing) are what shape the whole storage design. This same timing is why other singletons built during app construction must resolve their localized strings lazily rather than at construction: [`MauiBarcodeScannerService`](#mauibarcodescannerservice)'s doc records the identical hazard (`MMCA.Common.UI.Maui/Capabilities/Media/MauiBarcodeScannerService.cs:19-23`).
+- **Where it's used**: registered as a singleton `IMauiInitializeService` by `UseMauiCulture()` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:141`), alongside [`MauiCultureApplier`](#mauicultureapplier) (`:140`). MAUI invokes it during `MauiAppBuilder.Build()`; nothing in app code calls it directly.
 
 ### MauiGeocodingService
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Geo` · `MMCA.Common.UI.Maui/Capabilities/Geo/MauiGeocodingService.cs:10` · Level 2 · class (sealed)
@@ -2539,7 +2707,7 @@ the browser-only WebAuthn capability).
   - Two catch blocks translate platform failure into the contract's `null`: `FeatureNotSupportedException` for a device with no geocoder (`:26-29`), and the filtered catch above, whose comment names the case as a geocoder that is unavailable or offline (`:30-34`).
   - The `cancellationToken` parameter is accepted but not forwarded: `Geocoding.Default.GetLocationsAsync` takes no token.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). The domain model stores addresses and no coordinates, so geocoding exists purely to compute a presentation-time proximity hint; making every failure mode collapse to `null` keeps that hint strictly optional and keeps the adapter free of any policy decision.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:56`), overriding the [`NullGeocodingService`](#nullgeocodingservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`). There is no browser implementation, so web heads keep the null default.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:71`), overriding the [`NullGeocodingService`](#nullgeocodingservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:48`). There is no browser implementation, so web heads keep the null default.
 - **Caveats / not-in-source**: which geocoding backend `Geocoding.Default` resolves to (and therefore whether a lookup is billed or rate-limited) is a platform detail, not visible here.
 
 ### MauiGeolocationService
@@ -2562,8 +2730,21 @@ the browser-only WebAuthn capability).
   - `IsFresh(Location location)` (`MauiGeolocationService.cs:76-77`): `location.Timestamp >= DateTimeOffset.UtcNow - LastKnownFreshness`.
   - `CoarseLocationOnly` (`MauiGeolocationService.cs:85`, inside `#if ANDROID`): a private sealed `Permissions.BasePlatformPermission` subclass whose `RequiredPermissions` lists `AccessCoarseLocation` alone (`:87-88`). It exists purely as a status probe, because the built-in `LocationWhenInUse` lists both coarse and fine as required and therefore can never report `Granted` for an approximate-only grant (`:80-83`).
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html). The contract promises that location never blocks a feature, so the adapter is written to fail toward `null` at every step; the freshness and timeout constants exist so a proximity hint can never become the slow part of a page; and the coarse probe exists so the platform's own partial-grant model does not silently degrade to no hint at all.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:55`), overriding the [`NullGeolocationService`](#nullgeolocationservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:46`). Web heads keep the null default.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:70`), overriding the [`NullGeolocationService`](#nullgeolocationservice) default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:47`). Web heads keep the null default.
 - **Caveats / not-in-source**: the Android manifest entries that make `AccessCoarseLocation` and the fine-location permission requestable are declared by the head, not here.
+
+### MauiSensitiveFileSaver
+> MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Files` · `MMCA.Common.UI.Maui/Capabilities/Files/MauiSensitiveFileSaver.cs:12` · Level 2 · class (sealed)
+
+- **What it is**: the MAUI adapter for [`ISensitiveFileSaver`](#isensitivefilesaver). A native head cannot download through the WebView, so the file is staged in the head's [`SensitiveFileStagingFolder`](#sensitivefilestagingfolder) and handed to the share sheet, which is where "save to Files" lives on both platforms (`MMCA.Common.UI.Maui/Capabilities/Files/MauiSensitiveFileSaver.cs:6-11`).
+- **Depends on**: [`ISensitiveFileSaver`](#isensitivefilesaver) (`MMCA.Common.UI.Services.Capabilities.Files`, `:1`), [`IShareService`](#ishareservice) (`:2`, `:14`), and [`SensitiveFileStagingFolder`](#sensitivefilestagingfolder) (`:15`), both injected through the constructor (`:20-24`).
+- **Concept**: a composition of two existing capabilities rather than a new platform call. On browser heads the contract saves through a temporary object URL and its default presents nothing (`MMCA.Common.UI/Services/Capabilities/Files/ISensitiveFileSaver.cs:7-17`); on a native head the "download" becomes stage-then-share.
+  - `[Rubric §18, UI Architecture]`: a component asks one contract to hand the user a file; whether that is a browser save or a share sheet is decided by which adapter the head registered.
+  - `[Rubric §30, Compliance/Privacy]`: the staged copy lives only in the dedicated folder, which is emptied before each write (`MauiSensitiveFileSaver.cs:8`).
+- **Walkthrough**: one member. `SaveAsync(string fileName, string contentType, byte[] content, string shareTitle, CancellationToken = default)` (`MauiSensitiveFileSaver.cs:27-32`) awaits `_stagingFolder.StageAsync(fileName, content, cancellationToken)` for the file path (`:34`), then returns the `bool` from `_share.ShareFileAsync(shareTitle, filePath, contentType, cancellationToken)` (`:35`). There is no try/catch: per the contract, a failed staging write throws and `false` means no share surface accepted the file (`ISensitiveFileSaver.cs:34-38`), and [`MauiShareService`](#mauishareservice) already reports any non-cancellation share failure as `false`.
+- **Why it's built this way**: reusing [`IShareService`](#ishareservice) keeps the share-sheet platform code in one adapter. The staged file is deliberately not deleted after the share, because Android's share request returns when the intent launches and a delete then would race the receiving app reading the file (`ISensitiveFileSaver.cs:13-16`); cleanup is left to the folder's purge-before-write and the app-start [`SensitiveFileStagingPurgeInitializer`](#sensitivefilestagingpurgeinitializer).
+- **Where it's used**: registered as a singleton `ISensitiveFileSaver` by `AddMauiDeviceCapabilities(string)` (`MMCA.Common.UI.Maui/DependencyInjection.cs:59`), next to its staging folder (`:58`) and purge initializer (`:60`); siblings are the scoped [`BrowserSensitiveFileSaver`](#browsersensitivefilesaver) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:123`) and the TryAdd default [`NullSensitiveFileSaver`](#nullsensitivefilesaver) (`:85`). Covered by `MauiSensitiveFileSaverTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Capabilities/Files/MauiSensitiveFileSaverTests.cs:20`).
+- **Caveats / not-in-source**: no caller of `ISensitiveFileSaver` exists in Common, ADC or Store source at the pinned commits, so the personal-data download consumer the registration doc names (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:30-31`) is not visible here.
 
 ### DeepLinkRouteEventArgs
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities.Navigation` · `MMCA.Common.UI/Services/Capabilities/Navigation/DeepLinkRouteEventArgs.cs:4` · Level 1 · class
@@ -2585,7 +2766,7 @@ the browser-only WebAuthn capability).
 - **Depends on**: `IJSRuntime` and the `JSDisconnectedException`/`JSException` pair (`Microsoft.JSInterop`, `MMCA.Common.UI/Services/Capabilities/CapabilitiesJsModule.cs:1`); [`LazyJsModule`](group-15-common-ui-framework.md#lazyjsmodule), the framework's import-once helper it wraps (`:16`, `:19`); BCL `ValueTask`. Its consumers are the seven JS-backed adapters below.
 - **Concept introduced**: this is the type that makes the whole browser leg of the capability layer safe, and it teaches two ideas at once.
   - **Prerender-safe JS interop**. A Blazor component's first render can happen on the server with no browser attached (SSR prerender) and a Server circuit can be torn down mid-call. Calling into JS in either state throws. Rather than making every adapter (and every component) test for it, this class catches the whole JS-unavailable family and returns `default`, so a capability call during prerender is simply a no-op that yields `null` or `false`.
-  - **Import once per scope**. An ES-module import is a network fetch plus an evaluation; doing it per capability call would be wasteful and would race. [`LazyJsModule`](group-15-common-ui-framework.md#lazyjsmodule) caches the imported `IJSObjectReference`, and registering this class **scoped** (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:107`) makes that cache per-circuit.
+  - **Import once per scope**. An ES-module import is a network fetch plus an evaluation; doing it per capability call would be wasteful and would race. [`LazyJsModule`](group-15-common-ui-framework.md#lazyjsmodule) caches the imported `IJSObjectReference`, and registering this class **scoped** (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:113`) makes that cache per-circuit.
 
   `[Rubric §23, Front-End Performance]` assesses whether the client avoids redundant work on the critical path; one shared module import instead of eight is exactly that. `[Rubric §29, Resilience & Business Continuity]` assesses graceful degradation; a disconnected circuit degrades a capability call to a silent `default` rather than an unhandled exception in a render path. `[Rubric §12, Performance & Scalability]` applies because this is the single place the degradation policy is written, instead of eight copies of the same try/catch.
 - **Walkthrough**
@@ -2594,7 +2775,7 @@ the browser-only WebAuthn capability).
   - `InvokeOrDefaultAsync<T>(string identifier, object?[] args, CancellationToken)` (`:26-49`): the single entry point. It awaits `GetOrImportAsync(cancellationToken)` (`:33`, where the import happens on first use) and then `module.InvokeAsync<T>(identifier, cancellationToken, args)` (`:34`). Three catch arms return `default`: `InvalidOperationException` for interop not yet available (SSR prerender before hydration, `:36-40`), `JSDisconnectedException` for a torn-down circuit (`:41-44`), and `JSException` for a browser API that itself threw (`:45-48`).
   - `DisposeAsync()` (`:52`) forwards to the inner module's disposal, releasing the `IJSObjectReference` when the scope ends.
 - **Why it's built this way**: the nullable-returning signature is the load-bearing choice. Because every export is invoked as `InvokeOrDefaultAsync<bool?>` or `<string?>`, adapters can distinguish "JS said no" (`false`) from "JS never ran" (`null`), which is how [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice) knows to retry its subscription after hydration. The class doc records that this mirrors [`MauiBackNavigationBridge`](group-15-common-ui-framework.md#mauibacknavigationbridge)'s degradation contract (`:5-11`), so both interop boundaries behave identically ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
-- **Where it's used**: registered scoped by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:107`) and injected into [`BrowserShareService`](#browsershareservice), [`BrowserClipboardService`](#browserclipboardservice), [`BrowserExternalLinkService`](#browserexternallinkservice), [`BrowserAccessibilityAnnouncer`](#browseraccessibilityannouncer), [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice), [`BrowserDevicePreferences`](#browserdevicepreferences), and [`BrowserLocalCacheStore`](#browserlocalcachestore).
+- **Where it's used**: registered scoped by `AddBrowserDeviceCapabilities()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:113`) and injected into [`BrowserShareService`](#browsershareservice), [`BrowserClipboardService`](#browserclipboardservice), [`BrowserExternalLinkService`](#browserexternallinkservice), [`BrowserAccessibilityAnnouncer`](#browseraccessibilityannouncer), [`BrowserConnectivityStatusService`](#browserconnectivitystatusservice), [`BrowserDevicePreferences`](#browserdevicepreferences), and [`BrowserLocalCacheStore`](#browserlocalcachestore).
 - **Caveats / not-in-source**: it swallows the JS failure without logging (it takes no `ILogger`), so a genuinely broken export is indistinguishable at runtime from an unsupported browser API.
 
 ### WebFormFactor
@@ -2622,7 +2803,7 @@ the browser-only WebAuthn capability).
   - The constructor (`:24-33`): null-guards the configuration (`:26`), reads the key (`:28`), and **throws `InvalidOperationException` when it is missing or blank** (`:29-31`), a fail-fast that stops a misconfigured build from silently emitting broken share links. Otherwise it parses the value as an absolute `Uri` into the readonly `_baseUrl` field (`:19`, `:32`).
   - `BuildAbsolute(string relativePath)` (`:36-41`): guards with `ArgumentException.ThrowIfNullOrWhiteSpace(relativePath)` (`:38`), then combines the path onto the base via the `Uri(baseUri, relative)` constructor (`:40`).
 - **Why it's built this way**: `UriKind.Absolute` at construction plus the blank check means a bad `PublicSite:BaseUrl` fails once, at container build, rather than producing a plausible but wrong link on every share. The class doc notes the value is pinned by the same mechanism as the head's gateway endpoint (`:8-10`), so one embedded configuration file defines both where the app talks and what it links to.
-- **Where it's used**: registered scoped as `IPublicLinkBuilder` by `AddCommonMauiPublicLinkBuilder()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:152-153`), which replaces the `TryAddScoped` default [`NavigationPublicLinkBuilder`](group-15-common-ui-framework.md#navigationpubliclinkbuilder) installed by `AddUIShared` (`MMCA.Common.UI/DependencyInjection.cs:237`). Consumed by the share, copy-link and QR affordances that pair with [`IShareService`](#ishareservice) and [`IClipboardService`](#iclipboardservice).
+- **Where it's used**: registered scoped as `IPublicLinkBuilder` by `AddCommonMauiPublicLinkBuilder()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:152-153`), which replaces the `TryAddScoped` default [`NavigationPublicLinkBuilder`](group-15-common-ui-framework.md#navigationpubliclinkbuilder) installed by `AddUIShared` (`MMCA.Common.UI/DependencyInjection.cs:245`). Consumed by the share, copy-link and QR affordances that pair with [`IShareService`](#ishareservice) and [`IClipboardService`](#iclipboardservice).
 
 ### MauiSecureTokenStore
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Services` · `MMCA.Common.UI.Maui/Services/MauiSecureTokenStore.cs:22` · Level 1 · class (sealed)
@@ -2665,7 +2846,7 @@ the browser-only WebAuthn capability).
   - `ReportAsync(CancellationToken = default)` (`:30-66`): builds a [`DeviceMetadata`](group-08-auth.md#devicemetadata) from the install id and six `DeviceInfo.Current` values (`Name`, `Model`, `Manufacturer`, and `Platform`, `Idiom`, `DeviceType` as strings) (`:34-41`); creates the named `"APIClient"` (`:43`) and `PutAsJsonAsync`s the record to the relative `auth/sessions/current/device` URI (`:44-47`). A non-success status logs `LogReportRejected` and returns `false` (`:49-55`); the inline comment names the expected 404 cases, a token minted before the session id (`sid`) claim shipped or a session that just ended, both fixed by the next refresh (`:51-52`). Success returns `true` (`:57`).
   - `GetOrCreateInstallationIdAsync(CancellationToken)` (`:68-79`, private): returns the stored id when non-blank (`:70-74`), otherwise creates `Guid.NewGuid().ToString("N")`, persists it through [`IDevicePreferences`](#idevicepreferences) and returns it (`:76-78`).
   - Two `[LoggerMessage]` partials at Warning: report rejected with a status code (`:81-82`) and report failed (`:84-85`).
-- **Why it's built this way**: a browser session is described well enough by its user agent, so the web heads keep the inert [`NullDeviceMetadataReporter`](group-15-common-ui-framework.md#nulldevicemetadatareporter) registered by `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:69-71`); only the native head has richer facts to send. Sending them over the session's own bearer token means the server needs no device id in the URL: the token already names the session. The per-head override follows the same last-registration-wins rule as every other capability ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
+- **Why it's built this way**: a browser session is described well enough by its user agent, so the web heads keep the inert [`NullDeviceMetadataReporter`](group-15-common-ui-framework.md#nulldevicemetadatareporter) registered by `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:70-72`); only the native head has richer facts to send. Sending them over the session's own bearer token means the server needs no device id in the URL: the token already names the session. The per-head override follows the same last-registration-wins rule as every other capability ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
 - **Where it's used**: registered singleton as `IDeviceMetadataReporter` by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:80`); the comment above it (`:76-79`) records the two triggers and why the lifetime is singleton: the once-per-process backfill is tracked per reporter instance. The triggers are the sign-in path, `AuthUIService` through `DeviceMetadataReporting.ReportAsync` (`MMCA.Common.UI/Services/Auth/AuthUIService.cs:503`), and the token refresh, `SecureStoreTokenStorageService` through `DeviceMetadataReporting.ReportOncePerProcessAsync` until one report succeeds (`MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:143`).
 - **Caveats / not-in-source**: the server handler for `auth/sessions/current/device` and the columns it writes are not in this class; they belong to the auth sessions code ([Group 8](group-08-auth.md#devicemetadata)). The class is `internal`, so a consumer reaches it only through the registration extension.
 
@@ -2687,7 +2868,7 @@ the browser-only WebAuthn capability).
   - `CancelAllAsync(CancellationToken = default)` (`MauiLocalNotificationService.cs:97`): `CancelAll()` then `Task.CompletedTask` (`:99-100`).
   - None of the four methods forwards its `CancellationToken`; the underlying plugin calls take none.
 - **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) for the per-head selection. On-device reminders need no server round trip, so the entire capability is native-only and web heads keep [`NullLocalNotificationService`](#nulllocalnotificationservice); routing the tap through the shared dispatcher rather than through this class keeps navigation in one place regardless of which native source produced the tap.
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:60`), overriding the null default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:51`). The preferred host entry point is `builder.UseMauiDeviceCapabilities()` on [`HostingDependencyInjection`](#hostingdependencyinjection), which additionally wires the `Plugin.LocalNotification` lifecycle hooks this adapter relies on (`MMCA.Common.UI.Maui/DependencyInjection.cs:29-33`).
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:60`), overriding the null default (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:52`). The preferred host entry point is `builder.UseMauiDeviceCapabilities()` on [`HostingDependencyInjection`](#hostingdependencyinjection), which additionally wires the `Plugin.LocalNotification` lifecycle hooks this adapter relies on (`MMCA.Common.UI.Maui/DependencyInjection.cs:29-33`).
 
 ### MauiPushRegistrationService
 > MMCA.Common.UI.Maui · `MMCA.Common.UI.Maui.Capabilities.Notifications` · `MMCA.Common.UI.Maui/Capabilities/Notifications/MauiPushRegistrationService.cs:18` · Level 2 · class (sealed partial, primary constructor, `IDisposable`)
@@ -2712,7 +2893,7 @@ the browser-only WebAuthn capability).
   - `CreateInstallationIdAsync(CancellationToken)` (`MauiPushRegistrationService.cs:143`, private): generates `Guid.NewGuid().ToString("N")`, persists it through [`IDevicePreferences`](#idevicepreferences), and returns it (`:146-148`). Both id methods are reached only from `RegisterCoreAsync`, so they always run under the semaphore.
   - Three `[LoggerMessage]` partial declarations at Warning level (`MauiPushRegistrationService.cs:150-157`): registration rejected with a status code, registration failed, unregistration failed.
 - **Why it's built this way**: [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html). Splitting "how do I get a token" (app-owned, credentialed) from "how do I tell the server about it" (framework-owned, this class) is what lets the framework ship a complete, tested push path that carries no vendor keys, and the registration comment in the composition root says exactly that (`MMCA.Common.UI.Maui/DependencyInjection.cs:71-73`).
-- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:74`), overriding [`NullPushRegistrationService`](#nullpushregistrationservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:66`). The token provider it calls stays [`NullPushDeviceTokenProvider`](#nullpushdevicetokenprovider) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67`) unless the app registers a credentialed one.
+- **Where it's used**: registered as a singleton by `AddMauiDeviceCapabilities()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:74`), overriding [`NullPushRegistrationService`](#nullpushregistrationservice) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67`). The token provider it calls stays [`NullPushDeviceTokenProvider`](#nullpushdevicetokenprovider) (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:68`) unless the app registers a credentialed one.
 - **Caveats / not-in-source**: the server side of `Notifications/Devices` (the `PUT`/`DELETE` handlers and the device table) is not in this class or this chapter; it lives in the Notifications module. The `"APIClient"` named client's base address and auth handler are configured by the host, not here.
 
 ### IDeepLinkDispatcher
@@ -2752,34 +2933,35 @@ the browser-only WebAuthn capability).
   - `Publish(string)` (`:228-272`): validates non-null/whitespace with `ArgumentException.ThrowIfNullOrWhiteSpace` (`:230`), then throws `ArgumentException` when `IsAppRelativeRoute` rejects the route (`:232-237`). Inside `lock (_gate)` it reads the clock and returns silently when the route ordinally equals `_lastRoute` and less than `DuplicateWindow` has elapsed (`:252-256`), otherwise records the route and time (`:258-259`); with no listener it stores the route and returns while still holding the gate (`:261-265`), and otherwise takes the newest listener, `_listeners[^1]` (`:267`). It invokes that one listener outside the lock with a new [DeepLinkRouteEventArgs](#deeplinkrouteeventargs) (`:271`). A buffered route also counts as the last route, so a repeat inside the window is dropped rather than overwriting the buffer.
   - `TryConsumePending(out string?)` (`:275-284`): takes and clears the pending route under the lock (`:277-281`) and returns whether one was present (`:283`).
 - **Why it's built this way**: native taps can arrive on any thread and either before or after the listener attaches, so the dispatcher must be both thread-safe and cold-start-safe. A singleton with a locked single-slot buffer is the minimal design that satisfies both ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). One route is one navigation: delivering to the newest listener only and suppressing a same-route repeat inside the window keep a recreated activity or a second WebView from turning one scan into two side effects (A-27). The route-shape check sits in `Publish` rather than at each platform head because that is the one boundary every untrusted platform callback crosses (SEC-Common-88 / SEC-ADC-65); `TryComposeRoute` asks the same question up front so a native callback can drop a hostile link silently instead of throwing (`:152`).
-- **Where it's used**: registered as the singleton [IDeepLinkDispatcher](#ideeplinkdispatcher) in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:87`); published into by the MAUI notification-tap bridge (`MMCA.Common.UI.Maui/DeviceCapabilitiesInitializer.cs:30-40`) and by `PlatformDeepLinks` in UI.Maui, which calls `TryComposeRoute` on an Android intent's or an iOS `NSUrlComponents`' encoded parts and publishes only on success (`MMCA.Common.UI.Maui/Capabilities/Navigation/PlatformDeepLinks.cs:37-38`, `:60-65`, `:69-77`); the ADC Android and iOS heads hand their links to it (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:57`, `:79`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/AppDelegate.cs:35`); consumed by the `DeepLinkListener` component; exercised by `DeepLinkDispatcherTests` (on a `FakeTimeProvider`, `DeepLinkDispatcherTests.cs:20`), `DeepLinkRouteShapeTests`, `DeepLinkDecodedPathTests`, and `DeepLinkListenerTests` (see [Group 27](group-29-testing-infrastructure.md#per-project-test-rollup)).
+- **Where it's used**: registered as the singleton [IDeepLinkDispatcher](#ideeplinkdispatcher) in `AddDeviceCapabilityDefaults` (`MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:93`); published into by the MAUI notification-tap bridge (`MMCA.Common.UI.Maui/DeviceCapabilitiesInitializer.cs:30-40`) and by `PlatformDeepLinks` in UI.Maui, which calls `TryComposeRoute` on an Android intent's or an iOS `NSUrlComponents`' encoded parts and publishes only on success (`MMCA.Common.UI.Maui/Capabilities/Navigation/PlatformDeepLinks.cs:37-38`, `:60-65`, `:69-77`); the ADC Android and iOS heads hand their links to it (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:71`, `:79`; on iOS the scene delegate, for a cold launch and a running app, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/SceneDelegate.cs:37`, `:53`); consumed by the `DeepLinkListener` component; exercised by `DeepLinkDispatcherTests` (on a `FakeTimeProvider`, `DeepLinkDispatcherTests.cs:20`), `DeepLinkRouteShapeTests`, `DeepLinkDecodedPathTests`, and `DeepLinkListenerTests` (see [Group 27](group-29-testing-infrastructure.md#per-project-test-rollup)).
 
 ### DependencyInjection
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities` · `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:24` · Level 4 · class (static, `extension(IServiceCollection)` block)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Capabilities` · `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:25` · Level 4 · class (static, `extension(IServiceCollection)` block)
 
-- **What it is**: the composition root for this entire group. One static class holding two registration helpers: `AddDeviceCapabilityDefaults()` fills the container with a safe default for every capability contract, and `AddBrowserDeviceCapabilities()` overrides the subset a browser can really do (`DependencyInjection.cs:16-23`).
-- **Depends on**: every contract in this chapter, imported through the per-concern capability namespaces (`Accessibility`, `Auth`, `DeviceStatus`, `DeviceStorage`, `Geo`, `Interop`, `Media`, `Navigation`, `Notifications`, `DependencyInjection.cs:4-12`), plus `MMCA.Common.UI.Services.Auth.Devices` for the device-metadata reporter pair (`:3`); `Microsoft.Extensions.DependencyInjection` and its `Extensions` namespace for the `TryAdd*` helpers (`:1-2`).
-- **Concept introduced**: **two-phase, last-registration-wins capability selection**. This is the mechanism every other section in this chapter refers back to, so read the two phases as one story. Phase one: `AddUIShared` calls `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/DependencyInjection.cs:254`), which `TryAdd`-registers a null or neutral implementation for every contract (`DependencyInjection.cs:41-91`). `TryAdd` is what makes this idempotent: a host that calls `AddUIShared` twice does not double-register, and an app that pre-registered its own implementation before `AddUIShared` keeps it (`DependencyInjection.cs:17-21`). Phase two: the head calls its own override helper after `AddUIShared`, using a plain `Add` rather than `TryAdd`, and because .NET DI resolves the last registration for a single-service request, the real implementation wins (`DependencyInjection.cs:19-21`). Browser overrides live in this same file; native overrides ship separately in the `MMCA.Common.UI.Maui` package as `AddMauiDeviceCapabilities` (`DependencyInjection.cs:21-22`), which is what keeps `MMCA.Common.UI` free of any MAUI reference.
+- **What it is**: the composition root for this entire group. One static class holding two registration helpers: `AddDeviceCapabilityDefaults()` fills the container with a safe default for every capability contract, and `AddBrowserDeviceCapabilities()` overrides the subset a browser can really do (`DependencyInjection.cs:17-24`).
+- **Depends on**: every contract in this chapter, imported through the per-concern capability namespaces (`Accessibility`, `Auth`, `DeviceStatus`, `DeviceStorage`, `Files`, `Geo`, `Interop`, `Media`, `Navigation`, `Notifications`, `DependencyInjection.cs:4-13`), plus `MMCA.Common.UI.Services.Auth.Devices` for the device-metadata reporter pair (`:3`); `Microsoft.Extensions.DependencyInjection` and its `Extensions` namespace for the `TryAdd*` helpers (`:1-2`).
+- **Concept introduced**: **two-phase, last-registration-wins capability selection**. This is the mechanism every other section in this chapter refers back to, so read the two phases as one story. Phase one: `AddUIShared` calls `AddDeviceCapabilityDefaults()` (`MMCA.Common.UI/DependencyInjection.cs:266`), which `TryAdd`-registers a null or neutral implementation for every contract (`DependencyInjection.cs:42-97`). `TryAdd` is what makes this idempotent: a host that calls `AddUIShared` twice does not double-register, and an app that pre-registered its own implementation before `AddUIShared` keeps it (`DependencyInjection.cs:18-21`, `:30-31`). Phase two: the head calls its own override helper after `AddUIShared`, using a plain `Add` rather than `TryAdd`, and because .NET DI resolves the last registration for a single-service request, the real implementation wins (`DependencyInjection.cs:20-21`). Browser overrides live in this same file; native overrides ship separately in the `MMCA.Common.UI.Maui` package as `AddMauiDeviceCapabilities` (`DependencyInjection.cs:21-23`), which is what keeps `MMCA.Common.UI` free of any MAUI reference.
   - `[Rubric §1, SOLID]` §1 assesses SOLID adherence. Open/Closed shows up concretely: adding a fourth head means adding a new `AddXDeviceCapabilities()` helper, not editing shared components or this defaults table.
   - `[Rubric §2, Design Patterns]` §2 assesses whether classic patterns earn their keep. This is Strategy selected by the container, with Null Object as the default strategy (see [NullGeocodingService](#nullgeocodingservice) for the null-object shape taught in full).
   - `[Rubric §22, Responsive / Cross-Browser]` §22 assesses graceful behavior across heads. The point of the defaults table is that no shared component can ever fail to resolve a capability, whichever head it renders in, including during prerender before JS exists.
-  - `[Rubric §14, Testability]` §14 assesses how easily the production wiring can be reproduced in a test. `AddDeviceCapabilityDefaults()` is public precisely so a consumer's bUnit base can register the same set the host gets, instead of hand-mirroring a list that rots the moment a new contract ships here (`DependencyInjection.cs:31-36`).
+  - `[Rubric §14, Testability]` §14 assesses how easily the production wiring can be reproduced in a test. `AddDeviceCapabilityDefaults()` is public precisely so a consumer's bUnit base can register the same set the host gets, instead of hand-mirroring a list that rots the moment a new contract ships here (`DependencyInjection.cs:33-36`).
   - `[Rubric §33, Developer Experience]` §33 assesses how obvious the right thing is to do. The ordering rule (overrides after `AddUIShared`) is stated in the class XML doc rather than left to be discovered, and each non-obvious lifetime choice carries an inline comment at its registration.
 - **Walkthrough**
-  - `public static class DependencyInjection` (`DependencyInjection.cs:24`) with a single `extension(IServiceCollection services)` block (`:26`), the C# extension-member syntax this workspace uses for DI registration throughout.
-  - `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:38`) is public, and the XML doc says why (`:31-36`): consumer bUnit test bases call it directly, which they do at `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:41`, `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/BunitTestBase.cs:18`, and `MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Components/ComponentsSnapshotTests.cs:67`. Production hosts still get it through `AddUIShared`. The body is grouped by lifetime and rationale:
-    - Stateless no-op singletons, sixteen `TryAddSingleton` calls (`DependencyInjection.cs:41-56`), covering connectivity, share, clipboard, haptics, map navigation, geolocation, geocoding, external links, text-to-speech, accessibility announcements, local notifications, screenshots, battery, biometrics, speech-to-text, and the external auth broker, followed by the local cache store (`:61`).
-    - Passkeys (ADR-139): [IPasskeyCapability](#ipasskeycapability) defaults to [UnavailablePasskeyCapability](#unavailablepasskeycapability) (`:60`), and the comment says what that buys: unless a browser head overrides it, a MAUI head (no native passkey support yet) hides the passkey button and the add-passkey action (`:58-59`).
-    - Push (ADR-044): [IPushRegistrationService](#ipushregistrationservice) and [IPushDeviceTokenProvider](#ipushdevicetokenprovider) both default to inert (`:66-67`), with the comment recording the deliberate split, UI.Maui overrides the registration service while the app overrides the token provider once real FCM or APNs credentials exist (`:63-65`).
-    - Device metadata: [`IDeviceMetadataReporter`](group-15-common-ui-framework.md#idevicemetadatareporter) defaults to [`NullDeviceMetadataReporter`](group-15-common-ui-framework.md#nulldevicemetadatareporter) (`:71`), because web sessions are described from the user agent; UI.Maui overrides it with [MauiDeviceMetadataReporter](#mauidevicemetadatareporter) (`:69-70`).
-    - Media picking (ADR-045): [IMediaPickerService](#imediapickerservice) defaults to null because web heads render `InputFile` instead (`:73-74`).
-    - Barcode scanning: [IBarcodeScannerService](#ibarcodescannerservice) defaults to null because there is no browser primitive, and the native override is opt-in (`UseCommonBarcodeScanner` in UI.Maui), so even a MAUI head keeps the default until it asks for the camera (`:76-79`).
-    - `IDevicePreferences` is the one `TryAddScoped` (`:83`), and the comment says why: on Blazor Server the in-memory fallback must hold per-circuit (per-user) state, never cross-user state (`:81-82`).
-    - [IDeepLinkDispatcher](#ideeplinkdispatcher) is a singleton by contract (`:87`) because native code publishes into it from outside any scope; web heads have no native publishers, so the shared buffer is simply inert there (`:85-86`).
-    - [IAppLifecycleNotifier](#iapplifecyclenotifier) is registered singleton for the same reason (`:91`), stated by a comment reusing the deep-link dispatcher's rationale: the native window's background/foreground callbacks run outside any scope, and the app-lock overlay listens for them so it can re-arm (`:89-90`).
-  - `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:104`) is what a Blazor Server or WebAssembly host calls after `AddUIShared`. It registers [CapabilitiesJsModule](#capabilitiesjsmodule) scoped first so all browser services share one JS module import per scope or circuit (`:106-107`), then overrides eight contracts with `AddScoped` (`:109-116`): share, clipboard, external links, accessibility announcer, connectivity, device preferences, local cache store, and map navigation. A ninth, [IPasskeyCapability](#ipasskeycapability) to [BrowserPasskeyCapability](#browserpasskeycapability), is scoped because it holds the circuit's WebAuthn autofill callback (`:118-119`). Everything else keeps its null default, which is why web heads have no geolocation, geocoding, speech, media picker, device-metadata report, or local notifications.
-- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) is cited on the class itself (`DependencyInjection.cs:17`), with [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html) and [ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) cited inline for the push and media groups. The `TryAdd`-then-`Add` ordering is what lets one shared component tree run on three heads with zero host-detection code, and the scoped-versus-singleton split is driven by one question asked per contract: does this hold per-user state on a Blazor Server circuit?
-- **Where it's used**: called by `AddUIShared` (`MMCA.Common.UI/DependencyInjection.cs:254`). The public browser helper is called on the Blazor Server side by the shared web-host composition in `MMCA.Common.UI.Web`, right after `AddUIShared` (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:107-109`), and directly by each WebAssembly client: ADC at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:43` and Store at `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:47`.
+  - `public static class DependencyInjection` (`DependencyInjection.cs:25`) with a single `extension(IServiceCollection services)` block (`:27`), the C# extension-member syntax this workspace uses for DI registration throughout.
+  - `AddDeviceCapabilityDefaults()` (`DependencyInjection.cs:39`) is public, and the XML doc says why (`:33-36`): consumer bUnit test bases call it directly, which they do at `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:41`, `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/BunitTestBase.cs:18`, and `MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Components/ComponentsSnapshotTests.cs:67`. Production hosts still get it through `AddUIShared`. The body is grouped by lifetime and rationale:
+    - Stateless no-op singletons, sixteen `TryAddSingleton` calls (`DependencyInjection.cs:42-57`), covering connectivity, share, clipboard, haptics, map navigation, geolocation, geocoding, external links, text-to-speech, accessibility announcements, local notifications, screenshots, battery, biometrics, speech-to-text, and the external auth broker, followed by the local cache store (`:62`).
+    - Passkeys (ADR-139): [IPasskeyCapability](#ipasskeycapability) defaults to [UnavailablePasskeyCapability](#unavailablepasskeycapability) (`:61`), and the comment says what that buys: unless a browser head overrides it, a MAUI head (no native passkey support yet) hides the passkey button and the add-passkey action (`:59-60`).
+    - Push (ADR-044): [IPushRegistrationService](#ipushregistrationservice) and [IPushDeviceTokenProvider](#ipushdevicetokenprovider) both default to inert (`:67-68`), with the comment recording the deliberate split, UI.Maui overrides the registration service while the app overrides the token provider once real FCM or APNs credentials exist (`:64-66`).
+    - Device metadata: [`IDeviceMetadataReporter`](group-15-common-ui-framework.md#idevicemetadatareporter) defaults to [`NullDeviceMetadataReporter`](group-15-common-ui-framework.md#nulldevicemetadatareporter) (`:72`), because web sessions are described from the user agent; UI.Maui overrides it with [MauiDeviceMetadataReporter](#mauidevicemetadatareporter) (`:70-71`).
+    - Media picking (ADR-045): [IMediaPickerService](#imediapickerservice) defaults to null because web heads render `InputFile` instead (`:74-75`).
+    - Barcode scanning: [IBarcodeScannerService](#ibarcodescannerservice) defaults to null because there is no browser primitive, and the native override is opt-in (`UseCommonBarcodeScanner` in UI.Maui), so even a MAUI head keeps the default until it asks for the camera (`:77-80`).
+    - Sensitive file hand-off (the personal-data export): [ISensitiveFileSaver](#isensitivefilesaver) defaults to [NullSensitiveFileSaver](#nullsensitivefilesaver), which presents nothing (`:85`); the comment records that browser heads save through `file-download.js` while MAUI heads stage the file in their own purged folder and share it (`:82-84`).
+    - `IDevicePreferences` is the one `TryAddScoped` (`:89`), and the comment says why: on Blazor Server the in-memory fallback must hold per-circuit (per-user) state, never cross-user state (`:87-88`).
+    - [IDeepLinkDispatcher](#ideeplinkdispatcher) is a singleton by contract (`:93`) because native code publishes into it from outside any scope; web heads have no native publishers, so the shared buffer is simply inert there (`:91-92`).
+    - [IAppLifecycleNotifier](#iapplifecyclenotifier) is registered singleton for the same reason (`:97`), stated by a comment reusing the deep-link dispatcher's rationale: the native window's background/foreground callbacks run outside any scope, and the app-lock overlay listens for them so it can re-arm (`:95-96`).
+  - `AddBrowserDeviceCapabilities()` (`DependencyInjection.cs:110`) is what a Blazor Server or WebAssembly host calls after `AddUIShared`. It registers [CapabilitiesJsModule](#capabilitiesjsmodule) scoped first so all browser services share one JS module import per scope or circuit (`:112-113`), then overrides nine contracts with `AddScoped` (`:115-123`): share, clipboard, external links, accessibility announcer, connectivity, device preferences, local cache store, map navigation, and the sensitive file saver ([BrowserSensitiveFileSaver](#browsersensitivefilesaver)). A tenth, [IPasskeyCapability](#ipasskeycapability) to [BrowserPasskeyCapability](#browserpasskeycapability), is scoped because it holds the circuit's WebAuthn autofill callback (`:125-126`). Everything else keeps its null default, which is why web heads have no geolocation, geocoding, speech, media picker, device-metadata report, or local notifications.
+- **Why it's built this way**: [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) is cited on the class itself (`DependencyInjection.cs:18`), with [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html) and [ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html) cited inline for the push and media groups. The `TryAdd`-then-`Add` ordering is what lets one shared component tree run on three heads with zero host-detection code, and the scoped-versus-singleton split is driven by one question asked per contract: does this hold per-user state on a Blazor Server circuit?
+- **Where it's used**: called by `AddUIShared` (`MMCA.Common.UI/DependencyInjection.cs:266`). The public browser helper is called on the Blazor Server side by the shared web-host composition in `MMCA.Common.UI.Web`, right after `AddUIShared` (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:107-109`), and directly by each WebAssembly client: ADC at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:39` and Store at `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:47`.
 - **Caveats / not-in-source**: the MAUI-side helper (`AddMauiDeviceCapabilities`) is not in this file; it ships in the `MMCA.Common.UI.Maui` package, which is deliberately outside `MMCA.Common.slnx` and built by dedicated windows jobs ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
 
 

@@ -2,31 +2,35 @@
 
 **What this group covers.** This is the framework-level **validation kit** that
 `MMCA.Common.Application` ships so every module validates input the same way. It has four parts:
-(1) a set of composable **FluentValidation rule sets**, eleven general-purpose ones in
+(1) a set of composable **FluentValidation rule sets**, ten general-purpose ones in
 `CommonValidationRules.cs` ([`RequiredStringRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
 [`OptionalStringRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest), [`EmailRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
 [`AbsoluteUrlRules<T>`](#absoluteurlrulest), [`PositiveIntRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
 [`PositiveDecimalRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest), [`NonNegativeIntRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
 [`RequiredIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
 [`OptionalPositiveIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
-[`PasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest), [`StrongPasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)) plus the
+[`StrongPasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)) plus the
 six address-field rules ([`AddressLine1Rules<T>`](#addressline1rulest-addressline2rulest-cityrulest-countryrulest),
 [`AddressLine2Rules<T>`](#addressline1rulest-addressline2rulest-cityrulest-countryrulest), [`CityRules<T>`](#addressline1rulest-addressline2rulest-cityrulest-countryrulest),
 [`StateRules<T>`](#staterulest), [`ZipCodeRules<T>`](#zipcoderulest),
 [`CountryRules<T>`](#addressline1rulest-addressline2rulest-cityrulest-countryrulest)) and the [`AddressValidator`](#addressvalidator) that assembles
-them, with an opt-in United States variant, [`UsAddressValidator`](#usaddressvalidator), built from
-three more rules ([`UsCityRules<T>`](#uscityrulest), [`UsStateRules<T>`](#usstaterulest),
-[`UsZipCodeRules<T>`](#uszipcoderulest)); (2) the shared helper that gives every one of those rules an optional machine-readable code,
+them, plus three opt-in United States rules ([`UsCityRules<T>`](#uscityrulest),
+[`UsStateRules<T>`](#usstaterulest), [`UsZipCodeRules<T>`](#uszipcoderulest)) that an app composes on
+top under its own country condition; (2) the shared helper that gives every one of those rules an
+optional machine-readable code, or one code per rule,
 [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions); (3) one **convention validator**,
 [`CommandRequestValidator<TCommand, TRequest>`](#commandrequestvalidatortcommand-trequest), that
 bridges a command to its request's validators; and (4) one **failure-mapping extension**,
 [`ValidationFailureExtensions`](#validationfailureextensions), that turns FluentValidation output
-into domain [`Error`](group-01-result-error-handling.md#error) values. Riding along in the same
-namespace family is [`CurrentUserServiceExtensions`](#currentuserserviceextensions), the caller
-guard that answers the other pre-execution question a handler asks ("is there an authenticated user
-at all?"). The per-feature validators that consume all of this (ADC's `SessionEventIdRules<T>`,
-Store's `ProductCategoryIdRules<T>`, Identity's `RegisterRequestValidator`) live in their module
-chapters. The external library underneath is **FluentValidation 12**
+into domain [`Error`](group-01-result-error-handling.md#error) values with a stable wire code. Riding
+along in the same namespace family is [`CurrentUserServiceExtensions`](#currentuserserviceextensions),
+the caller guard that answers the other pre-execution question a handler asks ("is there an
+authenticated user at all?"). The per-feature validators that consume all of this (ADC's
+`SessionEventIdRules<T>`, Store's `ProductCategoryIdRules<T>` and `CheckoutAddressRequestValidator`)
+live in their module chapters, and the framework's own auth request validators
+(`RegisterRequestValidator` and its change-password and reset-password peers, under
+`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/`) are composed from these rule sets
+too. The external library underneath is **FluentValidation 12**
 ([primer §3](00-primer.md#3-the-external-stack-bcl--nuget-external-level-0)); nothing here hand-rolls
 validation.
 
@@ -39,12 +43,12 @@ Transactional -> handler, and the query chain is the same minus the transaction.
 on this chapter's types: [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:31`)
 and [`ValidatingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#validatingquerydecoratortquery-tresult)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingQueryDecorator.cs:35`),
+(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingQueryDecorator.cs:34`),
 the second added by the ADR's 2026-08-26 revision so that a query carrying paging or filter input is
 gated the same way a command is. Placement is the point: the Validating stage sits *before*
 [`TransactionalCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#transactionalcommanddecoratortcommand-tresult),
 so an invalid command short-circuits before a database transaction is ever opened
-(`ValidatingCommandDecorator.cs:24-27`). `[Rubric §6, CQRS & Event-Driven]` assesses whether reads
+(`ValidatingCommandDecorator.cs:23-26`). `[Rubric §6, CQRS & Event-Driven]` assesses whether reads
 and writes are separated and whether cross-cutting behavior lives in the pipeline rather than inside
 use cases: validation here is one decorator, not an `if (!valid) return` prologue copied into every
 handler. `[Rubric §12, Performance & Scalability]` and `[Rubric §24, Forms, Validation & UX Safety]`
@@ -52,39 +56,43 @@ apply for the same reason: one gate, uniform for REST, gRPC, and event-consumer 
 
 **Every registered validator runs, and they run sequentially.** Both decorators materialize their
 injected `IEnumerable<IValidator<T>>` into an array once
-(`ValidatingCommandDecorator.cs:37`, `ValidatingQueryDecorator.cs:40`) and, when that array is empty,
-call the inner handler untouched (`ValidatingCommandDecorator.cs:65`, `ValidatingQueryDecorator.cs:69`),
-so a use case with no validator costs nothing. When validators exist, the decorator loops over **all**
-of them and unions their failures (`ValidatingCommandDecorator.cs:74-84`,
-`ValidatingQueryDecorator.cs:77-86`) rather than honoring only the first registration. That semantic
+(`ValidatingCommandDecorator.cs:36`, `ValidatingQueryDecorator.cs:39`) and, when that array is empty,
+call the inner handler untouched (`ValidatingCommandDecorator.cs:41`, `ValidatingQueryDecorator.cs:44`),
+so a use case with no validator costs nothing. When validators exist, both decorators hand the array
+to the shared internal `ValidationGate.ValidateAsync` (`ValidatingCommandDecorator.cs:46`,
+`ValidatingQueryDecorator.cs:49`), which loops over **all** of them and unions their failures
+(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidationGate.cs:29-42`)
+rather than honoring only the first registration. That semantic
 is deliberate and is recorded as the 2026-08-31 correction on ADR-014: a use case commonly carries a
 module-authored validator beside a framework-supplied one, and stopping at the first registration
 would turn the others into silently unenforced dead code
-(`ValidatingCommandDecorator.cs:18-22`). The loop is sequential on purpose, not a `Task.WhenAll`: a
+(`ValidatingCommandDecorator.cs:17-21`). The loop is sequential on purpose, not a `Task.WhenAll`: a
 validator is free to reach the database through a scoped repository and a `DbContext` is not
-thread-safe (`ValidatingCommandDecorator.cs:70-72`). Only when at least one failure is collected does
-the decorator build a typed failure and return it without calling the handler
-(`ValidatingCommandDecorator.cs:86-94`).
+thread-safe (`ValidationGate.cs:26-28`). The gate returns `null` when every validator passes
+(`ValidationGate.cs:20`, `:42`); only when at least one failure is collected does the decorator build
+a typed failure and return it without calling the handler (`ValidatingCommandDecorator.cs:47-53`).
 
 **The failure-mapping boundary.** FluentValidation speaks `ValidationResult` and `ValidationFailure`;
 the rest of the codebase speaks the [Result pattern](group-01-result-error-handling.md#result)
 ([ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html)).
 [`ValidationFailureExtensions`](#validationfailureextensions)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:9`) is
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:10`) is
 the one-line bridge: a C# `extension(ValidationResult)` block
 ([primer §4](00-primer.md#c-extensiont-types-read-this-once)) whose `ToErrors(source)` projects each
-failure into `Error.Validation(f.ErrorCode, f.ErrorMessage, source, f.PropertyName)`
-(`ValidationFailureExtensions.cs:19-21`), which stamps
+failure into `Error.Validation(WireCode(f), f.ErrorMessage, source, f.PropertyName)`
+(`ValidationFailureExtensions.cs:51-53`). `WireCode` keeps a code the rule set supplied, but rewrites
+a FluentValidation default code (the validator class name, such as `NotEmptyValidator`) into
+`{PropertyPath}.{Rule}` (`Email.Required`), so no implementation class name reaches the wire
+(`ValidationFailureExtensions.cs:60-77`, the rule-word table at `:19-34`). `Error.Validation` stamps
 [`ErrorType.Validation`](group-01-result-error-handling.md#errortype)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:45-46`). Each decorator passes the
-use-case type name as the `source` (`ValidatingCommandDecorator.cs:83`,
-`ValidatingQueryDecorator.cs:86`), so a downstream consumer can see which command or query produced
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:46-47`). The shared gate passes the
+use-case type name as the `source` (`ValidationGate.cs:39`), so a downstream consumer can see which command or query produced
 the failures, and the failing property name travels as the error's `target`. `ErrorType.Validation`
 is what the edge maps to HTTP 400: the client-side reader carries the inverse mapping explicitly
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:106`), and the
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:108`), and the
 severity table ranks `Validation` at the caller-can-fix-it end so a multi-error failure is never
 downgraded from a 403 or 500 to a 400
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:48`). Nothing in the
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:50`). Nothing in the
 domain references FluentValidation, and FluentValidation never sees an `Error`: neither library knows
 the other exists, which is `[Rubric §3, Clean Architecture]` (dependencies point inward, the external
 library stays at the Application boundary) and `[Rubric §9, API and Contract Design]` (one uniform
@@ -95,31 +103,40 @@ failure contract for every endpoint).
 `AbstractValidator<T>` generic over the *parent* type, taking an `Expression<Func<T, ...>>` selector
 in its constructor and declaring its rules in an expression-bodied constructor. Because they are
 generic-plus-selector, the same [`EmailRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-(`CommonValidationRules.cs:64`) validates a value object, a request DTO, or a command; a module
+(`CommonValidationRules.cs:112`) validates a value object, a request DTO, or a command; a module
 composes it with FluentValidation's `Include(...)` instead of rewriting "non-empty, valid format, max
-length" each time. The bounds are parameters, never literals in the rule: ADC's registration
-validator passes `UserInvariants.EmailMaxLength` into `EmailRules<RegisterRequest>` and pairs it with
+length" each time. The bounds are parameters, never literals in the rule: the framework's own
+registration validator passes its `EmailMaxLength` constant into `EmailRules<RegisterRequest>` and pairs it with
 [`StrongPasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) and two
 [`RequiredStringRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/RegisterRequestValidator.cs:16-19`).
-The two password rules are the one place a literal bound is intentional: both pin 8 and 128
-characters (`CommonValidationRules.cs:179-180`, `:193-194`), and
-[`StrongPasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) adds four complexity `Matches` rules for uppercase,
-lowercase, digit, and non-alphanumeric (`CommonValidationRules.cs:194-197`). That pair is
-`[Rubric §11, Security]` territory: the framework offers a weak-by-default floor and a strong
-variant, and the module picks, so a consumer cannot accidentally ship a two-character password field.
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:31-34`,
+the constant at `:23`).
+[`StrongPasswordRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+takes its bounds from `PasswordComplexity` rather than from the caller: `MinimumLength` (8) and
+`MaximumLength` (128) (`CommonValidationRules.cs:255-256`, the constants at
+`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:21`, `:24`), plus four
+complexity `Matches` rules for uppercase, lowercase, digit, and special character
+(`CommonValidationRules.cs:257-260`). With a `codePrefix` each rule answers under its own code
+(`.Required`, `.MinLength`, `.MaxLength`, `.Uppercase`, and so on; `CommonValidationRules.cs:243-245`).
+That rule is `[Rubric §11, Security]` territory: the complexity policy is defined once, in
+`PasswordComplexity`, which the client form attribute also evaluates, so the server rule and the
+form cannot disagree (`CommonValidationRules.cs:241-242`).
 `[Rubric §1, SOLID]` (one rule set, one responsibility; the composite assembles rather than
 duplicates) and `[Rubric §15, Best Practices and Code Quality]` (no copy-pasted limits or messages)
 are what the whole file is optimizing for.
 
 **One field, one error code.** Every rule class takes an optional trailing `errorCode`, and
 [`OptionalErrorCodeExtensions.WithOptionalErrorCode`](#optionalerrorcodeextensions)
-(`CommonValidationRules.cs:19`, the method at `:30-32`) is the internal helper that applies it:
+(`CommonValidationRules.cs:22`, the method at `:65-67`) is the internal helper that applies it:
 it returns the rule unchanged when the code is `null`, so every existing call site that omits it
 behaves exactly as before, and calls FluentValidation's `WithErrorCode` when one is supplied. The
 code is applied to **every** rule the class declares for that field, so one field answers under one
-code (`CommonValidationRules.cs:12-18`); a field whose separate bounds must answer under distinct
-codes still writes its own rules. This is what lets modules subclass a framework rule instead of
+code (`CommonValidationRules.cs:14-17`). A rule class that declares more than one rule also takes an
+optional `codePrefix` instead, and each rule then answers under `{codePrefix}.{Rule}`
+(`Register.Password.MinLength`), so a field whose separate bounds must answer under distinct codes
+composes the same rule class rather than re-declaring its rules (`CommonValidationRules.cs:17-20`,
+`WithRuleCode` at `:35-37`); a class given both an `errorCode` and a `codePrefix` throws an
+`ArgumentException` (`EnsureOneCodeShape` at `:46-54`). This is what lets modules subclass a framework rule instead of
 bypassing it: ADC's `SessionEventIdRules<T>` derives from
 [`RequiredIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) and passes `"Session.EventId.Required"`
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Validation/SessionValidationRules.cs:24-29`),
@@ -129,17 +146,17 @@ and Store's `ProductCategoryIdRules<T>` derives from
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductValidationRules.cs:47-51`).
 The two id rules also encode a deliberate difference in what "missing" means:
 [`RequiredIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) uses `NotEmpty`, which rejects both `0` for an
-integer key and `Guid.Empty` for a GUID key (`CommonValidationRules.cs:133-139`,
-`:147`), while [`OptionalPositiveIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) uses
+integer key and `Guid.Empty` for a GUID key (`CommonValidationRules.cs:211-216`, the
+remarks at `:203-205`), while [`OptionalPositiveIdRules<T, TId>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) uses
 `GreaterThan(default(TId))` on a nullable and relies on FluentValidation skipping a comparison rule
 when the property is `null`, so "positive when provided" needs no `When` clause and no per-pass
-recompiled selector (`CommonValidationRules.cs:154-158`, `:166`).
+recompiled selector (`CommonValidationRules.cs:230-235`, the remarks at `:224-226`).
 
 **One rule that shares its check with the domain.** [`AbsoluteUrlRules<T>`](#absoluteurlrulest)
-(`CommonValidationRules.cs:85`) is the exception to "rule sets are self-contained": besides the
-length bound it calls `Must(BeAnAbsoluteHttpUrl)` (`CommonValidationRules.cs:90`), and that predicate
+(`CommonValidationRules.cs:151`) is the exception to "rule sets are self-contained": besides the
+length bound it calls `Must(BeAnAbsoluteHttpUrl)` (`CommonValidationRules.cs:158`), and that predicate
 delegates to [`CommonInvariants.EnsureUrlIsWellFormed`](group-02-domain-building-blocks.md#commoninvariants)
-(`CommonValidationRules.cs:92-93`, the invariant at
+(`CommonValidationRules.cs:161-162`, the invariant at
 `MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:293-297`) and keeps only
 its `IsSuccess`. The validator and the domain invariant therefore answer identically, by construction
 rather than by convention. What it buys is concrete: a plain bounded-string treatment accepts
@@ -165,29 +182,29 @@ its validator cannot disagree. Only line 1 is required (`NotEmpty` at `AddressVa
 the other five are max-length only. [`AddressValidator`](#addressvalidator)
 (`AddressValidationRules.cs:13`) then `Include`s all six against the
 [`Address`](group-02-domain-building-blocks.md#address) value object
-(`AddressValidationRules.cs:17-22`). Consumers pick whichever half they need: ADC and Store's
-registration validators and Store's customer create and change-address validators attach the whole
+(`AddressValidationRules.cs:17-22`). Consumers pick whichever half they need: the framework's own
+registration validator and Store's customer create and change-address validators attach the whole
 composite with `SetValidator(new AddressValidator())`
-(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/RegisterRequestValidator.cs:22`,
-`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Validation/RegisterRequestValidator.cs:36`,
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:36-38`,
 `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/UseCases/Create/CustomerCreateRequestValidator.cs:20`,
 `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/UseCases/ChangeAddress/CustomerChangeAddressRequestValidator.cs:18`),
 while a DTO that flattens address fields without an `Address` wrapper can include the individual
 rule sets instead (`AddressValidationRules.cs:9-11`).
 
 **The US address variant: stricter rules layered on, never swapped in.**
-[`UsAddressValidator`](#usaddressvalidator)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:15`) is a
-second `AbstractValidator<Address>` for apps that take United States addresses. It first
-`Include`s the plain [`AddressValidator`](#addressvalidator), so every length bound above still
-applies, then adds three US-only rule sets against the same value object
-(`UsAddressValidationRules.cs:19-22`). [`UsCityRules<T>`](#uscityrulest) makes the city required
-(`UsAddressValidationRules.cs:28`, `:31-33`). [`UsStateRules<T>`](#usstaterulest)
-(`UsAddressValidationRules.cs:38`) requires the state and then checks it with
-`Must(UsPostalRegions.IsKnownCode)` (`UsAddressValidationRules.cs:43-45`), and
-[`UsZipCodeRules<T>`](#uszipcoderulest) (`UsAddressValidationRules.cs:50`) requires the ZIP code and
-then checks `Must(UsPostalRegions.IsValidZipCode)` (`UsAddressValidationRules.cs:55-57`). Both run
-under `Cascade(CascadeMode.Stop)`, so an empty value reports only "You must enter a ..." and never a
+The three US rule classes in
+`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs` are composed
+by an app that takes United States addresses, on top of the length rules every address gets from the
+plain [`AddressValidator`](#addressvalidator) and under whatever country condition the app applies
+(`UsAddressValidationRules.cs:12-14`). [`UsCityRules<T>`](#uscityrulest) makes the city required
+(`UsAddressValidationRules.cs:17`, `:20-22`). [`UsStateRules<T>`](#usstaterulest)
+(`UsAddressValidationRules.cs:30`) requires the state and then checks it with
+`Must(UsPostalRegions.IsKnownCode)` (`UsAddressValidationRules.cs:37`), and
+[`UsZipCodeRules<T>`](#uszipcoderulest) (`UsAddressValidationRules.cs:45`) requires the ZIP code and
+then checks `Must(UsPostalRegions.IsValidZipCode)` (`UsAddressValidationRules.cs:52`). With a
+`codePrefix` they answer under `.Required` plus `.Unknown` for the state and `.Invalid` for the ZIP
+code (`UsAddressValidationRules.cs:36-37`, `:51-52`). Both run
+under `Cascade(CascadeMode.Stop)` (`UsAddressValidationRules.cs:35`, `:50`), so an empty value reports only "You must enter a ..." and never a
 second format message. The two predicates live on
 [`UsPostalRegions`](group-02-domain-building-blocks.md#uspostalregions) in `MMCA.Common.Shared`
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs:12`), deliberately,
@@ -195,11 +212,13 @@ so a UI's state picker and the server validator accept exactly the same codes
 (`UsPostalRegions.cs:6-11`): the 50 states, DC, five territories and three military regions, matched
 case-insensitively with surrounding spaces ignored (`UsPostalRegions.cs:34-35`, `:43`), and a ZIP of
 5 digits or ZIP+4 through a generated, culture-invariant regex with a 100 ms match timeout
-(`UsPostalRegions.cs:66-71`). The country is not checked: the caller decides which addresses are US
-ones, and the plain [`AddressValidator`](#addressvalidator) is left unchanged
-(`UsAddressValidationRules.cs:12-13`). Unlike `AddressValidator`, it has no consumer in ADC, Store, or
-Helpdesk today; a module opts in by attaching it with `SetValidator(new UsAddressValidator())`
-exactly as the address validators above do.
+(`UsPostalRegions.cs:66-71`). The rules do not check the country: the caller decides which addresses
+are US ones, and the plain [`AddressValidator`](#addressvalidator) is left unchanged
+(`UsAddressValidationRules.cs:12-14`). Store's `CheckoutAddressRequestValidator` is the one consumer
+today: it `Include`s `UsStateRules<T>` and `UsZipCodeRules<T>` inside a `When` on a United States
+country
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/CheckoutDeliveryRequestValidator.cs:77-84`);
+ADC and Helpdesk compose none of the three.
 
 **Convention over configuration: the request-to-command bridge.** Most commands wrap a request record
 and implement [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
@@ -211,14 +230,14 @@ the whole `IEnumerable<IValidator<TRequest>>` from the container, de-duplicates 
 an assembly scanned twice does not report each failure twice, and attaches each one with
 `RuleFor(c => c.Request).SetValidator(validator)` (`CommandRequestValidator.cs:33-41`). The wiring is
 reflective and lives in the module scan: `ScanModuleApplicationServices`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:46`) first calls
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:47`) first calls
 FluentValidation's `AddValidatorsFromAssembly` to pick up every hand-written validator by convention
-(`DependencyInjection.ModuleScanning.cs:116`), then walks the assembly for types implementing
+(`DependencyInjection.ModuleScanning.cs:81`), then walks the assembly for types implementing
 `ICommandWithRequest<>`, constructs the closed `CommandRequestValidator<TCommand, TRequest>`, and
 registers it as `IValidator<TCommand>` with **`TryAddTransient`**, so an explicitly authored command
-validator always wins (`DependencyInjection.ModuleScanning.cs:118-133`). Common's own validators are registered
+validator always wins (`DependencyInjection.ModuleScanning.cs:83-98`). Common's own validators are registered
 separately in `AddApplication` via `AddValidatorsFromAssemblyContaining<ClassReference>()`, because
-the per-module scan only sees the module's own assembly (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:56-59`); that call
+the per-module scan only sees the module's own assembly (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:67-70`); that call
 is what puts [`AddressValidator`](#addressvalidator) in the container. For a command the reflective
 scan cannot see, for example a closed generic constructed at registration time,
 `AddCommandRequestValidator<TCommand, TRequest>()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:220-226`) is the explicit
@@ -259,7 +278,7 @@ rule sets: ADC's session rules, for instance, derive `SessionTitleRules<T>` from
 `:24-25`). If every validator passes, the Timeout and Transactional
 decorators run and the handler executes inside a transaction. If any fails, `ToErrors` converts the
 union of failures into `ErrorType.Validation` errors, the decorator logs a debug line naming the
-command and the error count (`ValidatingCommandDecorator.cs:97-107`) and returns a failed `Result`
+command and the error count (`ValidatingCommandDecorator.cs:56-65`) and returns a failed `Result`
 **without touching the database**; the edge maps it to a 400 with per-property messages. All of it
 lives in `MMCA.Common.Application` so ADC, Store, and Helpdesk inherit the same email, password,
 address, id, and URL rules and the same auto-validation convention. Module validators express only
@@ -270,16 +289,17 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
 
 ### OptionalErrorCodeExtensions
 
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:19` · Level 0 · class (internal static)
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:22` · Level 0 · class (internal static)
 
-- **What it is**: a one-method internal helper that lets every reusable rule fragment in
-  `CommonValidationRules.cs` accept an *optional* machine-readable error code without any of them
-  branching on it. Given a code it stamps the rule with FluentValidation's `WithErrorCode`; given
-  `null` it hands the rule straight back untouched.
+- **What it is**: a three-member internal helper that lets every reusable rule fragment in
+  `CommonValidationRules.cs` and `UsAddressValidationRules.cs` accept an *optional* machine-readable
+  error code without any of them branching on it. It supports two code shapes: one `errorCode` for
+  every rule of a field, or a `codePrefix` that gives each rule its own `{codePrefix}.{Rule}` code.
+  Given neither, it hands the rule straight back untouched.
 
 - **Depends on**: FluentValidation's `IRuleBuilderOptions<T, TProperty>` (NuGet, imported at
   `CommonValidationRules.cs:3`). No first-party dependencies: this is the lowest primitive in the
-  validation kit. Every rule class in the same file calls it, and its output feeds
+  validation kit. Every rule class in the same assembly's two rule files calls it, and its output feeds
   [`ValidationFailureExtensions`](#validationfailureextensions), which copies the failure's
   `ErrorCode` onto the domain [`Error`](group-01-result-error-handling.md#error).
 
@@ -288,7 +308,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   an `ErrorCode` meant for a program. Left alone, FluentValidation fills the code with the *validator's*
   name (`"NotEmptyValidator"`, `"MaximumLengthValidator"`), which is useless to a caller that wants to
   branch on "the question text was missing" rather than "some non-empty rule failed somewhere". The
-  class remarks (`CommonValidationRules.cs:12-18`) record the failure mode this helper exists to close:
+  class remarks (`CommonValidationRules.cs:13-21`) record the failure mode this helper exists to close:
   module validators used to skip the shared bases entirely and hand-write the rule chain for the single
   reason that the bases set a message but no code, so a validator needing a stable code had nothing to
   compose with. `[Rubric §9, API & Contract Design]` assesses whether the contract a client codes
@@ -296,72 +316,88 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   that contract, where the FluentValidation default is an implementation detail that would change if
   the rule were re-expressed. `[Rubric §15, Best Practices & Code Quality]`: because the code rides in as one optional
   constructor argument, adding a coded rule never forks the shared fragment into a bespoke copy.
-  One deliberate consequence, spelled out in the same remarks: the code is applied to **every** rule the
-  fragment declares for that field, so one field answers under one code, and a field whose bounds must
-  answer under *distinct* codes still declares its own rules rather than reusing a fragment.
+  The remarks (`CommonValidationRules.cs:14-20`) spell out the two shapes: an `errorCode` is applied
+  to **every** rule the fragment declares for that field, so one field answers under one code, while
+  a fragment that declares more than one rule also accepts a `codePrefix` under which each rule
+  answers separately (`Register.Password.MinLength`), so a field whose bounds must answer under
+  *distinct* codes composes the same fragment rather than re-declaring its rules.
 
-- **Walkthrough**: the class is `internal static` (`:19`), so it is invisible outside
-  `MMCA.Common.Application`; consumers reach the behavior only through the `errorCode` parameter on the
-  rule classes. Its single member, `WithOptionalErrorCode<T, TProperty>` (`:30-32`), is an extension
-  method on `IRuleBuilderOptions<T, TProperty>` with an expression body that reads
-  `errorCode is null ? rule : rule.WithErrorCode(errorCode)`. Returning the *same* `IRuleBuilderOptions`
-  in the null case is what makes it chainable in the middle of a fluent rule chain, and is what
-  preserves byte-for-byte the behavior of the many callers that omit the code
-  (`:22-23` documents exactly that intent).
+- **Walkthrough**: the class is `internal static` (`:22`), so it is invisible outside
+  `MMCA.Common.Application`; consumers reach the behavior only through the `errorCode` and
+  `codePrefix` parameters on the rule classes. It has three members:
+  - `WithRuleCode<T, TProperty>(rule, errorCode, codePrefix, ruleName)` (`:35-37`) is the one the
+    multi-rule fragments call per rule. With no prefix it falls back to `WithOptionalErrorCode`; with
+    one it stamps `WithErrorCode($"{codePrefix}.{ruleName}")`, so `RequiredStringRules<T>` given
+    `"Register.FirstName"` answers under `Register.FirstName.Required` and
+    `Register.FirstName.MaxLength`.
+  - `EnsureOneCodeShape(errorCode, codePrefix)` (`:46-54`) throws an `ArgumentException` naming
+    `codePrefix` when a caller supplies both, because the two describe different code shapes and
+    accepting both would silently drop one (`:40-41`). Every fragment that takes a prefix and an
+    `errorCode` calls it first.
+  - `WithOptionalErrorCode<T, TProperty>(rule, errorCode)` (`:65-67`) is an expression body that reads
+    `errorCode is null ? rule : rule.WithErrorCode(errorCode)`. Returning the *same*
+    `IRuleBuilderOptions` in the null case is what makes it chainable in the middle of a fluent rule
+    chain, and is what preserves the behavior of the many callers that omit the code (`:57-58`
+    documents exactly that intent).
 
-- **Why it's built this way**: the alternative (an `if` inside each of the eleven rule constructors)
-  would have broken their single-expression bodies and repeated the null check eleven times. Making it
-  an extension keeps every fragment a one-liner while giving the whole file a uniform optional-code
-  behavior.
+- **Why it's built this way**: the alternative (an `if` inside each rule constructor) would have
+  repeated the null check and the prefix formatting in every fragment. Making the resolution an
+  extension keeps every rule chain a single fluent expression while giving both files a uniform code
+  behavior, and the guard makes the invalid combination fail at construction rather than at the first
+  failed validation.
 
-- **Where it's used**: every rule chain in `CommonValidationRules.cs` (`:45-46`, `:57`, `:68-70`,
-  `:89-90`, `:104`, `:115`, `:126`, `:147`, `:166`, `:178-180`, `:192-198`). The address fragments in
-  `AddressValidationRules.cs` do **not** use it: they take no `errorCode` parameter at all.
+- **Where it's used**: only inside `MMCA.Common.Application`. `WithOptionalErrorCode` directly in the
+  single-code fragments (`CommonValidationRules.cs:96`, `:173`, `:184`, `:195`, `:216`, `:235`);
+  `WithRuleCode` in the prefix-capable ones (`:83-84`, `:125`, `:127`, `:157-158`, `:254-260`) and in
+  the three US address fragments, which pass `null` for the single code
+  (`UsAddressValidationRules.cs:22`, `:36-37`, `:51-52`); `EnsureOneCodeShape` at the top of the four
+  constructors that take both parameters (`CommonValidationRules.cs:81`, `:123`, `:155`, `:252`).
 
 ### RequiredStringRules<T>, OptionalStringRules<T>, EmailRules<T>, PositiveIntRules<T>, PositiveDecimalRules<T>, NonNegativeIntRules<T>, RequiredIdRules<T, TId>, OptionalPositiveIdRules<T, TId>, PasswordRules<T>, StrongPasswordRules<T>
 
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs` · Level 0 · classes (`AbstractValidator<T>` subclasses)
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs` · Levels 0 to 4 · classes (`AbstractValidator<T>` subclasses)
 
-- **What it is**: ten reusable FluentValidation rule fragments, each enforcing exactly one field
+- **What it is**: nine reusable FluentValidation rule fragments, each enforcing exactly one field
   contract (a required string with a length ceiling, a positive integer, a supplied identifier, a
   strong password). A request or command validator composes them with FluentValidation's `Include()`
   instead of restating the same `RuleFor` chain. Each member, with its source line and the rule chain
   its constructor builds:
 
-  | Type | File:Line | Rule chain (all with `.WithOptionalErrorCode(errorCode)` per rule) |
+  | Type | File:Line | Rule chain (each rule coded through [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions)) |
   |------|-----------|-------------------------------------------------------------------|
-  | `RequiredStringRules<T>` | `CommonValidationRules.cs:41` | `NotEmpty()` + `MaximumLength(maxLength)` |
-  | `OptionalStringRules<T>` | `CommonValidationRules.cs:53` | `MaximumLength(maxLength)` only (nullable selector, null passes) |
-  | `EmailRules<T>` | `CommonValidationRules.cs:64` | `NotEmpty()` + `EmailAddress()` + `MaximumLength(maxLength)` |
-  | `PositiveIntRules<T>` | `CommonValidationRules.cs:100` | `GreaterThan(0)` over `int` |
-  | `PositiveDecimalRules<T>` | `CommonValidationRules.cs:111` | `GreaterThan(0)` over `decimal` |
-  | `NonNegativeIntRules<T>` | `CommonValidationRules.cs:122` | `GreaterThanOrEqualTo(0)` over `int` |
-  | `RequiredIdRules<T, TId>` | `CommonValidationRules.cs:142` | `NotEmpty()` over `TId : notnull` (rejects `0` and `Guid.Empty`) |
-  | `OptionalPositiveIdRules<T, TId>` | `CommonValidationRules.cs:161` | `GreaterThan(default(TId))` over `TId?` (null passes) |
-  | `PasswordRules<T>` | `CommonValidationRules.cs:174` | `NotEmpty()` + `MinimumLength(8)` + `MaximumLength(128)` |
-  | `StrongPasswordRules<T>` | `CommonValidationRules.cs:190` | the same 8 to 128 band, read from `PasswordComplexity`, plus four `Matches(...)` over its generated regexes |
+  | `RequiredStringRules<T>` | `CommonValidationRules.cs:77` | `NotEmpty()` + `MaximumLength(maxLength)`; `errorCode` or `codePrefix` |
+  | `OptionalStringRules<T>` | `CommonValidationRules.cs:92` | `MaximumLength(maxLength)` only (nullable selector, null passes) |
+  | `EmailRules<T>` | `CommonValidationRules.cs:112` | `NotEmpty()` + `Must(BeAWellFormedEmail)` (the `Email` factory's check) + `MaximumLength(maxLength)`; `errorCode` or `codePrefix` |
+  | `PositiveIntRules<T>` | `CommonValidationRules.cs:169` | `GreaterThan(0)` over `int` |
+  | `PositiveDecimalRules<T>` | `CommonValidationRules.cs:180` | `GreaterThan(0)` over `decimal` |
+  | `NonNegativeIntRules<T>` | `CommonValidationRules.cs:191` | `GreaterThanOrEqualTo(0)` over `int` |
+  | `RequiredIdRules<T, TId>` | `CommonValidationRules.cs:211` | `NotEmpty()` over `TId : notnull` (rejects `0` and `Guid.Empty`) |
+  | `OptionalPositiveIdRules<T, TId>` | `CommonValidationRules.cs:230` | `GreaterThan(default(TId))` over `TId?` (null passes) |
+  | `StrongPasswordRules<T>` | `CommonValidationRules.cs:248` | `NotEmpty()` + the 8 to 128 band read from `PasswordComplexity` + four `Matches(...)` over its generated regexes; `errorCode` or `codePrefix` |
 
-  The eleventh class in the file, [`AbsoluteUrlRules<T>`](#absoluteurlrulest), is a Level 6 sibling
+  The tenth class in the file, [`AbsoluteUrlRules<T>`](#absoluteurlrulest), is a Level 6 sibling
   (it reaches into a domain invariant) and is covered separately.
 
 - **Depends on**: FluentValidation's `AbstractValidator<T>` (NuGet, primer §3),
   `System.Linq.Expressions.Expression<Func<T, ...>>` and `System.Globalization.CultureInfo` (BCL,
   `CommonValidationRules.cs:1-3`), and the file-local
-  [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions). The one first-party dependency beyond
-  that is `StrongPasswordRules<T>`'s use of
+  [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions). Two members reach further.
+  `StrongPasswordRules<T>` uses
   [`PasswordComplexity`](group-08-auth.md#passwordcomplexity) from `MMCA.Common.Shared.Auth`
-  (`using` at `CommonValidationRules.cs:5`), which is why it sits one Level above its nine siblings.
-  The rest sit at the very bottom of the Application layer, which is why they carry no invariant
-  constants and take `maxLength` as an argument. Bridged onto commands automatically by
+  (`using` at `CommonValidationRules.cs:5`), and `EmailRules<T>` delegates its format check to
+  [`EmailInvariants`](group-02-domain-building-blocks.md#emailinvariants), the check the
+  [`Email`](group-02-domain-building-blocks.md#email) value object's factory runs (`using` at `:6`),
+  which is what lifts it to Level 4. The rest sit at the very bottom of the Application layer, which
+  is why they carry no invariant constants and take `maxLength` as an argument. Bridged onto commands automatically by
   [`CommandRequestValidator<TCommand, TRequest>`](#commandrequestvalidatortcommand-trequest).
 
 - **Concept introduced, reusable FluentValidation rule fragments via `Include()`.**
   This is the first place the guide meets FluentValidation's *fragment composition* idiom. Rather than
   each validator owning a long `RuleFor(...)` chain, a fragment is a tiny `AbstractValidator<T>` whose
   constructor declares **one** field's rules, and a real validator pulls it in with
-  `Include(new RequiredStringRules<RegisterRequest>(x => x.FirstName, "First name", UserInvariants.FirstNameMaxLength))`
+  `Include(new RequiredStringRules<RegisterRequest>(x => x.FirstName, "First name", NameMaxLength, codePrefix: "Register.FirstName"))`
   (a live example at
-  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/RegisterRequestValidator.cs:18`).
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:33`).
   Two design choices make a fragment reusable across unrelated types: it is **generic over `T`** (the
   parent that holds the field), and it takes a **selector expression** rather than inheriting from that
   parent, so the same `EmailRules<T>` validates a `RegisterRequest`, a bare value object, or a command
@@ -369,23 +405,34 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   validation is defined once and reused rather than copy-pasted across create and update paths; these
   fragments are the framework's answer. `[Rubric §1, SOLID]`: each fragment has one responsibility (one
   field contract), so tightening the minimum password length is a one-line edit in one file rather than
-  a search-and-replace across every module. `[Rubric §11, Security]` applies narrowly to the two
-  password fragments: the complexity policy is expressed once, in framework code that both apps consume,
+  a search-and-replace across every module. `[Rubric §11, Security]` applies narrowly to the
+  password fragment: the complexity policy is expressed once, in framework code that both apps consume,
   so no module can accidentally ship a weaker one.
 
-- **Walkthrough**: every constructor is a single expression body (`=>` returning the configured
-  `RuleFor` chain), which is why these classes are so terse. Each ends its parameter list with
-  `string? errorCode = null`.
-  - `RequiredStringRules<T>` (`:43-46`) takes `(selector, fieldName, maxLength, errorCode)` and chains
-    `NotEmpty().WithMessage($"You must enter a {fieldName}")` then `MaximumLength(maxLength)`. The
+- **Walkthrough**: the single-rule fragments are one expression body (`=>` returning the configured
+  `RuleFor` chain); the multi-rule ones (`RequiredStringRules<T>`, `EmailRules<T>`,
+  `StrongPasswordRules<T>`) use a block body because they first call
+  `OptionalErrorCodeExtensions.EnsureOneCodeShape`. Every constructor takes `string? errorCode = null`;
+  those three add `string? codePrefix = null` after it.
+  - `RequiredStringRules<T>` (`:79-85`) takes `(selector, fieldName, maxLength, errorCode, codePrefix)`,
+    guards the code shape (`:81`) and chains
+    `NotEmpty().WithMessage($"You must enter a {fieldName}")` then `MaximumLength(maxLength)`, coded
+    `Required` and `MaxLength` under a prefix (`:83-84`). The
     `fieldName` is interpolated into the human message, so one fragment yields "You must enter a Title"
     or "You must enter a First name". The length message is built with
-    `string.Create(CultureInfo.InvariantCulture, $"...")` (`:46`) so the numeric limit formats
+    `string.Create(CultureInfo.InvariantCulture, $"...")` (`:84`) so the numeric limit formats
     identically whatever the ambient culture is.
   - `OptionalStringRules<T>` (`:55-57`) drops the `NotEmpty`; its selector is `Func<T, string?>` and
     only the ceiling is enforced.
-  - `EmailRules<T>` (`:66-70`) inserts FluentValidation's built-in `EmailAddress()` between `NotEmpty`
-    and `MaximumLength`, with the message "You must enter a valid {fieldName}" (`:69`).
+  - `EmailRules<T>` (`:121-128`) puts a format rule between `NotEmpty` and `MaximumLength`, with the
+    message "You must enter a valid {fieldName}" (`:126`). The rule is not FluentValidation's
+    `EmailAddress()` but `Must(BeAWellFormedEmail)` (`:131-134`), which trims the value and calls
+    `EmailInvariants.EnsureEmailIsValid`, so an address the validator accepts is one the domain accepts
+    too (remarks `:104-110`). It passes an empty value (left to the required rule) and one longer than
+    `EmailInvariants.MaxLength` (left to the length rule), so each failure is reported once. With no
+    code supplied, the format failure answers under the `Email` factory's own code, read once from
+    the invariant into the static `InvalidFormatCode` (`:118-119`) so the two cannot drift; a prefix
+    yields `{codePrefix}.Required`, `.Invalid` and `.MaxLength`.
   - `PositiveIntRules<T>`, `PositiveDecimalRules<T>` and `NonNegativeIntRules<T>` (`:102-104`,
     `:113-115`, `:124-126`) take only `(selector, fieldName, errorCode)`, no length, and emit one
     comparison rule each. The first two share the message "{fieldName} must be a positive value"; the
@@ -403,21 +450,23 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
     (`:154-158`) record the mechanism that keeps it cheap: FluentValidation skips a comparison rule
     when the nullable property holds `null`, so "must be positive *when provided*" needs no `When`
     clause and no selector recompiled per validation pass.
-  - `PasswordRules<T>` (`:176-180`) takes only `(selector, errorCode)`: its messages are fixed strings,
-    not parameterized by a field name. It enforces non-empty plus a length band of 8 to 128.
-  - `StrongPasswordRules<T>` (`:193-201`) keeps the same messages but takes nothing inline: the band
-    comes from `PasswordComplexity.MinimumLength` and `MaximumLength` (`:196-197`), and its four
-    `Matches(...)` calls pass the `Uppercase`, `Lowercase`, `Digit` and `SpecialCharacter` regex
-    properties (`:198-201`). Those are `[GeneratedRegex]` members over the Unicode classes `\p{Lu}`,
+  - `StrongPasswordRules<T>` (`:250-261`) takes `(selector, errorCode, codePrefix)`: its messages are
+    fixed strings, not parameterized by a field name. Nothing is inline: the band comes from
+    `PasswordComplexity.MinimumLength` (8) and `MaximumLength` (128)
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:21`, `:24`), interpolated
+    into the length messages under the invariant culture (`:255-256`), and its four `Matches(...)`
+    calls pass the `Uppercase`, `Lowercase`, `Digit` and `SpecialCharacter` regex properties
+    (`:257-260`). Those are `[GeneratedRegex]` members over the Unicode classes `\p{Lu}`,
     `\p{Ll}`, `\p{Nd}` and `[^\p{L}\p{Nd}]`, each with a 1000 ms match timeout
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:27-43`), so an accented
-    or CJK letter counts as a letter, never as the special character. The doc comment (`:187-188`)
-    states the reason: `PasswordComplexity` is the one definition the client form attribute
+    (`PasswordComplexity.cs:27-42`), so an accented or CJK letter counts as a letter, never as the
+    special character. Under a prefix the seven rules answer as `{codePrefix}.Required`, `.MinLength`,
+    `.MaxLength`, `.Uppercase`, `.Lowercase`, `.Digit` and `.SpecialCharacter` (`:243-245`). The doc
+    comment (`:241-242`) states why the policy is read rather than restated: `PasswordComplexity` is
+    the one definition the client form attribute
     [`PasswordComplexityAttribute`](group-15-common-ui-framework.md#passwordcomplexityattribute) also
     evaluates, so server and client cannot disagree, and `PasswordRuleParityTests`
     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/PasswordRuleParityTests.cs:36`)
-    compares the two verdicts. `PasswordRules<T>` still hard-codes `8` and `128` (`:180-181`); its doc
-    comment (`:171-172`) points callers who need complexity at `StrongPasswordRules<T>` instead.
+    compares the two verdicts.
 
 - **Why it's built this way**: these fragments are the DRY core of the validation story. Because they
   live in `MMCA.Common.Application` and are generic, both ADC and Store inherit identical, tested field
@@ -433,61 +482,67 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   `SponsorEventIdRules<T> : RequiredIdRules<T, EventIdentifierType>`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sponsors/Validation/SponsorValidationRules.cs:116-121`),
   `ProductCategoryIdRules<T> : OptionalPositiveIdRules<T, CategoryIdentifierType>`
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductValidationRules.cs:46-51`),
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductValidationRules.cs:47-48`),
   and `CustomerEmailRules<T> : EmailRules<T>`
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/Validation/CustomerValidationRules.cs:33-34`).
-  **By direct inclusion**, when no domain constant is involved: ADC's `RegisterRequestValidator`
-  includes `EmailRules`, `StrongPasswordRules` and two `RequiredStringRules`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/RegisterRequestValidator.cs:16-19`),
-  and `ChangePasswordRequestValidator` includes `StrongPasswordRules` for the new password
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/ChangePasswordRequestValidator.cs:18`).
+  **By direct inclusion**, when no domain constant is involved, which is how the framework's own auth
+  validators use them: [`RegisterRequestValidator`](group-08-auth.md#registerrequestvalidator)
+  includes `EmailRules`, `StrongPasswordRules` and two `RequiredStringRules`, each under its own
+  `Register.*` prefix
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:31-34`),
+  [`ChangePasswordRequestValidator`](group-08-auth.md#changepasswordrequestvalidator) includes
+  `StrongPasswordRules` for the new password under `ChangePassword.NewPassword`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:23`),
+  and [`ResetPasswordRequestValidator`](group-08-auth.md#resetpasswordrequestvalidator) includes it
+  with no code (`ResetPasswordRequestValidator.cs:23`).
   Whichever validator wins, it is invoked by
   [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult)
   before the handler runs. Behavior is pinned by `CommonValidationRulesTests` in
-  [group-27](group-29-testing-infrastructure.md#per-project-test-rollup), which exercises both the
-  message and the optional-code path for each fragment
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:389-478`).
+  [group-27](group-29-testing-infrastructure.md#per-project-test-rollup), which exercises the
+  message, the optional-code path and the per-rule prefix codes
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:356-421`).
 
 ### UsCityRules<T>
 
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:28` · Level 0 · class (sealed, `AbstractValidator<T>` subclass)
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:17` · Level 0 · class (sealed, `AbstractValidator<T>` subclass)
 
 - **What it is**: a one-rule FluentValidation fragment that makes a United States address's city
-  required. It is the first of the three US-specific fragments that
-  [`UsAddressValidator`](#usaddressvalidator) layers on top of the length-only
-  [`AddressValidator`](#addressvalidator).
+  required. It is the first of the three US-specific fragments an app composes on top of the
+  length-only [`AddressValidator`](#addressvalidator); the framework ships no composite US validator.
 
-- **Depends on**: FluentValidation's `AbstractValidator<T>` (NuGet, primer §3) and
-  `System.Linq.Expressions.Expression<Func<T, string?>>` (BCL, `UsAddressValidationRules.cs:1-2`).
-  No first-party dependency, which is why it sits at Level 0 while its two siblings
+- **Depends on**: FluentValidation's `AbstractValidator<T>` (NuGet, primer §3),
+  `System.Linq.Expressions.Expression<Func<T, string?>>` (BCL, `UsAddressValidationRules.cs:1-2`) and
+  the assembly-internal [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions). No dependency
+  outside the Application layer, which is why it sits at Level 0 while its two siblings
   [`UsStateRules<T>`](#usstaterulest) and [`UsZipCodeRules<T>`](#uszipcoderulest) sit at Level 2.
 
 - **Concept introduced**: none new. It is the fragment-composition idiom taught at
   [`RequiredStringRules<T>`](#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-  applied to an opt-in policy. What is worth noting is the *opt-in* shape: the class remarks on
-  `UsAddressValidator` (`UsAddressValidationRules.cs:7-13`) state that the US rules are added for apps
-  that take US addresses, that the plain `AddressValidator` is unchanged, and that the country is not
-  checked (the caller decides which addresses are US ones). `[Rubric §24, Forms, Validation & UX
-  Safety]` assesses whether field rules are defined once and reused; the US requirements live in one
-  file instead of being restated by each app that ships an address form.
+  applied to an opt-in policy. What is worth noting is the *opt-in* shape: the remarks
+  (`UsAddressValidationRules.cs:11-15`) state that the US rule classes are composed by an app that
+  takes US addresses, on top of the length rules every address gets, under whatever country condition
+  the app applies, and that the rules themselves do not check the country. `[Rubric §24, Forms,
+  Validation & UX Safety]` assesses whether field rules are defined once and reused; the US
+  requirements live in one file instead of being restated by each app that ships an address form.
 
-- **Walkthrough**: the sole constructor (`:31-33`) takes only a nullable string selector and is a
-  single expression body: `RuleFor(selector).NotEmpty().WithMessage("You must enter a City")`. Unlike
-  the `CommonValidationRules.cs` fragments it takes no `fieldName`, no length and no `errorCode`
-  parameter, so it does not route through
-  [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions) and its failure carries
-  FluentValidation's default error code. The length ceiling on the city is not repeated here: it comes
-  from `AddressValidator`, which `UsAddressValidator` includes first (`:19`).
+- **Walkthrough**: the sole constructor (`:20-22`) takes a nullable string selector and an optional
+  `codePrefix`, and is a single expression body:
+  `RuleFor(selector).NotEmpty().WithMessage("You must enter a City")`, then
+  `.WithRuleCode(null, codePrefix, "Required")`. It takes no `fieldName`, no length and no single
+  `errorCode`, so without a prefix the failure carries FluentValidation's default error code and with
+  one it answers under `{codePrefix}.Required` (`:8-9`). The length ceiling on the city is not repeated
+  here: it comes from `AddressValidator`, which the composing app includes alongside.
 
 - **Why it's built this way**: keeping the US requirement a separate fragment rather than a flag on
   `AddressValidator` leaves the international-friendly validator untouched for every existing caller,
   while a US form can include exactly the one rule it needs against its own `T`.
 
-- **Where it's used**: inside the framework, only by `UsAddressValidator`, which binds it to
-  [`Address`](group-02-domain-building-blocks.md#address) as `Include(new UsCityRules<Address>(p => p.City))`
-  (`UsAddressValidationRules.cs:20`). No other usage site exists in `MMCA.Common/Source`. Behavior is
-  pinned through the composite validator by `UsAddressValidationRulesTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:14`).
+- **Where it's used**: no production type in `MMCA.Common/Source` includes it. The composition is
+  shown by the test-local validator in `UsAddressValidationRulesTests`, which binds it to
+  [`Address`](group-02-domain-building-blocks.md#address) as
+  `Include(new UsCityRules<Address>(p => p.City, codePrefix is null ? null : $"{codePrefix}.City"))`
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:95`),
+  composing the three US fragments over an `Address` "the way an app composes" them (`:9-10`).
 
 ### CommandRequestValidator<TCommand, TRequest>
 
@@ -537,7 +592,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   convention never blocks a bespoke case. Two registration paths exist, both using `TryAddTransient`:
   the reflection scan in `ScanModuleApplicationServices` walks the module assembly for commands
   implementing `ICommandWithRequest<>`, builds the closed generic and registers it
-  (`DependencyInjection.ModuleScanning.cs:121-135`, `TryAddTransient` at `:134`) after
+  (`DependencyInjection.ModuleScanning.cs:86-100`, `TryAddTransient` at `:134`) after
   `services.AddValidatorsFromAssembly(moduleAssembly)` has already picked up every hand-written
   validator (`:117`); and the explicit helper `AddCommandRequestValidator<TCommand, TRequest>()`
   (`DependencyInjection.Crud.cs:220-224`) does the same thing for one pair, which is how the generic
@@ -547,7 +602,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
 - **Where it's used**: the closed generic is registered per command during module scanning. At runtime
   [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult)
   injects `IEnumerable<IValidator<TCommand>>` and materializes it into an array
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:34`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33`,
   `:36`), skips validation entirely when the array is empty (`:64`), and otherwise runs every validator
   in turn (`:73`), accumulating failures through
   [`ValidationFailureExtensions.ToErrors`](#validationfailureextensions) (`:82`). Covered by
@@ -556,7 +611,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
 
 ### UsStateRules<T>
 
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:38` · Level 2 · class (sealed, `AbstractValidator<T>` subclass)
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:30` · Level 2 · class (sealed, `AbstractValidator<T>` subclass)
 
 - **What it is**: a FluentValidation fragment that requires a US address's state and accepts only a
   USPS region code: the 50 states, DC, the five inhabited territories and the three military regions.
@@ -573,25 +628,29 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs:6-11`) state it
   lives in Shared so a UI's state picker and the server's validation accept exactly the same codes.
 
-- **Walkthrough**: the constructor (`:41-45`) is one expression body over a nullable string selector.
-  `Cascade(CascadeMode.Stop)` (`:43`) stops the chain at the first failure, so an empty state reports
-  only "You must enter a State" (`:44`) rather than also failing the code check. The second rule is
-  `Must(UsPostalRegions.IsKnownCode)` (`:45`) with the message "State must be a two-letter US state,
-  territory or military region code". `IsKnownCode` trims the value and matches it case-insensitively
-  against a `FrozenSet<string>` of the codes (`UsPostalRegions.cs:34-35`, `:43`), so `" ga "` passes
-  while the full name `"Georgia"` does not. Like its siblings it takes no `errorCode` parameter.
+- **Walkthrough**: the constructor (`:33-37`) is one expression body over a nullable string selector
+  and an optional `codePrefix`. `Cascade(CascadeMode.Stop)` (`:35`) stops the chain at the first
+  failure, so an empty state reports only "You must enter a State" (`:36`) rather than also failing
+  the code check. The second rule is `Must(UsPostalRegions.IsKnownCode)` (`:37`) with the message
+  "State must be a two-letter US state, territory or military region code". `IsKnownCode` trims the
+  value and matches it case-insensitively against a `FrozenSet<string>` of the codes
+  (`UsPostalRegions.cs:34-35`, `:43`), so `" ga "` passes while the full name `"Georgia"` does not.
+  Like its siblings it takes no single `errorCode`; with a prefix the two rules answer under
+  `{codePrefix}.Required` and `{codePrefix}.Unknown` through
+  [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions) (`:36-37`).
 
 - **Why it's built this way**: validating against the same frozen set a picker renders from means a
   client cannot offer a value the server then rejects, and the code list changes in one file.
 
-- **Where it's used**: only by [`UsAddressValidator`](#usaddressvalidator), as
-  `Include(new UsStateRules<Address>(p => p.State))` (`UsAddressValidationRules.cs:21`); no other usage
-  site in `MMCA.Common/Source`. Pinned through the composite by `UsAddressValidationRulesTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:14`).
+- **Where it's used**: no production type in `MMCA.Common/Source` includes it; the `UsPostalRegions`
+  remarks name it as the server side of the shared code list (`UsPostalRegions.cs:10`). Composed by
+  the test-local validator as
+  `Include(new UsStateRules<Address>(p => p.State, codePrefix is null ? null : $"{codePrefix}.State"))`
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:96`).
 
 ### UsZipCodeRules<T>
 
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:50` · Level 2 · class (sealed, `AbstractValidator<T>` subclass)
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:45` · Level 2 · class (sealed, `AbstractValidator<T>` subclass)
 
 - **What it is**: a FluentValidation fragment that requires a US address's ZIP code and accepts only
   five digits or ZIP+4 (`12345` or `12345-6789`). A sibling of [`UsCityRules<T>`](#uscityrulest) and
@@ -603,20 +662,22 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
 
 - **Concept introduced**: none new; see [`UsCityRules<T>`](#uscityrulest).
 
-- **Walkthrough**: the constructor (`:53-57`) mirrors `UsStateRules<T>`: `Cascade(CascadeMode.Stop)`
-  (`:55`), then `NotEmpty()` with "You must enter a Zip Code" (`:56`), then
-  `Must(UsPostalRegions.IsValidZipCode)` with "Zip Code must be 5 digits or ZIP+4 (12345-6789)"
-  (`:57`). `IsValidZipCode` trims the value and matches it against a `[GeneratedRegex]`
+- **Walkthrough**: the constructor (`:48-52`) mirrors `UsStateRules<T>`, including the optional
+  `codePrefix`: `Cascade(CascadeMode.Stop)` (`:50`), then `NotEmpty()` with "You must enter a Zip
+  Code" (`:51`), then `Must(UsPostalRegions.IsValidZipCode)` with "Zip Code must be 5 digits or ZIP+4
+  (12345-6789)" (`:52`). `IsValidZipCode` trims the value and matches it against a `[GeneratedRegex]`
   `^\d{5}(-\d{4})?$` declared `CultureInvariant | ExplicitCapture` with a 100 ms match timeout
-  (`UsPostalRegions.cs:66-71`). No `errorCode` parameter.
+  (`UsPostalRegions.cs:66-71`). No single `errorCode`; with a prefix the rules answer under
+  `{codePrefix}.Required` and `{codePrefix}.Invalid` (`:51-52`).
 
 - **Why it's built this way**: the pattern lives beside the region codes in Shared rather than inline
   in the rule, so the format check is one definition any layer can call.
 
-- **Where it's used**: only by [`UsAddressValidator`](#usaddressvalidator), as
-  `Include(new UsZipCodeRules<Address>(p => p.ZipCode))` (`UsAddressValidationRules.cs:22`); no other
-  usage site in `MMCA.Common/Source`. Pinned through the composite by `UsAddressValidationRulesTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:14`).
+- **Where it's used**: no production type in `MMCA.Common/Source` includes it; the `UsPostalRegions`
+  remarks name it beside `UsStateRules<T>` (`UsPostalRegions.cs:10`). Composed by the test-local
+  validator as
+  `Include(new UsZipCodeRules<Address>(p => p.ZipCode, codePrefix is null ? null : $"{codePrefix}.ZipCode"))`
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:97`).
 
 ### StateRules<T>
 > MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:62` · Level 4 · class (sealed)
@@ -820,13 +881,13 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   the command has already entered the pipeline; both paths read the same constants, so they cannot
   disagree on the bounds.
 - **Where it's used**: module request validators attach it with `SetValidator`, not `Include`, because
-  the address is a nested object rather than a set of sibling fields on the request. ADC's
-  [`RegisterRequestValidator`](group-24-identity-module.md#registerrequestvalidator) does
+  the address is a nested object rather than a set of sibling fields on the request. The framework's
+  [`RegisterRequestValidator`](group-08-auth.md#registerrequestvalidator), registered by
+  `AddApplication()`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:16`), does
   `RuleFor(x => x.Address).SetValidator(new AddressValidator()!).When(x => x.Address is not null)`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Validation/RegisterRequestValidator.cs:21-23`).
-  Store does the same for registration
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Validation/RegisterRequestValidator.cs:36`)
-  and for customer creation
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:36-38`).
+  Store attaches it the same way for customer creation
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/UseCases/Create/CustomerCreateRequestValidator.cs:20`),
   while `CustomerChangeAddressRequestValidator`
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/UseCases/ChangeAddress/CustomerChangeAddressRequestValidator.cs:17-18`)
@@ -842,7 +903,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   behaviour of this validator.
 
 ### AbsoluteUrlRules<T>
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:85` · Level 6 · class
+> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:151` · Level 6 · class
 
 - **What it is**: a reusable fragment for an **optional URL** field. It applies two rules: a maximum
   length, and a check that any supplied value is an absolute `http` or `https` URI. A `null` or empty
@@ -855,36 +916,44 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   what puts this fragment at Level 6 while its file-mates sit at Level 0.
 - **Concept introduced, delegating a validator predicate to the domain invariant.**
   `[Rubric §11, Security]` assesses whether untrusted input is constrained before it reaches a sink.
-  The rule's own doc comment states the threat plainly (`CommonValidationRules.cs:77-83`): a
+  The rule's own doc comment states the threat plainly (`CommonValidationRules.cs:143-149`): a
   length-only bound accepts `javascript:` and `data:` values, and those become executable the moment a
   link `href` or an image `src` renders them. The scheme check is therefore not cosmetic URL hygiene,
   it is the boundary control for stored script injection through a user-supplied link.
-  `[Rubric §9, API & Contract Design]` assesses uniform, machine-readable error contracts: the optional
-  `errorCode` parameter, applied through [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions),
-  lets a module attach a stable code such as `Sponsor.LogoUrl.Invalid` to both rules so one field
-  answers under one code, which is the reason module validators no longer need to bypass the shared
-  fragments to get a code. `[Rubric §15, Best Practices & Code Quality]`: the predicate is not a second
-  implementation of the scheme test, it calls the domain invariant, so the request-level answer and the
-  entity-level answer cannot diverge.
+  `[Rubric §9, API & Contract Design]` assesses uniform, machine-readable error contracts: the fragment
+  offers two code shapes through [`OptionalErrorCodeExtensions`](#optionalerrorcodeextensions). An
+  `errorCode` such as `Sponsor.LogoUrl.Invalid` is applied to both rules so one field answers under one
+  code; a `codePrefix` such as `Sponsor.LogoUrl` instead gives each rule its own code,
+  `Sponsor.LogoUrl.MaxLength` and `Sponsor.LogoUrl.Invalid` (the class summary,
+  `CommonValidationRules.cs:137-142`). Either way a module validator composes the shared fragment
+  rather than re-declaring its rules to get a code. `[Rubric §15, Best Practices & Code Quality]`: the
+  predicate is not a second implementation of the scheme test, it calls the domain invariant, so the
+  request-level answer and the entity-level answer cannot diverge.
 - **Walkthrough**:
-  - The constructor (`CommonValidationRules.cs:87-90`) takes
-    `(Expression<Func<T, string?>> selector, string fieldName, int maxLength, string? errorCode = null)`
-    and builds a single chain: `MaximumLength(maxLength)` with the interpolated
+  - The constructor (`CommonValidationRules.cs:153-159`) takes
+    `(Expression<Func<T, string?>> selector, string fieldName, int maxLength, string? errorCode = null, string? codePrefix = null)`.
+    Its first statement, `OptionalErrorCodeExtensions.EnsureOneCodeShape(errorCode, codePrefix)`
+    (`:155`), throws an `ArgumentException` when both are supplied, because the two describe different
+    code shapes and accepting both would silently drop one (`CommonValidationRules.cs:46-54`).
+  - It then builds a single chain: `MaximumLength(maxLength)` with the interpolated
     "{fieldName} cannot be longer than {maxLength} characters" message, then `.Must(BeAnAbsoluteHttpUrl)`
     with "{fieldName} must be an absolute http or https URL". Each rule ends in
-    `.WithOptionalErrorCode(errorCode)` (`:89`, `:90`), which returns the rule untouched when the code
-    is `null` (`CommonValidationRules.cs:30-32`), so every existing caller that omits it keeps
-    FluentValidation's default per-rule code.
+    `.WithRuleCode(errorCode, codePrefix, ruleName)` with `"MaxLength"` (`:157`) and `"Invalid"`
+    (`:158`). `WithRuleCode` (`CommonValidationRules.cs:35-37`) applies `{codePrefix}.{ruleName}` when a
+    prefix is given and otherwise falls through to `WithOptionalErrorCode`, which returns the rule
+    untouched when the code is `null` (`CommonValidationRules.cs:65-67`), so a caller that supplies
+    neither keeps FluentValidation's default per-rule code.
   - The length message uses `string.Create(CultureInfo.InvariantCulture, ...)` while the scheme message
     is a plain interpolation: the first embeds a number and so pins the culture, the second embeds only
     the field name.
-  - `BeAnAbsoluteHttpUrl` (`:92-93`) is a `private static` predicate that calls
+  - `BeAnAbsoluteHttpUrl` (`:161-162`) is a `private static` predicate that calls
     `CommonInvariants.EnsureUrlIsWellFormed(url, "Url.Invalid", "Url.Invalid", nameof(AbsoluteUrlRules<>), "url")`
     and returns `.IsSuccess`. Two details are worth reading twice. First, the invariant returns a
     [`Result`](group-01-result-error-handling.md#result) and this call site discards everything except
     the boolean: the code, message, source, and target passed in are the invariant's own error shape,
     **not** what the user sees. The message the field actually reports is the FluentValidation
-    `WithMessage` text on `:90`, and the code is whatever `errorCode` the caller supplied. Second,
+    `WithMessage` text on `:158`, and the code is whatever `errorCode` or `codePrefix` the caller
+    supplied. Second,
     `nameof(AbsoluteUrlRules<>)` uses the unbound generic form and evaluates to the plain string
     `"AbsoluteUrlRules"`.
   - The invariant itself
@@ -904,7 +973,7 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   scheme rule, both reporting per field. `[Rubric §26, Front-End Security]` extends the same reasoning
   to the browser: [`AbsoluteUrlAttribute`](group-15-common-ui-framework.md#absoluteurlattribute)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/AbsoluteUrlAttribute.cs:26`) applies the
-  identical `Uri.TryCreate` plus ordinal scheme comparison (`AbsoluteUrlAttribute.cs:44-45`) as a
+  identical `Uri.TryCreate` plus ordinal scheme comparison (`AbsoluteUrlAttribute.cs:44-46`) as a
   DataAnnotations rule and names this class in its doc comment as the server rule it mirrors, so a form
   gives the verdict the API would give rather than sending the user on a round trip to find out. The
   two are separate implementations by necessity (the UI package does not reference the Application
@@ -913,85 +982,48 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   `When(x => !string.IsNullOrWhiteSpace(accessor(x)), ...)` guard so a blank optional field reports
   nothing: [`SponsorLogoUrlRules<T>`](group-18-conference-application.md#sponsorlogourlrulest)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sponsors/Validation/SponsorValidationRules.cs:35`),
-  [`SponsorWebsiteUrlRules<T>`](group-18-conference-application.md#sponsorwebsiteurlrulest) (`:64`),
-  the sponsor LinkedIn rule (`:82`),
+  [`SponsorWebsiteUrlRules<T>`](group-18-conference-application.md#sponsorwebsiteurlrulest) (`:65`),
+  the sponsor LinkedIn rule (`:83`),
   [`SpeakerLinkedInUrlRules<T>`](group-18-conference-application.md#speakerlinkedinurlrulest)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerValidationRules.cs:66`),
-  [`SpeakerGitHubUrlRules<T>`](group-18-conference-application.md#speakergithuburlrulest) (`:84`) and
-  the speaker website rule (`:103`),
+  [`SpeakerGitHubUrlRules<T>`](group-18-conference-application.md#speakergithuburlrulest) (`:85`) and
+  the speaker website rule (`:104`),
   [`ActivityVenueUrlRules<T>`](group-18-conference-application.md#activityvenueurlrulest)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Activities/Validation/ActivityValidationRules.cs:71`),
-  and [`EventSponsorshipPacketUrlRules<T>`](group-18-conference-application.md#eventsponsorshippacketurlrulest)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Validation/EventValidationRules.cs:143`).
-  Each wrapper supplies its own module max-length constant. Direct coverage lives in
+  the event venue-map rule
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Validation/EventValidationRules.cs:62`),
+  [`EventSponsorshipPacketUrlRules<T>`](group-18-conference-application.md#eventsponsorshippacketurlrulest)
+  (`:143`) and the event ticketing rule (`:163`), the session live and recording rules
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Validation/SessionValidationRules.cs:71`,
+  `:90`), and a partner rule that passes its caller's display name and limit through
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Partners/Validation/PartnerValidationRules.cs:34`).
+  Each wrapper supplies its own module max-length constant, and none of them passes an `errorCode` or
+  a `codePrefix`. Direct coverage lives in
   [`CommonValidationRulesTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:486`
-  for the passing shapes, `:580` for rejected schemes, `:592` for the length bound, and `:604` for the
-  supplied-error-code path).
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:585`
+  for the passing shapes, `:600` for rejected schemes, `:612` for the length bound, `:529` for the
+  supplied-error-code path, and `:419` for the prefixed `Sponsor.LogoUrl.MaxLength` and
+  `Sponsor.LogoUrl.Invalid` codes; the both-shapes refusal is asserted at `:429` against a sibling
+  fragment).
 - **Caveats / not-in-source**: the rule constrains the scheme only. It does not check that the host
   resolves, that the URL is reachable, or that the target is safe to embed, and it places no
   restriction on host, port, or path.
 
-### UsAddressValidator
-> MMCA.Common.Application · `MMCA.Common.Application.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:15` · Level 6 · class (sealed)
-
-- **What it is**: an opt-in, stricter `AbstractValidator<Address>` for apps that take United States
-  addresses. It keeps every rule of the general [`AddressValidator`](#addressvalidator) and adds that
-  city, state and ZIP code are required, that the state is a USPS region code, and that the ZIP code is
-  5 digits or ZIP+4.
-- **Depends on**: [`Address`](group-02-domain-building-blocks.md#address) (imported at
-  `UsAddressValidationRules.cs:3`), [`AddressValidator`](#addressvalidator), the three US fragments
-  declared in the same file, [`UsCityRules<T>`](#uscityrulest), [`UsStateRules<T>`](#usstaterulest) and
-  [`UsZipCodeRules<T>`](#uszipcoderulest), and, through the last two,
-  [`UsPostalRegions`](group-02-domain-building-blocks.md#uspostalregions). External: FluentValidation.
-- **Concept**: no new concept. It is the same composition-by-`Include` idiom
-  [`AddressValidator`](#addressvalidator) introduces, applied one level up: a composite that includes
-  another composite and then layers field fragments on top. `[Rubric §1, SOLID]` assesses whether a
-  type is open for extension without modification; the class doc states the design directly
-  ("The plain `AddressValidator` is unchanged", `UsAddressValidationRules.cs:13`), so US strictness
-  is added as a second validator rather than by changing the general one that non-US apps rely on.
-  `[Rubric §24, Forms, Validation & UX Safety]`: the state and ZIP fragments use
-  `Cascade(CascadeMode.Stop)` (`UsAddressValidationRules.cs:43`, `:55`), so an empty field reports
-  only that it is required rather than also a format error.
-- **Walkthrough**: the constructor (`UsAddressValidationRules.cs:17-23`) runs four `Include` calls in
-  order: `Include(new AddressValidator())` (`:19`) brings in all six length rules plus the
-  address-line-1 `NotEmpty()`; then `UsCityRules<Address>(p => p.City)` (`:20`, a `NotEmpty()` with
-  "You must enter a City", `:32-33`); `UsStateRules<Address>(p => p.State)` (`:21`, `NotEmpty()` then
-  `Must(UsPostalRegions.IsKnownCode)`, `:42-45`); and `UsZipCodeRules<Address>(p => p.ZipCode)`
-  (`:22`, `NotEmpty()` then `Must(UsPostalRegions.IsValidZipCode)`, `:54-57`). The state check is a
-  case-insensitive, trimmed set lookup
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs:35`, `:43`)
-  over the 50 states, DC, five territories and three military regions (`UsPostalRegions.cs:6-9`); the
-  ZIP check is the source-generated pattern `^\d{5}(-\d{4})?$` with a 100 ms match timeout
-  (`UsPostalRegions.cs:66-71`), applied to the trimmed value.
-- **Why it's built this way**: `UsPostalRegions` lives in Shared so that a UI state picker and this
-  server-side validator accept exactly the same codes (`UsPostalRegions.cs:9-10`). Keeping the general
-  validator lenient and making the US one a separate opt-in leaves city, state and ZIP optional for
-  apps that are not US-only.
-- **Where it's used**: no ADC or Store validator references it in the current source; its only
-  consumer is
-  [`UsAddressValidationRulesTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/UsAddressValidationRulesTests.cs:14`),
-  which covers a complete address, territory, military and lower-case codes (`:20-25`), the
-  required-only messages for empty fields (`:28-35`), an unknown state (`:38-43`), malformed ZIP
-  codes (`:45-54`), and that the plain `AddressValidator` still accepts an address with no city,
-  state or ZIP (`:57-59`).
-- **Caveats / not-in-source**: the validator does not check the `Country` field; the class doc leaves
-  the decision of which addresses are US ones to the caller (`UsAddressValidationRules.cs:12-13`).
-
 ### ValidationFailureExtensions
 
-> MMCA.Common.Application · `MMCA.Common.Application.Extensions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:9` · Level 2 · class (static)
+> MMCA.Common.Application · `MMCA.Common.Application.Extensions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:10` · Level 2 · class (static)
 
 - **What it is**: a static class wrapping a single C# `extension(ValidationResult)` block that adds one
   method, `ToErrors(string source)`, which converts FluentValidation's `ValidationFailure` entries into
-  domain [`Error`](group-01-result-error-handling.md#error) instances. It is the one adapter that lets
-  FluentValidation output flow into the codebase's Result pattern.
+  domain [`Error`](group-01-result-error-handling.md#error) instances, plus a private `WireCode` helper
+  that replaces a FluentValidation default error code with a synthesized `{PropertyPath}.{Rule}` code.
+  It is the one adapter that lets FluentValidation output flow into the codebase's Result pattern.
 
 - **Depends on**: [`Error`](group-01-result-error-handling.md#error) and its
   [`ErrorType.Validation`](group-01-result-error-handling.md#errortype) classification (imported from
-  `MMCA.Common.Shared.Abstractions`, `ValidationFailureExtensions.cs:2`); `FluentValidation.Results`
-  (`ValidationResult`, `ValidationFailure`, NuGet, `ValidationFailureExtensions.cs:1`); LINQ `Select`.
+  `MMCA.Common.Shared.Abstractions`, `ValidationFailureExtensions.cs:3`); `FluentValidation.Results`
+  (`ValidationResult`, `ValidationFailure`, NuGet, `ValidationFailureExtensions.cs:2`);
+  `System.Collections.Frozen` for the rule-word table (`:1`); LINQ `Select`.
 
 - **Concept introduced, bridging FluentValidation to the Result pattern.**
   `[Rubric §15, Best Practices & Code Quality]` (assesses consistent, idiomatic conventions over one-off
@@ -1004,19 +1036,36 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   It also touches `[Rubric §9, API & Contract Design]` (assesses uniform, standardized error responses):
   every failure becomes an [`ErrorType.Validation`](group-01-result-error-handling.md#errortype) error,
   the classification the API layer maps to HTTP 400, so a validation failure looks identical at the
-  boundary no matter which validator raised it.
+  boundary no matter which validator raised it. The same category covers the error code itself: the
+  code is a client contract, so a rule with no explicit code answers under a stable
+  `{PropertyPath}.{Rule}` code (`Email.Required`, `Address.City.MaxLength`) rather than under
+  FluentValidation's validator class name, which the method's own remarks call an implementation
+  detail (`ValidationFailureExtensions.cs:42-48`).
 
-- **Walkthrough**: the file is a static class (`ValidationFailureExtensions.cs:9`) holding a single
-  `extension(ValidationResult result)` block (`:11`). Inside it, `ToErrors(string source)` (`:19`)
-  projects `result.Errors` with a LINQ `Select` (`:20`) into one
-  [`Error.Validation(...)`](group-01-result-error-handling.md#error) call per failure (`:21`), passing
-  four arguments in order: the failure's `ErrorCode` becomes the error `code`, its `ErrorMessage` becomes
-  the `message`, the caller-supplied `source` becomes the `source`, and its `PropertyName` becomes the
-  `target`. `Error.Validation` is declared
+- **Walkthrough**: the file is a static class (`ValidationFailureExtensions.cs:10`) with two private
+  members ahead of the extension block. `DefaultCodeSuffix` (`:13`) is the constant `"Validator"`, the
+  suffix every FluentValidation default code carries. `RuleWords` (`:19-34`) is an ordinal
+  `FrozenDictionary<string, string>` of 13 entries mapping a default code whose class name does not read
+  as a rule to its rule word: `NotEmptyValidator` and `NotNullValidator` to `Required`,
+  `MaximumLengthValidator` to `MaxLength`, `MinimumLengthValidator` to `MinLength`, `LengthValidator`
+  and `ExactLengthValidator` to `Length`, `EmailValidator` to `Email`, `RegularExpressionValidator` to
+  `Format`, `PredicateValidator` and `AsyncPredicateValidator` to `Invalid`, the two between-validators
+  to `Range`, and `StringEnumValidator` to `Enum`. The single `extension(ValidationResult result)` block
+  (`:36`) holds `ToErrors(string source)` (`:51`), which projects `result.Errors` with a LINQ `Select`
+  (`:52`) into one [`Error.Validation(...)`](group-01-result-error-handling.md#error) call per failure
+  (`:53`), passing four arguments in order: `WireCode(f)` becomes the error `code`, the failure's
+  `ErrorMessage` becomes the `message`, the caller-supplied `source` becomes the `source`, and its
+  `PropertyName` becomes the `target`. `Error.Validation` is declared
   `Validation(string code, string message, string? source = null, string? target = null)` in
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:45`, so `PropertyName` lands in the
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:46`, so `PropertyName` lands in the
   `target` slot, identifying *which* field failed while `source` identifies *what operation* was being
-  validated. The method returns `IEnumerable<Error>` lazily; the caller materializes it.
+  validated. `WireCode(ValidationFailure)` (`:60-77`) decides the code: a null or empty code, or one that
+  does not end in `"Validator"` (ordinal), is returned unchanged (`:62-66`), so a code set with
+  `.WithErrorCode(...)` passes through. Otherwise the rule is the `RuleWords` entry if there is one, else
+  the code with the suffix sliced off (`code[..^DefaultCodeSuffix.Length]`, `:68-70`), so an unlisted
+  `GreaterThanValidator` yields `GreaterThan`; a rule left empty by the slice becomes `"Invalid"`
+  (`:71-74`). The result is `{PropertyName}.{rule}`, or the bare rule when the failure has no property
+  name (`:76`). `ToErrors` returns `IEnumerable<Error>` lazily; the caller materializes it.
 
 - **Why it's built this way**: the C# `extension(T)` syntax (see [primer §4](00-primer.md)) lets the
   conversion read as a natural method on `ValidationResult` (`result.ToErrors("X")`) without subclassing
@@ -1024,35 +1073,50 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   cross-cutting mapping co-located with its purpose and out of both FluentValidation and
   [`Error`](group-01-result-error-handling.md#error): neither library knows the other exists. Returning a
   lazy `IEnumerable<Error>` defers the projection until the caller enumerates, which the call sites do
-  immediately (`AddRange` in the decorators, the `Result.Failure` factory in the auth base).
+  immediately (`AddRange` in the validation gate, the `Result.Failure` factory in the auth base). The
+  code synthesis sits here, in the single translation point, so every validator in every module gets a
+  stable wire code without each rule having to call `.WithErrorCode(...)`, and a validator that does set
+  one keeps it.
 
-- **Where it's used**: five call sites in `MMCA.Common.Application`, all following the same shape.
+- **Where it's used**: four call sites in `MMCA.Common.Application`, all following the same shape.
+  The internal static `ValidationGate.ValidateAsync<TRequest>` runs every registered validator
+  sequentially and, for each result that is not valid, does
+  `errors.AddRange(validationResult.ToErrors(typeof(TRequest).Name))`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidationGate.cs:39`,
+  accumulating into a `List<Error>?` declared at `:29` and lazily allocated at `:38`). Both
   [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult)
-  loops over every registered `IValidator<TCommand>` and, for each result that is not valid, does
-  `errors.AddRange(validationResult.ToErrors(typeof(TCommand).Name))`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:83`,
-  accumulating into the `List<Error>? errors` declared at `:72` and lazily allocated at `:81`).
+  (`ValidatingCommandDecorator.cs:46`) and
   [`ValidatingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#validatingquerydecoratortquery-tresult)
-  does the identical thing with `typeof(TQuery).Name`
-  (`MMCA.Common.Application/UseCases/Decorators/ValidatingQueryDecorator.cs:86`). Note that the
-  accumulate-across-all-validators shape is deliberate: the decorator's own doc comment
-  (`ValidatingCommandDecorator.cs:18-23`) records that running only the first registered validator would
+  (`ValidatingQueryDecorator.cs:49`) call that gate, which its doc comment says exists so the two cannot
+  drift (`ValidationGate.cs:7-10`), so `source` is the command or query type name. The
+  accumulate-across-all-validators shape is deliberate: the command decorator's doc comment
+  (`ValidatingCommandDecorator.cs:17-22`) records that running only the first registered validator would
   turn the rest into silently unenforced dead code, and that collecting all of them lets the caller see
   every broken rule in one response instead of one per round trip. The remaining three call sites are in
   [`AuthenticationServiceBase<TUser>`](group-08-auth.md#authenticationservicebasetuser), which validates
   its request before touching the user store and passes the method name as `source`:
-  `nameof(LoginAsync)` (`MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:149`),
-  `nameof(RegisterAsync)` (`:193`), and `nameof(RefreshTokenAsync)` (`:273`), each wrapping the result in
-  `Result.Failure<AuthenticationResponse>(...)`. Covered by
+  `nameof(LoginAsync)` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:180`),
+  `nameof(RegisterAsync)` (`:310`), and `nameof(RefreshTokenAsync)` (`:410`), each wrapping the result in
+  `Result.Failure<AuthenticationResponse>(...)`. Two checks pin the contract. The packaged architecture
+  rule `ArchitectureRules.ValidationErrorCodesAreNotValidatorNames`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ValidationCodes.cs:32`)
+  fails on a literal code ending in `Validator` and on any read of `ValidationFailure.ErrorCode` outside
+  this class, which it names as the one sanctioned reader (`:17-18`, `:80`).
+  `ErrorResourceCoverageTests` lists `"ValidationFailureExtensions.cs: WireCode(f)"` as a pass-through
+  factory site whose code the localization scan cannot resolve statically
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Localization/ErrorResourceCoverageTests.cs:47`).
+  Covered by
   [`ValidationFailureExtensionsTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
 
-- **Caveats / not-in-source**: the failure's `ErrorCode` is FluentValidation's per-rule code (for example
-  `"NotEmptyValidator"`) unless a validator overrides it with `.WithErrorCode(...)`; this extension passes
-  it through verbatim and neither normalizes nor validates it. Separately, the name `ToErrors` is reused
-  by an unrelated extension in the gRPC layer,
+- **Caveats / not-in-source**: the default-code test is a suffix match, so an explicit
+  `.WithErrorCode(...)` value that happens to end in `"Validator"` is rewritten like a default one; the
+  architecture rule above rejects such a literal, which keeps the case out of the scanned assemblies.
+  The table covers 13 FluentValidation defaults; any other default falls back to its class name without
+  the suffix rather than to a curated word. Separately, the name `ToErrors` is reused by an unrelated
+  extension in the gRPC layer:
   [`ResultGrpcExtensions`](group-13-grpc-contracts.md#resultgrpcextensions) declares an
   `extension(Metadata? trailers)` block with its own `ToErrors()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:153` and `:165`) that decodes
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:138` and `:158`) that decodes
   errors out of gRPC trailers. Different receiver, different assembly, no relationship to this one.
 
 ### CurrentUserServiceExtensions
@@ -1103,14 +1167,14 @@ contract the gate emits, and by the architecture fitness tests that keep the lay
   `Result.Failure<UserIdentifierType>(new Error(code, message, errorType, source))`. The `is { }` property
   pattern is the null test and the unwrap in one step: `UserId` is declared `UserIdentifierType?` on
   [`ICurrentUserService`](group-08-auth.md#icurrentuserservice)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ICurrentUserService.cs:15`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ICurrentUserService.cs:16`),
   and `userId` is the non-nullable `int` behind it. Note the failure path constructs the
   [`Error`](group-01-result-error-handling.md#error) record directly rather than through a factory, because
   the classification is a caller-supplied parameter here and the factories
   (`Error.Forbidden`, `Error.Unauthorized` at
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:90` and `:73`) each hard-code one
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:91` and `:73`) each hard-code one
   `ErrorType`. `Result.Failure<T>(Error)` wraps the single error into the result's error list
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:101`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:108`).
 
 - **Why it's built this way**: the parameter set is the minimum that could not be inferred. Everything the
   framework can know (the message, the classification, the null handling, the `Result` shape) has a

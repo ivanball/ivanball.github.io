@@ -582,8 +582,14 @@ function renderMarkdown(md, ctx) {
    full text either way. */
 const CITE_TARGET = String.raw`(?:[\w.\-\/]*(?:[\w\-]*\.[A-Za-z]\w{0,9}|Dockerfile))?:\d+(?:-\d+)?(?:(?:,\s*|\s*-&gt;\s*):?\d+(?:-\d+)?)*`;
 const CITE_CODE = String.raw`<code>${CITE_TARGET}</code>`;
+/* Each <code> citation is matched atomically: (?=(X))\N takes X once and never backtracks into
+   it. A citation can only end at its own </code>, so the matches are the same, but without this a
+   long parenthetical that turns out NOT to be all citations (a word such as "in" between two of
+   them) made the engine retry every way of splitting every path before it: exponential, and one
+   27-citation line in group-05 ran for over 25 minutes. */
+const ATOMIC_CITE = (n) => `(?=(${CITE_CODE}))\\${n}`;
 const CITE_RE = new RegExp(
-  String.raw`(\s?)\((${CITE_CODE}(?:(?:\s*[,;]\s*|,?\s+and\s+)${CITE_CODE})*)\)|${CITE_CODE}`, "g");
+  String.raw`(\s?)\((${ATOMIC_CITE(3)}(?:(?:\s*[,;]\s*|,?\s+and\s+)${ATOMIC_CITE(4)})*)\)|${ATOMIC_CITE(5)}`, "g");
 const CITE_SKIP = /<(\/?)(pre|table|a|h[1-6])\b[^>]*>/gi;
 function chipCitations(html, ctx) {
   const chip = (seg) => seg.replace(CITE_RE, (whole, lead, inner) => {

@@ -1638,21 +1638,31 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
     <span class="hljs-attr">logAnalyticsName:</span> <span class="hljs-string">${{</span> <span class="hljs-string">steps.foundation.outputs.logAnalyticsName</span> <span class="hljs-string">}}</span></code></pre>
           <p><code>infra/foundation.bicep</code><span class="cite"><span> (<code>deploy.yml:1575-1581</code>)</span></span> provisions the durable resources that must exist
           before a container image can be pushed at all: the Log Analytics workspace<span class="cite"><span>
-          (<code>infra/foundation.bicep:28-29</code>)</span></span> and the Basic-tier Azure Container Registry<span class="cite"><span>
-          (<code>infra/foundation.bicep:50-56</code>)</span></span>, whose admin user is disabled because both the apps (AcrPull) and the
-          deploy (AcrPush) authenticate as managed identities<span class="cite"><span> (<code>infra/foundation.bicep:58-60</code>)</span></span>. It was split out
+          (<code>infra/foundation.bicep:33-34</code>)</span></span> and the Basic-tier Azure Container Registry<span class="cite"><span>
+          (<code>infra/foundation.bicep:62-68</code>)</span></span>, whose admin user is disabled because both the apps (AcrPull) and the
+          deploy (AcrPush) authenticate as managed identities<span class="cite"><span> (<code>infra/foundation.bicep:70-72</code>)</span></span>. It was split out
           of <code>deploy</code> on 2026-07-21 so image builds can run <strong>concurrently with</strong> the roughly 20-minute
           <code>e2e-gate</code> instead of serially after it<span class="cite"><span> (<code>deploy.yml:1541-1548</code>)</span></span>.</p>
+          <p>The workspace (PerGB2018, 30-day retention, <span class="cite"><span><code>infra/foundation.bicep:38-41</code></span></span>) carries a daily ingestion
+          cap, <code>dailyQuotaGb</code>, defaulting to 5 GB (<span class="cite"><span><code>infra/foundation.bicep:15</code></span></span>, applied at <span class="cite"><span><code>:53-55</code></span></span>). The
+          parameter description is explicit that this is a runaway-cost guard, not a budget<span class="cite"><span>
+          (<code>infra/foundation.bicep:14</code>)</span></span>: once the cap is hit Azure stops ingesting for the rest of the UTC day,
+          which blinds every log-based alert in <code>main.bicep</code>, so the ceiling sits at roughly 10x the expected
+          daily volume. The comment records why it was raised from a hard-coded 1 GB on 2026-09-07<span class="cite"><span>
+          (<code>infra/foundation.bicep:42-52</code>)</span></span>: a ceiling only about 2.5x above baseline was an attack surface, since
+          an error loop could push past it and leave the actual incident unlogged, and no individual table can be
+          exempted from a workspace cap. Reaching the cap is itself alerted on, from the cap-exempt
+          <code>_LogOperation</code> table<span class="cite"><span> (<code>infra/foundation.bicep:51-52</code>)</span></span>.</p>
           <p>A third resource rides along, and it is the reason the registry does not grow without bound: a
-          scheduled ACR task named <code>purge-old-images</code><span class="cite"><span> (<code>infra/foundation.bicep:99-101</code>)</span></span> that runs daily at
-          05:00 UTC<span class="cite"><span> (<code>infra/foundation.bicep:115-121</code>)</span></span>. Basic-tier ACR has no retention-policy feature, that is
+          scheduled ACR task named <code>purge-old-images</code><span class="cite"><span> (<code>infra/foundation.bicep:140-142</code>)</span></span> that runs daily at
+          05:00 UTC<span class="cite"><span> (<code>infra/foundation.bicep:156-163</code>)</span></span>. Basic-tier ACR has no retention-policy feature, that is
           Premium only, so image garbage collection has to be a task rather than a setting<span class="cite"><span>
-          (<code>infra/foundation.bicep:67-70</code>)</span></span>. Its encoded YAML runs <code>acr-cli</code> twice<span class="cite"><span>
-          (<code>infra/foundation.bicep:88-97</code>)</span></span>: the first step ages out tags untouched for 3 days while keeping the
+          (<code>infra/foundation.bicep:108-109</code>)</span></span>. Its encoded YAML runs <code>acr-cli</code> twice<span class="cite"><span>
+          (<code>infra/foundation.bicep:129-138</code>)</span></span>: the first step ages out tags untouched for 3 days while keeping the
           3 most recent per repository, which is enough because a rollback only ever reaches the previous
           revision; the second step, added 2026-09-02, targets the <code>buildcache</code> repository specifically with
           <code>--ago 1h --keep 10 --untagged</code>. The comment records what forced the second step<span class="cite"><span>
-          (<code>infra/foundation.bicep:77-87</code>)</span></span>: <code>mode=max</code> cache exports write one tag per image, refreshed on every
+          (<code>infra/foundation.bicep:118-128</code>)</span></span>: <code>mode=max</code> cache exports write one tag per image, refreshed on every
           deploy and therefore never old enough for the 3-day rule, behind a large tree of untagged layer
           manifests that nothing swept. That backlog had reached about 111 GB and carried registry storage to
           74 GB against the 10 GB the Basic tier includes. <code>--keep 10</code> is deliberately larger than the six live
@@ -1817,8 +1827,8 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           <p><code>main.bicep</code> provisions the Container Apps Environment, six Container Apps (one per service + Gateway +
           UI), Azure Service Bus (Standard tier; its topics, queues and forwarding subscriptions are declared in
           the template and every service runs with <code>MessageBus__ProvisionTopology=false</code>, so the framework&#39;s native
-          Service Bus transport creates nothing at runtime, <span class="cite"><span><code>infra/main.bicep:1521-1534</code></span></span>, and the per-service SAS
-          rules carry Send and Listen only, never Manage, <span class="cite"><span><code>infra/main.bicep:1653-1658</code></span></span>), Azure SQL Server
+          Service Bus transport creates nothing at runtime, <span class="cite"><span><code>infra/main.bicep:1522-1535</code></span></span>, and the per-service SAS
+          rules carry Send and Listen only, never Manage, <span class="cite"><span><code>infra/main.bicep:1654-1659</code></span></span>), Azure SQL Server
           and four per-service databases, App Insights, SLO alerts, and the monthly cost budget. (See the IaC
           chapter for the full resource inventory, note Redis is <em>not</em> provisioned by <code>main.bicep</code>.) The
           <code>environmentName=prod</code> parameter selects the environment-specific naming convention.</p>
@@ -2172,11 +2182,15 @@ openssl rsa -pubout -<span class="hljs-keyword">in</span> artifacts/jwt-priv.pem
           hot-path databases from Basic to S2 and raises the scaled Container Apps&#39; replica cap from 2 to 4<span class="cite"><span>
           (<code>MMCA.ADC/infra/main.bicep:203</code>, <code>:214</code>)</span></span>. One repository variable, <code>CONFERENCE_MODE_UNTIL</code>,
           switches it: every deploy on or before that date applies the surge and the first deploy after it
-          reverts it<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:401-406</code>)</span></span>. The cost-guard reads the same variable<span class="cite"><span>
+          reverts it<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:824-826</code>)</span></span>. The cost-guard reads the same variable<span class="cite"><span>
           (<code>MMCA.ADC/.github/workflows/cost-guard.yml:67-81</code>)</span></span>: inside the window a surged footprint is
           expected; after it, a surge still live fails the scheduled run as the reminder but passes as the deploy
           gate, because that deploy IS the revert; with the variable unset, any surge is an out-of-band scale-up
-          and blocks every production deploy until it is reset<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:459</code>)</span></span>.</p>
+          and blocks every production deploy<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:827</code>)</span></span>. A plain re-run cannot clear
+          that block, because the deploy job itself needs <code>cost-guard</code> to pass, so the runbook routes the revert
+          through an expired conference window, the one state in which the gate lets a surged footprint through<span class="cite"><span>
+          (<code>MMCA.ADC/infra/OPERATIONS.md:906-911</code>)</span></span>; the failing run&#39;s summary names that runbook entry<span class="cite"><span>
+          (<code>cost-guard.yml:130</code>)</span></span>.</p>
           <p>The cost-guard exists because a forgotten surge is not cheap: each surged database runs at S2
           (50 DTU) instead of Basic (5 DTU)<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:203</code>)</span></span>, around the clock until reverted.</p>
           <h3 id="triggers-1">Triggers</h3>
@@ -2192,7 +2206,7 @@ openssl rsa -pubout -<span class="hljs-keyword">in</span> artifacts/jwt-priv.pem
         <span class="hljs-attr">default:</span> <span class="hljs-literal">false</span></code></pre>
           <p>Daily at 07:00 UTC<span class="cite"><span> (<code>cost-guard.yml:14</code>)</span></span>, so an expired conference window or an out-of-band scale-up is
           reported within a day; the operations runbook leans on exactly that run as the reminder that a revert
-          deploy is still owed<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:702</code>)</span></span>. A daily cadence costs little because the job is
+          deploy is still owed<span class="cite"><span> (<code>MMCA.ADC/infra/OPERATIONS.md:887-890</code>)</span></span>. A daily cadence costs little because the job is
           a handful of read-only <code>az</code> queries under a 10-minute cap<span class="cite"><span> (<code>cost-guard.yml:49</code>)</span></span>. <code>workflow_dispatch</code>
           allows a manual run at any time (e.g. to verify that a revert applied correctly). The <code>workflow_call</code>
           trigger<span class="cite"><span> (<code>cost-guard.yml:16-24</code>)</span></span> is what promotes the check to a deploy gate, and the comment notes that

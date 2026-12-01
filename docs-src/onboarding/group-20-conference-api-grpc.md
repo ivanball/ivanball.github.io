@@ -128,7 +128,7 @@ instances for its writes and bespoke reads (`SessionsController.cs:50-61`), then
 `Result.Failure` back through the inherited `HandleFailure`. The success side is unwrapped the same way
 in every one of these controllers: the action asks the generic
 [`Result`](group-01-result-error-handling.md#result)'s `TryGetValue(out T value)`
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:218`) and returns `HandleFailure`
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206`) and returns `HandleFailure`
 when it answers `false`, so the value it goes on to read (the created row for `CreatedAtRoute`, a
 page for the pagination header, a calendar string) is already non-null and no action dereferences
 `Value` behind a null-forgiving `!` (for example `SessionsController.cs:275`,
@@ -143,10 +143,10 @@ is written once in Common, and a per-entity controller has almost no reason to c
 The single most important thing to learn before editing any file here is **where row scoping lives**.
 It is not threaded through each action: the framework base declares one hook,
 `GetReadSpecificationAsync`
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:627`), and
-every read action (both list overloads, the lookup, the by-id read and the CSV export) calls it
-(`EntityControllerBase.cs:115,170,271,325,369`). Its default answer is the synchronous half,
-`GetExportSpecification` (`EntityControllerBase.cs:657`), itself `null`, so a controller that
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:680-682`), and
+every read action (both list overloads, the CSV export, the lookup, the by-id read, the cursor page
+and the changes feed) calls it (`EntityControllerBase.cs:115,170,284,338,382,435,482`). Its default answer is the synchronous half,
+`GetExportSpecification` (`EntityControllerBase.cs:710`), itself `null`, so a controller that
 overrides neither reads unscoped. Thirteen of the twenty-six Conference controllers override one of the
 two. Ten override the asynchronous hook because their rule is resolved through a query handler:
 [`SessionsController`](#sessionscontroller) (`SessionsController.cs:80`),
@@ -196,7 +196,7 @@ The export path differs from the reads in one way that matters. A `null` from th
 "unscoped" to a list action, but to `ExportAsync` it means **refuse**: the base answers a `Forbidden`
 error rather than streaming the whole table unless the controller opts in through the virtual
 `AllowUnscopedExport`, which defaults to `false`
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275,549,664-669`).
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:286-288,602,717-720`).
 Sixteen Conference controllers opt in, each naming exactly the audience whose `null` is deliberate.
 The ten async-hook controllers answer with their own `IsPrivileged` read-audience check (for example
 `SessionsController.cs:98`, `RoomsController.cs:148`, `SpeakerCategoryItemsController.cs:94`), and
@@ -422,7 +422,7 @@ and the sponsor, partner and activity updates (`SponsorsController.cs:168`,
 each action obtains the token through `SupportsIfMatchAttribute.RequiredToken(HttpContext)`, read
 directly by the session and event updates (`SessionsController.cs:313`, `EventsController.cs:201`)
 and by the shared `HandleConditionalCommandAsync` / `HandleConditionalCommandWithResponseAsync`
-helpers (`ApiControllerBase.cs:163,193`) that the rest dispatch through
+helpers (`ApiControllerBase.cs:174,204`) that the rest dispatch through
 (`EventLifecycleController.cs:72,102`, `SpeakersController.cs:373`,
 `SponsorsController.cs:174`, `PartnersController.cs:162`, `ActivitiesController.cs:173`): a request with no header answers
 **428 Precondition Required** and a
@@ -584,28 +584,32 @@ for three contracts. [`SessionBookmarksGrpcService`](#sessionbookmarksgrpcservic
 [`EventLiveValidationGrpcService`](#eventlivevalidationgrpcservice) exposes
 `IEventLiveValidationService` to Engagement's conference-day live layer and to Notification's
 live-channel join check (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:381-384`)
-across **four** methods, each
-projecting a domain record onto the wire shape: `GetEventLiveInfo` returns an
+across **five** methods, each
+projecting a domain result onto the wire shape: `GetEventLiveInfo` returns an
 [`EventLiveInfo`](group-17-conference-domain.md#eventliveinfo) as publish state plus live-window
 bounds in Unix seconds
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/EventLiveValidationGrpcService.cs:34`),
 `GetSessionLiveInfo` adds a [`SessionLiveInfo`](group-17-conference-domain.md#sessionliveinfo)'s
-stringified speaker ids, plenum flag and moderation default (`:50`), `GetSponsorLiveInfo` returns a
-[`SponsorLiveInfo`](group-17-conference-domain.md#sponsorliveinfo) (`:79`), and
+stringified speaker ids, plenum flag and moderation default (`:62`), `GetSponsorLiveInfo` returns a
+[`SponsorLiveInfo`](group-17-conference-domain.md#sponsorliveinfo) (`:91`),
 `GetCurrentRoomSessionInfo` resolves the room's currently-running session within a caller-supplied
-grace window as a [`RoomSessionInfo`](group-17-conference-domain.md#roomsessioninfo) (`:103`). Each
-server method on those two is a constructor-injected wrapper over the inner C# service: it null-guards
+grace window as a [`RoomSessionInfo`](group-17-conference-domain.md#roomsessioninfo) (`:115`), and
+`GetOverlappingSessionIds` returns which of a caller-supplied list of candidate session ids overlap a
+reference session's scheduled time (`:144`), answering only the schedule question and leaving what an
+overlap means to the calling module
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/IEventLiveValidationService.cs:79-81,91`).
+Each server method on those two is a constructor-injected wrapper over the inner C# service: it null-guards
 request and context, awaits the inner call, and on a failed `Result` calls `result.ThrowIfFailure()`
-(`SessionBookmarksGrpcService.cs:40,65`, `EventLiveValidationGrpcService.cs:46,74,103,131`) so the
+(`SessionBookmarksGrpcService.cs:40,65`, `EventLiveValidationGrpcService.cs:46,74,103,131,156`) so the
 [`GrpcResultExceptionInterceptor`](group-13-grpc-contracts.md#grpcresultexceptioninterceptor) can
 translate the failure into an `RpcException` carrying structured `error-{i}-*` trailers. The third,
 [`UserConferenceExportGrpcService`](#userconferenceexportgrpcservice), serves Identity rather than
 Engagement: it exposes
 [`IUserConferenceExportService`](group-17-conference-domain.md#iuserconferenceexportservice) so the
 data-subject export can include the session and event feedback answers a user authored
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:11-16,23`).
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:10-15,22`).
 Its one method, `GetUserConferenceExport`, has no `Result` to unwrap: it null-guards, awaits the inner
-export and copies both answer lists onto the response (`UserConferenceExportGrpcService.cs:27-63`),
+export and copies both answer lists onto the response (`UserConferenceExportGrpcService.cs:26-63`),
 writing each `CreatedOn` through
 [`GrpcWireFormat`](group-13-grpc-contracts.md#grpcwireformat)`.FormatUtc` as a round-trip UTC string,
 because SQL Server hands the stored UTC values back as `DateTimeKind.Unspecified` (`:15-17,41,48`).
@@ -617,33 +621,39 @@ implements the *identical* `ISessionBookmarkValidationService` interface on top 
 client
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:27-29`),
 and [`EventLiveValidationServiceGrpcAdapter`](#eventlivevalidationservicegrpcadapter) does the same
-for all four `IEventLiveValidationService` methods
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:28-30,38,75,131,160`),
-converting the Unix-second live-window fields back into UTC `DateTime`s. Both pin a **5-second
-per-call deadline** on every RPC (`SessionBookmarkValidationServiceGrpcAdapter.cs:35`,
-`EventLiveValidationServiceGrpcAdapter.cs:35`), much tighter than the shared resilience pipeline's 30s
-attempt and 90s total budget, precisely because these calls sit inline in user request paths (bookmark
-create and list, live-layer poll and question commands) and a *hung* (as opposed to refused)
-Conference peer must fail fast rather than hold the caller hostage
-(`EventLiveValidationServiceGrpcAdapter.cs:32-34`). Both catch `RpcException` and reverse the mapping
+for all five `IEventLiveValidationService` methods
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:28-30,33,69,124,152,187`),
+converting the Unix-second live-window fields back into UTC `DateTime`s. Neither adapter sets a
+deadline of its own: both typed clients are registered through `AddTypedGrpcClient`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:40,68`), which attaches
+the framework's `GrpcDefaultDeadlineInterceptor` to every client
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:114,121`). That interceptor
+gives a unary call with no caller-set deadline a **5-second** deadline
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcDefaultDeadlineInterceptor.cs:38-47`,
+`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87`), below the
+8-second gRPC attempt timeout (`HttpResilienceDefaults.cs:79`), so a *hung* (as opposed to refused)
+Conference peer ends the call as `DeadlineExceeded` rather than holding the caller
+(`HttpResilienceDefaults.cs:61-72`). Both catch `RpcException` and reverse the mapping
 with the framework's own `RpcException.ToResult` decoder
-(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:219,244`), which reads the
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:211,238`), which reads the
 trailers back into [`Error`](group-01-result-error-handling.md#error) instances and degrades a pure
 transport fault (connection reset, deadline exceeded) to a single `Grpc.{StatusCode}` failure sourced
-with the calling method's name (`SessionBookmarkValidationServiceGrpcAdapter.cs:58,85`,
-`EventLiveValidationServiceGrpcAdapter.cs:70`). The live-validation adapter applies the same rule to
+with the calling method's name (`SessionBookmarkValidationServiceGrpcAdapter.cs:51,77`,
+`EventLiveValidationServiceGrpcAdapter.cs:64`). The live-validation adapter applies the same rule to
 wire data it cannot map: a speaker id that is not a GUID or an undefined moderation-default value
 returns a `Grpc.MalformedResponse` failure built the way the decoder builds a transport fault, never an
 exception that would escape the `RpcException` catch
-(`EventLiveValidationServiceGrpcAdapter.cs:89-110,232-233`). The third adapter,
+(`EventLiveValidationServiceGrpcAdapter.cs:84-103,223-224`). The third adapter,
 [`UserConferenceExportServiceGrpcAdapter`](#userconferenceexportservicegrpcadapter), is Identity's
 client for the export contract and reverses the server's mapping, parsing each `CreatedOn` back with
 `GrpcWireFormat.ParseUtc` into a
 [`UserConferenceExportDTO`](group-17-conference-domain.md#userconferenceexportdto)
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:16-17,37-53`).
-It pins the same 5-second deadline (`:22,34`), for a different reason: the export aggregates one
-section per peer on a best-effort basis, so a hung Conference peer should degrade its section quickly
-rather than stall the whole export request (`:19-21`). Unlike the validation adapters it does **not**
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:16-17,31-47`).
+It sets no deadline of its own either: its call passes only the cancellation token (`:24-29`), and its
+typed client goes through the same `AddTypedGrpcClient` (`DependencyInjection.cs:96`), so the default
+5-second deadline bounds it too. That matters for a different reason here: the export aggregates one
+section per peer on a best-effort basis, so a hung Conference peer degrades only its own section
+(`DependencyInjection.cs:86-88`). Unlike the validation adapters it does **not**
 catch `RpcException`: a transport failure propagates to Identity's export handler, which marks the
 Conference section `Available = false` instead of failing the export (`:12-14`). Because both the
 in-process implementation and each adapter satisfy the same interface, swapping a co-located module for a remote service is a
@@ -653,18 +663,20 @@ Readiness]`).
 
 Those registration swaps are performed by the contract package's `DependencyInjection` extension, one
 method per contract: `AddConferenceSessionValidationClient(serviceName = "conference")`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:44`),
-`AddConferenceEventLiveValidationClient(...)` (`DependencyInjection.cs:74`) and
-`AddConferenceUserExportClient(...)` (`DependencyInjection.cs:102`), the last one called by the
-Identity host (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:344`). Each does exactly two
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:38`),
+`AddConferenceEventLiveValidationClient(...)` (`DependencyInjection.cs:66`) and
+`AddConferenceUserExportClient(...)` (`DependencyInjection.cs:94`), the last one called by the
+Identity host (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:307`). Each does exactly two
 things: registers a typed gRPC client through Common's `AddTypedGrpcClient<TClient>(serviceName)`
-(`:46,76,104`, which resolves `http://conference` through Aspire service discovery and attaches the
+(`:40,68,96`, which resolves `http://conference` through Aspire service discovery and attaches the
 JWT-forwarding interceptor plus the Polly resilience handler), then calls `services.Replace(...)` with
-a *scoped* descriptor rather than `TryAdd` (`:50,80,108`) to overwrite whatever implementation is already
-in the container (the real in-process service if Conference is co-hosted, or the `Disabled...` stub if
-not) with the gRPC adapter. The `Replace` is deliberate so the adapter wins in either case, and it
-must be called from the consumer's `Program.cs` *after* `ModuleLoader.DiscoverAndRegister(...)` so the
-in-process or stub registration is already present for `Replace` to find (`:36-39`). Note the
+a *scoped* descriptor rather than `TryAdd` (`:44,72,100`) so the gRPC adapter wins over any
+registration already present, whether the real in-process service or the `Disabled...` stub
+(`:42-43`). In the extracted Engagement and Notification hosts there is nothing to replace:
+each names only its own module to `ModuleLoader`, so neither the in-process validation service nor its
+stub is registered and the client call is the only registration of that interface (`:27-33,55-61`).
+The export client's documentation adds the ordering rule: call it from the host's `Program.cs`
+*after* `ModuleLoader.DiscoverAndRegister(...)` (`:88-89`). Note the
 **bidirectional** Conference-to-Engagement relationship: Conference serves the two validation
 contracts to Engagement and also consumes Engagement's
 [`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice), so the Conference host
@@ -1051,7 +1063,7 @@ the topology reversible.
   - `protected override bool AllowUnscopedExport => true` (`:73`): the deliberate opt-in to a whole-table
     export, documented as reference data every reader lists in full, with the export gated by
     `CategoriesManage` (`:72`). The base default is `false`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:549`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:602`).
   - The reads come from the base as-is, re-opened to anonymous callers and cached under the
     `"CategoriesCache"` policy (`ConferenceCacheTags.CategoriesPolicy`,
     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:66`) by the
@@ -1108,10 +1120,10 @@ the topology reversible.
 - **Caveats / not-in-source**: this controller applies no row scoping, so it overrides neither of the
   framework read hooks and does not override the inherited `/export`. The base export is fail-closed: with
   no read specification and no opt-in it answers a 403 and queries nothing
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:274-275`). The
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:287-288`). The
   `AllowUnscopedExport` override (`CategoryItemsController.cs:73`) is what lets the export stream the whole
   item table, protected only by the class-level `CategoriesManage` capability, since the inherited action
-  carries no `[AllowAnonymous]` of its own (`EntityControllerBase.cs:253-258`).
+  carries no `[AllowAnonymous]` of its own (`EntityControllerBase.cs:261-266`).
 
 ---
 
@@ -1165,7 +1177,7 @@ the topology reversible.
   body is one call to the inherited `HandleConditionalCommandWithResponseAsync` (`:68-71`), which reads
   the decoded token with `SupportsIfMatchAttribute.RequiredToken(HttpContext)`, builds the command from it,
   folds a failure through `HandleFailure`, and on success sets the `ETag` and answers `Ok`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:184-195`, `:216-231`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:195-206`, `:216-231`).
   The update itself is the framework's generic
   [`UpdateEntityCommand`](group-05-cqrs-pipeline.md#updateentitycommandtentity-tupdaterequest-tidentifiertype)
   closed over `Category`, the update request and the identifier type (`:70`), so a category edit needs no
@@ -1175,8 +1187,8 @@ the topology reversible.
     whole-table export: categories are reference data every reader lists in full, and the export stays
     gated by the class-level `CategoriesManage` capability (doc comment `:43`). Without it the base export
     refuses with a 403 when no row scope resolves
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:274`; default
-    `false` at `:549`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:287-288`; default
+    `false` at `:602`).
   - No read is overridden. `[PublicCachedReads(ConferenceCacheTags.CategoriesPolicy)]` (`:32`) marks the
     inherited reads anonymous and cached under `"CategoriesCache"`, and names the by-id route
     `"GetCategoryById"` from the entity name
@@ -1651,12 +1663,14 @@ the topology reversible.
   authorization is enforced server-side and whether results are scoped per caller rather than merely hidden
   in the UI; `[Rubric §1, SOLID]` and `[Rubric §15, Best Practices & Code Quality]` assess whether a rule has one home.
   The Common base exposes two hooks:
-  `GetReadSpecificationAsync` (asynchronous, `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:627-629`)
+  `GetReadSpecificationAsync` (asynchronous, `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:680-682`)
   and its synchronous half `GetExportSpecification`
-  (`EntityControllerBase.cs:657`), which the asynchronous one returns by default. **Every** read action
+  (`EntityControllerBase.cs:710`), which the asynchronous one returns by default. **Every** read action
   calls the asynchronous hook once per request, before the first query: `GetAllAsync`
-  (`EntityControllerBase.cs:115`), the paged overload (`:170`), `GetAllForLookupAsync` (`:325`),
-  `GetByIdAsync` (`:369`) and `ExportAsync` (`:271`). This controller overrides the synchronous half,
+  (`EntityControllerBase.cs:115`), the paged overload (`:170`), `GetAllForLookupAsync` (`:338`),
+  `GetByIdAsync` (`:382`) and `ExportAsync` (`:284`), plus the opt-in `GetCursorPageAsync` (`:435`) and
+  `GetChangesAsync` (`:482`), which exist only on a controller carrying `SupportsCursorPaging` or
+  `SupportsChangeFeed` (`:416-417, 469-470`) and so are absent here. This controller overrides the synchronous half,
   because the rule needs nothing awaited: `GetExportSpecification()` delegates to
   `OwnershipHelper.GetOwnershipSpecification<OwnedByUserSpecification<EventQuestionAnswer,
   EventQuestionAnswerIdentifierType>, UserIdentifierType>`, passing `ClaimTypes.NameIdentifier` as the
@@ -1668,8 +1682,8 @@ the topology reversible.
   the scoping happens in SQL, paging counts stay honest, and nothing is filtered out of an already-fetched
   page. Two consequences the base states explicitly: the specification never replaces the caller's own
   `filters` (the query service ANDs the two, so a caller can only narrow what the rule already allows,
-  `EntityControllerBase.cs:611-615`), and a `GetById` the specification rejects answers **404, not 403**,
-  because a "forbidden" would confirm the id exists (`EntityControllerBase.cs:618-621`). Because one
+  `EntityControllerBase.cs:664-666`), and a `GetById` the specification rejects answers **404, not 403**,
+  because a "forbidden" would confirm the id exists (`EntityControllerBase.cs:671-673`). Because one
   hook override cannot itself prevent a missing owner claim from reaching the query as `null`, the four
   read actions carry a guard-plus-passthrough body rather than the pure passthrough an unguarded override
   would allow (doc `:95-99`, action bodies at `:149-203`).
@@ -1686,21 +1700,23 @@ the topology reversible.
   controller turns a failed result into `HandleFailure(gate.Errors)`, a 403, and a success into `null`
   so the read proceeds (`EventQuestionAnswersController.cs:146-147`). Because the helper checks the
   bypass role with the same `IsAdmin` that `GetOwnershipSpecification` uses (`OwnershipHelper.cs:52,
-  101`), the gate and the scope agree on who is privileged (doc `:134-135`). This is the same 2026-08-31
+  107`), the gate and the scope agree on who is privileged (doc `:134-135`). This is the same 2026-08-31
   resolvable-owner rule ADR-033 states as Store's `OrdersController.RequireResolvableOwner`.
 - **Concept introduced, closing the CSV export as a row-scoping bypass.** The base ships a streaming CSV
-  endpoint, `ExportAsync` (`EntityControllerBase.cs:258`), whose remarks state that it carries no
+  endpoint, `ExportAsync` (`EntityControllerBase.cs:266`), whose remarks state that it carries no
   authorization attributes of its own and inherits whatever the concrete controller declares
-  (`:207-211`). Its row scoping is **fail-closed** (`:232-239`): the rows are whatever the read hook
+  (`:206-210`). Its row scoping is **fail-closed** (`:239-246`): the rows are whatever the read hook
   allows, and when that hook resolves to `null` the export is refused with a 403 carrying
-  `Export.RowScopeRequired` (`:528`, `:274-275`, `:664-669`) unless the controller opts in to whole-table
-  exports through `AllowUnscopedExport`, which is `false` by default (`:549`). That null is ambiguous
+  `Export.RowScopeRequired` (`:541`, `:286-288`, `:717-722`) unless the controller opts in to whole-table
+  exports through `AllowUnscopedExport`, which is `false` by default (`:602`). That null is ambiguous
   here for the same two reasons as the read gate, so this controller opts in only for the Organizer
   bypass: `AllowUnscopedExport => OwnershipHelper.IsAdmin(currentUserService, RoleNames.Organizer)`
   (`EventQuestionAnswersController.cs:123`, doc `:118-122`), and a non-Organizer with an unresolvable
   owner claim keeps the framework's 403. On top of that, `ExportAsync` is overridden to `Forbid()` unless
   `currentUserService.IsInRole(RoleNames.Organizer)`, then delegate to the base (`:250-265`, gate at
-  `:259-262`). `[Rubric §30, Compliance/Privacy/Data Governance]` assesses whether personal data has a
+  `:259-262`). The base also offers a declared caller gate for exactly this, an `AuthorizeExport`
+  override that runs before anything else in `ExportAsync` (`EntityControllerBase.cs:569`, called at
+  `:275-277`, remarks `:213-217`); this controller does not use it and keeps the action override. `[Rubric §30, Compliance/Privacy/Data Governance]` assesses whether personal data has a
   single governed exit path: feedback answers are attributable personal content, so bulk download stays
   with the role that already reads every row.
 - **Concept introduced, a person-only endpoint.** `[Rubric §11, Security]`: a machine client (ADR-140)
@@ -1793,10 +1809,11 @@ the topology reversible.
   scoping, since the hook filters the export too and the base refuses an unscoped export the controller
   has not opted in to. The base's remarks state that a controller which overrides the hook may relax
   such an interim role gate so an owner can export their own rows again
-  (`EntityControllerBase.cs:651-655`); this controller keeps the gate, so an attendee cannot export their
+  (`EntityControllerBase.cs:704-707`); this controller keeps the gate, so an attendee cannot export their
   own answers at all. The override's gate reads `currentUserService.IsInRole(RoleNames.Organizer)`
-  (`:259`) while the opt-in reads `OwnershipHelper.IsAdmin`, which compares `currentUserService.Role`
-  (`OwnershipHelper.cs:21`). Whether keeping the gate is deliberate is not determinable from source.
+  (`:259`) and the opt-in reads `OwnershipHelper.IsAdmin`, which makes the same
+  `currentUserService.IsInRole(bypassRole)` check (`OwnershipHelper.cs:24-27`), so the two agree on who
+  is an Organizer. Whether keeping the gate is deliberate is not determinable from source.
 
 ---
 
@@ -1826,7 +1843,7 @@ the topology reversible.
   102-105`), which reads the client's last-seen row version from the `If-Match` header through
   `SupportsIfMatchAttribute.RequiredToken(HttpContext)`, builds the command from it, dispatches it and
   answers `204 No Content` on success
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:136-165`). A request
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:147-176`). A request
   with no header answers **428 Precondition Required** and never runs, and a stale token answers **412
   Precondition Failed** ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html);
   doc `:41-44`). Both actions carry `[SupportsIfMatch]` (`:59, 89`) and declare 409 as
@@ -1848,7 +1865,7 @@ the topology reversible.
   `Problem(detail: unavailable.Message, statusCode: 502)` (`:143-145`) and passes every other failure to
   `HandleFailure` (`:147`). A throttled refresh (BR-63) is an `ErrorType.TooManyRequests` error carrying
   its `RetryAfter` (doc `:117-121`), which the base failure mapping answers as 429 and turns into a
-  `Retry-After` header (`ApiControllerBase.cs:94-100`), so the throttle reaches the client as a signal
+  `Retry-After` header (`ApiControllerBase.cs:105-111`), so the throttle reaches the client as a signal
   with an explanation rather than a bare status or a 500.
 - **Walkthrough**
   - `PublishAsync` (`:57-75`): `[HttpPost("{id}/publish")]`, `[Idempotent]`, `[SupportsIfMatch]`, the
@@ -1922,10 +1939,10 @@ the topology reversible.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadScope.cs:7-17`).
   The hook has to be asynchronous here precisely because the rule is resolved through a query handler,
   which is the case the base's remarks describe
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:603-608`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:656-661`).
   Because `null` is the base's signal for "no row scope", the controller also declares
   `AllowUnscopedExport => IsPrivileged` (`:97`, doc `:91-96`): the base's fail-closed CSV export refuses
-  a null scope with 403 unless this opt-in holds (`EntityControllerBase.cs:274-275,549`), so only the
+  a null scope with 403 unless this opt-in holds (`EntityControllerBase.cs:286-288,602`), so only the
   privileged audience may export the whole table.
 - **Concept introduced, read caching and eviction declared on the class.** `[Rubric §12, Performance &
   Scalability]`: `[PublicCachedReads(ConferenceCacheTags.EventsPolicy)]` (`:51`) is a controller-model
@@ -1952,7 +1969,7 @@ the topology reversible.
   - The only read override is `GetAllForLookupAsync` (`:103-107`), a passthrough kept for its doc
     comment (`:99-102`): without the shared scope, a dropdown would enumerate the names the list endpoint
     hides. The base forwards the specification's `Criteria` predicate as the lookup filter, because the
-    lookup query has no specification parameter (`EntityControllerBase.cs:611-615`).
+    lookup query has no specification parameter (`EntityControllerBase.cs:666-668`).
   - `ExportAsync` (`:115-130`) repeats the privileged-reader gate: `if (!IsPrivileged) return Task.FromResult<IActionResult>(Forbid());`
     (`:124-127`, the override is not `async`), then returns `base.ExportAsync(...)` directly (`:129`),
     so any other caller is denied before any row is read (doc `:109-114`).
@@ -2065,7 +2082,7 @@ the topology reversible.
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:17-21`), so a
     failed command never disturbs the cache.
   - There is no `ExportAsync` override: the inherited action reads the same hook as the lists
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:271`), so the
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:284`), so the
     CSV shows exactly what the list shows. With the bare class-level `[Authorize]`, any signed-in caller
     may call it: a privileged caller's `null` scope passes because of the opt-in above, and any other
     caller gets the published-event scope, or a match-nothing scope (an empty export) when the filter
@@ -2124,7 +2141,7 @@ the topology reversible.
   authorization predicate is a data specification the query service composes into SQL, not imperative
   post-filtering. The lookup action's doc comment names the side channel that closes: a draft event
   listed by name (`:83-87`). Because the base's CSV export refuses a `null` scope unless the controller
-  opts in (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:274-275,549`),
+  opts in (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:286-288,602`),
   the controller declares `AllowUnscopedExport => currentUserService.IsPrivilegedConferenceReader()`
   (`EventsController.cs:81`, doc `:76-80`), the same audience the hook exempts. `ExportAsync`
   (`:102-116`, a non-`async` override that returns `Task.FromResult<IActionResult>(Forbid())` or the base
@@ -2176,7 +2193,7 @@ the topology reversible.
     `update.HasTimeZoneWarning` reports that a timezone change leaves existing sessions semantically stale
     (BR-131, `:211-216`), emits the refreshed row's concurrency token as an `ETag` through the base's
     `SetConcurrencyETag(update.Event)` (`:220`,
-    `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:103-134`) so the
+    `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:114-145`) so the
     next edit can send it straight back as `If-Match`, and returns `Ok(update.Event)` (`:221`). It
     evicts the events, rooms and sessions tags (`:195`): an update cannot change publication, so only the
     reads that embed event fields go (`RoomDTO.EventName`, the session `.ics` export and now-next
@@ -2355,10 +2372,10 @@ the topology reversible.
   one request rather than N. The atomicity is not enforced in the controller: the command it maps to is
   marked `ITransactional`, so the CQRS pipeline's transactional decorator wraps the whole handler and a
   refusal leaves nothing written
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/BatchAddSessionQuestionAnswers/BatchAddSessionQuestionAnswersCommand.cs:22-24`).
-  The same command is `ICacheInvalidating` with a `Session`-scoped `CachePrefix` (`:27`), so cache
-  invalidation is declarative here rather than a hand-written `EvictTagsAsync` call as in the room and
-  join controllers. `[Rubric §6, CQRS & Event-Driven]`: the controller does no looping and no
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/BatchAddSessionQuestionAnswers/BatchAddSessionQuestionAnswersCommand.cs:21-23`).
+  `ITransactional` is the only marker the command carries (`:23`): it is not `ICacheInvalidating`, and
+  neither the command, its handler nor this action evicts output-cache tags, unlike the hand-written
+  `EvictTagsAsync` calls in the room and join controllers. `[Rubric §6, CQRS & Event-Driven]`: the controller does no looping and no
   orchestration, it constructs one command and dispatches it once
   (`SessionQuestionAnswersController.cs:309-313`).
 - **Walkthrough**
@@ -2599,8 +2616,8 @@ the topology reversible.
   scoping cannot be bypassed by asking for the file instead of the page. Because the hook returns `null`
   only for the privileged audience, the controller overrides `AllowUnscopedExport => IsPrivileged`
   (`:94`): the framework's export is fail-closed (the base property defaults to `false` at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:549`, and a `null`
-  scope without that opt-in is refused at `:274`), so only a privileged reader may take the unscoped table.
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:602`, and a `null`
+  scope without that opt-in is refused at `:287-288`), so only a privileged reader may take the unscoped table.
 - **Walkthrough**: the reads carry no attributes of their own. The class-level
   `[PublicCachedReads(ConferenceCacheTags.SessionsPolicy)]` (`SessionCategoryItemsController.cs:48`) marks
   the inherited list, paged, lookup and by-id reads `[AllowAnonymous]` and output-cached under
@@ -2692,7 +2709,7 @@ the topology reversible.
   `OwnershipHelper.IsAdmin(currentUserService, RoleNames.Organizer)`, the check the hook itself uses, so
   only the Organizer bypass may take the unscoped table while a non-Organizer with an unresolvable claim
   keeps the framework's fail-closed refusal
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:274`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:287-288`).
 - **Concept, refusing machine clients (ADR-140).** `[Rubric §11, Security]`. The class also carries
   [`[RefuseMachineClients]`](group-08-auth.md#refusemachineclientsattribute) (`:81`) under the bare
   `[Authorize]` (`:80`). Answers are a person's own feedback, owner-scoped by the caller's user claim, so
@@ -2804,8 +2821,8 @@ the topology reversible.
   public read answers empty rather than unscoped. Because that `null` means "privileged", the controller
   overrides `AllowUnscopedExport => IsPrivileged` (`:98`), opting exactly that audience in to the unscoped
   table under the framework's fail-closed export (default `false` at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:549`, refusal at
-  `:274`).
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:602`, refusal at
+  `:287-288`).
   `[Rubric §12, Performance & Scalability]`: the class-level
   `[PublicCachedReads(ConferenceCacheTags.SessionsPolicy)]` (`SessionsController.cs:44`) makes every base
   read, overrides included, anonymous and output-cached under `"SessionsCache"`, a 5-minute public-endpoint
@@ -3042,7 +3059,7 @@ the topology reversible.
   them are scoped by the hook. The export is guarded twice. The inherited `/export` in
   [`EntityControllerBase`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype)
   is fail-closed when the read hook returns `null`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`), and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:286-288`), and
   `AllowUnscopedExport => IsPrivileged` (`SpeakerCategoryItemsController.cs:94`, doc `:87-93`) opts in to
   the unscoped table only for the privileged readers whose hook result is `null` by design. The
   `ExportAsync` override (`[HttpGet("export")]` at `:113`) still repeats the privileged-reader gate with
@@ -3271,7 +3288,7 @@ the topology reversible.
     resolves its own because it carries an event id (doc `:109-115`).
   - `AllowUnscopedExport => IsPrivileged` (`:126`) is the opt-in the fail-closed inherited
     export needs
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`): the hook
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:286-288`): the hook
     returns `null` for a privileged reader, so without it even an organizer's export would be refused, and
     for everyone else the opt-in is `false`.
   - The reads are anonymous and cached under `SpeakersCache` (`ConferenceCacheTags.SpeakersPolicy`, a
@@ -3332,7 +3349,7 @@ the topology reversible.
     then hands the rest to `HandleConditionalCommandWithResponseAsync` (`:373-381`), which reads the
     `If-Match` token the attribute decoded, builds the command from it, dispatches, emits the result's
     concurrency `ETag` and answers `200 OK` with the DTO
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:168-184`); a missing
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:179-195`); a missing
     token answers 428 and a stale one 412 (doc `:350-353`). No mutation evicts by hand: the class-level
     `[EvictOutputCache(ConferenceCacheTags.Speakers)]` (`:50`) drops `conference:speakers` after any 2xx
     write and nothing on a failure
@@ -3996,6 +4013,132 @@ the topology reversible.
 
 ---
 
+### SessionBookmarksGrpcService
+> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/SessionBookmarksGrpcService.cs:24` · Level 10 · class (sealed)
+
+- **What it is**: the **server** half of Conference's session-bookmark validation boundary. It implements
+  the generated gRPC service base from `session_bookmark_validation.proto` and forwards each call to the
+  in-process
+  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice), so a
+  consumer in another process (Engagement) can ask exactly the questions an in-process caller asks.
+- **Depends on**:
+  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice)
+  (constructor-injected as `inner`, `SessionBookmarksGrpcService.cs:24`); the generated
+  `SessionBookmarkValidationService.SessionBookmarkValidationServiceBase` it derives from (`:24`);
+  [Result](group-01-result-error-handling.md#result) and its `ThrowIfFailure()` extension from
+  [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions); and, at runtime, the
+  [GrpcResultExceptionInterceptor](group-13-grpc-contracts.md#grpcresultexceptioninterceptor) server
+  interceptor. Externals: `Grpc.Core` (`ServerCallContext`, `RpcException`) and the Google.Protobuf
+  generated message types.
+- **Concept introduced, round-tripping a Result across a gRPC boundary.** `Result` is an in-process C# type;
+  gRPC carries only proto messages plus a status code. The framework bridges that with a two-step protocol,
+  and this class is the first step.
+  - On the server, the handler calls `result.ThrowIfFailure()` after the inner service returns
+    (`SessionBookmarksGrpcService.cs:40`, `:65`). On a failure that throws a
+    [ResultFailureException](group-13-grpc-contracts.md#resultfailureexception), which the
+    `GrpcResultExceptionInterceptor` catches and turns into an `RpcException` whose trailers carry every
+    error as `error-{i}-code`, `error-{i}-message`, `error-{i}-type`, plus optional `error-{i}-source` and
+    `error-{i}-target`
+    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:115-125`).
+  - On the client,
+    [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) decodes
+    those trailers back into `Error` instances.
+  - The net effect is that the consumer sees the same `Result` shape whether the call was in-process or over
+    the wire, which is what makes the extraction invisible to application code.
+
+  `[Rubric §7, Microservices Readiness]` assesses whether a module can be extracted without rewriting its
+  consumers: this pair is the mechanism.
+  `[Rubric §9, API & Contract Design]` assesses whether error semantics survive the boundary: they do,
+  structurally, rather than collapsing into a status code plus free text.
+- **Walkthrough**: two overrides, structurally identical apart from the response shape.
+  - `ValidateSessionForBookmark(request, context)` (`SessionBookmarksGrpcService.cs:28-43`):
+    `ArgumentNullException.ThrowIfNull` on both parameters (`:32-33`, a fail-fast convention applied to
+    every gRPC method here that also satisfies nullable analysis), then
+    `inner.ValidateSessionForBookmarkAsync(request.SessionId, context.CancellationToken)` with
+    `.ConfigureAwait(false)` (`:35-37`). Note that the client's cancellation token arrives through
+    `ServerCallContext` and is threaded straight in, so a client deadline actually cancels the server-side
+    work. Then `result.ThrowIfFailure()` (`:40`), and on success an **empty**
+    `ValidateSessionForBookmarkResponse` (`:42`): validation carries no payload, only success or a
+    structured failure.
+  - `GetSessionIdsByEvent(request, context)` (`:53-70`): same shape, then it copies the returned identifiers
+    into the proto repeated field with `response.SessionIds.AddRange(result.Value)` (`:67-68`). Reading
+    `result.Value` after `ThrowIfFailure()` is safe by construction, since a failure has already thrown.
+  - Only `GetSessionIdsByEvent` carries
+    [ViewAsReadOnlyEndpoint](group-08-auth.md#viewasreadonlyendpointattribute) (`:52`). gRPC is always
+    POST, so the view-as guard's METHOD rule (ADR-137) would otherwise refuse it, yet the GETs behind My
+    Bookmarks and the ticket insights reach it with the view-as bearer. `ValidateSessionForBookmark` stays
+    unmarked on purpose: it is called only while creating a bookmark, which view-as refuses before the
+    call reaches this peer (remarks, `:46-51`).
+  - Both RPCs are declared in the contract at
+    `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/session_bookmark_validation.proto:25`
+    and `:28`.
+- **Why it's built this way**: ADR-007 (`Website/docs-src/adr/007-grpc-extraction.md`) requires that
+  consumer modules keep depending on a plain C# interface and that extraction stay a composition-root
+  concern. That is only possible if the transport class is a thin translation with no logic of its own,
+  which is why this one holds no branching, no mapping rules and no error handling beyond
+  `ThrowIfFailure()`. `[Rubric §15, Best Practices & Code Quality]`: adding a cross-service method means adding an RPC to
+  the proto and one near-identical override here and on the adapter, a pattern a reviewer can verify at a
+  glance.
+- **Where it's used**: mapped by
+  [ConferenceGrpcEndpoints](#conferencegrpcendpoints) as
+  `endpoints.MapGrpcService<SessionBookmarksGrpcService>().RequireAuthorization()`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20`). The
+  `RequireAuthorization()` is deliberate and explained inline (`ConferenceGrpcEndpoints.cs:16-19`): these
+  RPCs answer per-user bookmark questions on behalf of a specific end user, so internal-only ingress is not
+  enough. The caller is Engagement's BookmarksController behind `[Authorize(RequireAuthenticated)]`, so an
+  inbound bearer token is always present for
+  [JwtForwardingClientInterceptor](group-13-grpc-contracts.md#jwtforwardingclientinterceptor) to forward.
+
+### UserConferenceExportGrpcService
+> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:22` · Level 10 · class (sealed)
+
+- **What it is**: the server half of Conference's data-subject export boundary. It exposes the in-process
+  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) over gRPC so
+  the Identity service can aggregate the session and event feedback answers a user authored into the
+  `GET /users/{userId}/export` document (class doc, `UserConferenceExportGrpcService.cs:10-21`).
+- **Depends on**: [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice)
+  as `inner` (`:23`); the generated `UserConferenceExportService.UserConferenceExportServiceBase` (`:24`);
+  the [UserConferenceExportDTO](group-17-conference-domain.md#userconferenceexportdto) it projects into
+  `GetUserConferenceExportResponse`; and `GrpcWireFormat.FormatUtc` from MMCA.Common.Grpc. The in-process
+  implementation behind `inner` is
+  [UserConferenceExportService](group-18-conference-application.md#userconferenceexportservice). The
+  caller check uses the `GetUserId()` and `HasRole(...)` claims-principal extensions from
+  `MMCA.Common.Shared.Auth` (`:6`;
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:40`, `:109`) and ADC's
+  `RoleNames.Organizer` (`MMCA.ADC.Identity.Shared.Authorization`, `:4`).
+- **Concept introduced, timestamps as round-trip UTC strings.** The sibling
+  [EventLiveValidationGrpcService](#eventlivevalidationgrpcservice) sends Unix seconds; this one sends the
+  `CreatedOn` of each answer as a round-trip ("O") UTC string via `GrpcWireFormat.FormatUtc(a.CreatedOn)`
+  (`:53`, `:60`). The class doc (`:18-20`) gives the reason: SQL Server returns
+  `DateTimeKind.Unspecified`, so `FormatUtc` stamps `DateTimeKind.Utc` before formatting, which is safe
+  because the stored values are already UTC. An export needs the full-precision instant, which seconds
+  would truncate. `[Rubric §9, API & Contract Design]`: the encoding choice is explicit and paired with a
+  parse on the client.
+- **Walkthrough**: one override, `GetUserConferenceExport` (`:26-64`). It null-checks both parameters
+  (`:30-31`), then enforces the subject rule before any data is read (`:33-41`): the edge forwards the end
+  user's JWT, so it takes `context.GetHttpContext().User` (`:37`) and, when the caller's user id differs
+  from `request.UserId` and the caller is not an Organizer (`:38`), throws an `RpcException` with
+  `StatusCode.PermissionDenied` (`:40`). Organizer is the export privilege Identity's export endpoint
+  grants (comment, `:33-34`). There is no service-caller exemption: the comment at `:35-36` records that
+  the edge takes the default policy, which authenticates only the user bearer, so a service token never
+  reaches this check. It then awaits
+  `inner.GetUserConferenceExportAsync(request.UserId, context.CancellationToken)` (`:43-45`), fills
+  `response.SessionAnswers` with `ConferenceSessionAnswerExportItem` rows (`:48-54`) and
+  `response.EventAnswers` with `ConferenceEventAnswerExportItem` rows (`:55-61`). Unlike the
+  live-validation service there is no `Result` and no `ThrowIfFailure()`: the interface returns the DTO
+  directly, so apart from the explicit permission denial a fault surfaces as an ordinary exception.
+  `[Rubric §11, Security]`: the per-subject check sits on the server, so a forwarded bearer cannot read
+  another account's answers even though the transport only requires an authenticated caller.
+- **Why it's built this way**: ADR-012 (`Website/docs-src/adr/012-grpc-host-transport.md`) for the gRPC host
+  transport, and ADR-076 for the data-subject export it feeds. The RPC is declared at
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/user_conference_export.proto:18`.
+- **Where it's used**: mapped with `.RequireAuthorization()` at
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:28`. Unlike the
+  anonymous live-validation service, it returns one user's own answers, so the comment at `:22-27` requires
+  the forwarded bearer, as for `SessionBookmarksGrpcService`. The caller is Identity's export endpoint,
+  which runs behind `[Authorize]` for the account owner or an Organizer; the same comment records that the
+  service answers only for the caller's own `UserId` unless the caller is an Organizer.
+
 ### AuditHistoryController
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.AuditHistory` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/AuditHistory/AuditHistoryController.cs:21` · Level 9 · class (sealed)
 
@@ -4087,75 +4230,6 @@ the topology reversible.
   [PublishedEventSpecification](group-18-conference-application.md#publishedeventspecification)
   (`EventsController.cs:74`) and to gate a second code path (`EventsController.cs:110`). The host reads the
   underlying list for its cache policies (`Conference.Service/Program.cs:214`).
-
-### QuestionsController
-> MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Questions/QuestionsController.cs:33` · Level 9 · class (sealed)
-
-- **What it is**: the REST controller for the [`Question`](group-17-conference-domain.md#question)
-  aggregate root (`/Questions`), the feedback-question definitions attendees answer. It is the plainest
-  aggregate-root controller in the group: inherited CRUD, one hand-rolled conditional update, an explicit
-  opt-in to whole-table export, and cache eviction, with no visibility scoping at all.
-- **Depends on**:
-  [`AggregateRootEntityControllerBase`](group-12-api-hosting-mapping.md#aggregaterootentitycontrollerbasetentity-tentitydto-tidentifiertype-tcreaterequest)
-  (`QuestionsController.cs:39-40`); the
-  [`IEntityQueryService`](group-03-querying-specifications.md#ientityqueryservicetentity-tentitydto-tidentifiertype)
-  (`:36`); a create handler keyed on
-  [`QuestionCreateRequest`](group-18-conference-application.md#questioncreaterequest) (`:37`); an update
-  handler for [`UpdateQuestionCommand`](group-18-conference-application.md#updatequestioncommand) (`:38`);
-  a delete handler keyed on
-  [`DeleteEntityCommand<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentitycommandtentity-tidentifiertype)
-  (`:39`); `IOutputCacheStore` (`:40`); the [`QuestionDTO`](group-17-conference-domain.md#questiondto);
-  [`QuestionUpdateRequest`](group-18-conference-application.md#questionupdaterequest) as the PUT body
-  (`:123`); and the [`SupportsIfMatchAttribute`](group-12-api-hosting-mapping.md#supportsifmatchattribute).
-- **Concept introduced**: none new. This is the aggregate-root shape taught at
-  [`ConferenceCategoriesController`](#conferencecategoriescontroller), minus even the route override.
-  `[Rubric §9, API & Contract Design]`: the reads are not overridden at all; they are inherited from the
-  base, with the anonymous cached-read policy applied once at class level (`[PublicCachedReads]`,
-  `QuestionsController.cs:31`), and only create and delete are pure `override`s that re-decorate and
-  delegate (`QuestionsController.cs:47-50,74-77`), which is what a controller looks like when it has no
-  per-caller rule to apply; contrast [`EventSpeakersController`](#eventspeakerscontroller), which overrides
-  the read hook so the base can scope those same actions. The one consequence of having no read hook is
-  the export. The inherited `/export` action in
-  [`EntityControllerBase`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype)
-  is fail-closed: when `GetReadSpecificationAsync` resolves to `null` it answers 403 unless the controller
-  opts in through `AllowUnscopedExport`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`, default
-  `false` at `:508`). Questions are reference data every reader lists in full, so this class sets
-  `AllowUnscopedExport => true` unconditionally (`QuestionsController.cs:42-43`); the action carries no
-  `[AllowAnonymous]` of its own, so it stays behind the class-level capability gate.
-  The one bespoke command here, `UpdateQuestionCommand`, exists because a question update is not a plain
-  property patch; the conditional-write contract is the same one taught at
-  [`ConferenceCategoriesController`](#conferencecategoriescontroller).
-- **Walkthrough**
-  - The class is gated by `[HasPermission(ConferencePermissions.QuestionsManage)]`
-    (`QuestionsController.cs:30`), a capability granted to Organizer and Admin only
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:45-46`); it is
-    absent from the ContentEditor subset
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissions.cs:79-88`),
-    so a content editor curates sessions and speakers but cannot rewrite the feedback form.
-  - `AllowUnscopedExport => true` (`:46`) is the export opt-in described above.
-  - All four reads (`:48-95`) re-open with `[AllowAnonymous]` and attach
-    `[OutputCache(PolicyName = "QuestionsCache")]` (5-minute TTL, tags `conference` and
-    `conference:questions`, `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:287`), then
-    delegate; `GetByIdAsync` carries the named route `"GetQuestionById"` (`:81`).
-  - `CreateAsync` (`:98-106`) and `DeleteAsync` (`:140-148`) are thin overrides: call the base, then
-    `EvictTagsAsync(cancellationToken, "conference:questions")` (`:104, 146`), then return the base's
-    result.
-  - `UpdateAsync` (`:121-137`) is the hand-rolled action: `[SupportsIfMatch]` (`:117`) with the 409/412/428
-    `[ProducesResponseType]` triple (`:118-120`), `SupportsIfMatchAttribute.RequiredToken(HttpContext)`
-    (`:126`), `new UpdateQuestionCommand(id, request, rowVersion)` (`:129`), `HandleFailure` on failure
-    (`:132-133`), evict (`:135`), `Ok(result.Value)` (`:136`).
-  - Every eviction here clears the single `conference:questions` tag; unlike the sessions and speakers
-    controllers it does not also clear the broad `conference` tag, because no cross-entity read projects a
-    question.
-- **Why it's built this way**: questions carry no per-role visibility rule, so the controller carries
-  none. It is the reference case for how little an aggregate-root controller must write when the base does
-  the work: policy, one update action, the export opt-in, and eviction.
-- **Where it's used**: the Conference service host behind the Gateway route `/Questions/{**catch-all}`
-  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:130`); the feedback-form builder UI under
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Question/` is the main client, and the
-  answers flow through [`EventQuestionAnswersController`](#eventquestionanswerscontroller) and
-  [`SessionQuestionAnswersController`](#sessionquestionanswerscontroller).
 
 ### SessionAssetsController
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/SessionAssets/SessionAssetsController.cs:63` · Level 9 · class (sealed)
@@ -4320,7 +4394,7 @@ the topology reversible.
     the `GetPublicActivityFilterQuery` handler resolves; a failed handler result degrades to `null` rather
     than failing the read.
   - `AllowUnscopedExport => IsPrivileged` (`:87`, doc `:81-86`) opts the fail-closed inherited export
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`) in to
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:286-288`) in to
     the unscoped table for exactly the audience whose hook result is `null`; everyone else gets the
     published-scope specification or, if it cannot be built, the framework's 403.
   - `GetAllAsync` (`:89`), the paged overload (`:105`), `GetAllForLookupAsync` (`:120`) and
@@ -4354,6 +4428,496 @@ the topology reversible.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Activities/PublicActivityList.razor`) and
   the organizer list, create and detail pages under
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activity/`.
+
+### SessionBookmarkValidationServiceGrpcAdapter
+> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:27` · Level 10 · class (internal, sealed)
+
+- **What it is**: the **client** half of the same boundary. It implements
+  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice) on
+  top of the generated gRPC client, so Engagement's handlers keep calling a plain C# interface while the
+  call actually crosses a process boundary.
+- **Depends on**: the generated
+  `SessionBookmarkValidationService.SessionBookmarkValidationServiceClient` (constructor-injected,
+  `SessionBookmarkValidationServiceGrpcAdapter.cs:27-28`); the interface it implements (`:29`);
+  [Result](group-01-result-error-handling.md#result) and
+  [Error](group-01-result-error-handling.md#error); and `RpcException.ToResult` / `RpcException.ToResult<T>`
+  from [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions). It also uses the module's
+  identifier aliases `SessionIdentifierType` and `EventIdentifierType`. Externals: `Grpc.Core`.
+- **Concept introduced, the per-call deadline belongs to the typed client, not the adapter.** These calls
+  sit **inline in user request paths** (creating a bookmark, listing bookmarks), so a *hung* Conference
+  peer must fail fast rather than hold the caller's request open. The adapter sets no deadline of its own:
+  each RPC passes only `cancellationToken:` (`SessionBookmarkValidationServiceGrpcAdapter.cs:43`, `:67`).
+  The bound comes from the client that `AddTypedGrpcClient` builds, which registers
+  [GrpcDefaultDeadlineInterceptor](group-13-grpc-contracts.md#grpcdefaultdeadlineinterceptor)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:114`, `:121`): a unary call
+  whose caller sets no deadline gets `HttpResilienceDefaults.GrpcCallDeadline`, 5 seconds
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87`), below the
+  8 second `GrpcAttemptTimeout` (`HttpResilienceDefaults.cs:79`), so the call's own deadline, which the
+  peer also receives, ends a hung call first (`HttpResilienceDefaults.cs:82-85`). A deadline the caller
+  sets always wins. Every adapter built on `AddTypedGrpcClient` gets the same bound without repeating it.
+  `[Rubric §29, Resilience & Business Continuity]` assesses whether failure is bounded in time: it is, per
+  call, and independently of the retry policy.
+  `[Rubric §12, Performance & Scalability]`: bounding an inline dependency is what keeps a Conference
+  slowdown from becoming an Engagement outage.
+- **Concept introduced, decoding structured failure back into a Result.** Every method wraps its RPC in
+  `try` / `catch (RpcException ex)` and returns `ex.ToResult(cancellationToken)` or
+  `ex.ToResult<T>(cancellationToken)` (`:46-52`, `:71-78`). That decoder walks the `error-{i}-*` trailers
+  starting at index zero and stopping at the first missing `error-{i}-code`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:165-185`), and an
+  unrecognized `error-{i}-type` falls back to `ErrorType.Unexpected` rather than throwing
+  (`ResultGrpcExtensions.cs:150`). Structured trailers win when present; a transport-level fault carrying
+  none (connection reset, deadline exceeded) degrades to a single `Grpc.{StatusCode}` error sourced with
+  the calling method's name, captured via `[CallerMemberName]` (`ResultGrpcExtensions.cs:211`, `:238`):
+  `ErrorType.Unexpected` (HTTP 500) for Unauthenticated, PermissionDenied and Unimplemented, and
+  `ErrorType.Unavailable` (HTTP 503) for every other status (`ResultGrpcExtensions.cs:194-199`). The token
+  is passed so the caller's own cancellation is not reported as a failure: a `StatusCode.Cancelled` call
+  whose token is cancelled rethrows as an `OperationCanceledException` (`ResultGrpcExtensions.cs:251-254`).
+  The practical consequence is stated in the second catch's comment
+  (`SessionBookmarkValidationServiceGrpcAdapter.cs:73-76`): a Conference outage turns a bookmarks-by-event
+  read into a `Result` failure the caller can handle, not a raw 500.
+- **Walkthrough**
+  - `ValidateSessionForBookmarkAsync(sessionId, cancellationToken)` (`:32-53`): builds a
+    `ValidateSessionForBookmarkRequest { SessionId = sessionId }` (`:39-42`), calls the client with the
+    caller's token (`:43`), and returns `Result.Success()` (`:44`) because the response message is empty
+    by contract. Failure path as above.
+  - `GetSessionIdsByEventAsync(eventId, cancellationToken)` (`:56-79`): builds
+    `GetSessionIdsByEventRequest { EventId = eventId }` (`:63-66`), then materializes the repeated field
+    with a collection spread:
+    `Result.Success<IReadOnlyCollection<SessionIdentifierType>>([.. response.SessionIds])` (`:69`). The
+    spread converts the Protobuf `RepeatedField` into the plain collection the interface contract promises,
+    so no Protobuf type escapes the adapter.
+  - The class is `internal` (`:27`): nothing outside this assembly should name it. It reaches the container
+    only through the public [DependencyInjection](#dependencyinjection-1) helper in the same assembly, which
+    is the intended (and only) way to install it.
+- **Why it's built this way**: ADR-007 again. The consumer's application code is written against the C#
+  interface and never learns which implementation it got, so extraction is a DI edit rather than a code
+  change. Keeping the adapter next to the `.proto` files in the `.Contracts` project
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/MMCA.ADC.Conference.Contracts.csproj`) means a
+  consumer takes exactly one reference to get the contract, the generated stubs and the adapter together.
+  `[Rubric §3, Clean Architecture]`: the dependency still points inward, since the adapter depends on
+  `Conference.Shared`'s interface and not the other way round.
+- **Where it's used**: registered by `AddConferenceSessionValidationClient()` (see
+  [DependencyInjection](#dependencyinjection-1)), which the Engagement host calls
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220`). Its eventual consumers are
+  [CreateBookmarkHandler](group-22-engagement-module.md#createbookmarkhandler) and
+  [GetUserBookmarksHandler](group-22-engagement-module.md#getuserbookmarkshandler) behind
+  [BookmarksController](group-22-engagement-module.md#bookmarkscontroller)
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:240-246`).
+
+### UserConferenceExportServiceGrpcAdapter
+> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:16` · Level 10 · class (internal, sealed)
+
+- **What it is**: the client half of the export boundary. It implements
+  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) over the
+  generated gRPC client, so Identity's Conference export section keeps depending on the C# interface
+  (class doc, `UserConferenceExportServiceGrpcAdapter.cs:7-15`).
+- **Depends on**: the generated `UserConferenceExportService.UserConferenceExportServiceClient`
+  (`:16-17`); the interface it implements (`:17`); the
+  [UserConferenceExportDTO](group-17-conference-domain.md#userconferenceexportdto) it rebuilds; and
+  `GrpcWireFormat.ParseUtc` from MMCA.Common.Grpc, the inverse of the server's `FormatUtc`.
+- **Concept introduced**: none new; it mirrors
+  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) with one
+  deliberate difference. Like its sibling it sets no deadline itself; the typed client's default
+  `GrpcCallDeadline` bounds a hung Conference peer (see the sibling's deadline concept). But there is
+  **no `try` / `catch (RpcException)`**: transport failures propagate to the caller (class doc `:12-14`),
+  which marks the section `Available = false`, so one peer outage never fails the whole export. The
+  best-effort policy lives in the consumer, not in a `Result` decode.
+- **Walkthrough**: `GetUserConferenceExportAsync(userId, ct)` (`:20-48`) calls the client with the
+  caller's token (`:24-29`), then builds a `UserConferenceExportDTO` whose `SessionFeedbackAnswers`
+  (`:33-39`) and `EventFeedbackAnswers` (`:40-46`) are collection expressions over the response rows, each
+  with `CreatedOn = GrpcWireFormat.ParseUtc(a.CreatedOn)` (`:38`, `:45`).
+- **Why it's built this way**: ADR-007 for the extraction pattern: the in-process implementation or the
+  disabled stub is replaced by this adapter at the composition root, and the consumer never learns which
+  one it got.
+- **Where it's used**: registered by `AddConferenceUserExportClient()` (see
+  [DependencyInjection](#dependencyinjection-1)), called from the Identity host
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:307`).
+
+### EventLiveValidationServiceGrpcAdapter
+> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:28` · Level 11 · class (internal, sealed)
+
+- **What it is**: the client half of the live-layer boundary. It implements
+  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) over the
+  generated gRPC client and reconstructs the domain read models from the proto responses.
+- **Depends on**: the generated `EventLiveValidationService.EventLiveValidationServiceClient`
+  (`EventLiveValidationServiceGrpcAdapter.cs:28-29`); the interface it implements (`:28`); the read models
+  [EventLiveInfo](group-17-conference-domain.md#eventliveinfo),
+  [SessionLiveInfo](group-17-conference-domain.md#sessionliveinfo),
+  [SponsorLiveInfo](group-17-conference-domain.md#sponsorliveinfo),
+  [RoomSessionInfo](group-17-conference-domain.md#roomsessioninfo) and the
+  [QuestionModerationDefault](group-17-conference-domain.md#questionmoderationdefault) enum;
+  [Result](group-01-result-error-handling.md#result) in its generic form, with
+  [Error](group-01-result-error-handling.md#error) and
+  [ErrorType](group-01-result-error-handling.md#errortype) for the malformed-response failure; and the
+  same `RpcException.ToResult<T>` decoder from
+  [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions). Externals: `Grpc.Core`,
+  `System.Guid`, `System.Enum`.
+- **Concept introduced**: none new. This is the mirror image of
+  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter): no
+  deadline of its own (each RPC passes only `cancellationToken:`, for example
+  `EventLiveValidationServiceGrpcAdapter.cs:44`), so the typed client's default `GrpcCallDeadline` bounds
+  these lookups that gate live-layer commands such as opening a poll or submitting a question; the same
+  `try` / `catch (RpcException ex)` around every call; and the same `ex.ToResult<T>(cancellationToken)`
+  decode of the `error-{i}-*` trailers. What repays close reading here is the **decoding** side of the wire
+  representations the server chose, and the rule that wire data the adapter cannot map is a failure
+  `Result`, never an exception that escapes the `RpcException` catch (`:82-83`).
+  - `DateTimeOffset.FromUnixTimeSeconds(response.LiveWindowStartUnixSeconds).UtcDateTime` (`:54-55`,
+    `:108-109`) is the exact inverse of the server's encoding, and `.UtcDateTime` is what restores a UTC
+    `DateTime` rather than a local one. Getting that property wrong is the classic way a live window
+    silently shifts by the host's offset.
+  - The event's `StartDate` arrives as a `yyyy-MM-dd` string parsed with `DateOnly.TryParseExact` under
+    the invariant culture (`:48-50`). proto3 has no null for a scalar, so a peer that predates the display
+    fields sends the empty string, which maps to the default date the record documents as unavailable
+    (comment, `:46-47`), rather than to a failure.
+  - The string speaker identifiers are parsed back one at a time with `Guid.TryParse` into a pre-sized
+    `List<SpeakerIdentifierType>` (`:84-95`). A value that is not a GUID short-circuits the call with
+    `MalformedResponse<SessionLiveInfo>("speaker_ids contains a value that is not a GUID.", ...)`
+    (`:89-91`) instead of throwing a `FormatException` past the catch.
+  - `(QuestionModerationDefault)response.QuestionModerationDefault` (`:97`) casts the `int` back to the
+    enum, the half of the enum contract that depends on the two assemblies agreeing on ordering, and
+    `Enum.IsDefined` (`:98-103`) turns an out-of-range value into the same malformed-response failure
+    rather than letting an undefined enum value reach Engagement.
+  - `MalformedResponse<T>(message, source)` (`:217-224`) builds that failure as one
+    `ErrorType.Unexpected` error (HTTP 500) with code `Grpc.MalformedResponse`, sourced with the calling
+    method's name (`:223-224`). The summary gives the reason (`:217-222`): a response the peer sent but
+    this side cannot read is a contract mismatch, which the framework's `RpcException.ToResult` also
+    reports as Unexpected (its Unimplemented case), not a peer outage (Unavailable, HTTP 503). A garbled
+    reply and a down peer therefore surface with different error types, not just different codes.
+
+  `[Rubric §9, API & Contract Design]` and `[Rubric §29, Resilience & Business Continuity]` apply as in the
+  sibling adapter.
+- **Walkthrough**: five methods, one per RPC, each identical in shape (build request, call with the
+  caller's token, project the response into the read model, catch `RpcException` and decode).
+  - `GetEventLiveInfoAsync(eventId, ct)` (`:33-66`): parses the start date (`:48-50`) and returns
+    `Result.Success(new EventLiveInfo(response.IsPublished, start, end, response.Name, startDate))`
+    (`:52-57`).
+  - `GetSessionLiveInfoAsync(sessionId, ct)` (`:69-121`): validates the speaker ids (`:84-95`) and the
+    moderation default (`:97-103`) as described above, then the seven-argument `SessionLiveInfo`
+    reconstruction (`:105-112`).
+  - `GetSponsorLiveInfoAsync(sponsorId, ct)` (`:124-149`):
+    `new SponsorLiveInfo(response.EventId, response.IsPublished, response.SponsorName)` (`:137-140`).
+  - `GetCurrentRoomSessionInfoAsync(roomId, checkInCode, graceMinutes, ct)` (`:152-184`): puts `RoomId`,
+    `GraceMinutes` and `CheckInCode` on the request (`:161-168`), sending `checkInCode ?? string.Empty`
+    because proto3 strings are never null on the wire and `""` means no code was presented (`:166-167`),
+    and rebuilds
+    `new RoomSessionInfo(response.SessionId, response.SessionTitle, response.EventId, response.IsPublished)`
+    (`:171-175`).
+  - `GetOverlappingSessionIdsAsync(sessionId, candidateSessionIds, ct)` (`:187-215`): null-checks the
+    candidate collection (`:192`), copies it into the request's repeated `CandidateSessionIds`
+    (`:196-200`), and returns the response ids as
+    `Result.Success<IReadOnlyCollection<SessionIdentifierType>>([.. response.OverlappingSessionIds])`
+    (`:206`). No decoding step can fail here, so `MalformedResponse` is not used.
+  - Every catch block returns `ex.ToResult<T>(cancellationToken)` for the matching `T` (`:64`, `:119`,
+    `:147`, `:182`, `:213`), so a Conference outage is uniformly a `Result` failure across all five lookups
+    rather than an exception on some paths and a failure on others, while the caller's own cancellation
+    still surfaces as an `OperationCanceledException`; with `MalformedResponse` a reply that arrives but
+    cannot be mapped is a `Result` failure too.
+- **Why it's built this way**: ADR-007. The class doc notes the specific consequence for this pair
+  (`EventLiveValidationServiceGrpcAdapter.cs:14-17`): the in-process implementation **or** the disabled stub
+  is replaced with this adapter at the composition root, since Conference runs as its own microservice, and
+  Engagement's live handlers never learn which one they got. `[Rubric §14, Testability]`: because the
+  interface is the only thing consumers see, an Engagement test substitutes a fake with no gRPC server in
+  sight.
+- **Where it's used**: registered by `AddConferenceEventLiveValidationClient()` (see
+  [DependencyInjection](#dependencyinjection-1)), called from the Engagement host
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:221`), whose consumers are Engagement's
+  live-poll and session-question handlers (`Program.cs:154-155`), and from the Notification host
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:120`), where it backs the
+  live-channel join gate (`Notification.Service/Program.cs:109`).
+
+### DependencyInjection
+> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:16` · Level 12 · class (static)
+
+- **What it is**: the three-method registration surface of the Contracts assembly. A consumer service calls
+  these to swap Conference's in-process service registrations for the gRPC-backed adapters pointing at the
+  extracted Conference service. This is the composition-root edit that ADR-007 promises is the *only* thing
+  extraction costs. (Note that this group also documents a different `DependencyInjection`, the Conference
+  module's own API-layer facade; this one belongs to the Contracts assembly.)
+- **Depends on**:
+  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) and
+  [EventLiveValidationServiceGrpcAdapter](#eventlivevalidationservicegrpcadapter) and
+  [UserConferenceExportServiceGrpcAdapter](#userconferenceexportservicegrpcadapter) (the implementations it
+  installs); the interfaces
+  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice),
+  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) and
+  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) (the service keys
+  it replaces); the generated client types; and `AddTypedGrpcClient<TClient>` from MMCA.Common.Grpc's own
+  [DependencyInjection](group-13-grpc-contracts.md#dependencyinjection)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:104`). Externals:
+  `Microsoft.Extensions.DependencyInjection` and its `ServiceCollectionDescriptorExtensions.Replace`.
+- **Concept introduced, `Replace` rather than `TryAdd`, so the adapter wins over whatever is present.**
+  Most registration helpers in this codebase use `TryAdd` so a host can pre-empt a default. These three do
+  the opposite: they call `services.Replace(ServiceDescriptor.Scoped<TInterface, TAdapter>())`
+  (`DependencyInjection.cs:44`, `:72`, `:100`), so the adapter wins over any registration already present
+  (doc comments, `:26-34`, `:55-62`). The inline comment beside each call names the two candidates
+  (`:42-43`): the real in-process implementation
+  ([SessionBookmarkValidationService](group-18-conference-application.md#sessionbookmarkvalidationservice) /
+  [EventLiveValidationService](group-18-conference-application.md#eventlivevalidationservice) /
+  [UserConferenceExportService](group-18-conference-application.md#userconferenceexportservice)), or the
+  fallback stubs
+  ([DisabledSessionBookmarkValidationService](group-17-conference-domain.md#disabledsessionbookmarkvalidationservice) /
+  [DisabledEventLiveValidationService](group-17-conference-domain.md#disabledeventlivevalidationservice) /
+  [DisabledUserConferenceExportService](group-17-conference-domain.md#disableduserconferenceexportservice))
+  that `ConferenceModule.RegisterDisabledStubs` installs for a disabled module. `TryAdd` would silently
+  lose to either; `Replace` wins over both. In ADC's actual topology neither is present: the first two doc
+  comments record that the extracted Engagement and Notification hosts name only their own module to
+  [ModuleLoader](group-14-module-system-composition.md#moduleloader), so the Conference module is never
+  discovered there, no in-process implementation or stub is registered, and this call is the only
+  registration for the interface (`:28-33`, `:57-61`). `Replace` with nothing to replace simply adds the
+  descriptor, so `Replace` is what keeps the adapter authoritative if a host ever does compose the
+  Conference module beside it. Only the export helper's doc comment still asks to be called after
+  `ModuleLoader.DiscoverAndRegister(...)` (`:88-89`), and every host in fact registers these clients after
+  `moduleHost.RegisterModules` (see Where it's used).
+  `[Rubric §7, Microservices Readiness]` assesses whether topology is a configuration decision: here it is
+  literally one `Replace` line per boundary in one file.
+  `[Rubric §2, Design Patterns]`: this is the Adapter pattern completed at the composition root, where the
+  choice of adapter versus direct implementation is made once and nowhere else.
+- **Walkthrough**: a `public static class` (`DependencyInjection.cs:16`) whose body is an
+  `extension(IServiceCollection services)` block (`:18`), the workspace DI idiom (see
+  [primer §4](00-primer.md#4-c-build-and-code-style-conventions)). All three methods are the same three steps.
+  - `AddConferenceSessionValidationClient(string serviceName = "conference")` (`:38-47`):
+    `services.AddTypedGrpcClient<SessionBookmarkValidationService.SessionBookmarkValidationServiceClient>(serviceName)`
+    (`:40`), then
+    `services.Replace(ServiceDescriptor.Scoped<ISessionBookmarkValidationService, SessionBookmarkValidationServiceGrpcAdapter>())`
+    (`:44`), then `return services` for chaining (`:46`).
+  - `AddConferenceEventLiveValidationClient(string serviceName = "conference")` (`:66-75`): identical, for
+    the live-validation client and adapter (`:68`, `:72`).
+  - `AddConferenceUserExportClient(string serviceName = "conference")` (`:94-103`): identical, for the
+    export client and adapter (`:96`, `:100`). Its doc comment (`:83-90`) records the consumer: Identity's
+    Conference export section, whose aggregation is best-effort per section.
+  - The `serviceName` default is `"conference"`, chosen to match the AppHost resource name (`:36-37`,
+    `:64-65`, `:92-93`). `AddTypedGrpcClient` turns that name into the address `http://{serviceName}`
+    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:118-119`), which Aspire service
+    discovery resolves. A typo in the name is a runtime resolution failure, not a compile error, which is
+    why the default exists at all.
+  - Everything else the client needs comes from `AddTypedGrpcClient`, not from here: the
+    [JwtForwardingClientInterceptor](group-13-grpc-contracts.md#jwtforwardingclientinterceptor) that
+    forwards the caller's bearer token
+    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:113`, `:120`), the
+    [GrpcDefaultDeadlineInterceptor](group-13-grpc-contracts.md#grpcdefaultdeadlineinterceptor) that gives
+    a unary call with no caller-set deadline `HttpResilienceDefaults.GrpcCallDeadline` (`:114`, `:121`,
+    doc at `:74-75`), an explicit `SocketsHttpHandler` that opts into HTTP/2 with the connection-hygiene
+    values from [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults)
+    (`:133-141`), a standard resilience handler configured from the `Grpc`-prefixed members of
+    [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults) (`:151-181`), and a
+    deadline observer handler inside it that marks a request whose deadline expired for the circuit
+    breaker (`:183-185`). That is why none of the three adapters sets a deadline itself: the client owns
+    the hung-peer bound alongside the retries and the circuit breaker.
+  - All three adapters register as `Scoped` (`:44`, `:72`, `:100`), matching the lifetime the in-process implementations
+    use, so consumers see no behavioral difference in lifetime either.
+- **Why it's built this way**: ADR-007 (`Website/docs-src/adr/007-grpc-extraction.md`) and ADR-008
+  (`Website/docs-src/adr/008-service-extraction-topology.md`). Shipping the registration helpers in the same
+  assembly as the `.proto` files and the adapters means a consumer takes one reference and gets the whole
+  client story; the adapters can stay `internal` because this class is the sanctioned entry point.
+  `[Rubric §15, Best Practices & Code Quality]`: a reader who wants to know how Engagement reaches Conference finds the
+  whole answer in one 105-line file.
+- **Where it's used**: the Engagement service host calls the first two inside its application-pipeline
+  registration, after `moduleHost.RegisterModules`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:219-221`), with the rationale for each
+  written out in the pipeline comment above (`Program.cs:145-155`). The Notification host calls
+  `AddConferenceEventLiveValidationClient()` the same way
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:118-120`, rationale at `:109`) for
+  its live-channel join gate. The Identity host calls `AddConferenceUserExportClient()`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:304-307`, rationale at `:278`). The
+  AppHost declares the matching Engagement to Conference reference
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268`), the Identity to Conference one
+  (`Program.cs:296`) and the Notification to Conference one (`Program.cs:301`).
+- **Caveats / not-in-source**: the export helper's "call this after `DiscoverAndRegister`" note
+  (`DependencyInjection.cs:88-89`) is carried by convention and by the doc comment only. Nothing in this
+  file detects a too-early call.
+
+### EventLiveValidationGrpcService
+> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/EventLiveValidationGrpcService.cs:30` · Level 11 · class (sealed)
+
+- **What it is**: the server half of Conference's **live-layer** boundary. It exposes the in-process
+  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) over gRPC so
+  Engagement's live features (polls, questions, room "now playing") can ask Conference whether an event,
+  session, sponsor or room is published and inside its live window.
+- **Depends on**:
+  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) as `inner`
+  (`EventLiveValidationGrpcService.cs:30`); the generated
+  `EventLiveValidationService.EventLiveValidationServiceBase` (`:31`); the class-level
+  [ViewAsReadOnlyEndpoint](group-08-auth.md#viewasreadonlyendpointattribute) attribute (`:29`); the read
+  models
+  [EventLiveInfo](group-17-conference-domain.md#eventliveinfo),
+  [SessionLiveInfo](group-17-conference-domain.md#sessionliveinfo),
+  [SponsorLiveInfo](group-17-conference-domain.md#sponsorliveinfo) and
+  [RoomSessionInfo](group-17-conference-domain.md#roomsessioninfo) that it projects into proto messages; and
+  the same `ThrowIfFailure()` plus interceptor path as
+  [SessionBookmarksGrpcService](#sessionbookmarksgrpcservice). Externals: `Grpc.Core`, Google.Protobuf.
+- **Concept introduced, choosing wire representations for time and enums.** Unlike the bookmark service this
+  one carries a real payload, so it has to decide how domain values cross the boundary, and the choices are
+  worth studying because they are the ones that survive contact with other languages and runtimes.
+  - `DateTime` becomes **Unix seconds**. Each window boundary is converted with
+    `new DateTimeOffset(info.LiveWindowStartUtc, TimeSpan.Zero).ToUnixTimeSeconds()`
+    (`EventLiveValidationGrpcService.cs:52-53`, `:81-82`). The explicit `TimeSpan.Zero` offset asserts that
+    the domain value is already UTC; an `int64` of seconds has no ambiguity about kind, offset or format,
+    which a serialized `DateTime` string would.
+  - A calendar date with no time of day crosses as an ISO 8601 string: the event's `StartDate` is
+    formatted `"yyyy-MM-dd"` with `CultureInfo.InvariantCulture`, and the default value becomes the empty
+    string (`:55-57`), which the proto documents as the value a peer that never sets it yields
+    (`event_live_validation.proto:77-79`).
+  - Identifiers cross as strings:
+    `response.SpeakerIds.AddRange(info.SpeakerIds.Select(id => id.ToString()))` (`:86`) turns the
+    GUID-backed alias into text for the repeated field.
+  - An enum crosses as its numeric value: `QuestionModerationDefault = (int)info.QuestionModerationDefault`
+    (`:84`), decoded by the client with the reverse cast. That keeps the proto free of a duplicated enum
+    definition, at the cost of an ordering contract between the two sides.
+
+  `[Rubric §9, API & Contract Design]` assesses whether the wire contract is explicit and stable: primitive,
+  self-describing encodings are the reason a schema change here is a reviewable diff.
+  `[Rubric §8, Data Architecture]`: the boundary carries a purpose-built read model, never an entity, so
+  Conference's storage shape stays private to Conference.
+- **Walkthrough**: five overrides, all with the identical prologue (null-check both parameters, await
+  `inner`, `ThrowIfFailure()`, then project).
+  - `GetEventLiveInfo` (`:34-59`): returns `IsPublished`, the two window boundaries as Unix seconds, the
+    event `Name` and its `StartDate` as a `"yyyy-MM-dd"` string (`:51-57`). Per the proto comment,
+    Engagement's ticket-holder invites put the name in the subject line
+    (`event_live_validation.proto:73-75`).
+  - `GetSessionLiveInfo` (`:62-88`): the richest response. Carries `EventId`, `IsPublished`, both window
+    boundaries, `IsPlenumSession` and the moderation default as `int` (`:77-85`), then appends the speaker
+    ids (`:86`). Everything Engagement needs to decide whether a question or poll is allowed right now, in
+    one round trip.
+  - `GetSponsorLiveInfo` (`:91-112`): `EventId`, `IsPublished`, `SponsorName`.
+  - `GetCurrentRoomSessionInfo` (`:115-141`): the only RPC with extra inputs beyond the id. It calls
+    `inner.GetCurrentRoomSessionInfoAsync(request.RoomId, checkInCode, request.GraceMinutes, ...)`
+    (`:122-128`), where the check-in code is mapped from proto3's empty string back to `null`
+    (`string.IsNullOrEmpty(request.CheckInCode) ? null : request.CheckInCode`, `:125`). The proto states
+    the rule it feeds: a room with a code rejects a request without it, and a room with no code yet
+    accepts any request (`event_live_validation.proto:127-129`). The grace window is passed straight
+    through, so it is a **caller** decision, not a Conference policy: the transport forwards it rather
+    than defaulting it, which keeps the knob where the feature that needs it lives.
+  - `GetOverlappingSessionIds` (`:144-161`): takes a `SessionId` plus a repeated `CandidateSessionIds`,
+    forwarded as `[.. request.CandidateSessionIds]` to `inner.GetOverlappingSessionIdsAsync` (`:152`), and
+    returns the overlapping ids through `response.OverlappingSessionIds.AddRange(result.Value)` (`:159`).
+    Unlike the other four there is no `Value!` read: the value is a collection, so it goes straight into
+    the repeated field after `ThrowIfFailure()`.
+  - After `ThrowIfFailure()` the four single-object methods read `result.Value!` (`:48`, `:76`, `:105`,
+    `:133`); the null-forgiving operator is the acknowledgement that a failure has already thrown.
+  - The whole class carries `[ViewAsReadOnlyEndpoint]` (`:29`): every method is a read, and the GETs behind
+    Happening Now, the session Live page and the ticket insights reach them with the view-as bearer, so the
+    service is exempted from the view-as guard's METHOD rule that a gRPC POST would otherwise trip
+    (ADR-137; class doc, `:23-27`).
+  - The five RPCs are declared at
+    `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:26`, `:34`,
+    `:40`, `:47` and `:55`.
+- **Why it's built this way**: ADR-007 for the extraction pattern, ADR-008
+  (`Website/docs-src/adr/008-service-extraction-topology.md`) for why an east-west call between two ADC
+  services goes over gRPC rather than through the YARP Gateway. Projecting into flat proto messages inside
+  the transport class keeps the domain read models free of any serialization concern.
+- **Where it's used**: mapped as `endpoints.MapGrpcService<EventLiveValidationGrpcService>().AllowAnonymous()`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:40`), the one anonymous
+  service of the three in `ConferenceGrpcEndpoints`. The comment above it (`:30-39`) states why: the lookups
+  return conference state with nothing per-user, and Notification's live-channel join authorizer cannot
+  present a live token on a long-lived connection; the boundary is the internal-only ingress. The named
+  callers are Engagement's [LivePollsController](group-23-engagement-live-layer.md#livepollscontroller) and
+  [SessionQuestionsController](group-23-engagement-live-layer.md#sessionquestionscontroller) handlers.
+
+### ConferenceGrpcEndpoints
+> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:10` · Level 12 · class (internal static)
+
+- **What it is**: the one place the Conference host maps the three gRPC services its peers call. Its `Map`
+  method (`:14-41`) takes the host's `IEndpointRouteBuilder` and maps
+  [`SessionBookmarksGrpcService`](#sessionbookmarksgrpcservice) with `.RequireAuthorization()` (`:20`),
+  [`UserConferenceExportGrpcService`](#userconferenceexportgrpcservice) with `.RequireAuthorization()` (`:28`)
+  and [`EventLiveValidationGrpcService`](#eventlivevalidationgrpcservice) with `.AllowAnonymous()` (`:40`).
+- **Depends on**: `IEndpointRouteBuilder` and ASP.NET Core's `MapGrpcService<T>()`; the three gRPC service
+  classes above.
+- **Concept introduced, a different authorization posture per gRPC service, stated at the mapping.**
+  `[Rubric §11, Security]`: `SessionBookmarksGrpcService` answers per-user bookmark questions on behalf of a
+  specific end user, so internal-only ingress is not enough; its caller is Engagement's
+  `BookmarksController` behind `[Authorize(RequireAuthenticated)]`, and the inbound bearer is always
+  present for `JwtForwardingClientInterceptor` to forward (comment `:16-19`).
+  `UserConferenceExportGrpcService` returns one user's own feedback answers (M244), so it takes the same
+  posture: its caller is Identity's export endpoint, which runs behind `[Authorize]` for the account owner
+  or an Organizer, and the inbound bearer is always present to forward, matching what Engagement gives
+  `UserEngagementExportGrpcService`. The service itself answers only for the caller's own `UserId`
+  unless the caller is an Organizer, the export privilege (comment `:22-27`).
+  `EventLiveValidationGrpcService` is `AllowAnonymous` (M210), stated rather than implied for the framework
+  fallback policy (SEC-Common-16). Its two lookups return conference state, nothing per-user (published
+  flag, live window, speaker ids, plenum flag, moderation default), and one caller cannot present a live
+  token: Notification's live-channel join authorizer forwards the token the SignalR connection was opened
+  with, which expires after one access-token lifetime while the connection stays open, so a required
+  bearer silently broke live push on every long-lived connection. The boundary is the `external:false` ACA
+  ingress, the same justification Engagement states for `BookmarkCountsGrpcService` (Notification's
+  `LiveChannelGrpcService`, by contrast, requires the `ServiceCaller` policy); a fresh token at join is
+  the recorded follow-up if this read must stay untrusted on the internal ingress (comment `:30-39`).
+- **Walkthrough**: three statements. `endpoints.MapGrpcService<SessionBookmarksGrpcService>().RequireAuthorization()`,
+  `endpoints.MapGrpcService<UserConferenceExportGrpcService>().RequireAuthorization()`
+  and `endpoints.MapGrpcService<EventLiveValidationGrpcService>().AllowAnonymous()`.
+- **Why it's built this way**: keeping the mapping in a named static class makes the postures testable
+  without booting the host
+  (`MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/Live/ConferenceGrpcEndpointsTests.cs`).
+- **Where it's used**: `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` (2 references).
+
+### QuestionsController
+> MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Questions/QuestionsController.cs:33` · Level 9 · class (sealed)
+
+- **What it is**: the REST controller for the [`Question`](group-17-conference-domain.md#question)
+  aggregate root (`/Questions`), the feedback-question definitions attendees answer. It is the plainest
+  aggregate-root controller in the group: inherited CRUD, one hand-rolled conditional update, an explicit
+  opt-in to whole-table export, and cache eviction, with no visibility scoping at all.
+- **Depends on**:
+  [`AggregateRootEntityControllerBase`](group-12-api-hosting-mapping.md#aggregaterootentitycontrollerbasetentity-tentitydto-tidentifiertype-tcreaterequest)
+  (`QuestionsController.cs:39-40`); the
+  [`IEntityQueryService`](group-03-querying-specifications.md#ientityqueryservicetentity-tentitydto-tidentifiertype)
+  (`:36`); a create handler keyed on
+  [`QuestionCreateRequest`](group-18-conference-application.md#questioncreaterequest) (`:37`); an update
+  handler for [`UpdateQuestionCommand`](group-18-conference-application.md#updatequestioncommand) (`:38`);
+  a delete handler keyed on
+  [`DeleteEntityCommand<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentitycommandtentity-tidentifiertype)
+  (`:39`); `IOutputCacheStore` (`:40`); the [`QuestionDTO`](group-17-conference-domain.md#questiondto);
+  [`QuestionUpdateRequest`](group-18-conference-application.md#questionupdaterequest) as the PUT body
+  (`:123`); and the [`SupportsIfMatchAttribute`](group-12-api-hosting-mapping.md#supportsifmatchattribute).
+- **Concept introduced**: none new. This is the aggregate-root shape taught at
+  [`ConferenceCategoriesController`](#conferencecategoriescontroller), minus even the route override.
+  `[Rubric §9, API & Contract Design]`: the reads are not overridden at all; they are inherited from the
+  base, with the anonymous cached-read policy applied once at class level (`[PublicCachedReads]`,
+  `QuestionsController.cs:31`), and only create and delete are pure `override`s that re-decorate and
+  delegate (`QuestionsController.cs:47-50,74-77`), which is what a controller looks like when it has no
+  per-caller rule to apply; contrast [`EventSpeakersController`](#eventspeakerscontroller), which overrides
+  the read hook so the base can scope those same actions. The one consequence of having no read hook is
+  the export. The inherited `/export` action in
+  [`EntityControllerBase`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype)
+  is fail-closed: when `GetReadSpecificationAsync` resolves to `null` it answers 403 unless the controller
+  opts in through `AllowUnscopedExport`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:284-288`, default
+  `false` at `:602`). Questions are reference data every reader lists in full, so this class sets
+  `AllowUnscopedExport => true` unconditionally (`QuestionsController.cs:42-43`); the action carries no
+  `[AllowAnonymous]` of its own, so it stays behind the class-level capability gate.
+  The one bespoke command here, `UpdateQuestionCommand`, exists because a question update is not a plain
+  property patch; the conditional-write contract is the same one taught at
+  [`ConferenceCategoriesController`](#conferencecategoriescontroller).
+- **Walkthrough**
+  - The class is gated by `[HasPermission(ConferencePermissions.QuestionsManage)]`
+    (`QuestionsController.cs:30`), a capability granted to Organizer and Admin only
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:45-46`); it is
+    absent from the ContentEditor subset
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissions.cs:79-88`),
+    so a content editor curates sessions and speakers but cannot rewrite the feedback form.
+  - `AllowUnscopedExport => true` (`:46`) is the export opt-in described above.
+  - All four reads (`:48-95`) re-open with `[AllowAnonymous]` and attach
+    `[OutputCache(PolicyName = "QuestionsCache")]` (5-minute TTL, tags `conference` and
+    `conference:questions`, `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:287`), then
+    delegate; `GetByIdAsync` carries the named route `"GetQuestionById"` (`:81`).
+  - `CreateAsync` (`:98-106`) and `DeleteAsync` (`:140-148`) are thin overrides: call the base, then
+    `EvictTagsAsync(cancellationToken, "conference:questions")` (`:104, 146`), then return the base's
+    result.
+  - `UpdateAsync` (`:121-137`) is the hand-rolled action: `[SupportsIfMatch]` (`:117`) with the 409/412/428
+    `[ProducesResponseType]` triple (`:118-120`), `SupportsIfMatchAttribute.RequiredToken(HttpContext)`
+    (`:126`), `new UpdateQuestionCommand(id, request, rowVersion)` (`:129`), `HandleFailure` on failure
+    (`:132-133`), evict (`:135`), `Ok(result.Value)` (`:136`).
+  - Every eviction here clears the single `conference:questions` tag; unlike the sessions and speakers
+    controllers it does not also clear the broad `conference` tag, because no cross-entity read projects a
+    question.
+- **Why it's built this way**: questions carry no per-role visibility rule, so the controller carries
+  none. It is the reference case for how little an aggregate-root controller must write when the base does
+  the work: policy, one update action, the export opt-in, and eviction.
+- **Where it's used**: the Conference service host behind the Gateway route `/Questions/{**catch-all}`
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:130`); the feedback-form builder UI under
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Question/` is the main client, and the
+  answers flow through [`EventQuestionAnswersController`](#eventquestionanswerscontroller) and
+  [`SessionQuestionAnswersController`](#sessionquestionanswerscontroller).
 
 ### PartnersController
 > MMCA.ADC.Conference.API · `MMCA.ADC.Conference.API.Controllers.Partners` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Partners/PartnersController.cs:44` · Level 10 · class (sealed)
@@ -4397,7 +4961,7 @@ the topology reversible.
     otherwise the specification the `GetPublicPartnerFilterQuery` handler resolves, degrading to `null` on
     a failed result.
   - `AllowUnscopedExport => IsPrivileged` (`:84`, doc `:78-83`) opts the fail-closed inherited export
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`) in to
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:284-288`) in to
     the unscoped table only for the privileged readers whose hook result is `null`.
   - The four reads (`[HttpGet]` at `:86`, `"paged"` at `:100`, `"lookup"` at `:115`, and by-id under the
     named route `"GetPartnerById"` at `:126`) are `[AllowAnonymous]` +
@@ -4489,7 +5053,7 @@ the topology reversible.
   (`:69-79`) returns `null` for a privileged reader and otherwise the specification the
   `GetPublicSponsorFilterQuery` handler resolves, degrading to `null` on a failed result.
   `AllowUnscopedExport => IsPrivileged` (`:87`, doc `:81-86`) opts the fail-closed inherited export
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:273-275`) in to the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:284-288`) in to the
   unscoped table only for that privileged audience. The four reads (`:89, 105, 120, 132`, the last under
   the named route `"GetSponsorById"`) are `[AllowAnonymous]` +
   `[OutputCache(PolicyName = "SponsorsCache")]` passthroughs; the by-id doc comment states that a sponsor
@@ -4524,522 +5088,6 @@ the topology reversible.
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs`.
 
 ---
-
-### SessionBookmarkValidationServiceGrpcAdapter
-> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:27` · Level 10 · class (internal, sealed)
-
-- **What it is**: the **client** half of the same boundary. It implements
-  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice) on
-  top of the generated gRPC client, so Engagement's handlers keep calling a plain C# interface while the
-  call actually crosses a process boundary.
-- **Depends on**: the generated
-  `SessionBookmarkValidationService.SessionBookmarkValidationServiceClient` (constructor-injected,
-  `SessionBookmarkValidationServiceGrpcAdapter.cs:27-28`); the interface it implements (`:29`);
-  [Result](group-01-result-error-handling.md#result) and
-  [Error](group-01-result-error-handling.md#error); and `RpcException.ToResult` / `RpcException.ToResult<T>`
-  from [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions). It also uses the module's
-  identifier aliases `SessionIdentifierType` and `EventIdentifierType`. Externals: `Grpc.Core`.
-- **Concept introduced, the per-call deadline as a budget distinct from the resilience pipeline.** The
-  adapter pins a 5 second deadline on every call
-  (`private static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(5)`,
-  `SessionBookmarkValidationServiceGrpcAdapter.cs:35`) and applies it as
-  `deadline: DateTime.UtcNow.Add(CallDeadline)` on each RPC (`:49`, `:74`). The comment above it gives the
-  reasoning (`:31-34`): the shared resilience pipeline's 30 second attempt / 90 second total budget is right
-  for retryable background work, but these calls sit **inline in user request paths** (creating a bookmark,
-  listing bookmarks). A *refused* connection fails instantly, so it is not the problem; a **hung** peer is,
-  and without a deadline it would hold the caller's request open for the full pipeline budget. The narrow,
-  explicit deadline is the difference between one slow dependency and a saturated thread pool on the
-  consumer.
-  `[Rubric §29, Resilience & Business Continuity]` assesses whether failure is bounded in time: it is, per
-  call, and independently of the retry policy.
-  `[Rubric §12, Performance & Scalability]`: bounding an inline dependency is what keeps a Conference
-  slowdown from becoming an Engagement outage.
-- **Concept introduced, decoding structured failure back into a Result.** Every method wraps its RPC in
-  `try` / `catch (RpcException ex)` and returns `ex.ToResult()` or `ex.ToResult<T>()` (`:53-59`, `:79-86`).
-  That decoder walks the `error-{i}-*` trailers starting at index zero and stopping at the first missing
-  `error-{i}-code`, mirroring the writer's loop
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:156-165`, `:177-186`), and a
-  missing `error-{i}-type` falls back to `ErrorType.Failure` rather than throwing. Structured trailers win
-  when present; a transport-level fault carrying none (connection reset, deadline exceeded) degrades to a
-  single `Grpc.{StatusCode}` failure sourced with the calling method's name, which the decoder captures via
-  `[CallerMemberName]` (`ResultGrpcExtensions.cs:219`, `:234`). The practical consequence is stated in the
-  second catch's comment (`SessionBookmarkValidationServiceGrpcAdapter.cs:81-84`): a Conference outage turns
-  a bookmarks-by-event read into a `Result` failure the caller can handle, not a raw 500.
-- **Walkthrough**
-  - `ValidateSessionForBookmarkAsync(sessionId, cancellationToken)` (`:38-60`): builds a
-    `ValidateSessionForBookmarkRequest { SessionId = sessionId }` (`:45-48`), calls the client with the
-    deadline and the caller's token (`:49-50`), and returns `Result.Success()` (`:51`) because the response
-    message is empty by contract. Failure path as above.
-  - `GetSessionIdsByEventAsync(eventId, cancellationToken)` (`:63-87`): builds
-    `GetSessionIdsByEventRequest { EventId = eventId }` (`:70-73`), then materializes the repeated field
-    with a collection spread:
-    `Result.Success<IReadOnlyCollection<SessionIdentifierType>>([.. response.SessionIds])` (`:77`). The
-    spread converts the Protobuf `RepeatedField` into the plain collection the interface contract promises,
-    so no Protobuf type escapes the adapter.
-  - The class is `internal` (`:27`): nothing outside this assembly should name it. It reaches the container
-    only through the public [DependencyInjection](#dependencyinjection-1) helper in the same assembly, which
-    is the intended (and only) way to install it.
-- **Why it's built this way**: ADR-007 again. The consumer's application code is written against the C#
-  interface and never learns which implementation it got, so extraction is a DI edit rather than a code
-  change. Keeping the adapter next to the `.proto` files in the `.Contracts` project
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/MMCA.ADC.Conference.Contracts.csproj`) means a
-  consumer takes exactly one reference to get the contract, the generated stubs and the adapter together.
-  `[Rubric §3, Clean Architecture]`: the dependency still points inward, since the adapter depends on
-  `Conference.Shared`'s interface and not the other way round.
-- **Where it's used**: registered by `AddConferenceSessionValidationClient()` (see
-  [DependencyInjection](#dependencyinjection-1)), which the Engagement host calls
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220`). Its eventual consumers are
-  [CreateBookmarkHandler](group-22-engagement-module.md#createbookmarkhandler) and
-  [GetUserBookmarksHandler](group-22-engagement-module.md#getuserbookmarkshandler) behind
-  [BookmarksController](group-22-engagement-module.md#bookmarkscontroller)
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:240-246`).
-
-### UserConferenceExportServiceGrpcAdapter
-> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:16` · Level 10 · class (internal, sealed)
-
-- **What it is**: the client half of the export boundary. It implements
-  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) over the
-  generated gRPC client, so Identity's Conference export section keeps depending on the C# interface
-  (class doc, `UserConferenceExportServiceGrpcAdapter.cs:7-15`).
-- **Depends on**: the generated `UserConferenceExportService.UserConferenceExportServiceClient`
-  (`:16-17`); the interface it implements (`:17`); the
-  [UserConferenceExportDTO](group-17-conference-domain.md#userconferenceexportdto) it rebuilds; and
-  `GrpcWireFormat.ParseUtc` from MMCA.Common.Grpc, the inverse of the server's `FormatUtc`.
-- **Concept introduced**: none new; it mirrors
-  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) with one
-  deliberate difference. The 5 second `CallDeadline` (`:22`, rationale at `:19-21`) exists so a hung
-  Conference peer degrades the export section quickly instead of stalling the export request. But there is
-  **no `try` / `catch (RpcException)`**: transport failures propagate to the caller (class doc `:12-14`),
-  which marks the section `Available = false`, so one peer outage never fails the whole export. The
-  best-effort policy lives in the consumer, not in a `Result` decode.
-- **Walkthrough**: `GetUserConferenceExportAsync(userId, ct)` (`:25-54`) calls the client with the
-  deadline and token (`:29-35`), then builds a `UserConferenceExportDTO` whose `SessionFeedbackAnswers`
-  (`:39-45`) and `EventFeedbackAnswers` (`:46-52`) are collection expressions over the response rows, each
-  with `CreatedOn = GrpcWireFormat.ParseUtc(a.CreatedOn)` (`:44`, `:51`).
-- **Why it's built this way**: ADR-007 for the extraction pattern: the in-process implementation or the
-  disabled stub is replaced by this adapter at the composition root, and the consumer never learns which
-  one it got.
-- **Where it's used**: registered by `AddConferenceUserExportClient()` (see
-  [DependencyInjection](#dependencyinjection-1)), called from the Identity host
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:344`).
-
-### EventLiveValidationServiceGrpcAdapter
-> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:28` · Level 11 · class (internal, sealed)
-
-- **What it is**: the client half of the live-layer boundary. It implements
-  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) over the
-  generated gRPC client and reconstructs the domain read models from the proto responses.
-- **Depends on**: the generated `EventLiveValidationService.EventLiveValidationServiceClient`
-  (`EventLiveValidationServiceGrpcAdapter.cs:28-29`); the interface it implements (`:28`); the read models
-  [EventLiveInfo](group-17-conference-domain.md#eventliveinfo),
-  [SessionLiveInfo](group-17-conference-domain.md#sessionliveinfo),
-  [SponsorLiveInfo](group-17-conference-domain.md#sponsorliveinfo),
-  [RoomSessionInfo](group-17-conference-domain.md#roomsessioninfo) and the
-  [QuestionModerationDefault](group-17-conference-domain.md#questionmoderationdefault) enum;
-  [Result](group-01-result-error-handling.md#result) in its generic form, with
-  [Error](group-01-result-error-handling.md#error) and
-  [ErrorType](group-01-result-error-handling.md#errortype) for the malformed-response failure; and the
-  same `RpcException.ToResult<T>` decoder from
-  [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions). Externals: `Grpc.Core`,
-  `System.Guid`, `System.Enum`.
-- **Concept introduced**: none new. This is the mirror image of
-  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter): the same
-  5 second `CallDeadline` (`EventLiveValidationServiceGrpcAdapter.cs:35`, justified at `:31-33` because
-  these lookups gate live-layer commands such as opening a poll or submitting a question), the same
-  `try` / `catch (RpcException ex)` around every call, and the same `ex.ToResult<T>()` decode of the
-  `error-{i}-*` trailers. What repays close reading here is the **decoding** side of the wire
-  representations the server chose, and the rule that wire data the adapter cannot map is a failure
-  `Result`, the same shape a transport fault takes, never an exception that escapes the `RpcException`
-  catch (`:80-81`).
-  - `DateTimeOffset.FromUnixTimeSeconds(response.LiveWindowStartUnixSeconds).UtcDateTime` (`:53-54`,
-    `:106-107`) is the exact inverse of the server's encoding, and `.UtcDateTime` is what restores a UTC
-    `DateTime` rather than a local one. Getting that property wrong is the classic way a live window
-    silently shifts by the host's offset.
-  - The string speaker identifiers are parsed back one at a time with `Guid.TryParse` into a pre-sized
-    `List<SpeakerIdentifierType>` (`:82-93`). A value that is not a GUID short-circuits the call with
-    `MalformedResponse<SessionLiveInfo>("speaker_ids contains a value that is not a GUID.", ...)`
-    (`:85-90`) instead of throwing a `FormatException` past the catch.
-  - `(QuestionModerationDefault)response.QuestionModerationDefault` (`:95`) casts the `int` back to the
-    enum, the half of the enum contract that depends on the two assemblies agreeing on ordering, and
-    `Enum.IsDefined` (`:96-101`) turns an out-of-range value into the same malformed-response failure
-    rather than letting an undefined enum value reach Engagement.
-  - `MalformedResponse<T>(message, source)` (`:213-220`) builds that failure the way the framework's
-    `RpcException.ToResult` builds a transport fault: one `ErrorType.Failure` error with code
-    `Grpc.MalformedResponse`, sourced with the calling method's name (`:219-220`). A caller cannot tell a
-    garbled reply from a refused one by shape, only by code.
-
-  `[Rubric §9, API & Contract Design]` and `[Rubric §29, Resilience & Business Continuity]` apply as in the
-  sibling adapter.
-- **Walkthrough**: five methods, one per RPC, each identical in shape (build request, call with deadline and
-  token, project the response into the read model, catch `RpcException` and decode).
-  - `GetEventLiveInfoAsync(eventId, ct)` (`:36-63`): returns
-    `Result.Success(new EventLiveInfo(response.IsPublished, start, end))` (`:51-54`).
-  - `GetSessionLiveInfoAsync(sessionId, ct)` (`:65-119`): validates the speaker ids (`:82-93`) and the
-    moderation default (`:95-101`) as described above, then the seven-argument `SessionLiveInfo`
-    reconstruction (`:103-110`).
-  - `GetSponsorLiveInfoAsync(sponsorId, ct)` (`:121-148`):
-    `new SponsorLiveInfo(response.EventId, response.IsPublished, response.SponsorName)` (`:136-139`).
-  - `GetCurrentRoomSessionInfoAsync(roomId, graceMinutes, ct)` (`:150-180`): puts `GraceMinutes` on the
-    request (`:159-163`) and rebuilds
-    `new RoomSessionInfo(response.SessionId, response.SessionTitle, response.EventId, response.IsPublished)`
-    (`:167-171`).
-  - `GetOverlappingSessionIdsAsync(sessionId, candidateSessionIds, ct)` (`:183-212`): null-checks the
-    candidate collection, copies it into the request's repeated `CandidateSessionIds` (`:192-196`), and
-    returns the response ids as `Result.Success<IReadOnlyCollection<SessionIdentifierType>>([.. response.OverlappingSessionIds])`
-    (`:203`). No decoding step can fail here, so `MalformedResponse` is not used.
-  - Every catch block returns `ex.ToResult<T>()` for the matching `T` (`:61`, `:117`, `:146`, `:178`,
-    `:210`), so a Conference outage is uniformly a `Result` failure across all five lookups rather than an exception on
-    some paths and a failure on others; with `MalformedResponse` the same holds for a reply that arrives
-    but cannot be mapped.
-- **Why it's built this way**: ADR-007. The class doc notes the specific consequence for this pair
-  (`EventLiveValidationServiceGrpcAdapter.cs:14-17`): the in-process implementation **or** the disabled stub
-  is replaced with this adapter at the composition root, since Conference runs as its own microservice, and
-  Engagement's live handlers never learn which one they got. `[Rubric §14, Testability]`: because the
-  interface is the only thing consumers see, an Engagement test substitutes a fake with no gRPC server in
-  sight.
-- **Where it's used**: registered by `AddConferenceEventLiveValidationClient()` (see
-  [DependencyInjection](#dependencyinjection-1)), called from the Engagement host
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:221`). Consumers are Engagement's
-  live-poll and session-question handlers (`Program.cs:154-155`).
-
-### DependencyInjection
-> MMCA.ADC.Conference.Contracts · `MMCA.ADC.Conference.Contracts` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:16` · Level 12 · class (static)
-
-- **What it is**: the three-method registration surface of the Contracts assembly. A consumer service calls
-  these to swap Conference's in-process service registrations for the gRPC-backed adapters pointing at the
-  extracted Conference service. This is the composition-root edit that ADR-007 promises is the *only* thing
-  extraction costs. (Note that this group also documents a different `DependencyInjection`, the Conference
-  module's own API-layer facade; this one belongs to the Contracts assembly.)
-- **Depends on**:
-  [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) and
-  [EventLiveValidationServiceGrpcAdapter](#eventlivevalidationservicegrpcadapter) and
-  [UserConferenceExportServiceGrpcAdapter](#userconferenceexportservicegrpcadapter) (the implementations it
-  installs); the interfaces
-  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice),
-  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) and
-  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) (the service keys
-  it replaces); the generated client types; and `AddTypedGrpcClient<TClient>` from MMCA.Common.Grpc's own
-  [DependencyInjection](group-13-grpc-contracts.md#dependencyinjection)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:89`). Externals:
-  `Microsoft.Extensions.DependencyInjection` and its `ServiceCollectionDescriptorExtensions.Replace`.
-- **Concept introduced, `Replace` rather than `TryAdd`, and why the call order is load-bearing.** Most
-  registration helpers in this codebase use `TryAdd` so a host can pre-empt a default. These two do the
-  opposite: they call `services.Replace(ServiceDescriptor.Scoped<TInterface, TAdapter>())`
-  (`DependencyInjection.cs:50`, `:80`, `:108`). The reason is that by the time these run something is already
-  registered for the interface, and it could be either of two things (`DependencyInjection.cs:27-35`,
-  `:60-67`): the real in-process implementation
-  ([SessionBookmarkValidationService](group-18-conference-application.md#sessionbookmarkvalidationservice) /
-  [EventLiveValidationService](group-18-conference-application.md#eventlivevalidationservice) /
-  [UserConferenceExportService](group-18-conference-application.md#userconferenceexportservice)) when the
-  Conference module is enabled in this host, or the fallback stubs
-  ([DisabledSessionBookmarkValidationService](group-17-conference-domain.md#disabledsessionbookmarkvalidationservice) /
-  [DisabledEventLiveValidationService](group-17-conference-domain.md#disabledeventlivevalidationservice) /
-  [DisabledUserConferenceExportService](group-17-conference-domain.md#disableduserconferenceexportservice))
-  that `ConferenceModule.RegisterDisabledStubs` installs when it is not. `TryAdd` would silently lose to
-  both. `Replace` wins over both, so the resolved service is the gRPC adapter regardless of how the host was
-  composed.
-  That in turn makes **ordering** part of the contract, which both doc comments state explicitly
-  (`DependencyInjection.cs:36-40`, `:66-68`): call these *after*
-  [ModuleLoader](group-14-module-system-composition.md#moduleloader)`.DiscoverAndRegister(...)`, because
-  `Replace` needs the descriptor it is replacing to already be in the collection. Register too early and the
-  call is a no-op that the module registration then overwrites, with no error at build or startup.
-  `[Rubric §7, Microservices Readiness]` assesses whether topology is a configuration decision: here it is
-  literally one `Replace` line per boundary in one file.
-  `[Rubric §2, Design Patterns]`: this is the Adapter pattern completed at the composition root, where the
-  choice of adapter versus direct implementation is made once and nowhere else.
-- **Walkthrough**: a `public static class` (`DependencyInjection.cs:16`) whose body is an
-  `extension(IServiceCollection services)` block (`:18`), the workspace DI idiom (see
-  [primer §4](00-primer.md#4-c-build-and-code-style-conventions)). All three methods are the same three steps.
-  - `AddConferenceSessionValidationClient(string serviceName = "conference")` (`:44-53`):
-    `services.AddTypedGrpcClient<SessionBookmarkValidationService.SessionBookmarkValidationServiceClient>(serviceName)`
-    (`:46`), then
-    `services.Replace(ServiceDescriptor.Scoped<ISessionBookmarkValidationService, SessionBookmarkValidationServiceGrpcAdapter>())`
-    (`:50`), then `return services` for chaining (`:52`).
-  - `AddConferenceEventLiveValidationClient(string serviceName = "conference")` (`:74-83`): identical, for
-    the live-validation client and adapter (`:76`, `:80`).
-  - `AddConferenceUserExportClient(string serviceName = "conference")` (`:102-111`): identical, for the
-    export client and adapter (`:104`, `:108`). Its doc comment (`:85-99`) records the consumer: Identity's
-    Conference export section, whose aggregation is best-effort per section.
-  - The `serviceName` default is `"conference"`, chosen to match the AppHost resource name (`:41-42`,
-    `:71-72`, `:97-98`). `AddTypedGrpcClient` turns that name into the address `http://{serviceName}`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:110-111`), which Aspire service
-    discovery resolves. A typo in the name is a runtime resolution failure, not a compile error, which is
-    why the default exists at all.
-  - Everything else the client needs comes from `AddTypedGrpcClient`, not from here: the
-    [JwtForwardingClientInterceptor](group-13-grpc-contracts.md#jwtforwardingclientinterceptor) that
-    forwards the caller's bearer token
-    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:107`, `:77`), an explicit
-    `SocketsHttpHandler` that opts into HTTP/2 with the connection-hygiene values from
-    [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults) (`:124-132`), and a
-    standard resilience handler configured from
-    the `Grpc`-prefixed members of [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults) (`:142-168`). This is
-    why the per-call deadlines in the adapters are a *separate* budget: the pipeline owns retries and
-    the circuit breaker, the deadline owns a hung peer.
-  - All three adapters register as `Scoped` (`:50`, `:80`, `:108`), matching the lifetime the in-process implementations
-    use, so consumers see no behavioral difference in lifetime either.
-- **Why it's built this way**: ADR-007 (`Website/docs-src/adr/007-grpc-extraction.md`) and ADR-008
-  (`Website/docs-src/adr/008-service-extraction-topology.md`). Shipping the registration helpers in the same
-  assembly as the `.proto` files and the adapters means a consumer takes one reference and gets the whole
-  client story; the adapters can stay `internal` because this class is the sanctioned entry point.
-  `[Rubric §15, Best Practices & Code Quality]`: a reader who wants to know how Engagement reaches Conference finds the
-  whole answer in one 114-line file.
-- **Where it's used**: the Engagement service host calls the first two inside its application-pipeline
-  registration, in the documented order after `moduleHost.RegisterModules`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:219-221`), with the rationale for each
-  written out in the pipeline comment above (`Program.cs:142-155`). The Identity host calls
-  `AddConferenceUserExportClient()` (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:344`,
-  rationale at `:315`). The AppHost declares the matching Engagement to Conference reference
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268`) and the Identity to Conference one
-  (`Program.cs:296`).
-- **Caveats / not-in-source**: the "call this after `DiscoverAndRegister`" requirement is carried by
-  convention and by the doc comments only. Nothing in this file detects a too-early call.
-
-### ConferenceGrpcEndpoints
-> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:10` · Level 12 · class (internal static)
-
-- **What it is**: the one place the Conference host maps the three gRPC services its peers call. Its `Map`
-  method (`:14-41`) takes the host's `IEndpointRouteBuilder` and maps
-  [`SessionBookmarksGrpcService`](#sessionbookmarksgrpcservice) with `.RequireAuthorization()` (`:20`),
-  [`UserConferenceExportGrpcService`](#userconferenceexportgrpcservice) with `.RequireAuthorization()` (`:28`)
-  and [`EventLiveValidationGrpcService`](#eventlivevalidationgrpcservice) with `.AllowAnonymous()` (`:40`).
-- **Depends on**: `IEndpointRouteBuilder` and ASP.NET Core's `MapGrpcService<T>()`; the three gRPC service
-  classes above.
-- **Concept introduced, a different authorization posture per gRPC service, stated at the mapping.**
-  `[Rubric §11, Security]`: `SessionBookmarksGrpcService` answers per-user bookmark questions on behalf of a
-  specific end user, so internal-only ingress is not enough; its caller is Engagement's
-  `BookmarksController` behind `[Authorize(RequireAuthenticated)]`, and the inbound bearer is always
-  present for `JwtForwardingClientInterceptor` to forward (comment `:16-19`).
-  `UserConferenceExportGrpcService` returns one user's own feedback answers (M244), so it takes the same
-  posture: its caller is Identity's export endpoint, which runs behind `[Authorize]` for the account owner
-  or an Organizer, and the inbound bearer is always present to forward, matching what Engagement gives
-  `UserEngagementExportGrpcService`. The service itself answers only for the caller's own `UserId`
-  unless the caller is an Organizer, the export privilege (comment `:22-27`).
-  `EventLiveValidationGrpcService` is `AllowAnonymous` (M210), stated rather than implied for the framework
-  fallback policy (SEC-Common-16). Its two lookups return conference state, nothing per-user (published
-  flag, live window, speaker ids, plenum flag, moderation default), and one caller cannot present a live
-  token: Notification's live-channel join authorizer forwards the token the SignalR connection was opened
-  with, which expires after one access-token lifetime while the connection stays open, so a required
-  bearer silently broke live push on every long-lived connection. The boundary is the `external:false` ACA
-  ingress, the same justification Engagement states for `BookmarkCountsGrpcService` (Notification's
-  `LiveChannelGrpcService`, by contrast, requires the `ServiceCaller` policy); a fresh token at join is
-  the recorded follow-up if this read must stay untrusted on the internal ingress (comment `:30-39`).
-- **Walkthrough**: three statements. `endpoints.MapGrpcService<SessionBookmarksGrpcService>().RequireAuthorization()`,
-  `endpoints.MapGrpcService<UserConferenceExportGrpcService>().RequireAuthorization()`
-  and `endpoints.MapGrpcService<EventLiveValidationGrpcService>().AllowAnonymous()`.
-- **Why it's built this way**: keeping the mapping in a named static class makes the postures testable
-  without booting the host
-  (`MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/Live/ConferenceGrpcEndpointsTests.cs`).
-- **Where it's used**: `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` (2 references).
-
-### SessionBookmarksGrpcService
-> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/SessionBookmarksGrpcService.cs:24` · Level 10 · class (sealed)
-
-- **What it is**: the **server** half of Conference's session-bookmark validation boundary. It implements
-  the generated gRPC service base from `session_bookmark_validation.proto` and forwards each call to the
-  in-process
-  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice), so a
-  consumer in another process (Engagement) can ask exactly the questions an in-process caller asks.
-- **Depends on**:
-  [ISessionBookmarkValidationService](group-17-conference-domain.md#isessionbookmarkvalidationservice)
-  (constructor-injected as `inner`, `SessionBookmarksGrpcService.cs:24`); the generated
-  `SessionBookmarkValidationService.SessionBookmarkValidationServiceBase` it derives from (`:24`);
-  [Result](group-01-result-error-handling.md#result) and its `ThrowIfFailure()` extension from
-  [ResultGrpcExtensions](group-13-grpc-contracts.md#resultgrpcextensions); and, at runtime, the
-  [GrpcResultExceptionInterceptor](group-13-grpc-contracts.md#grpcresultexceptioninterceptor) server
-  interceptor. Externals: `Grpc.Core` (`ServerCallContext`, `RpcException`) and the Google.Protobuf
-  generated message types.
-- **Concept introduced, round-tripping a Result across a gRPC boundary.** `Result` is an in-process C# type;
-  gRPC carries only proto messages plus a status code. The framework bridges that with a two-step protocol,
-  and this class is the first step.
-  - On the server, the handler calls `result.ThrowIfFailure()` after the inner service returns
-    (`SessionBookmarksGrpcService.cs:40`, `:65`). On a failure that throws a
-    [ResultFailureException](group-13-grpc-contracts.md#resultfailureexception), which the
-    `GrpcResultExceptionInterceptor` catches and turns into an `RpcException` whose trailers carry every
-    error as `error-{i}-code`, `error-{i}-message`, `error-{i}-type`, plus optional `error-{i}-source` and
-    `error-{i}-target`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:130-140`).
-  - On the client,
-    [SessionBookmarkValidationServiceGrpcAdapter](#sessionbookmarkvalidationservicegrpcadapter) decodes
-    those trailers back into `Error` instances.
-  - The net effect is that the consumer sees the same `Result` shape whether the call was in-process or over
-    the wire, which is what makes the extraction invisible to application code.
-
-  `[Rubric §7, Microservices Readiness]` assesses whether a module can be extracted without rewriting its
-  consumers: this pair is the mechanism.
-  `[Rubric §9, API & Contract Design]` assesses whether error semantics survive the boundary: they do,
-  structurally, rather than collapsing into a status code plus free text.
-- **Walkthrough**: two overrides, structurally identical apart from the response shape.
-  - `ValidateSessionForBookmark(request, context)` (`SessionBookmarksGrpcService.cs:28-43`):
-    `ArgumentNullException.ThrowIfNull` on both parameters (`:32-33`, a fail-fast convention applied to
-    every gRPC method here that also satisfies nullable analysis), then
-    `inner.ValidateSessionForBookmarkAsync(request.SessionId, context.CancellationToken)` with
-    `.ConfigureAwait(false)` (`:35-37`). Note that the client's cancellation token arrives through
-    `ServerCallContext` and is threaded straight in, so a client deadline actually cancels the server-side
-    work. Then `result.ThrowIfFailure()` (`:40`), and on success an **empty**
-    `ValidateSessionForBookmarkResponse` (`:42`): validation carries no payload, only success or a
-    structured failure.
-  - `GetSessionIdsByEvent(request, context)` (`:53-70`): same shape, then it copies the returned identifiers
-    into the proto repeated field with `response.SessionIds.AddRange(result.Value)` (`:67-68`). Reading
-    `result.Value` after `ThrowIfFailure()` is safe by construction, since a failure has already thrown.
-  - Only `GetSessionIdsByEvent` carries
-    [ViewAsReadOnlyEndpoint](group-08-auth.md#viewasreadonlyendpointattribute) (`:52`). gRPC is always
-    POST, so the view-as guard's METHOD rule (ADR-137) would otherwise refuse it, yet the GETs behind My
-    Bookmarks and the ticket insights reach it with the view-as bearer. `ValidateSessionForBookmark` stays
-    unmarked on purpose: it is called only while creating a bookmark, which view-as refuses before the
-    call reaches this peer (remarks, `:46-51`).
-  - Both RPCs are declared in the contract at
-    `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/session_bookmark_validation.proto:25`
-    and `:28`.
-- **Why it's built this way**: ADR-007 (`Website/docs-src/adr/007-grpc-extraction.md`) requires that
-  consumer modules keep depending on a plain C# interface and that extraction stay a composition-root
-  concern. That is only possible if the transport class is a thin translation with no logic of its own,
-  which is why this one holds no branching, no mapping rules and no error handling beyond
-  `ThrowIfFailure()`. `[Rubric §15, Best Practices & Code Quality]`: adding a cross-service method means adding an RPC to
-  the proto and one near-identical override here and on the adapter, a pattern a reviewer can verify at a
-  glance.
-- **Where it's used**: mapped by
-  [ConferenceGrpcEndpoints](#conferencegrpcendpoints) as
-  `endpoints.MapGrpcService<SessionBookmarksGrpcService>().RequireAuthorization()`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20`). The
-  `RequireAuthorization()` is deliberate and explained inline (`ConferenceGrpcEndpoints.cs:16-19`): these
-  RPCs answer per-user bookmark questions on behalf of a specific end user, so internal-only ingress is not
-  enough. The caller is Engagement's BookmarksController behind `[Authorize(RequireAuthenticated)]`, so an
-  inbound bearer token is always present for
-  [JwtForwardingClientInterceptor](group-13-grpc-contracts.md#jwtforwardingclientinterceptor) to forward.
-
-### UserConferenceExportGrpcService
-> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:23` · Level 10 · class (sealed)
-
-- **What it is**: the server half of Conference's data-subject export boundary. It exposes the in-process
-  [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice) over gRPC so
-  the Identity service can aggregate the session and event feedback answers a user authored into the
-  `GET /users/{userId}/export` document (class doc, `UserConferenceExportGrpcService.cs:11-22`).
-- **Depends on**: [IUserConferenceExportService](group-17-conference-domain.md#iuserconferenceexportservice)
-  as `inner` (`:23`); the generated `UserConferenceExportService.UserConferenceExportServiceBase` (`:24`);
-  the [UserConferenceExportDTO](group-17-conference-domain.md#userconferenceexportdto) it projects into
-  `GetUserConferenceExportResponse`; and `GrpcWireFormat.FormatUtc` from MMCA.Common.Grpc. The in-process
-  implementation behind `inner` is
-  [UserConferenceExportService](group-18-conference-application.md#userconferenceexportservice). The
-  caller check uses the `GetUserId()`, `IsServiceCaller()` and `HasRole(...)` claims-principal extensions
-  (imported from `MMCA.Common.Grpc.Authentication` and `MMCA.Common.Shared.Auth`, `:6-7`) and ADC's
-  `RoleNames.Organizer` (`MMCA.ADC.Identity.Shared.Authorization`, `:4`).
-- **Concept introduced, timestamps as round-trip UTC strings.** The sibling
-  [EventLiveValidationGrpcService](#eventlivevalidationgrpcservice) sends Unix seconds; this one sends the
-  `CreatedOn` of each answer as a round-trip ("O") UTC string via `GrpcWireFormat.FormatUtc(a.CreatedOn)`
-  (`:53`, `:60`). The class doc (`:18-20`) gives the reason: SQL Server returns
-  `DateTimeKind.Unspecified`, so `FormatUtc` stamps `DateTimeKind.Utc` before formatting, which is safe
-  because the stored values are already UTC. An export needs the full-precision instant, which seconds
-  would truncate. `[Rubric §9, API & Contract Design]`: the encoding choice is explicit and paired with a
-  parse on the client.
-- **Walkthrough**: one override, `GetUserConferenceExport` (`:27-64`). It null-checks both parameters
-  (`:31-32`), then enforces the subject rule before any data is read (`:34-44`): the edge forwards the end
-  user's JWT, so it takes `context.GetHttpContext().User` (`:37`) and, when the caller's user id differs
-  from `request.UserId` and the caller is neither a service caller nor an Organizer (`:38`), throws an
-  `RpcException` with `StatusCode.PermissionDenied` (`:40`). Organizer is the export privilege Identity's
-  export endpoint grants (comment, `:34-36`). It then awaits
-  `inner.GetUserConferenceExportAsync(request.UserId, context.CancellationToken)` (`:43-45`), fills
-  `response.SessionAnswers` with `ConferenceSessionAnswerExportItem` rows (`:48-54`) and
-  `response.EventAnswers` with `ConferenceEventAnswerExportItem` rows (`:55-61`). Unlike the
-  live-validation service there is no `Result` and no `ThrowIfFailure()`: the interface returns the DTO
-  directly, so apart from the explicit permission denial a fault surfaces as an ordinary exception.
-  `[Rubric §11, Security]`: the per-subject check sits on the server, so a forwarded bearer cannot read
-  another account's answers even though the transport only requires an authenticated caller.
-- **Why it's built this way**: ADR-012 (`Website/docs-src/adr/012-grpc-host-transport.md`) for the gRPC host
-  transport, and ADR-076 for the data-subject export it feeds. The RPC is declared at
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/user_conference_export.proto:18`.
-- **Where it's used**: mapped with `.RequireAuthorization()` at
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:28`. Unlike the
-  anonymous live-validation service, it returns one user's own answers, so the comment at `:22-27` requires
-  the forwarded bearer, as for `SessionBookmarksGrpcService`. The caller is Identity's export endpoint,
-  which runs behind `[Authorize]` for the account owner or an Organizer; the same comment records that the
-  service answers only for the caller's own `UserId` unless the caller is an Organizer.
-
-### EventLiveValidationGrpcService
-> MMCA.ADC.Conference.Service · `MMCA.ADC.Conference.Service.Grpc` · `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/EventLiveValidationGrpcService.cs:30` · Level 11 · class (sealed)
-
-- **What it is**: the server half of Conference's **live-layer** boundary. It exposes the in-process
-  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) over gRPC so
-  Engagement's live features (polls, questions, room "now playing") can ask Conference whether an event,
-  session, sponsor or room is published and inside its live window.
-- **Depends on**:
-  [IEventLiveValidationService](group-17-conference-domain.md#ieventlivevalidationservice) as `inner`
-  (`EventLiveValidationGrpcService.cs:30`); the generated
-  `EventLiveValidationService.EventLiveValidationServiceBase` (`:31`); the class-level
-  [ViewAsReadOnlyEndpoint](group-08-auth.md#viewasreadonlyendpointattribute) attribute (`:29`); the read
-  models
-  [EventLiveInfo](group-17-conference-domain.md#eventliveinfo),
-  [SessionLiveInfo](group-17-conference-domain.md#sessionliveinfo),
-  [SponsorLiveInfo](group-17-conference-domain.md#sponsorliveinfo) and
-  [RoomSessionInfo](group-17-conference-domain.md#roomsessioninfo) that it projects into proto messages; and
-  the same `ThrowIfFailure()` plus interceptor path as
-  [SessionBookmarksGrpcService](#sessionbookmarksgrpcservice). Externals: `Grpc.Core`, Google.Protobuf.
-- **Concept introduced, choosing wire representations for time and enums.** Unlike the bookmark service this
-  one carries a real payload, so it has to decide how domain values cross the boundary, and the choices are
-  worth studying because they are the ones that survive contact with other languages and runtimes.
-  - `DateTime` becomes **Unix seconds**. Each window boundary is converted with
-    `new DateTimeOffset(info.LiveWindowStartUtc, TimeSpan.Zero).ToUnixTimeSeconds()`
-    (`EventLiveValidationGrpcService.cs:52-53`, `:81-82`). The explicit `TimeSpan.Zero` offset asserts that
-    the domain value is already UTC; an `int64` of seconds has no ambiguity about kind, offset or format,
-    which a serialized `DateTime` string would.
-  - A calendar date with no time of day crosses as an ISO 8601 string: the event's `StartDate` is
-    formatted `"yyyy-MM-dd"` with `CultureInfo.InvariantCulture`, and the default value becomes the empty
-    string (`:55-57`), which the proto documents as the value a peer that never sets it yields
-    (`event_live_validation.proto:77-79`).
-  - Identifiers cross as strings:
-    `response.SpeakerIds.AddRange(info.SpeakerIds.Select(id => id.ToString()))` (`:86`) turns the
-    GUID-backed alias into text for the repeated field.
-  - An enum crosses as its numeric value: `QuestionModerationDefault = (int)info.QuestionModerationDefault`
-    (`:84`), decoded by the client with the reverse cast. That keeps the proto free of a duplicated enum
-    definition, at the cost of an ordering contract between the two sides.
-
-  `[Rubric §9, API & Contract Design]` assesses whether the wire contract is explicit and stable: primitive,
-  self-describing encodings are the reason a schema change here is a reviewable diff.
-  `[Rubric §8, Data Architecture]`: the boundary carries a purpose-built read model, never an entity, so
-  Conference's storage shape stays private to Conference.
-- **Walkthrough**: five overrides, all with the identical prologue (null-check both parameters, await
-  `inner`, `ThrowIfFailure()`, then project).
-  - `GetEventLiveInfo` (`:34-59`): returns `IsPublished`, the two window boundaries as Unix seconds, the
-    event `Name` and its `StartDate` as a `"yyyy-MM-dd"` string (`:51-57`). Per the proto comment,
-    Engagement's ticket-holder invites put the name in the subject line
-    (`event_live_validation.proto:73-75`).
-  - `GetSessionLiveInfo` (`:62-88`): the richest response. Carries `EventId`, `IsPublished`, both window
-    boundaries, `IsPlenumSession` and the moderation default as `int` (`:77-85`), then appends the speaker
-    ids (`:86`). Everything Engagement needs to decide whether a question or poll is allowed right now, in
-    one round trip.
-  - `GetSponsorLiveInfo` (`:91-112`): `EventId`, `IsPublished`, `SponsorName`.
-  - `GetCurrentRoomSessionInfo` (`:115-141`): the only RPC with extra inputs beyond the id. It calls
-    `inner.GetCurrentRoomSessionInfoAsync(request.RoomId, checkInCode, request.GraceMinutes, ...)`
-    (`:122-128`), where the check-in code is mapped from proto3's empty string back to `null`
-    (`string.IsNullOrEmpty(request.CheckInCode) ? null : request.CheckInCode`, `:125`). The proto states
-    the rule it feeds: a room with a code rejects a request without it, and a room with no code yet
-    accepts any request (`event_live_validation.proto:127-129`). The grace window is passed straight
-    through, so it is a **caller** decision, not a Conference policy: the transport forwards it rather
-    than defaulting it, which keeps the knob where the feature that needs it lives.
-  - `GetOverlappingSessionIds` (`:144-161`): takes a `SessionId` plus a repeated `CandidateSessionIds`,
-    forwarded as `[.. request.CandidateSessionIds]` to `inner.GetOverlappingSessionIdsAsync` (`:152`), and
-    returns the overlapping ids through `response.OverlappingSessionIds.AddRange(result.Value)` (`:159`).
-    Unlike the other four there is no `Value!` read: the value is a collection, so it goes straight into
-    the repeated field after `ThrowIfFailure()`.
-  - After `ThrowIfFailure()` the four single-object methods read `result.Value!` (`:48`, `:76`, `:105`,
-    `:133`); the null-forgiving operator is the acknowledgement that a failure has already thrown.
-  - The whole class carries `[ViewAsReadOnlyEndpoint]` (`:29`): every method is a read, and the GETs behind
-    Happening Now, the session Live page and the ticket insights reach them with the view-as bearer, so the
-    service is exempted from the view-as guard's METHOD rule that a gRPC POST would otherwise trip
-    (ADR-137; class doc, `:23-27`).
-  - The five RPCs are declared at
-    `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:26`, `:34`,
-    `:40`, `:47` and `:55`.
-- **Why it's built this way**: ADR-007 for the extraction pattern, ADR-008
-  (`Website/docs-src/adr/008-service-extraction-topology.md`) for why an east-west call between two ADC
-  services goes over gRPC rather than through the YARP Gateway. Projecting into flat proto messages inside
-  the transport class keeps the domain read models free of any serialization concern.
-- **Where it's used**: mapped as `endpoints.MapGrpcService<EventLiveValidationGrpcService>().AllowAnonymous()`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:40`), the one anonymous
-  service of the three in `ConferenceGrpcEndpoints`. The comment above it (`:30-39`) states why: the lookups
-  return conference state with nothing per-user, and Notification's live-channel join authorizer cannot
-  present a live token on a long-lived connection; the boundary is the internal-only ingress. The named
-  callers are Engagement's [LivePollsController](group-23-engagement-live-layer.md#livepollscontroller) and
-  [SessionQuestionsController](group-23-engagement-live-layer.md#sessionquestionscontroller) handlers.
 
 
 ---
