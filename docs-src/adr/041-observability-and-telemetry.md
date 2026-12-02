@@ -65,6 +65,7 @@ Revised 2026-10-26: the meter chain carries eleven subscriptions (ten `MMCA.Comm
 Revised 2026-10-28: records alerting the earlier re-verifications omitted (ADC has carried the same 401/429 auth-failure alert as Store since 2026-10-19, and both apps carry a 403 forbidden-burst alert at severity 3, Store since 2026-09-07 and ADC since 2026-10-19), and the bicep, host `Program.cs` and `DbUpdateExceptionHandler` anchors the dated sections keep are given their current locations. See Revision (2026-10-28) at the end.
 Revised 2026-11-12: `AddAzureMonitorExporter()` lives in the new `MMCA.Common.Azure.Startup` package (call name unchanged), a third vendor exporter, `AddAwsTelemetryExporter()` in MMCA.Common.Aws, sends traces and logs (never metrics) to AWS, and the `MMCA.Common.InternalCommands` meter carries five `internal_commands.lane.*` instruments for the webhook delivery lane ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)); the Decision's exporter bullet is corrected in place. See Revision (2026-11-12) at the end.
 Revised 2026-11-23: the meter chain carries twelve subscriptions (eleven `MMCA.Common.*` plus `Polly`) now that `MMCA.Common.Auth` and its `mmca.auth.signin` counter are subscribed, the service and Blazor hosts reach `AddCommonSerilog` through the composed `AddMmcaServiceHost` and `AddMmcaBlazorWebHost` calls rather than from their own `Program.cs`, ADC's auth-failure alert no longer matches Store's (it adds the sign-in counter, threshold 25), and the live-section anchors are refreshed. See Revision (2026-11-23) at the end.
+Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): `MMCA.Common.Azure` no longer type-forwards `AzureMonitorExporterExtensions`; the class lives only in `MMCA.Common.Azure.Startup`, which `MMCA.Common.Azure` references (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), so the call a host writes is unchanged and only a binary compiled against an older `MMCA.Common.Azure` is rebuilt (`MMCA.Common/UPGRADING.md:39`). The Decision's exporter bullet is corrected in place; the Revision (2026-11-12) item citing `TypeForwards.cs` stays as recorded.
 
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
@@ -213,7 +214,7 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   Azure Monitor is `AddAzureMonitorExporter()`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42`,
   `UseAzureMonitor` at `:65`), in the `MMCA.Common.Azure.Startup` package that `MMCA.Common.Azure`
-  references and type-forwards (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:7`), for a
+  references (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), for a
   host whose cloud deployment sets `APPLICATIONINSIGHTS_CONNECTION_STRING`. AWS is
   `AddAwsTelemetryExporter()`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsTelemetryExporterExtensions.cs:89`, order check at

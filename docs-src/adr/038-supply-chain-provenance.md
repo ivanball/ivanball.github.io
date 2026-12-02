@@ -20,6 +20,7 @@ Revised 2026-11-24: the accept-list is empty again; MMCA.Common 1.318.0 drops th
 `System.Security.Cryptography.Pkcs` pin and its two net11.0 false-positive entries, because the packages
 that brought the vulnerable transitive now require patched versions themselves. The Decision's
 accept-list sentence is corrected in place.
+Revised 2026-12-02: two more first-party composite actions, `aspire-cli` and `gitleaks-install`, each install one exact tool release verified against a pinned digest; the `freshness-gate` input `failure-key-job-prefix` is recorded in ADR-064 (see the Revision below).
 ## Context
 MMCA.Common is a published framework: on every `v*` tag (release.yml:3-5) it packs its NuGet packages
 and pushes them to both GitHub Packages (release.yml:167-168) and nuget.org through OIDC trusted
@@ -479,6 +480,24 @@ layout, and how the consumers reference the first-party actions.
       `NuGetAudit` `:21`, `NuGetAuditMode` `:22`.
     - `CHANGELOG.md`: the 1.258.0 entry is `:1035` under header `:1031`; the 1.259.0 entry is
       `:1029` under header `:1025`. Decision 3 and Trade-offs now cite `:1035`.
+
+## Revision (2026-12-02)
+Two first-party composite actions join the five, each installing one exact tool release and verifying
+it against a pinned digest before it reaches PATH:
+
+- `aspire-cli` (`.github/actions/aspire-cli/action.yml:1`) installs the Aspire CLI on a linux-x64
+  runner, verified against its SHA-512 before extraction, with inputs `version` (`:19`) and `sha512`
+  (`:23`) and a `path` output (`:31`); overriding `version` without `sha512` fails
+  (`CHANGELOG.md:19`). CI calls it by local path (`ci.yml:787`, `:1472`).
+- `gitleaks-install` (`.github/actions/gitleaks-install/action.yml:1`) installs gitleaks on a
+  linux-x64 runner, verified against its SHA-256, with inputs `version` (`:15`) and `sha256` (`:19`)
+  and the binary's absolute path as the `path` output (`:27`); overriding `version` without `sha256`
+  fails (`CHANGELOG.md:20`). It is published for the consumers' secret-scan workflows, and the scan
+  itself stays in the caller.
+
+That makes seven actions under `.github/actions`. The new `failure-key-job-prefix` input of
+`freshness-gate` (`CHANGELOG.md:21`) is deploy-gate behavior and is recorded in
+[ADR-064](064-deploy-recency-gates.md), Revision (2026-12-02).
 
 ## Related
 ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency

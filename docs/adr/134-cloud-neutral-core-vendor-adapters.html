@@ -293,7 +293,13 @@
           push reaches Azure Notification Hubs through an own REST client instead of the
           <code>Microsoft.Azure.NotificationHubs</code> SDK (same <code>NativePush</code> configuration), the composed service host
           no longer references MinVer, and the vendor-rule note names the package&#39;s own rule engine. The
-          Decision&#39;s AWS bullet, the tripwire key list and the service-host bullet are corrected in place.</p>
+          Decision&#39;s AWS bullet, the tripwire key list and the service-host bullet are corrected in place.
+          Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): the type forwards
+          MMCA.Common.Azure kept for the three moved start-up classes are removed (13 forwarded PublicAPI
+          entries). Source is unchanged, because MMCA.Common.Azure still references MMCA.Common.Azure.Startup
+          and the namespace stays <code>MMCA.Common.Azure</code>; only a host binary compiled against an older
+          MMCA.Common.Azure is rebuilt (<code>MMCA.Common/UPGRADING.md:39-47</code>). The Decision&#39;s MMCA.Common.Azure
+          bullet is corrected in place.</p>
           <h2 id="context">Context</h2>
           <p>Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
           MMCA.Common.Aspire, MMCA.Common.API and MMCA.Common.Testing each referenced Azure packages, and
@@ -340,9 +346,10 @@
           (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:296-314</code>).</li>
           <li><code>MMCA.Common.Azure</code>: references MMCA.Common.Azure.Startup, so a host on the full adapter still
           gets the three start-up calls
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:47</code>), and forwards the
-          three moved types so a host compiled against an older binary resolves them without a rebuild
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:3-8</code>; <code>MMCA.Common/CHANGELOG.md:573</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>). It carries no type
+          forwards for the three moved types, so a host compiled against an older <code>MMCA.Common.Azure</code> binary
+          is rebuilt to resolve them in <code>MMCA.Common.Azure.Startup</code> (<code>MMCA.Common/CHANGELOG.md:13</code>;
+          <code>MMCA.Common/UPGRADING.md:39-47</code>).
           What stays here is everything beyond start-up: Blob file storage,
           <code>AddAzureBlobFileStorage(configuration)</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44</code>); Notification

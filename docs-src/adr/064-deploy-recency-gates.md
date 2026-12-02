@@ -43,6 +43,7 @@ Revised 2026-10-26: anchors refreshed after a one-line `deploy.yml` insertion in
 five-line `e2e.yml` insertion in ADC moved them.
 Revised 2026-10-28: anchors refreshed after both CONTRIBUTING files moved their push-only sentence.
 Revised 2026-11-23: both apps now pin the shared freshness-gate action (and every other MMCA.Common action) to a release-tag commit instead of `@main`, and every anchor is re-pointed.
+Revised 2026-12-02: the shared freshness-gate action takes an optional `failure-key-job-prefix`, and both apps' `dr-freshness` step sets it to `drill (` so a failed drill of one database blocks deploys until that database drills green (see the Revision below).
 
 ## Context
 A production rollout in both deployed apps waits on a list of jobs in `deploy.needs`
@@ -551,6 +552,22 @@ break-glass contract are unchanged. One description moved: the reference to the 
    `continue-on-error` `:189`, `postgres:17` `:192`). The ADC push-only passage and "do not require"
    sentence are `MMCA.ADC/CONTRIBUTING.md:43-46,117-118` (Store unchanged). The dr-drill, load-test
    and broker crons and the freshness-gate action anchors are unchanged.
+
+## Revision (2026-12-02)
+The `dr-freshness` gate keys a failed drill to the database it drilled. The shared action takes an
+optional `failure-key-job-prefix` input (`MMCA.Common/.github/actions/freshness-gate/action.yml:71-77`,
+handed to the step as `FG_FAIL_PREFIX` at `:111`; `MMCA.Common/CHANGELOG.md:21`). Empty, the default,
+changes no mode. When it is set, the gate also walks the newest `max-runs` completed runs newest first
+and reads every job whose name starts with the prefix (latest attempt): a job name that concluded
+failure or timed_out with no success of the same name in a newer run blocks the gate, and the error
+names the job and that run's URL; a cancelled or skipped job neither blocks nor clears, and a success
+in the same run does not clear it (`action.yml:28-34`). Both apps pass `failure-key-job-prefix: 'drill ('`
+on the `dr-freshness` step only (`MMCA.ADC/.github/workflows/deploy.yml:1285`,
+`MMCA.Store/.github/workflows/deploy.yml:1073`), and their `dr-drill.yml` names the drill job
+`drill (<database>)` (`MMCA.ADC/.github/workflows/dr-drill.yml:107`,
+`MMCA.Store/.github/workflows/dr-drill.yml:108`), so a green drill of another database cannot clear a
+failed one. The other three gates do not set the input. The Decision's `action.yml` line citations are
+not re-anchored in this revision.
 
 ## Related
 ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this

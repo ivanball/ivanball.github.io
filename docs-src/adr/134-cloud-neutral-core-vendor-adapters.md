@@ -40,6 +40,12 @@ push reaches Azure Notification Hubs through an own REST client instead of the
 `Microsoft.Azure.NotificationHubs` SDK (same `NativePush` configuration), the composed service host
 no longer references MinVer, and the vendor-rule note names the package's own rule engine. The
 Decision's AWS bullet, the tripwire key list and the service-host bullet are corrected in place.
+Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): the type forwards
+MMCA.Common.Azure kept for the three moved start-up classes are removed (13 forwarded PublicAPI
+entries). Source is unchanged, because MMCA.Common.Azure still references MMCA.Common.Azure.Startup
+and the namespace stays `MMCA.Common.Azure`; only a host binary compiled against an older
+MMCA.Common.Azure is rebuilt (`MMCA.Common/UPGRADING.md:39-47`). The Decision's MMCA.Common.Azure
+bullet is corrected in place.
 
 ## Context
 Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
@@ -89,9 +95,10 @@ guide states the rule (`MMCA.Common/AGENTS.md:165`).
     (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:296-314`).
   - `MMCA.Common.Azure`: references MMCA.Common.Azure.Startup, so a host on the full adapter still
     gets the three start-up calls
-    (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:47`), and forwards the
-    three moved types so a host compiled against an older binary resolves them without a rebuild
-    (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:3-8`; `MMCA.Common/CHANGELOG.md:573`).
+    (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`). It carries no type
+    forwards for the three moved types, so a host compiled against an older `MMCA.Common.Azure` binary
+    is rebuilt to resolve them in `MMCA.Common.Azure.Startup` (`MMCA.Common/CHANGELOG.md:13`;
+    `MMCA.Common/UPGRADING.md:39-47`).
     What stays here is everything beyond start-up: Blob file storage,
     `AddAzureBlobFileStorage(configuration)`
     (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44`); Notification

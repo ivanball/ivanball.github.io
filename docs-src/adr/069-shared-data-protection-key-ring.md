@@ -17,6 +17,7 @@ Revised 2026-10-28: anchors refreshed after the ADC and Store host `Program.cs` 
 Amended 2026-11-12: `AddAzureDataProtection()` and its two DataProtection packages now live in `MMCA.Common.Azure.Startup`, which `MMCA.Common.Azure` references and type-forwards, so the call and its keys are unchanged; the Decision's Azure path, package bullet and citations are corrected in place ([ADR-134](134-cloud-neutral-core-vendor-adapters.md)).
 Revised 2026-11-23: Store now adopts the call on three hosts (UI, Identity, Sales), each with its own blob and discriminator, a missing gate-2 key logs one startup Warning outside Development, the gate-2 repository variable reads as set on both repositories, ADC's per-app identity opt-in and key-ring access alert are recorded, and anchors refreshed across Common, both hosts, both templates and both deploy workflows.
 Amended 2026-11-24 (MMCA.Common 1.318.0): the AWS key ring moves from Systems Manager Parameter Store to one S3 object written by the framework's own `IXmlRepository`, gated on `DataProtection:S3ObjectUri`, with `DataProtection:KmsKeyId` selecting SSE-KMS; the `Amazon.AspNetCore.DataProtection.SSM` dependency is gone and the retired `DataProtection:SsmParameterPrefix` key fails startup. The Decision's AWS bullet, the one-ring key list and the package bullet are corrected in place. See Amendment (2026-11-24) at the end.
+Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): `MMCA.Common.Azure` no longer type-forwards `AzureDataProtectionExtensions`; the class lives only in `MMCA.Common.Azure.Startup`, which `MMCA.Common.Azure` references, so the call and its keys are unchanged and only a binary compiled against an older `MMCA.Common.Azure` is rebuilt (`MMCA.Common/UPGRADING.md:39`). The Decision's package bullet is corrected in place; the Amendment (2026-11-12) note above records the state on that date.
 
 ## Context
 ASP.NET Core's DataProtection default keeps the key ring **in memory, per process**. That is correct
@@ -186,8 +187,7 @@ The bullets up to the AWS one describe the Azure adapter, the one both deployed 
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:20`, `:54`)
   with no persistence or messaging dependency (its only project reference is MMCA.Common.Aspire,
   `MMCA.Common.Azure.Startup.csproj:4`, `:37`). `MMCA.Common.Azure` references it
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:47`) and type-forwards the
-  call (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:8`), in the same `MMCA.Common.Azure`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), and the call keeps the same `MMCA.Common.Azure`
   namespace (`AzureDataProtectionExtensions.cs:7`), so a host on the full adapter writes the same call.
   A host that needs only start-up plumbing (for example a gateway) references `MMCA.Common.Azure.Startup`
   alone. `AWSSDK.S3` by `MMCA.Common.Aws`

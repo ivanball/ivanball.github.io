@@ -52,6 +52,11 @@ retry is enabled, Store's Stripe pipeline is its own class shared by the payment
 calculator, and the RabbitMQ check's rationale names the framework's own check rather than a
 package; other anchors refreshed. See the Revision (2026-11-23) at the end.
 
+Revised 2026-12-02: only point-in-time restore is drilled, and the owner accepts that geo-restore and
+long-term-retention restore are not, so the 4 h region-loss RTO is a planning figure; both
+`dr-freshness` gates key a failed drill to its database; and ADC's recent drill restores are recorded
+against the 1 h single-database RTO. See the Revision (2026-12-02) at the end.
+
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
 resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -585,3 +590,40 @@ moved.
    `:95-100` and the RabbitMQ check at `:118-123`, the holder constructed at `:116`, `CheckTimeout` at
    `:294-307` with the range test at `:299` and the throw at `:301-303`). Citations inside the earlier
    Revision sections are left as recorded.
+
+## Revision (2026-12-02)
+The Decision's three points and the reference objectives table stand as written. Three facts about how
+far the drill evidence reaches are recorded.
+
+1. **Only point-in-time restore is drilled; the geo-restore and long-term-retention gap is accepted.**
+   The weekly drill restores one database to a recent point in time, verifies it Online and deletes
+   the copy (`MMCA.ADC/infra/DISASTER-RECOVERY.md:196-198`), and every row of the ADC drill table is a
+   PITR restore (`:215-224`). No drill has exercised a geo-restore into another region or a restore
+   from a long-term-retention backup, although the DR doc documents both procedures (LTR at
+   `:144-147`, region loss at `:152`). The owner accepts that gap and adds no quarterly geo-restore or
+   LTR drill. The consequence is stated here: the 4 h full-region-loss RTO in the reference objectives
+   above and in the ADC DR doc (`:14`) is a planning figure, not a measured one, and the drill evidence
+   covers the accidental-data-loss and single-database rows only.
+2. **A failed drill blocks deploys until that database drills green.** The shared `freshness-gate`
+   composite action takes an optional `failure-key-job-prefix` input, empty by default
+   (`MMCA.Common/.github/actions/freshness-gate/action.yml:71-77`). When it is set, the gate also reads
+   the newest completed runs, and a job whose name starts with the prefix and that concluded failure
+   (or timed out) with no success of the same job name in a newer run fails the gate; a cancelled or
+   skipped job neither blocks nor clears (`:28-34`; `MMCA.Common/CHANGELOG.md:21`). Both consumers'
+   `dr-freshness` steps pass `failure-key-job-prefix: 'drill ('`
+   (`MMCA.ADC/.github/workflows/deploy.yml:1285`, `MMCA.Store/.github/workflows/deploy.yml:1073`), and
+   both `dr-drill.yml` workflows name the drill job `drill (<database>)` from the selected database
+   (`MMCA.ADC/.github/workflows/dr-drill.yml:107`, `MMCA.Store/.github/workflows/dr-drill.yml:108`). A
+   failed drill of one database therefore keeps the deploy gate red until a newer drill of that same
+   database succeeds, and a green drill of another database in the rotation does not clear it. The
+   8-day window stands (`MMCA.ADC/.github/workflows/deploy.yml:1283`,
+   `MMCA.Store/.github/workflows/deploy.yml:1071`). [ADR-064](064-deploy-recency-gates.md) records the
+   gate mechanics.
+3. **ADC's measured restores sit at the 1 h single-database RTO.** ADC drill restores took 1.8 to
+   4.4 min through 2026-08-10 (`MMCA.ADC/infra/DISASTER-RECOVERY.md:215-220`) and 25.6 to 58.7 min in
+   the four most recent drills, 2026-11-09 to 2026-11-30 (`:221-224`). The DR doc's drift note places
+   the time inside the platform restore itself, notes that MMCA.Store's identical drill stays in
+   minutes, and leaves the cause not established (`:226-230`). Every drill passes the 2 h drill
+   criterion (`:202`), but the slowest, 58.7 min, is at the 1 h single-service-database-corruption RTO
+   (`:12`, `:230-232`), so that row is a target the drill does not demonstrate with margin. The drill
+   workflow allows 90 min for this reason (`:232`).
