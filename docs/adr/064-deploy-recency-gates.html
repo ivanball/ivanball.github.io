@@ -297,7 +297,8 @@
           Revised 2026-10-26: anchors refreshed after a one-line <code>deploy.yml</code> insertion in both apps and a
           five-line <code>e2e.yml</code> insertion in ADC moved them.
           Revised 2026-10-28: anchors refreshed after both CONTRIBUTING files moved their push-only sentence.
-          Revised 2026-11-23: both apps now pin the shared freshness-gate action (and every other MMCA.Common action) to a release-tag commit instead of <code>@main</code>, and every anchor is re-pointed.</p>
+          Revised 2026-11-23: both apps now pin the shared freshness-gate action (and every other MMCA.Common action) to a release-tag commit instead of <code>@main</code>, and every anchor is re-pointed.
+          Revised 2026-12-02: the shared freshness-gate action takes an optional <code>failure-key-job-prefix</code>, and both apps&#39; <code>dr-freshness</code> step sets it to <code>drill (</code> so a failed drill of one database blocks deploys until that database drills green (see the Revision below).</p>
           <h2 id="context">Context</h2>
           <p>A production rollout in both deployed apps waits on a list of jobs in <code>deploy.needs</code>
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1571</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1318</code>). Most of
@@ -806,6 +807,21 @@
           sentence are <code>MMCA.ADC/CONTRIBUTING.md:43-46,117-118</code> (Store unchanged). The dr-drill, load-test
           and broker crons and the freshness-gate action anchors are unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
+          <p>The <code>dr-freshness</code> gate keys a failed drill to the database it drilled. The shared action takes an
+          optional <code>failure-key-job-prefix</code> input (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:71-77</code>,
+          handed to the step as <code>FG_FAIL_PREFIX</code> at <code>:111</code>; <code>MMCA.Common/CHANGELOG.md:21</code>). Empty, the default,
+          changes no mode. When it is set, the gate also walks the newest <code>max-runs</code> completed runs newest first
+          and reads every job whose name starts with the prefix (latest attempt): a job name that concluded
+          failure or timed_out with no success of the same name in a newer run blocks the gate, and the error
+          names the job and that run&#39;s URL; a cancelled or skipped job neither blocks nor clears, and a success
+          in the same run does not clear it (<code>action.yml:28-34</code>). Both apps pass <code>failure-key-job-prefix: &#39;drill (&#39;</code>
+          on the <code>dr-freshness</code> step only (<code>MMCA.ADC/.github/workflows/deploy.yml:1285</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1073</code>), and their <code>dr-drill.yml</code> names the drill job
+          <code>drill (&lt;database&gt;)</code> (<code>MMCA.ADC/.github/workflows/dr-drill.yml:107</code>,
+          <code>MMCA.Store/.github/workflows/dr-drill.yml:108</code>), so a green drill of another database cannot clear a
+          failed one. The other three gates do not set the input. The Decision&#39;s <code>action.yml</code> line citations are
+          not re-anchored in this revision.</p>
           <h2 id="related">Related</h2>
           <p>ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this
           record decides that a deploy is blocked on how recently that drill, and the capacity and broker proofs
@@ -833,6 +849,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

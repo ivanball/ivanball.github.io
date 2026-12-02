@@ -20,6 +20,7 @@ Revised 2026-10-25: two more vault-as-configuration sources, `AddAwsSecretsManag
 Revised 2026-10-26: all eleven deployable ADC and Store hosts are confirmed to call `AddAzureKeyVaultConfiguration()`, retiring the Revision (2026-10-24) item 4 caveat, and anchors are refreshed after the ADC and Store `main.bicep` and `deploy.yml` growth, MMCA.Common's `ci.yml` and CHANGELOG growth, and a reference-sample shift already present since v1.255.0. See Revision (2026-10-26) at the end.
 Revised 2026-10-28: anchors refreshed after the ADC and Store `main.bicep` shifts, three host `Program.cs` shifts, and MMCA.Common's `ci.yml` and CHANGELOG growth; no decision changed. See Revision (2026-10-28) at the end.
 Revised 2026-11-23: ADC now provisions the HS256 gRPC service-token key (twenty ADC secrets, one `--` name in each repo), both templates gain opt-in per-app identities that switch the host-side vault read off and an opt-in Entra-only SQL stage (not reversible by parameter in ADC), the Key Vault extension now lives in MMCA.Common.Azure.Startup, and the verified anchors are re-pointed. See Revision (2026-11-23) at the end.
+Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): MMCA.Common.Azure no longer type-forwards `AzureKeyVaultConfigurationExtensions`; the class lives only in MMCA.Common.Azure.Startup, which MMCA.Common.Azure references, so the call and its keys are unchanged and only a binary compiled against an older MMCA.Common.Azure is rebuilt (`MMCA.Common/UPGRADING.md:39`). The Decision's host-side path bullet is corrected in place; the Revision (2026-11-23) item 4 stays as recorded.
 ## Context
 A Container App can hold a credential two ways: as a literal value in the app's own `secrets`
 collection, or as a reference to a Key Vault secret that the platform resolves at runtime through an
@@ -100,8 +101,8 @@ its way to the same model.
   identity.** Alongside the platform-resolved references, both templates set `KeyVault__Uri` and
   `AZURE_CLIENT_ID` on every app whose host calls `AddAzureKeyVaultConfiguration`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureKeyVaultConfigurationExtensions.cs:80-120`,
-  type-forwarded from MMCA.Common.Azure at
-  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/PublicAPI.Shipped.txt:5-7`), which layers the vault
+  in the package MMCA.Common.Azure references at
+  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), which layers the vault
   over `IConfiguration` at startup. Store wires all five deployables through two shared env entries
   (`keyVaultUriEnv` at `MMCA.Store/infra/main.bicep:1811-1814`, `azureClientIdEnv` at `:1821`); ADC
   writes `KeyVault__Uri` inline on each of its six apps (`MMCA.ADC/infra/main.bicep:2278`, `:2503`,

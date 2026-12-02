@@ -320,7 +320,7 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           load balancer rather than the user: random sign-outs and &quot;The antiforgery token could not be decrypted&quot;
           errors that fit no pattern.</p>
           <p><code>builder.AddAzureDataProtection()</code> (ADR-069, in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code>
-          references and type-forwards) is the one-call answer on Azure;
+          references) is the one-call answer on Azure;
           <code>AddAwsDataProtection()</code> and <code>AddGoogleCloudDataProtection()</code> are its peers in the other
           <a href="cloud-neutral-vendor-adapters.html">vendor adapter packages</a>, and a host keeps exactly one ring. Given a
           <code>DataProtection:BlobStorageUri</code> it

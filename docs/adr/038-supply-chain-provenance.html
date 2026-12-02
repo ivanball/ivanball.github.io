@@ -274,7 +274,8 @@
           Revised 2026-11-24: the accept-list is empty again; MMCA.Common 1.318.0 drops the direct
           <code>System.Security.Cryptography.Pkcs</code> pin and its two net11.0 false-positive entries, because the packages
           that brought the vulnerable transitive now require patched versions themselves. The Decision&#39;s
-          accept-list sentence is corrected in place.</p>
+          accept-list sentence is corrected in place.
+          Revised 2026-12-02: two more first-party composite actions, <code>aspire-cli</code> and <code>gitleaks-install</code>, each install one exact tool release verified against a pinned digest; the <code>freshness-gate</code> input <code>failure-key-job-prefix</code> is recorded in ADR-064 (see the Revision below).</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common is a published framework: on every <code>v*</code> tag (release.yml:3-5) it packs its NuGet packages
           and pushes them to both GitHub Packages (release.yml:167-168) and nuget.org through OIDC trusted
@@ -743,6 +744,23 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
+          <p>Two first-party composite actions join the five, each installing one exact tool release and verifying
+          it against a pinned digest before it reaches PATH:</p>
+          <ul>
+          <li><code>aspire-cli</code> (<code>.github/actions/aspire-cli/action.yml:1</code>) installs the Aspire CLI on a linux-x64
+          runner, verified against its SHA-512 before extraction, with inputs <code>version</code> (<code>:19</code>) and <code>sha512</code>
+          (<code>:23</code>) and a <code>path</code> output (<code>:31</code>); overriding <code>version</code> without <code>sha512</code> fails
+          (<code>CHANGELOG.md:19</code>). CI calls it by local path (<code>ci.yml:787</code>, <code>:1472</code>).</li>
+          <li><code>gitleaks-install</code> (<code>.github/actions/gitleaks-install/action.yml:1</code>) installs gitleaks on a
+          linux-x64 runner, verified against its SHA-256, with inputs <code>version</code> (<code>:15</code>) and <code>sha256</code> (<code>:19</code>)
+          and the binary&#39;s absolute path as the <code>path</code> output (<code>:27</code>); overriding <code>version</code> without <code>sha256</code>
+          fails (<code>CHANGELOG.md:20</code>). It is published for the consumers&#39; secret-scan workflows, and the scan
+          itself stays in the caller.</li>
+          </ul>
+          <p>That makes seven actions under <code>.github/actions</code>. The new <code>failure-key-job-prefix</code> input of
+          <code>freshness-gate</code> (<code>CHANGELOG.md:21</code>) is deploy-gate behavior and is recorded in
+          <a href="064-deploy-recency-gates.html">ADR-064</a>, Revision (2026-12-02).</p>
           <h2 id="related">Related</h2>
           <p>ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency
           governance from versioning and licensing into supply-chain provenance and integrity), ADR-015
@@ -776,6 +794,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

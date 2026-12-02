@@ -20,19 +20,34 @@ chapters and the ADRs that recorded the underlying decisions.
 > quick tell: ADC's copies name the `acc-rg` resource group and the four `ADC_*` databases; Store's
 > name `ib_rg`, `MMCAStore` and three `Store_*` databases
 > (`MMCA.Store/infra/DISASTER-RECOVERY.md:19`, `:26`, `:39-40`). Reading the wrong one hands an
-> operator the other application's recovery procedure.
+> operator the other application's recovery procedure. The two differ in substance too: Store keeps
+> its legacy `MMCAStore` bacpac, and its one manual import turns storage shared-key access on for
+> the import and off again as soon as it succeeds (`MMCA.Store/infra/DISASTER-RECOVERY.md:44-77`);
+> Store has no `azure-setup.sh` and documents its deploy-identity bootstrap as runbook steps
+> (`MMCA.Store/infra/OPERATIONS.md:619`); and both apps carry a credential-compromise runbook and a
+> JWKS signing-key overlap procedure (`MMCA.Store/infra/OPERATIONS.md:548`, `:585`; ADC's are walked
+> below).
 
-> **What `scripts/` actually contains today.** Five files: `azure-setup.sh`,
-> `dr-restore-drill.ps1`, `play-store-capture.ps1`, `play-store-compose.ps1` and
-> `set-local-jwt-secrets.ps1`. The last is a local-development helper rather than an operational
-> runbook and is not walked here. The one-time cutover scripts and their workflow were deleted once
-> the cutover completed (see the cutover section below), so do not go looking for them.
+> **What `scripts/` actually contains today.** Five files and one folder: `azure-setup.sh`,
+> `dr-restore-drill.ps1`, `play-store-capture.ps1`, `play-store-compose.ps1`,
+> `set-local-jwt-secrets.ps1`, and `security/` (`bootstrap-identities.ps1`,
+> `check-template-policy.ps1`, `lint-workflows.ps1`). `set-local-jwt-secrets.ps1` is a
+> local-development helper rather than an operational runbook and is not walked here, and two of the
+> `security/` scripts are CI checks on workflows and templates. The third,
+> `bootstrap-identities.ps1`, is operational: the out-of-band bootstrap for one identity per app. It
+> creates the six per-app identities and every grant they need (AcrPull, Key Vault Secrets User on
+> each secret an app reads, Storage Blob Data Contributor on the containers each app writes, and for
+> the four services Service Bus Data Sender and Receiver plus a Redis access-policy assignment), and
+> prints the per-database SQL users to create (`scripts/security/bootstrap-identities.ps1:3-30`). Its
+> procedure is the "One identity per app (AI-1)" section of `SQL-MANAGED-IDENTITY.md`, walked below.
+> The one-time cutover scripts and their workflow were deleted once the cutover completed (see the
+> cutover section below), so do not go looking for them.
 
 ---
 
 ## azure-setup.sh, One-time Azure bootstrap
 
-**File:** `MMCA.ADC/scripts/azure-setup.sh` (175 lines)
+**File:** `MMCA.ADC/scripts/azure-setup.sh` (226 lines)
 
 **What it is.** A bash script that creates every Azure identity and OIDC credential the GitHub
 Actions deploy pipeline needs. It is idempotent: every step checks for existing state before
@@ -50,7 +65,7 @@ holds a client secret.
 
 [Rubric §17, DevOps & Deployment] assesses whether the provisioning and deployment pipeline is
 automated, repeatable, and documented. The bootstrap being a single idempotent script that also
-prints its own post-run checklist (`azure-setup.sh:140-175`) is the embodiment of that principle.
+prints its own post-run checklist (`azure-setup.sh:186-226`) is the embodiment of that principle.
 
 ### Walkthrough
 
@@ -89,38 +104,54 @@ duplicate grant.
 - `Contributor` (GUID `b24988ac-...`), which deploys ARM/Bicep and manages Container Apps, SQL and
   the rest.
 - `AcrPush` (GUID `8311e382-...`), which pushes container images. The ACR admin user is disabled
-  (`DISASTER-RECOVERY.md:67-68`), so the UAMI's `AcrPush` is the only image-push path that exists.
+  (`DISASTER-RECOVERY.md:82`), so the UAMI's `AcrPush` is the only image-push path that exists.
 
 Note what is deliberately absent: `Microsoft.Authorization/roleAssignments/write`. That omission is
-a least-privilege decision with a visible downstream consequence, the avatar-storage grant has to be
-applied by hand (`main.bicep:154-155`, and section 6 of the mobile runbook below).
+a least-privilege decision with a visible downstream consequence: every data-plane grant the apps
+need is applied out of band by an operator who holds role-assignment rights, either by hand (the
+avatar grant, section 6 of the mobile runbook below) or through
+`scripts/security/bootstrap-identities.ps1` for the per-app identities
+(`bootstrap-identities.ps1:10-14`).
 
-**Federated credentials (`azure-setup.sh:107-138`).** Two OIDC federated credentials are created on
-the UAMI through `create_or_replace_fic`, which skips creation when the credential already exists
-(`azure-setup.sh:116-122`):
-- `github-env-production`, subject `repo:ivanball/ADC:environment:production`. The deploy job runs
-  with `environment: production`, which is the subject GitHub mints.
-- `github-ref-main`, subject `repo:ivanball/ADC:ref:refs/heads/main`. The fallback for workflow runs
-  that do not bind to an environment.
+**Federated credential (`azure-setup.sh:107-184`).** One OIDC federated credential is created on the
+UAMI: `github-env-production`, subject `repo:ivanball/ADC:environment:production`
+(`azure-setup.sh:171-172`). Every workflow job that runs `azure/login` declares
+`environment: production` (the deploy's foundation, build-images and deploy jobs, `cost-guard`, the
+load tests and `dr-drill`), which is the subject GitHub mints for it (`azure-setup.sh:108-116`).
+There is deliberately no branch-scoped `ref:refs/heads/main` credential: it would let a job without
+the environment, and so without the environment's branch policy, mint a production token. A job
+that fails `azure/login` with AADSTS700213 is missing `environment: production`, and the fix belongs
+in that job, never in a second credential. When the retired `github-ref-main` credential still
+exists, the script reports it and prints the delete command, but leaves the deletion to the operator
+(`azure-setup.sh:174-184`).
 
-Both are pinned to issuer `https://token.actions.githubusercontent.com` and audience
-`api://AzureADTokenExchange` (`azure-setup.sh:129-131`). The subject string is the entire security
-boundary here: it is why a fork, or any other repo, cannot mint a token Azure will accept.
+`create_or_replace_fic` (`azure-setup.sh:124-169`) does what its name says: it reads the existing
+credential's subject, keeps it when it matches, replaces it with `az identity federated-credential
+update` when it differs, and creates the credential only when the read reports not-found. Any other
+read failure stops the script instead of falling through to a create that would mask the real error
+(`azure-setup.sh:153-157`). The issuer `https://token.actions.githubusercontent.com` and the audience
+`api://AzureADTokenExchange` are fixed (`azure-setup.sh:117-118`). The subject string is the entire
+security boundary here: it is why a fork, or any other repo, cannot mint a token Azure will accept.
 
-**Post-run checklist (`azure-setup.sh:140-175`).** The script prints everything the operator must
-still do by hand: create the GitHub environment, add six required secrets (`AZURE_CLIENT_ID`,
+**Post-run checklist (`azure-setup.sh:186-226`).** The script prints everything the operator must
+still do by hand: create the GitHub environment, add seven required secrets (`AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SQL_ADMIN_PASSWORD`, `JWT_RSA_PRIVATE_KEY_PEM`,
-`JWT_RSA_PUBLIC_KEY_PEM`), one required variable (`AZURE_RESOURCE_GROUP`), then the optional secrets
-(`OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET`, `ANTHROPIC_API_KEY`, `SMTP_PASSWORD`) and
-optional variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`). There is no HS256
-fallback signing key in that list: RS256 is the only signing path, which is why both RSA PEMs are
-listed as required and `deploy.yml:1687-1693` fails the run when either is missing.
+`JWT_RSA_PUBLIC_KEY_PEM`, `GRPC_SERVICE_TOKEN_SIGNING_KEY`; `azure-setup.sh:197-203`), two required
+variables (`AZURE_RESOURCE_GROUP` and `ALERT_EMAIL`, `azure-setup.sh:208-209`), then the optional
+secrets (`OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET`, `ANTHROPIC_API_KEY`,
+`SMTP_PASSWORD`) and optional variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`).
+There is no HS256 fallback signing key in that list: RS256 is the only signing path, which is why
+both RSA PEMs are listed as required.
 
-**One gap to know about before your first deploy.** The checklist never mentions `ALERT_EMAIL`, but
-`main.bicep:144-146` declares `alertEmailAddress` as a required parameter with `@minLength(3)` and
-no default (alerts that notify nobody are silent failures), and `deploy.yml:1679-1685` refuses the
-run with an actionable error when `vars.ALERT_EMAIL` is unset. Follow the printed checklist exactly
-and the first deploy stops there. Set `ALERT_EMAIL` as well.
+**Every required entry matches a deploy guard.** The checklist warns that the deploy refuses to
+start when a required secret or variable is unset (`azure-setup.sh:211-212`), and the guards sit in
+`deploy.yml`'s parameters step: `ALERT_EMAIL` (`deploy.yml:1728-1729`; `main.bicep:146` declares
+`alertEmailAddress` with no default, because alerts that notify nobody are silent failures), both
+RSA PEMs (`deploy.yml:1737`), and the gRPC service-token key (`deploy.yml:1747`; `main.bicep:66`
+has no default either, since Engagement, Identity and Notification share it to sign and validate
+service-to-service gRPC tokens). Following the printed checklist exactly gets a first deploy past
+all of them. One soft spot remains in `assign_role`: its existence check discards the GET's errors
+(`azure-setup.sh:81-84`), so a transient read failure falls through to the PUT.
 
 ---
 
@@ -136,7 +167,7 @@ service's rows, producing duplicate dispatch (the defect documented in [ADR-006]
 **The [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) decision.** Adopt database-per-service. Each service owns `ADC_Identity`,
 `ADC_Conference`, `ADC_Engagement` or `ADC_Notification`, locally on the Aspire SQL container and in
 Azure as four Basic-tier databases on the same SQL server, generated from a single
-`serviceDatabaseNames` array (`main.bicep:1342-1374`, Basic 5 DTU with a 2 GB cap each). Cross-service
+`serviceDatabaseNames` array (`main.bicep:1411`, `:1418-1430`, Basic 5 DTU with a 2 GB cap each). Cross-service
 references become scalar IDs (no cross-database foreign keys); `CrossDataSourceDegradeConvention`
 removes FK constraints at the EF level; consistency flows through the outbox and broker
 ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)).
@@ -148,7 +179,7 @@ schema, its own migrations project
 its own `dbo.OutboxMessages`, so no service ever sees another's rows. The template states the
 ownership rule as an invariant rather than a convention: each service is the sole migrator of
 exactly one of these databases, and adding a service means adding its name to that array
-(`main.bicep:1342-1348`).
+(`main.bicep:1404-1411`).
 
 **The three-commit rollout, and what remains of it.** The Azure cutover was structured as three
 commits to prevent data loss: commit 1 provisioned the four `ADC_*` databases empty while the apps
@@ -160,25 +191,25 @@ All of it landed, and the finished state is what the template now declares:
 
 - Per-service connection strings are built once from a shared base and injected per app
   (`main.bicep:233-250`), reaching each container app as a Key Vault secret reference
-  (`main.bicep:2378` is Identity's `DataSources__Identity__SQLServerConnectionString`).
+  (`main.bicep:2410` is Identity's `DataSources__Identity__SQLServerConnectionString`).
 - The comment at `main.bicep:233-236` records the invariant plainly: each service connects only to
   its own database, and `AtlDevCon` is no longer referenced by any app.
 - Those four databases are now the whole application data estate, and the template says so in as
-  many words (`main.bicep:1342-1344`).
+  many words (`main.bicep:1404-1405`).
 
 **`AtlDevCon` itself is gone (2026-09-02).** The archive database that the cutover left behind was
 exported to the bacpac blob `sql-archive/AtlDevCon-20260902.bacpac` in storage account
 `adcprodstpys4way4uzb3g`, then dropped by hand, and its `sqlDatabase` resource was removed from the
-template. What sits at `main.bicep:1329-1339` today is a comment block, not a resource: it records the
-drop, and then that the bacpac itself was deleted on 2026-10-03, so no restore path remains (`main.bicep:1334-1335`). Reading
-that block is the fastest way to learn that the "NEVER delete" instruction older documents carry was
-deliberately superseded rather than forgotten. The archive-downgrade section below walks the full
-sequence.
+template. What sits at `main.bicep:1391-1400` today is a comment block, not a resource: it records
+the drop, and then that the bacpac itself was deleted on 2026-10-03, so no restore path remains
+(`main.bicep:1396-1397`). Reading that block is the fastest way to learn that the "NEVER delete"
+instruction older documents carry was deliberately superseded rather than forgotten. The archive
+section below summarizes the record.
 
 The same comment block carries a warning worth internalizing before you touch anything in `acc-rg`:
 an unrelated **SQL server** named `atldevcon` in westus2 lives in this shared resource group, it
-predates MMCA, and it has never hosted an ADC database (`main.bicep:1336-1338`, repeated at
-`POST-CUTOVER-atldevcon-downgrade.md:123-128`). It is not the archive and must never be referenced,
+predates MMCA, and it has never hosted an ADC database (`main.bicep:1398-1400`, repeated at
+`DISASTER-RECOVERY.md:33-37`). It is not the archive and must never be referenced,
 scaled or deleted as if it were. ADC's SQL server is `adc-prod-sql-<token>`.
 
 **The cutover scripts were deleted on purpose (2026-08-30, commit `6323a7b9`).** Four artifacts this
@@ -196,14 +227,14 @@ them, recover them from git history at that commit rather than reconstructing th
 policy rather than accumulated history. Deleting spent one-time tooling, and then retiring the
 archive database it produced once a bacpac served the same purpose, is that principle applied twice:
 first to `scripts/`, then to `main.bicep`. Note the ordering the template records
-(`main.bicep:1332-1334`): Incremental mode never deleted the database when the declaration left the
+(`main.bicep:1394-1396`): Incremental mode never deleted the database when the declaration left the
 template, so removing the resource and dropping the database were two separate, deliberate acts.
 
 ---
 
 ## infra/DISASTER-RECOVERY.md, DR runbook
 
-**File:** `MMCA.ADC/infra/DISASTER-RECOVERY.md` (221 lines; not the Store file of the same name)
+**File:** `MMCA.ADC/infra/DISASTER-RECOVERY.md` (250 lines; not the Store file of the same name)
 
 **What it is.** The authoritative disaster-recovery runbook for the ADC production environment.
 Mandated by [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html): every consuming app must declare RTO/RPO per failure scenario, document the
@@ -221,46 +252,46 @@ the freshness gates.
 
 [Rubric §29, Resilience & Business Continuity] assesses whether the system has documented RTO/RPO
 targets and a drilled restore procedure. The DR file addresses both: the objectives table
-(`DISASTER-RECOVERY.md:10-14`) and a maintained drill ledger of six rows
-(`DISASTER-RECOVERY.md:197-204`), whose newest entry is a PITR restore of `ADC_Conference` on
-2026-08-10 that completed in 2.1 min against the 2 h RTO and came back Online. The status block
-(`DISASTER-RECOVERY.md:206-211`) reads that ledger as a rotation rather than as a single success:
-every `ADC_*` database now carries a recovery proof, and the number it quotes is the **slowest**
-measured restore in the rotation (4.4 min), not the fastest. A second status paragraph is retained
-for the record (`DISASTER-RECOVERY.md:213-221`); it closes TD-10 on the strength of the original
+(`DISASTER-RECOVERY.md:10-14`) and a maintained drill ledger of ten rows
+(`DISASTER-RECOVERY.md:213-224`), whose newest entry is a PITR restore of `ADC_Conference` on
+2026-11-30 that completed in 58.7 min against the 2 h RTO and came back Online. The status block
+(`DISASTER-RECOVERY.md:235-240`) reads that ledger as a rotation rather than as a single success:
+every `ADC_*` database carries a recovery proof, and the number it quotes is the **slowest**
+measured restore in the rotation (58.7 min), not the fastest. A second status paragraph is retained
+for the record (`DISASTER-RECOVERY.md:242-250`); it closes TD-10 on the strength of the original
 2026-06-20 drill plus the Polly fault-injection tests in MMCA.Common and the Azure Monitor SLO
-workbook (`main.bicep:1144`, the `sloWorkbook` resource embedding
+workbook (`main.bicep:1191`, the `sloWorkbook` resource embedding
 `infra/workbooks/adc-slo-workbook.json`). The ledger is filled by hand from the drill's job summary
-(`DISASTER-RECOVERY.md:171-174`), so its newest row can trail the workflow's run history; the deploy
+(`DISASTER-RECOVERY.md:187-190`), so its newest row can trail the workflow's run history; the deploy
 gate reads the run history, not the ledger.
 
 [Rubric §11, Security] assesses credential hardening. The managed-identity section
-(`DISASTER-RECOVERY.md:65-92`) documents the out-of-band bootstrap for the `adc-prod-apps-identity`
+(`DISASTER-RECOVERY.md:78-133`) documents the out-of-band bootstrap for the `adc-prod-apps-identity`
 UAMI, the Key Vault (`adckv<resourceToken>`, RBAC-authorized) and both role grants (Secrets User for
 the apps, Secrets Officer for the deploy identity). The ACR admin user is disabled; runtime secrets
 reach the container apps as `keyVaultUrl` references, so no plaintext secrets exist in Container App
 environment variables. What lives in that vault is worth reading in full
-(`DISASTER-RECOVERY.md:81-85`): the SQL and Service Bus connection strings, the RSA/JWT keys, the
+(`DISASTER-RECOVERY.md:94-98`): the SQL and Service Bus connection strings, the RSA/JWT keys, the
 SMTP, OAuth and Anthropic secrets, and the gateway synthetic-traffic key that lets the k6 load test
 bypass rate limiting. The bootstrap is out-of-band for the same least-privilege reason the avatar
 grant is: the deploy identity has Contributor but not role-assignment write, so `main.bicep`
-references the identity as `existing` rather than creating it (`DISASTER-RECOVERY.md:70-72`).
+references the identity as `existing` rather than creating it (`DISASTER-RECOVERY.md:83-85`).
 
-### Three passages that have drifted from the template
+### Alerts and rollback, read against the template
 
-Read these with the bicep open, because the runbook prose is behind the code in three specific
-spots. Nothing here makes the runbook unusable, but each one would mislead a first responder.
+The runbook's alerting and rollback paragraphs are summaries; the template and the workflow carry
+the detail a first responder needs, and the summaries agree with them.
 
-**Alert resource type, count and cadence (`DISASTER-RECOVERY.md:51-53`).** The prose says "three
-SLO **metric** alerts scoped to the App Insights component ... evaluated every 5 min over a 15-min
-window". Three things moved. The live rules are KQL log-search alerts: `sloAlertSpecs`
-(`main.bicep:440-539`) materialized as `scheduledQueryRules` named `adc-prod-alert-<key>-v2`
-(`main.bicep:541-549`) and scoped to the Log Analytics workspace (`main.bicep:560`), not to the App
-Insights component. There are six of them, not three: the runbook's three request-path rules plus
+**Alert resource type, count and cadence (`DISASTER-RECOVERY.md:59-70`).** The runbook lists six
+SLO scheduled-query rules over the Log Analytics workspace, five evaluated every 15 minutes over a
+15-minute window and the AI token ceiling every 12 hours over two days. In the template they are
+`sloAlertSpecs` (`main.bicep:440-539`) materialized as `scheduledQueryRules` named
+`adc-prod-alert-<key>-v2` (`main.bicep:541-549`) and scoped to the Log Analytics workspace
+(`main.bicep:560`), not to the App Insights component. Beside the three request-path rules sit
 `request-rejections` (`main.bicep:450-458`), `resilience-circuit-open` (`main.bicep:480-488`) and
-`ai-scoring-token-ceiling` (`main.bicep:526-538`). And the default cadence is 15 minutes, not 5:
-`evaluationFrequency` and `windowSize` both fall back to `PT15M` (`main.bicep:572`, `:574`). The
-thresholds in the table (`DISASTER-RECOVERY.md:55-59`) are still correct for the three rules it lists.
+`ai-scoring-token-ceiling` (`main.bicep:526-538`), and `evaluationFrequency` and `windowSize` both
+fall back to `PT15M` (`main.bicep:572`, `:574`). The thresholds in the runbook's table
+(`DISASTER-RECOVERY.md:63-70`) match the specs.
 
 The cadence change is a deliberate FinOps trade and the template shows its arithmetic
 (`main.bicep:561-565`): a scheduled-query rule is billed per evaluation, and the 5-minute tier costs
@@ -270,7 +301,7 @@ disappeared is the overlap between consecutive evaluations. The cadence fields a
 entry because one rule genuinely needs a different shape: the AI token ceiling evaluates a two-day
 window twice a day, both values pinned by ARM-side limits (`main.bicep:513-538`, `:567-576`). Two
 metric alerts sit beside the log-search rules. The Sev 1 gateway-availability rule
-(`main.bicep:1105-1134`) is kept deliberately because availability has no status-code confound and
+(`main.bicep:1149`) is kept deliberately because availability has no status-code confound and
 never produced a false page (`main.bicep:604-605`). The broker dead-letter rule
 (`main.bicep:779-822`) is a metric over the Service Bus namespace rather than a log query because the
 dead-letter count sees causes that log nothing at Error, or nothing at all (`main.bicep:770-778`).
@@ -289,26 +320,21 @@ dependency rule (`main.bicep:404-439`). The template names the exact incidents t
 exclusion, which is the right level of evidence for a change that loosens an alert. Per-alert triage
 lives in `infra/OPERATIONS.md` below.
 
-**`ALERT_EMAIL` is no longer optional (`DISASTER-RECOVERY.md:61-63`).** The runbook says the rules
-are created and visible in Azure Monitor even without the variable, "they just don't email". That
-state is no longer reachable: `alertEmailAddress` is a required parameter with `@minLength(3)` and
-no default (`main.bicep:144-146`), it feeds the action group (`main.bicep:388-402`), and
-`deploy.yml:1682-1685` fails the deploy when `vars.ALERT_EMAIL` is unset. An alert that notifies
-nobody is now impossible in a deployed environment by construction, which is the stronger version
-of what the runbook was aiming at.
+**`ALERT_EMAIL` is required (`DISASTER-RECOVERY.md:74`).** The runbook and the template agree:
+`alertEmailAddress` is a required parameter with `@minLength(3)` and no default
+(`main.bicep:144-146`), it feeds the action group (`main.bicep:388-402`), and
+`deploy.yml:1728-1729` fails the deploy when `vars.ALERT_EMAIL` is unset. An alert that notifies
+nobody is impossible in a deployed environment by construction.
 
-**Deploy rollback description (`DISASTER-RECOVERY.md:152-154`).** The runbook describes the
-post-deploy smoke gate as Gateway `/health` plus `/.well-known/jwks.json` plus the UI root. The live
-gate is broader in both dimensions: a revision-activation gate that requires the newest revision of
-every app to report Healthy, Running and 100% traffic weight, followed by six probes that reach
-every service through the Gateway (`deploy.yml:1955-1976` for the reasoning,
-`deploy.yml:2056-2066` for the probes). The activation gate exists because the HTTP probes alone
-cannot prove the new code is serving: a healthy Gateway keeps answering from the previous backend
-revision when the new one never goes ready, which is exactly how a readiness regression stayed
-hidden for four days (`deploy.yml:1963-1967`). The rollback mechanism the runbook names,
-`az containerapp revision copy`, is still what runs (`deploy.yml:2115`).
+**Deploy rollback (`DISASTER-RECOVERY.md:167-175`).** The runbook describes the post-deploy gate as
+a revision-activation check on every app followed by six HTTP probes through the Gateway and the UI,
+with an automatic `az containerapp revision copy` back to the previous revision. The workflow holds
+the reasoning for the activation gate: the HTTP probes alone cannot prove the new code is serving,
+because a healthy Gateway keeps answering from the previous backend revision when the new one never
+goes ready, which is exactly how a readiness regression stayed hidden for four days
+(`deploy.yml:2020`). The rollback itself is `az containerapp revision copy` (`deploy.yml:2171`).
 Every failed smoke run ends with one counted summary line (rolled back, skipped because the newest
-revision is live, no candidate revision, rollback failed; `deploy.yml:2087-2090`, `:2135`), because a
+revision is live, no candidate revision, rollback failed; `deploy.yml:2191`), because a
 probe failure on a fleet whose newest revisions all activated rolls nothing back, and the summary has
 to say so rather than claim a revert.
 
@@ -327,61 +353,72 @@ failover is explicitly not a goal (`DISASTER-RECOVERY.md:16-17`).
 
 ### Accepted single-region risks
 
-`DISASTER-RECOVERY.md:19-36` lists three knowingly-accepted single points of failure. Note the
+`DISASTER-RECOVERY.md:19-44` lists three knowingly-accepted single points of failure. Note the
 topology it records (`DISASTER-RECOVERY.md:21-23`): one resource group (`acc-rg`), apps in the RG's
 region, and the SQL server in `sqlLocation` (westus2) because the QiMata Sponsorship subscription
 blocks new SQL servers in eastus2. That split is a bicep parameter, not an accident.
 
 - One Azure SQL server, `publicNetworkAccess: Enabled` with the Azure-services firewall rule
-  (`main.bicep:1214`, `:1220-1222`), mitigated by geo-redundant PITR and LTR. This is also where the runbook
+  (`main.bicep:1261`), mitigated by geo-redundant PITR and LTR. This is also where the runbook
   records the end of the archive: the `AtlDevCon` database was exported to a bacpac and dropped on
   2026-09-02, and that bacpac was itself deleted permanently on 2026-10-03, so no pre-cutover
-  rollback copy exists (`DISASTER-RECOVERY.md:25-29`).
+  rollback copy exists (`DISASTER-RECOVERY.md:25-32`). The runbook follows it with the "not ours"
+  warning about the unrelated `atldevcon` SQL server (`DISASTER-RECOVERY.md:33-37`).
 - One Container Apps environment, all apps `minReplicas: 1` **outside conference mode**. A zonal
   outage drops the app until Azure reschedules. The mitigation is no longer a judgment call made on
   the day: conference mode (`conferenceMode`, switched by the `CONFERENCE_MODE_UNTIL` repository
   variable on every deploy) keeps a second Gateway replica always on and holds the UI at its scaled
   maximum, so the two database-free front-door apps survive a single replica loss during the event;
   the first deploy after the window reverts it, and `cost-guard.yml` fails while an expired surge is
-  still live (`DISASTER-RECOVERY.md:30-35`). The procedure is the "Conference day" section of
+  still live (`DISASTER-RECOVERY.md:38-43`). The procedure is the "Conference day" section of
   `OPERATIONS.md`, walked below.
-- One Service Bus namespace (Standard) and one ACR (`DISASTER-RECOVERY.md:36`).
+- One Service Bus namespace (Standard) and one ACR (`DISASTER-RECOVERY.md:44`).
 
 ### Backup posture
 
-Two tiers (`DISASTER-RECOVERY.md:38-47`), and nothing outside them any more:
+Two tiers (`DISASTER-RECOVERY.md:46-55`), and nothing outside them any more:
 - **PITR**: the Basic tier's 7 days of point-in-time restore on geo-redundant storage (the Azure
   default). Covers the "undo the last bad change" case with an RPO of minutes.
 - **LTR**: long-term retention on all four live per-service databases, weekly P4W, monthly P12M and
-  yearly P1Y at week 1, declared as the `serviceDatabaseLtr` resource (`main.bicep:1381`).
+  yearly P1Y at week 1, declared as the `serviceDatabaseLtr` resource (`main.bicep:1443`).
 
-The `AtlDevCon` bacpac that used to sit beside both tiers was deleted on 2026-10-03
-(`POST-CUTOVER-atldevcon-downgrade.md:103-110`). One sentence in the runbook has not caught up:
-`DISASTER-RECOVERY.md:45-47` still says the retired archive "lives in blob storage as a bacpac".
-Read the status banner of the post-cutover runbook as current.
+The `AtlDevCon` bacpac that used to sit beside both tiers was deleted on 2026-10-03, and the runbook
+says so in the same section: the four `ADC_*` databases are the only databases on the server, and
+nothing of the archive remains to back up (`DISASTER-RECOVERY.md:53-55`).
 
 ### Recovery procedures
 
-**Single database PITR restore (`DISASTER-RECOVERY.md:124-129`).** Restore to a new name, validate,
+**Single database PITR restore (`DISASTER-RECOVERY.md:137-142`).** Restore to a new name, validate,
 then rename or repoint via a redeploy. The worked example uses `ADC_Conference`.
 
-**LTR restore (`DISASTER-RECOVERY.md:131-136`).** List available backups with
+**LTR restore (`DISASTER-RECOVERY.md:144-149`).** List available backups with
 `az sql db ltr-backup list`, then restore with `az sql db ltr-backup restore`.
 
-**Full region loss (`DISASTER-RECOVERY.md:138-141`).** The deploy pipeline is region-parameterized
+**Full region loss (`DISASTER-RECOVERY.md:151-154`).** The deploy pipeline is region-parameterized
 (`sqlLocation` plus the RG location), so recovery is: create a new RG in a healthy region,
 geo-restore each `ADC_*` database there, then re-run `deploy.yml` pointed at the new RG. There is no
-longer a last-resort source for pre-cutover data: the runbook records that the bacpac was deleted on
-2026-10-03 and that no pre-cutover restore path exists. The live `ADC_*` databases already hold that
-data, copied in at cutover (`POST-CUTOVER-atldevcon-downgrade.md:105-110`).
+last-resort source for pre-cutover data: the runbook records that the bacpac was deleted on
+2026-10-03 and that no pre-cutover restore path exists (`DISASTER-RECOVERY.md:153-154`). The live
+`ADC_*` databases already hold that data, copied in at cutover (`DISASTER-RECOVERY.md:30-31`).
 
-**Storage account Shared Key (`DISASTER-RECOVERY.md:143-150`).** The only consumer of the storage
-account key was the bacpac import (`az sql db import --storage-key-type StorageAccessKey`), so
-deleting the bacpac unblocked a hardening step: the apps reach blob storage as
-`adc-prod-apps-identity` over OAuth (`FileStorage__ServiceUri`, `DataProtection__BlobStorageUri`)
-and no workflow calls `listKeys`. The runbook records setting `storageAllowSharedKeyAccess=false`
-as a separate infra change still to be made, and warns that operators doing ad-hoc data-plane reads
-will need **Storage Blob Data Reader** once Shared Key is off.
+**What the drill does not cover.** The weekly drill exercises PITR only (see the drill section
+below). Neither the geo-restore behind the 4 h full-region RTO nor an LTR restore has ever been
+drilled, and that gap is accepted rather than closed: [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html)
+records the decision not to run a periodic geo-restore or LTR drill. Read the full-region row of the
+objectives table and the LTR procedure as documented, not demonstrated.
+
+**Storage account Shared Key (`DISASTER-RECOVERY.md:156-165`).** The only consumer of the storage
+account key was the bacpac import (`az sql db import --storage-key-type StorageAccessKey`), and the
+bacpac is deleted, so Shared Key is off: `storageAllowSharedKeyAccess` defaults to `false`
+(`main.bicep:158`, applied at `main.bicep:1864`). The apps reach blob storage as their managed
+identity over OAuth (`FileStorage__ServiceUri`, `DataProtection__BlobStorageUri`), and no workflow
+calls `listKeys` on the account (`main.bicep:1856-1862`). Operators doing ad-hoc data-plane reads
+need **Storage Blob Data Reader** (or Contributor) on the account and `--auth-mode login`. A restore
+that genuinely needs the account key sets the `STORAGE_ALLOW_SHARED_KEY_ACCESS=true` repository
+variable and redeploys for that restore only (`DISASTER-RECOVERY.md:163-165`; the procedure is the
+"Key-ring storage: Shared Key off (AI-4)" section, `SQL-MANAGED-IDENTITY.md:271`). MMCA.Store, which
+keeps its legacy bacpac, uses the same shape for its one manual import: shared-key access on for the
+import, off again as soon as it succeeds (`MMCA.Store/infra/DISASTER-RECOVERY.md:53-72`).
 
 [Rubric §11, Security] assesses credential hardening. An account key is a bearer credential to the
 whole account; recording which single procedure kept it alive is what turns "disable Shared Key"
@@ -389,28 +426,28 @@ from a risky guess into a change with a known blast radius.
 
 ### Restore drill
 
-`DISASTER-RECOVERY.md:161-183` defines the drill: PITR-restore a throwaway copy, confirm it comes
+`DISASTER-RECOVERY.md:177-203` defines the drill: PITR-restore a throwaway copy, confirm it comes
 back Online, record the measured restore time, then delete the copy. Only a copy is ever created, so
 the live databases are never touched. The file documents three ways to run it
-(`DISASTER-RECOVERY.md:167-175`) and names the scheduled one as the enforcing path:
+(`DISASTER-RECOVERY.md:181-191`) and names the scheduled one as the enforcing path:
 
-- **Scheduled** (`DISASTER-RECOVERY.md:167-170`), the weekly cron, which rotates across the four
+- **Scheduled** (`DISASTER-RECOVERY.md:183-186`), the weekly cron, which rotates across the four
   live per-service databases by ISO week number so each earns a recovery proof roughly monthly. The
   retired `AtlDevCon` archive was never in the rotation and no longer exists as a database at all.
-- **One-click** (`DISASTER-RECOVERY.md:171-174`), the `dr-drill.yml` workflow's manual
+- **One-click** (`DISASTER-RECOVERY.md:187-190`), the `dr-drill.yml` workflow's manual
   `workflow_dispatch`, for a chosen database (the four live `ADC_*` databases, defaulting to
   `ADC_Identity`) and a chosen point in time. It prints the drill-result row in the job summary,
   ready to paste into the ledger.
-- **Local / CLI** (`DISASTER-RECOVERY.md:175`), `pwsh ./scripts/dr-restore-drill.ps1
+- **Local / CLI** (`DISASTER-RECOVERY.md:191`), `pwsh ./scripts/dr-restore-drill.ps1
   -SourceDatabase ADC_Conference` after `az login`.
 
 All three wrap the same `az sql db restore`, verify, `az sql db delete` sequence
-(`DISASTER-RECOVERY.md:177-183`); there is no `sqlcmd` anywhere in the drill path.
+(`DISASTER-RECOVERY.md:193-199`); there is no `sqlcmd` anywhere in the drill path.
 
 The stated SLO is at least one successful drill per release train and after any backup or retention
 change, with the restore completing inside the 2 h RTO; a missed or failed drill is called a
-release-blocking regression for §29 (`DISASTER-RECOVERY.md:185-187`). The drill-result table
-(`DISASTER-RECOVERY.md:197-204`) is where that claim is cashed, and it carries six rows:
+release-blocking regression for §29 (`DISASTER-RECOVERY.md:201-203`). The drill-result table
+(`DISASTER-RECOVERY.md:213-224`) is where that claim is cashed, and it carries ten rows:
 
 | Drill date | Source | Result |
 |---|---|---|
@@ -420,51 +457,73 @@ release-blocking regression for §29 (`DISASTER-RECOVERY.md:185-187`). The drill
 | 2026-07-27 | ADC_Notification (PITR) | PASS in 2.1 min, Online |
 | 2026-08-03 | ADC_Identity (PITR) | PASS in 4.4 min, Online |
 | 2026-08-10 | ADC_Conference (PITR) | PASS in 2.1 min, Online |
+| 2026-11-09 | ADC_Engagement (PITR) | PASS in about 26 min, Online |
+| 2026-11-16 | ADC_Notification (PITR) | PASS in 25.6 min, Online |
+| 2026-11-23 | ADC_Identity (PITR) | PASS in 45.9 min, Online |
+| 2026-11-30 | ADC_Conference (PITR) | PASS in 58.7 min, Online |
 
 Read the shape of that table, not just the last row. The first entry is the pre-rotation drill in
 which one database stood in for all four; everything from 2026-07-20 onward is the weekly rotation,
 and those rows are the first recovery proofs `ADC_Identity`, `ADC_Engagement` and `ADC_Notification`
-ever had (`DISASTER-RECOVERY.md:189-195`). Each row also carries its `dr-drill.yml` run id, so every
+ever had (`DISASTER-RECOVERY.md:205-211`). Each row also carries its `dr-drill.yml` run id, so every
 claim in the ledger is traceable to an Actions run instead of resting on the author's word. The
-spread is the other lesson: the same `ADC_Identity` database restored in 1.8 min in July and 4.4 min
-in August, which is why the status block quotes the slowest number against the 2 h RTO
-(`DISASTER-RECOVERY.md:206-211`). A ledger that keeps growing is what makes a claim like "restores
-take about two minutes" falsifiable; a single row cannot show variance at all. The same note
-(`DISASTER-RECOVERY.md:193-195`) records that rows naming `AtlDevCon` are kept as history now that
-the archive is gone, rather than being edited out.
+ledger has no rows between 2026-08-10 and 2026-11-09; the drills in that span exist only in the
+Actions history, which is the record the deploy gate reads.
 
-The ledger stays honest because it is gated, not remembered: `dr-freshness` fails a deploy when the
-newest successful `dr-drill.yml` run is older than 8 days (`deploy.yml:1253`,
-`DISASTER-RECOVERY.md:209-211`). The rotation itself is prose here but arithmetic in the workflow,
+The spread is the other lesson, and it is large. Restores took 2 to 4 minutes through 2026-09-21 and
+25 to 59 minutes from 2026-09-28 on, for every database, including `ADC_Notification`, which carries
+no DML audit policy; the time is spent inside `az sql db restore` itself rather than in the workflow,
+MMCA.Store's identical drill stays in minutes, and the cause is not established
+(`DISASTER-RECOVERY.md:226-233`). Every drill still passes the 2 h RTO, but the newest (58.7 min)
+sits at the **1 h** single-database-corruption target, so the runbook records that row of the
+objectives table as one the drill no longer demonstrates with margin, and the status block quotes
+that slowest number (`DISASTER-RECOVERY.md:235-240`). A ledger that keeps growing is what makes a
+claim like "restores take about two minutes" falsifiable, and this one falsified it. The same note
+(`DISASTER-RECOVERY.md:209-211`) records that rows naming `AtlDevCon` are kept as history rather
+than being edited out.
+
+The ledger stays honest because it is gated, not remembered. `dr-freshness` fails a deploy on
+either of two conditions (`deploy.yml:1272-1287`): the newest successful `dr-drill.yml` run is older
+than 8 days (`deploy.yml:1283`), or a drill job concluded failure and no newer run of the same job
+name succeeded (`failure-key-job-prefix: 'drill ('`, `deploy.yml:1285`). The drill job is named
+`drill (<database>)` (`dr-drill.yml:103-107`), so the failure key is per database: a red
+`drill (ADC_Notification)` keeps the gate red until a newer `drill (ADC_Notification)` goes green,
+and a green run against another database (next week's rotation, or a default `ADC_Identity`
+dispatch) cannot clear it. The rotation itself is prose here but arithmetic in the workflow,
 which is the source of truth. The next section walks it.
 
 ---
 
 ## dr-drill.yml and dr-restore-drill.ps1, the ADR-009 restore drill
 
-**Files:** `MMCA.ADC/.github/workflows/dr-drill.yml` (119 lines),
+**Files:** `MMCA.ADC/.github/workflows/dr-drill.yml` (169 lines),
 `MMCA.ADC/scripts/dr-restore-drill.ps1` (101 lines)
 
-**What it is.** The automation behind the drill requirement above: the workflow picks a target
-database and logs in to Azure via OIDC, the PowerShell script does the restore, the timing, the
-verification and the cleanup, and prints a drill-result row ready to paste into
-`infra/DISASTER-RECOVERY.md` (`dr-restore-drill.ps1:3-6`).
+**What it is.** The automation behind the drill requirement above, in two jobs: `select` picks and
+validates the target database and holds no credentials, and `drill` logs in to Azure via OIDC and
+runs the PowerShell script, which does the restore, the timing, the verification and the cleanup,
+and prints a drill-result row ready to paste into `infra/DISASTER-RECOVERY.md`
+(`dr-drill.yml:15-20`, `dr-restore-drill.ps1:3-6`).
 
 **When it runs.** Both on a schedule and on demand, and the scheduled half is the one that carries
 the §29 weight:
 
-- **Weekly cron**, Mondays 06:00 UTC (`dr-drill.yml:30-32`). This is the enforcing path: a
+- **Weekly cron**, Mondays 06:00 UTC (`dr-drill.yml:37-39`). This is the enforcing path: a
   throwaway-copy restore is cheap and is deleted immediately after, so recovery is proven
   continuously rather than whenever somebody remembers (`dr-drill.yml:7-8`).
-- **`workflow_dispatch`** (`dr-drill.yml:14-29`) for an ad-hoc drill against a specific database and
+- **`workflow_dispatch`** (`dr-drill.yml:22-36`) for an ad-hoc drill against a specific database and
   restore point. The dispatch default is `ADC_Identity` with a 10-minutes-ago restore point.
 
-The job holds `id-token: write` plus `contents: read` and nothing else (`dr-drill.yml:34-36`), which
-is the least privilege an OIDC login needs, and it logs in with the same three `AZURE_*` secrets
-`azure-setup.sh` printed (`dr-drill.yml:60-65`). Both third-party actions it uses are pinned to a
+The workflow grants only `contents: read` at the top level (`dr-drill.yml:43-44`); `id-token: write`
+goes to the `drill` job alone, beside `contents: read` (`dr-drill.yml:120-122`), so the `select` job,
+which reads the dispatch inputs, can never mint an Azure token (`dr-drill.yml:41-42`). The `drill`
+job runs under `environment: production` (`dr-drill.yml:116-119`), so its OIDC token carries the
+environment subject that the deploy identity's single federated credential accepts (see the
+`azure-setup.sh` section above), and it logs in with the same three `AZURE_*` secrets
+`azure-setup.sh` printed (`dr-drill.yml:128-133`). Both third-party actions it uses are pinned to a
 full commit SHA with the human-readable version parked in a trailing comment:
-`actions/checkout@3d3c42e5...` (`dr-drill.yml:58`) and `azure/login@a641126d...`
-(`dr-drill.yml:61`).
+`actions/checkout@3d3c42e5...` (`dr-drill.yml:124`) and `azure/login@a641126d...`
+(`dr-drill.yml:129`).
 
 [Rubric §32, Dependency & Supply-Chain] assesses whether third-party dependencies are pinned,
 scanned, and cannot change underfoot. A Git tag is mutable, so `@v3` in a job that mints an Azure
@@ -472,14 +531,14 @@ OIDC token means a repointed tag could run new code with production credentials;
 that path, and the `# v7.0.1` / `# v3.1.0` comments keep the pin readable and updatable.
 
 **Why the drill shares the deploy's concurrency group.** The workflow joins the `prod-azure` group
-with `cancel-in-progress: false` (`dr-drill.yml:42-44`). Its comment gives the reason
-(`dr-drill.yml:38-41`): the drill creates and deletes a database on the production SQL server, and
+with `cancel-in-progress: false` (`dr-drill.yml:50-52`). Its comment gives the reason
+(`dr-drill.yml:46-49`): the drill creates and deletes a database on the production SQL server, and
 `deploy.yml` declares that every workflow mutating production Azure state joins that same group
-(`deploy.yml:54-62`), so a drill and a deploy (which migrates those very databases) never run at the
+(`deploy.yml:56-61`), so a drill and a deploy (which migrates those very databases) never run at the
 same time. Never cancelling an in-flight drill matches the deploy side, for the reason the cleanup
 sweep below exists: a drill killed mid-restore never reaches the script's own cleanup. The cost is
-queueing. A push to `main` that lands during a drill waits behind it, for at most the drill's
-60-minute timeout. And because GitHub Actions keeps only one pending run per concurrency group, a
+queueing. A push to `main` that lands during a drill waits behind it, for at most the drill job's
+90-minute timeout. And because GitHub Actions keeps only one pending run per concurrency group, a
 scheduled drill still waiting behind a deploy can be displaced by a newer pending deploy; the 8-day
 `dr-freshness` window, wider than the weekly cadence, is what absorbs one lost run, and a manual
 dispatch restores the proof.
@@ -489,71 +548,79 @@ every production-mutating workflow on one group turns "do not drill during a mig
 operator habit into a property of the pipeline.
 
 Scheduled runs **rotate** across the four live per-service databases by ISO week number modulo 4
-(`dr-drill.yml:67-86`, the arithmetic at `dr-drill.yml:79-82`), so each live database gets a recovery
-proof roughly monthly. Which branch runs is decided purely by whether the dispatch input is present
-(`dr-drill.yml:73`), which is what lets one job serve both triggers. The chosen database is echoed
-into the step summary before the drill starts (`dr-drill.yml:86`), so a reader of a failed run knows
-immediately which database was under test. Note how the input is read: the step declares
-`DISPATCH_DATABASE: ${{ inputs.source_database }}` as an environment variable
-(`dr-drill.yml:69-70`) and the shell tests `"${DISPATCH_DATABASE:-}"` (`dr-drill.yml:73`) instead of
-expanding the `${{ }}` expression inline, and the whole script runs under `set -euo pipefail`
-(`dr-drill.yml:72`) so an unset variable or a failed `az` call stops the step rather than silently
-rotating to the wrong database.
+(`dr-drill.yml:84-91`, the arithmetic at `dr-drill.yml:87-90`), so each live database gets a
+recovery proof roughly monthly. Which branch runs is decided purely by whether the dispatch input is
+present (`dr-drill.yml:74`), which is what lets one workflow serve both triggers. The chosen database
+is echoed into the step summary (`dr-drill.yml:101`) and, more usefully, into the drill job's name:
+the job is named `drill (<database>)` from the `select` job's output (`dr-drill.yml:103-107`), so
+the run list records which database every run proved, and the deploy gate keys a failure to that
+name (walked below). Note how the input is read: the step declares
+`DISPATCH_DATABASE: ${{ inputs.source_database }}` and `DISPATCH_RESTORE_POINT` as environment
+variables (`dr-drill.yml:69-71`) and the shell tests `"${DISPATCH_DATABASE:-}"` (`dr-drill.yml:74`)
+instead of expanding the `${{ }}` expression inline, and the whole script runs under
+`set -euo pipefail` (`dr-drill.yml:73`) so an unset variable or a failed command stops the step
+rather than silently rotating to the wrong database.
 
-**How the inputs reach the PowerShell script.** The drill step sets three variables in its own `env`
-block, `DRILL_RESOURCE_GROUP` from `vars.AZURE_RESOURCE_GROUP`, `DRILL_SOURCE_DATABASE` from the
-rotation step's output, and `DRILL_RESTORE_POINT_MINUTES_AGO` from the dispatch input with a literal
-`'10'` fallback for scheduled runs (`dr-drill.yml:92-95`), then passes those variables to the script
-(`dr-drill.yml:96-101`). The workflow's own comment states the reason (`dr-drill.yml:90-91`): values
-reach the script through the environment rather than being interpolated into the command line, so a
-dispatch input cannot inject extra PowerShell arguments. This matters more here than in most jobs,
-because the step runs with an Azure session that holds Contributor on the production resource group.
+**How the inputs reach the PowerShell script.** The `select` job validates both dispatch inputs
+before anything uses them: the database must be one of the four live names
+(`dr-drill.yml:76-82`), and the restore point must be one to five digits, with 10 as the scheduled
+default (`dr-drill.yml:93-98`). It publishes the validated values as job outputs
+(`dr-drill.yml:58-60`, `:99-100`). The drill step reads those outputs, never the raw inputs, through
+its own `env` block: `DRILL_RESOURCE_GROUP` from `vars.AZURE_RESOURCE_GROUP`, and
+`DRILL_SOURCE_DATABASE` and `DRILL_RESTORE_POINT_MINUTES_AGO` from the `select` job
+(`dr-drill.yml:142-145`), then passes those variables to the script (`dr-drill.yml:146-151`). The
+workflow's own comment states the reason (`dr-drill.yml:137-141`): values reach the script through
+the environment rather than being interpolated into the command line, so a dispatch input cannot
+inject extra PowerShell arguments. This matters more here than in most jobs, because the step runs
+with an Azure session that holds Contributor on the production resource group.
 
 [Rubric §11, Security] assesses credential handling and injection resistance. Workflow expression
 interpolation is textual substitution into the shell command before the shell ever sees it, so a
 hostile input value becomes code; routing every input through `env` and quoting it turns the same
-value back into data. The `type: choice` input (`dr-drill.yml:19-25`) already constrains the database
-name to four options, so this is defence in depth rather than the only control.
+value back into data. The `type: choice` input (`dr-drill.yml:24-32`) constrains only the dispatch
+form: the REST API accepts any string for a dispatch input, which is why the allow-list is
+re-applied in the `select` job rather than trusted (`dr-drill.yml:64-68`). Validation, `env` routing
+and quoting are three layers, and the job that sees the raw input holds no Azure credential at all.
 
-**Why the job gets 60 minutes.** The job carries a 60-minute `timeout-minutes` (`dr-drill.yml:56`),
-and the comment above it records why it is not 30 (`dr-drill.yml:49-55`): the 2026-09-14 scheduled
-run (run 34838047421) was killed at the old 30-minute limit and recorded no freshness proof. A
-measured PITR restore of an `ADC_*` database takes minutes, but Azure SQL queues the restore on the
-platform side and its duration varies from run to run, so 60 leaves headroom for a slow one (MMCA.Store
-raised its own drill job to 60 after the same failure). The limit matters beyond the drill itself:
-the `dr-freshness` deploy gate consumes this workflow's last success, so a drill that times out does
-not just lose one measurement, it walks the next production deploy toward a hard block (the gate is
-walked below).
+**Why the job gets 90 minutes.** The `drill` job carries a 90-minute `timeout-minutes`
+(`dr-drill.yml:115`), and the comment above it records why (`dr-drill.yml:109-114`): the restore is
+platform time on Azure SQL, and it has grown from 2 to 4 minutes (every drill through 2026-09-21) to
+25 to 59 minutes since 2026-09-28; the 2026-11-30 run against `ADC_Conference` took 58.7 minutes,
+within two minutes of a 60-minute cap (run 46364439098). A cap is a spend guard that costs nothing
+unless it is reached. The first raise, from 30 to 60, followed the 2026-09-14 scheduled run (run
+34838047421) that was killed at the 30-minute limit and recorded no freshness proof. The limit
+matters beyond the drill itself: the `dr-freshness` deploy gate reads this workflow's run history,
+so a drill that times out does not just lose one measurement, it leaves a failed
+`drill (<database>)` job that blocks the next production deploy until the same database drills
+green (the gate is walked below).
 
 **The sweep that runs even when the drill does not finish.** A job cancelled at its
 `timeout-minutes` is killed mid-step, so the script's own `finally` cleanup never runs. The workflow
-comment records the incident that exposed this (`dr-drill.yml:103-107`): the same 2026-09-14
-scheduled run was cancelled mid-restore and left
-`ADC_Engagement-drill` behind, and the weekly rotation meant the next run targeted a different
-database, so the script's name-specific stale-copy check would not have removed it either; the copy
-sat at Basic-tier cost for five days. The last step, `Remove leftover drill copies`, therefore runs
-under `if: always()` (`dr-drill.yml:108-109`), which fires on success, failure and cancellation alike.
-It resolves the server by the same `adc-prod-sql-` name prefix the script uses, exits 0 with a
-workflow warning when no server matches (`dr-drill.yml:114-115`), and deletes every database whose
-name ends in `-drill` (`dr-drill.yml:116-119`), not just the copy this run created. The suffix
-filter is what keeps the sweep safe on a production server: the live `ADC_*` databases never end in
-`-drill`, so the only names it can match are throwaway copies. One consequence for a local run: a
-copy kept with the script's `-KeepCopy` switch for a manual row-count check (`dr-restore-drill.ps1:83-88`
-honors it) is deleted by the next workflow run, so finish that check before Monday 06:00 UTC. It
-reads the resource group through
-`env` like the drill step (`dr-drill.yml:110-111`) and runs under `set -euo pipefail`
-(`dr-drill.yml:113`).
+comment records the incident that exposed this (`dr-drill.yml:153-157`): the 2026-09-14 scheduled
+run was cancelled mid-restore and left `ADC_Engagement-drill` behind, and the weekly rotation meant
+the next run targeted a different database, so the script's name-specific stale-copy check would not
+have removed it either; the copy sat at Basic-tier cost for five days. The last step,
+`Remove leftover drill copies`, therefore runs under `if: always()` (`dr-drill.yml:158-159`), which
+fires on success, failure and cancellation alike. It resolves the server by the same
+`adc-prod-sql-` name prefix the script uses, exits 0 with a workflow warning when no server matches
+(`dr-drill.yml:164-165`), and deletes every database whose name ends in `-drill`
+(`dr-drill.yml:166-169`), not just the copy this run created. The suffix filter is what keeps the
+sweep safe on a production server: the live `ADC_*` databases never end in `-drill`, so the only
+names it can match are throwaway copies. One consequence for a local run: a copy kept with the
+script's `-KeepCopy` switch for a manual row-count check (`dr-restore-drill.ps1:83-88` honors it) is
+deleted by the next workflow run, so finish that check before Monday 06:00 UTC. It reads the
+resource group through `env` like the drill step (`dr-drill.yml:160-161`) and runs under
+`set -euo pipefail` (`dr-drill.yml:163`).
 
-**`AtlDevCon` is gone from both ends of this pair.** The dispatch `choice` input offers only the
-four live databases (`dr-drill.yml:21-25`), and the script's own `-SourceDatabase` default moved from
-`AtlDevCon` to `ADC_Identity` (`dr-restore-drill.ps1:26`). Both files record why: the archive was
-exported to a bacpac and dropped on 2026-09-02, so it can no longer be PITR-restored
+**`AtlDevCon` is gone from both ends of this pair.** The dispatch `choice` input and the `select`
+job's allow-list offer only the four live databases (`dr-drill.yml:28-32`, `:77`), and the script's
+own `-SourceDatabase` default is `ADC_Identity` (`dr-restore-drill.ps1:26`). Both files record why:
+the archive was exported to a bacpac and dropped on 2026-09-02, so it can no longer be PITR-restored
 (`dr-restore-drill.ps1:10-12`), and the workflow header adds that the bacpac itself was deleted on
 2026-10-03 (`dr-drill.yml:10-12`), so there is no recovery path to drill at all. Leaving it
-selectable would have offered an operator a drill that fails for a reason unrelated to
-recoverability, and that failure would then have blocked the next production deploy through
-`dr-freshness`. The older argument still holds too: proving a retired archive restores proves
-nothing about the databases that take writes.
+selectable would offer an operator a drill that fails for a reason unrelated to recoverability, and
+that failure would then block the next production deploy through `dr-freshness`. Proving a retired
+archive restores would prove nothing about the databases that take writes anyway.
 
 [Rubric §29, Resilience & Business Continuity] is what this workflow serves: it converts the DR
 runbook from a document into a measurement.
@@ -562,10 +629,10 @@ runbook from a document into a measurement.
 
 **Parameters (`dr-restore-drill.ps1:23-30`).** `-ResourceGroup` (default `acc-rg`),
 `-SourceDatabase` (default `ADC_Identity`), `-RestorePointMinutesAgo` (default 10), `-KeepCopy`, and
-`-SummaryPath` (the workflow passes `$env:GITHUB_STEP_SUMMARY`, `dr-drill.yml:88-101`). The workflow
-never leans on a default: it passes an explicit `-SourceDatabase` from the rotation step and an
-explicit `-ResourceGroup` from `vars.AZURE_RESOURCE_GROUP` (`dr-drill.yml:93-94`, `:98-99`), so the script's
-own defaults only matter to a local CLI run.
+`-SummaryPath` (the workflow passes `$env:GITHUB_STEP_SUMMARY`, `dr-drill.yml:146-151`). The workflow
+never leans on a default: it passes an explicit `-SourceDatabase` from the `select` job and an
+explicit `-ResourceGroup` from `vars.AZURE_RESOURCE_GROUP` (`dr-drill.yml:143-144`, `:148-149`), so
+the script's own defaults only matter to a local CLI run.
 
 **Server discovery (`dr-restore-drill.ps1:40-44`).** Queries by name prefix (`adc-prod-sql-*`) rather
 than hard-coding the resource-token suffix, and throws a clear "Did you run 'az login'?" error when
@@ -577,7 +644,7 @@ previous run, so the restore name is free. Without it, one crashed run would fai
 drill on a name collision, and the freshness gate would then start blocking deploys for a reason
 that has nothing to do with recoverability. The check only covers the database being drilled this
 run, which under the weekly rotation is usually a different one, so the workflow's `always()` sweep
-(`dr-drill.yml:108-119`) is what catches a copy left by an earlier run against another database.
+(`dr-drill.yml:158-169`) is what catches a copy left by an earlier run against another database.
 
 **Restore and timing (`dr-restore-drill.ps1:59-66`).** A stopwatch brackets `az sql db restore`, and
 `$LASTEXITCODE` is checked explicitly (`dr-restore-drill.ps1:65`) because a failing `az` call does
@@ -591,7 +658,7 @@ needs `-KeepCopy` plus a manual pass (`dr-restore-drill.ps1:18-21`).
 **Cleanup (`dr-restore-drill.ps1:83-88`).** The delete sits in a `finally` block, so the throwaway
 copy is removed even when the restore or the verification threw. A `finally` block cannot run in
 a process that GitHub Actions kills at `timeout-minutes`, though, which is why the workflow backs it
-with the `always()` sweep described above (`dr-drill.yml:103-119`): between them, a weekly drill
+with the `always()` sweep described above (`dr-drill.yml:153-169`): between them, a weekly drill
 does not accrete paid databases.
 
 **Result row and exit code (`dr-restore-drill.ps1:90-101`).** Prints the markdown table row (date,
@@ -603,63 +670,75 @@ recovery proof.
 ### What it does not do, and the gate that makes it matter
 
 The drill never touches a live database and it does not gate production directly. The link to
-production is the age of its newest successful run, checked by the `dr-freshness` step of
-`deploy.yml`'s single `freshness` job (`deploy.yml:1231-1257`). That job holds the four recency gates
-as four steps whose `name` and `id` are the gate names, and every step after the first carries
-`if: ${{ !cancelled() }}` (`deploy.yml:1265`, `:1286`, `:1325`), so one stale proof never hides the
-state of the others (`deploy.yml:1223-1230`). The `dr-freshness` step calls the shared MMCA.Common
-composite action `ivanball/MMCA.Common/.github/actions/freshness-gate` (`deploy.yml:1249`) with
-`workflow: dr-drill.yml` and `window-days: '8'` (`deploy.yml:1252-1253`). It names no
+production is its run history, checked by the `dr-freshness` step of `deploy.yml`'s single
+`freshness` job (`deploy.yml:1258-1290`). That job holds the four recency gates as four steps whose
+`name` and `id` are the gate names, and every step after the first carries `if: ${{ !cancelled() }}`
+(`deploy.yml:1296`, `:1317`, `:1356`), so one stale proof never hides the state of the others
+(`deploy.yml:1255`). The `dr-freshness` step calls the shared MMCA.Common composite action
+`ivanball/MMCA.Common/.github/actions/freshness-gate` (`deploy.yml:1279`) with
+`workflow: dr-drill.yml` and `window-days: '8'` (`deploy.yml:1282-1283`). It names no
 `required-jobs`, so the action runs in its success mode: the newest run that completed with
 `success`, failing the deploy when that run is older than the window
-(`MMCA.Common/.github/actions/freshness-gate/action.yml:16-26`). The comment at
-`deploy.yml:1246-1248` records why the gate can trust that run at face value: `dr-drill.yml` has no
-skip-if-unchanged guard, so every successful run really performed a PITR restore. The job itself
-asks for only `actions: read` plus `contents: read` (`deploy.yml:1236-1238`) and runs on a 5-minute
-timeout (`deploy.yml:1235`), because it is a handful of API reads and no restore cost per deploy.
+(`MMCA.Common/.github/actions/freshness-gate/action.yml:16-19`). The comment at
+`deploy.yml:1273-1275` records why the gate can trust that run at face value: `dr-drill.yml` has no
+skip-if-unchanged guard, so every successful run really performed a PITR restore.
+
+Success mode alone cannot see a database whose drill keeps failing while the rotation moves on, and
+the step closes that gap with `failure-key-job-prefix: 'drill ('` (`deploy.yml:1285`, reasoning at
+`deploy.yml:1276-1278`). With a prefix set, the action also walks the newest completed runs and
+fails the gate when a job whose name starts with the prefix concluded failure in some run and has
+not concluded success in any newer run (`action.yml:28-37`, `:71-75`); the error names the job and
+the run (`action.yml:266`). Because the drill job is named per database, a week that goes green on
+`ADC_Engagement` cannot hide a red `ADC_Notification` from the week before: the gate stays red until
+`drill (ADC_Notification)` passes again. A cancelled or skipped job neither blocks nor clears
+(`action.yml:32`), and a failure older than the newest `max-runs` completed runs is out of view
+(`action.yml:37`). The job itself asks for only `actions: read` plus `contents: read`
+(`deploy.yml:1263-1265`) and runs on a 5-minute timeout (`deploy.yml:1262`), because it is a handful
+of API reads and no restore cost per deploy.
 
 Why a shared action rather than inline bash: the DR, load, cross-service and cross-browser steps all
-call the same action (`deploy.yml:1249`, `:1268`, `:1291`, `:1331`), and so does MMCA.Store's deploy
-(`action.yml:8-9`), so the staleness arithmetic and the break-glass rules live in one place and a fix
-lands for every gate at once instead of in several drifting copies. All four steps pin that action to
-a full MMCA.Common commit SHA with the release named in a trailing comment (`# v1.313.0`,
-`deploy.yml:1249`), the same treatment the drill gives its third-party actions: a change to the
-shared gate reaches this deploy only through a deliberate bump of the pin, never through a push to
-MMCA.Common's `main`.
+call the same action (`deploy.yml:1279`, `:1299`, `:1322`, `:1362`), and so does MMCA.Store's deploy
+(`action.yml:8-9`), so the staleness arithmetic, the failure key and the break-glass rules live in
+one place and a fix lands for every gate at once instead of in several drifting copies. All four
+steps pin that action to a full MMCA.Common commit SHA with the release named in a trailing comment,
+the same treatment the drill gives its third-party actions: a change to the shared gate reaches this
+deploy only through a deliberate bump of the pin, never through a push to MMCA.Common's `main`.
 
-`freshness` sits in `deploy.needs` (`deploy.yml:1574`), and the deploy's condition requires it to
-have concluded `success` (`deploy.yml:1608`), which means all four steps passed. Break-glass exists
+`freshness` sits in `deploy.needs` (`deploy.yml:1613`), and the deploy's condition requires it to
+have concluded `success` (`deploy.yml:1647`), which means all four steps passed. Break-glass exists
 but is deliberately expensive to use: the step forwards the `skip_freshness_gates` and
 `skip_justification` dispatch inputs (`deploy.yml:13`, `:17`) to the action
-(`deploy.yml:1255-1256`), which skips only with a non-empty justification and writes that
-justification loudly to the step summary and as a workflow warning (`action.yml:6-8`, `:99`).
+(`deploy.yml:1286-1287`), which skips only with a non-empty justification and writes that
+justification loudly to the step summary and as a workflow warning (`action.yml:6-8`, `:78-83`).
 
 The operational consequence for an on-call reader: **a red or skipped weekly drill blocks the next
-production deploy.** If a deploy fails on `dr-freshness`, the fix is to re-run `dr-drill.yml` (and
-fix it first if it genuinely failed), not to bypass it. The gate's full mechanics, the break-glass
-input and the sibling gates are documented in the [CI/CD chapter](devops-cicd.md); the decision
-is [ADR-064](https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html).
+production deploy**, and a red drill keeps blocking until the same database drills green again. If a
+deploy fails on `dr-freshness`, read which job the error names: the fix is to re-run `dr-drill.yml`
+for that database (and fix it first if it genuinely failed), not to bypass the gate or dispatch a
+different database. The gate's full mechanics, the break-glass input and the sibling gates are
+documented in the [CI/CD chapter](devops-cicd.md); the decision is
+[ADR-064](https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html).
 
 ---
 
 ## infra/OPERATIONS.md, day-2 alert triage runbook
 
-**File:** `MMCA.ADC/infra/OPERATIONS.md` (993 lines)
+**File:** `MMCA.ADC/infra/OPERATIONS.md` (964 lines)
 
 **What it is.** The alert-to-action companion to the provisioned observability: what to do when each
 alert fires, how to read the SLO workbook, how to run conference day, the standard recovery moves,
 and why production has no Aspire dashboard. It explicitly defers restore procedure, RTO/RPO and
 accepted SPOFs to `DISASTER-RECOVERY.md` and covers day-2 triage only (`OPERATIONS.md:3-6`). Two
-procedures that are not alert triage also live here and are not walked in this chapter: the one-time
-entity list for the cutover from MassTransit to MMCA.Common's native Service Bus transport
-(`OPERATIONS.md:718`), a historical record of the single-release exit that
+procedures that are not alert triage also live here, and both are walked after the recovery moves
+below: credential compromise and rotation (`OPERATIONS.md:843-886`) and JWKS signing-key rotation
+(`OPERATIONS.md:889-918`). The runbook carries no transport-cutover section: the live Service Bus
+namespace runs MMCA.Common's native transport only, the exit that
 [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html) records as
-executed (`118-message-transport-library-policy.md:22-26`), and JWKS signing-key rotation
-(`OPERATIONS.md:920`).
+executed.
 
 **When to consult.** When an alert email arrives from the `adc-prod-alerts-*` action group
 (`main.bicep:388`), whose only receiver is the address in the `ALERT_EMAIL` repository variable
-(`OPERATIONS.md:11-13`), and about a week before a conference (`OPERATIONS.md:822-890`).
+(`OPERATIONS.md:11-13`), and about a week before a conference (`OPERATIONS.md:745-813`).
 
 [Rubric §13, Observability & Operability] assesses whether alerts lead anywhere. A threshold with no
 runbook is a page nobody knows how to answer, which is exactly what this file, and the build gate
@@ -680,7 +759,7 @@ rule body serve every consumer repo. Three facts run:
    (`ObservabilityConventionTestsBase.cs:39`). ADC overrides it to six, the number of specs it
    declares (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/ObservabilityConventionTests.cs:14`),
    so a parse drift that discovered fewer would fail rather than pass vacuously
-   (`OPERATIONS.md:953-956`).
+   (`OPERATIONS.md:922-925`).
 2. **Forward direction**: every discovered alert key must have a `### ...-alert-<key>` heading in
    `OPERATIONS.md`, and that heading must carry the alert's current severity as the literal text
    `(sev N)` (`ObservabilityConventionTestsBase.cs:108-112`). Re-tiering an alert in bicep without
@@ -737,13 +816,14 @@ answer for who reacts to it.
 
 ### The operational alerts, and why their headings use four hashes
 
-Fifteen further alerts are provisioned outside the gated window (`OPERATIONS.md:177-189`): the nine
-entries of `scheduledQueryAlertSpecs` (`main.bicep:664-722`), materialized at severity 2 with a
-15-minute evaluation over a 15-minute window (`main.bicep:724-756`); four standalone scheduled query
-rules, for the log-ingestion cap (`main.bicep:843`), the auth-failure spike (`main.bicep:926`), the
-403 burst (`main.bicep:967`) and key-ring access (`main.bicep:1026`); and two metric alerts, the
-broker dead-letter rule over the Service Bus namespace (`main.bicep:779`) and the Sev 1
-gateway-availability rule (`main.bicep:1105`). The section preamble explains the heading depth, and
+Sixteen further alerts are provisioned outside the gated window (`OPERATIONS.md:178-190`,
+`:926-928`): the nine entries of `scheduledQueryAlertSpecs` (`main.bicep:664-722`), materialized at
+severity 2 with a 15-minute evaluation over a 15-minute window (`main.bicep:724-756`); five
+standalone scheduled query rules, for the log-ingestion cap (`main.bicep:843`), the auth-failure
+spike (`main.bicep:926`), the 403 burst (`main.bicep:967`), key-ring access (`main.bicep:1026`) and
+failed SQL sign-ins (`main.bicep:1070`, off by default); and two metric alerts, the broker
+dead-letter rule over the Service Bus namespace (`main.bicep:779`) and the Sev 1
+gateway-availability rule (`main.bicep:1149`). The section preamble explains the heading depth, and
 it is worth understanding rather than copying: the gate's heading regex
 (`ObservabilityConventionTestsBase.cs:197`) matches only a line that starts with exactly three hashes
 followed by whitespace, so a `####` heading does not match it at all. That makes these sections
@@ -765,7 +845,7 @@ that names one table misses the other half.
   and the type-unresolvable variant does not (`main.bicep:614-619`). It is the loss alarm only: a slow
   or stuck outbox never dead-letters until its retries run out, so `outbox-backlog-age` below fires on
   row age first. The triage warns against hand-editing an outbox row and says to allow up to five
-  minutes, production's 300-second fallback poll (`main.bicep:2386`), before concluding a reset did
+  minutes, production's 300-second fallback poll (`main.bicep:2418`), before concluding a reset did
   not take (`OPERATIONS.md:238-240`).
 - **`adc-prod-alert-broker-dead-letter`** (sev 2, `OPERATIONS.md:249-359`) is the consumer-side twin
   of the outbox dead-letter alert: the outbox delivered the event, but the consumer gave up on it.
@@ -780,9 +860,8 @@ that names one table misses the other half.
   (`main.bicep:770-778`): `DeadletteredMessages` split by `EntityName` counts what is sitting in each
   dead-letter sub-queue, so it also catches the poison-body and unknown-event dead letters that log
   only at Warning and the broker's max-delivery-count dead letters that log nothing. It is filtered to
-  the three host queues (Notification consumes nothing, so it has none), which keeps the old
-  MassTransit entities left in the namespace during the cutover from firing it, and it resolves once
-  an operator has replayed or discarded the message. Without it a delivered-but-never-applied event
+  the three host queues (Notification consumes nothing, so it has none), and it resolves once an
+  operator has replayed or discarded the message. Without it a delivered-but-never-applied event
   would leave no signal at all, because the outbox side reports success.
 - **`adc-prod-alert-sql-dependency-failures`** (sev 2, `OPERATIONS.md:360-385`), threshold 10 failed
   SQL dependency calls over 15 minutes (`main.bicep:674-679`). Its value over the general
@@ -790,7 +869,7 @@ that names one table misses the other half.
   service and a database instead of "some dependency" (`main.bicep:620-623`). The runbook's closing
   step is the one that saves an incident: do not restart the service, because production sets
   `DatabaseInitStrategy=Migrate` and each service is the sole migrator of its own database
-  (`main.bicep:1342-1348`), so a restart re-runs startup migrations against the same unreachable
+  (`main.bicep:1404-1411`), so a restart re-runs startup migrations against the same unreachable
   server and turns a read outage into a failed revision.
 - **`adc-prod-alert-revision-activation-failed`** (sev 2, `OPERATIONS.md:386-415`) fires on the first
   `ContainerAppSystemLogs_CL` row whose `Reason_s` starts with "Deployment Progress Deadline
@@ -798,8 +877,8 @@ that names one table misses the other half.
   went green. It exists because that failure mode is silent from outside: the platform keeps the
   previous revision serving, so the Gateway availability probe stays green while production runs
   older code, which is how the 2026-08-29 Redis readiness regression ran unnoticed
-  (`main.bicep:624-629`). Its deploy-side twin is the activation gate in `deploy.yml:1955-1967` and
-  `:2009-2016`, described in the [CI/CD chapter](devops-cicd.md).
+  (`main.bicep:624-629`). Its deploy-side twin is the activation gate in `deploy.yml:2020`,
+  described in the [CI/CD chapter](devops-cicd.md).
 - **`adc-prod-alert-signalr-backplane-errors`** (sev 2, `OPERATIONS.md:416-445`) fires on any
   Warning-or-above line whose logger category starts with
   `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, threshold 0 (`main.bicep:686-691`). It exists
@@ -890,35 +969,43 @@ that names one table misses the other half.
   source, so no ingestion cost. The comment also records what it deliberately does not watch yet:
   audit-trail DELETEs cannot be told apart from the daily retention purge while the services connect
   as the SQL administrator (`main.bicep:1021-1025`).
-- **`adc-prod-alert-gateway-availability`** (sev 1, `main.bicep:1105-1134`, `OPERATIONS.md:693-716`)
+- **`adc-prod-alert-sql-auth-failures`** (sev 2, `OPERATIONS.md:694-718`) pages above 10 failed SQL
+  sign-ins on the ADC SQL server in 15 minutes, read from the server audit: password guessing
+  against the administrator login, or an app still holding a rotated credential
+  (`main.bicep:1070-1076`). It is the one operational alert that is off by default:
+  `enableSecuritySignalAlerts` defaults to `false` (`main.bicep:164`), so a deploy that sets nothing
+  adds no resource and no evaluation cost. The switch is the `ENABLE_SECURITY_SIGNAL_ALERTS`
+  repository variable, flipped only after the rule's query has run once in Logs, because a
+  scheduled-query rule whose query does not resolve fails the whole deployment at apply time
+  (`main.bicep:163`).
+- **`adc-prod-alert-gateway-availability`** (sev 1, `main.bicep:1149`, `OPERATIONS.md:719-742`)
   is driven by the standard web test that pings the public Gateway `/health` from three Azure
-  locations (`main.bicep:1072-1103`, locations at `:1088-1092`) with a 2-of-3 failed-location
-  threshold (`main.bicep:1126`). It is the only outside-in signal in the deployment, which is exactly
-  why it is Sev 1: every other alert is reported by the app and therefore goes quiet when the app is
-  down (`OPERATIONS.md:695-696`). The triage carries two facts a first responder will otherwise get
+  locations every 900 seconds (`main.bicep:1128`) with a 2-of-3 failed-location threshold
+  (`main.bicep:1170`). It is the only outside-in signal in the deployment, which is exactly why it
+  is Sev 1: every other alert is reported by the app and therefore goes quiet when the app is down
+  (`OPERATIONS.md:721-722`). The triage carries two facts a first responder will otherwise get
   wrong: `/health` is the Gateway's full health aggregate, with one `downstream-{name}` check per
   service tagged `optional`, so a healthy Gateway can still fail the probe because a backend is
-  unhealthy (`OPERATIONS.md:707-710`); and Identity, Conference and Engagement serve HTTP/2 cleartext
-  only, so probing them without `--http2-prior-knowledge` reports a failure that is not there
-  (`OPERATIONS.md:693-716`). The `optional` tag is why the alert and the Gateway's own health can
-  disagree: those checks sit outside `/health/ready`, and the Gateway's readiness probe is `/alive`,
-  which makes no downstream request at all (`main.bicep:3223-3227`). One failed backend therefore
-  pages through this alert without marking the only Gateway replica unready, which would take the
-  whole site down, healthy routes included; and a 30-second probe that fanned out to every service
-  would keep idle service replicas off the Container Apps idle rate.
+  unhealthy (`OPERATIONS.md:733-736`); and Identity, Conference and Engagement serve HTTP/2
+  cleartext only, so probing them without `--http2-prior-knowledge` reports a failure that is not
+  there (`OPERATIONS.md:719-742`). The `optional` tag is why the alert and the Gateway's own health
+  can disagree: those checks sit outside `/health/ready`, and the Gateway's readiness probe is
+  `/alive`, which makes no downstream request at all. One failed backend therefore pages through
+  this alert without marking the only Gateway replica unready, which would take the whole site
+  down, healthy routes included; and a 30-second probe that fanned out to every service would keep
+  idle service replicas off the Container Apps idle rate.
 
-**One number in that last section has drifted.** `OPERATIONS.md:697` still describes the synthetic
-probe as running at a "5-minute frequency". The web test is declared with `Frequency: 900`
-(`main.bicep:1084`), so each location probes every 15 minutes, and the alert's window is `PT15M` to
-match (`main.bicep:1119-1120`). The template explains the window separately from the cadence, and the
-window change is correctness, not cost: at `Frequency: 900` a `PT5M` window would usually be empty,
-so the rule would evaluate nothing at all, while `PT15M` restores exactly one result per location
-per window, which is what `failedLocationCount` counts (`main.bicep:1114-1118`). The locations and the
-2-of-3 threshold are unchanged; what moved is detection latency, from about 5 minutes to about 15.
-Read the runbook's "5-minute" as the old cadence and the bicep as current.
+**The probe cadence in that section matches the template.** `OPERATIONS.md:723` describes the
+synthetic probe as a 15-minute frequency evaluated over a 15-minute window. The web test is declared
+with `Frequency: 900` (`main.bicep:1128`), so each location probes every 15 minutes, and the alert's
+window is `PT15M` to match (`main.bicep:1163-1164`). The template explains the window separately
+from the cadence, and the window is correctness, not cost: at `Frequency: 900` a `PT5M` window would
+usually be empty, so the rule would evaluate nothing at all, while `PT15M` holds exactly one result
+per location per window, which is what `failedLocationCount` counts (`main.bicep:1161`). With three
+locations and the 2-of-3 threshold, detection latency is about 15 minutes.
 
 [Rubric §31, Cost / FinOps] assesses whether cost is actively managed. The cadence changes on the SLO
-rules (dated 2026-09-02 at `main.bicep:561-565`) and on the web test (`main.bicep:1066-1071`) are cost
+rules (dated 2026-09-02 at `main.bicep:561-565`) and on the web test (the comment above `main.bicep:1128`) are cost
 decisions taken with the billing model written down beside them, and neither moved a threshold or a
 location. That is the distinction that keeps a cost change from quietly becoming an alerting change.
 
@@ -931,49 +1018,49 @@ session without touching the request path at all.
 ### The one gap the gate cannot see
 
 The pairing gate covers the six SLO specs, not the alert surface as a whole, and the governance note
-says so: the fifteen operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on
-the honour system: keep them in step by hand" (`OPERATIONS.md:953-958`). Today all fifteen carry
-triage (`OPERATIONS.md:189`, `:958`), and the preamble that names them (`OPERATIONS.md:179-189`)
-agrees with the governance section on both counts, six gated and fifteen operational. That is the
-honour system working, but only by hand: nothing failed the build while any of them lacked a section,
-and nothing would fail it if a sixteenth were added without one. Count from the bicep, not the prose:
-nine `scheduledQueryAlertSpecs` entries (`main.bicep:664-722`), four standalone scheduled-query rules
-(`main.bicep:843`, `:926`, `:967`, `:1026`) and two metric alerts (`main.bicep:779`, `:1105`).
+says so: the sixteen operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on
+the honour system: keep them in step by hand" (`OPERATIONS.md:920-928`). All sixteen carry triage
+(`OPERATIONS.md:928`), and the preamble that names them counts the same sixteen
+(`OPERATIONS.md:178-190`). That agreement is kept by hand: nothing fails the build when the prose and
+the bicep disagree, and nothing would fail it if a seventeenth alert were added without a section. Count from
+the bicep, not the prose: nine `scheduledQueryAlertSpecs` entries (`main.bicep:664-722`), five
+standalone scheduled-query rules (`main.bicep:843`, `:926`, `:967`, `:1026`, `:1070`, the last off
+by default) and two metric alerts (`main.bicep:779`, `:1149`).
 
 ### Conference day
 
-`OPERATIONS.md:822-890` turns the conference-day surge from a set of `az` commands into one switch.
+`OPERATIONS.md:745-813` turns the conference-day surge from a set of `az` commands into one switch.
 The surge is declared in `main.bicep` as `conferenceMode` (`main.bicep:179`, default `false`) and
 driven by ONE repository variable, `CONFERENCE_MODE_UNTIL` (`yyyy-MM-dd`, UTC)
-(`OPERATIONS.md:824-827`). The deploy reads it on every run: it rejects a malformed value
-(`deploy.yml:1920-1923`) and turns the mode on while today's UTC date is not past the variable
-(`deploy.yml:1925-1926`), so the first deploy after the date reverts the surge with no one
+(`OPERATIONS.md:747-750`). The deploy reads it on every run: it rejects a malformed value
+(`deploy.yml:1976-1979`) and turns the mode on while today's UTC date is not past the variable
+(`deploy.yml:1981-1982`), so the first deploy after the date reverts the surge with no one
 remembering to. The runbook forbids scaling by hand with `az`, because `cost-guard.yml` treats an
-out-of-band surge as drift and blocks deploys (`OPERATIONS.md:827`); `cost-guard` is a deploy
-prerequisite (`deploy.yml:1175-1194`, `:1607`). As the deploy gate it is called with
+out-of-band surge as drift and blocks deploys (`OPERATIONS.md:750`); `cost-guard` is a deploy
+prerequisite (`deploy.yml:1202`, `:1613`). As the deploy gate it is called with
 `deploy_gate: true`, under which a surge left over from an expired window does not block, because
-this deploy is the one that reverts it (`deploy.yml:1184-1187`).
+this deploy is the one that reverts it (`deploy.yml:1214`).
 
 What the mode changes, sized by the 2026-10-02 capacity review for about 400 concurrent attendees
-against a 2026 peak of about 67 (`OPERATIONS.md:829-843`):
+against a 2026 peak of about 67 (`OPERATIONS.md:751-765`):
 
 - **Per-client-IP limits**, because a whole venue Wi-Fi is one NAT address: the gateway edge window,
   the gateway `auth-tight` policy, Identity's `auth-ip` limit, registrations per IP per hour and the
-  UI host window all rise by an order of magnitude or more (`OPERATIONS.md:832-836`). Identity's
+  UI host window all rise by an order of magnitude or more (`OPERATIONS.md:754-758`). Identity's
   `auth-ip` goes from 30 to 1200 a minute rather than to 300 because it is one Redis window per IP
   shared by every Identity replica, so 1200 keeps the capacity four replicas had at 300 each
-  (`OPERATIONS.md:834`, `main.bicep:2529-2532`, `:2539`).
+  (`OPERATIONS.md:756-757`, `main.bicep:2563-2567`, `:2573`).
 - **Compute**: Identity at 1 vCPU / 2 GiB, because every sign-in is a 600,000-iteration
   PBKDF2-SHA512 hash and the 2026-10-03 rehearsal saturated four 0.5 vCPU replicas at about five
   sign-ins a second; the other attendee-facing apps at 0.5 vCPU / 1 GiB, all five scaling to four
   replicas, with the gateway and UI keeping two always on. Identity, Conference and Engagement keep a
   minimum of 1 because each is the sole startup migrator and seeder of its database
-  (`OPERATIONS.md:837-842`).
+  (`OPERATIONS.md:759-764`).
 - **Databases**: `ADC_Conference` and `ADC_Engagement` move online from Basic (5 DTU) to S2 (50 DTU)
-  (`OPERATIONS.md:843`), through the `conferenceMode` branch of the per-service database SKU
-  (`main.bicep:1364-1368`).
+  (`OPERATIONS.md:765`), through the `conferenceMode` branch of the per-service database SKU
+  (`main.bicep:1428-1430`).
 
-One change since that review matters on the day (`OPERATIONS.md:845-851`): since MMCA.Common v1.313.0
+One change since that review matters on the day (`OPERATIONS.md:767-773`): since MMCA.Common v1.313.0
 the gateway counts the calls the server-rendered UI host makes for a visitor in that visitor's own
 per-IP window (`GatewayRateLimiting:TrustedCallerMode`, default `PerVisitor`), so venue traffic that
 reaches the gateway through the UI host draws on the same NAT window as direct calls. The k6
@@ -981,18 +1068,18 @@ rehearsal calls the gateway directly and cannot exercise that path, so the runbo
 check at the rehearsal's peak (two or three browsers on one network, then a KQL count of gateway 429s
 by client address) and a day-of fallback, `GatewayRateLimiting__TrustedCallerMode=Exempt` set on the
 gateway with `az`, which the next deploy removes again because `main.bicep` does not declare it
-(`OPERATIONS.md:870-885`).
+(`OPERATIONS.md:792-807`).
 
-The steps (`OPERATIONS.md:854-890`): set the variable about a week before and run the deploy; run
+The steps (`OPERATIONS.md:777-813`): set the variable about a week before and run the deploy; run
 the dress rehearsal, `conference-day-load-test.yml` (manual only, a `workflow_dispatch` whose `mode`
 input is `attendees` or `seed`, `conference-day-load-test.yml:19-26`, and it writes to production
-under the `production` environment, `:50-51`), first in `mode=seed` to register 400 synthetic
+under the `production` environment, `:54-55`), first in `mode=seed` to register 400 synthetic
 accounts on the reserved `loadtest.adc.invalid` domain (no confirmation email, never broadcast
 recipients), then in `mode=attendees`, which must pass including `signed_in > 99%`; and after the
 conference, deploy once more to revert and delete the variable. Until that reverting deploy runs, the
 scheduled `cost-guard.yml` fails as the reminder, and it runs daily at 07:00 UTC
 (`cost-guard.yml:13-14`), so an expired window or an out-of-band scale-up is reported within a day
-(`OPERATIONS.md:887-890`). The rehearsal with the mode OFF is expected to fail on 429s; that is the
+(`OPERATIONS.md:810-813`). The rehearsal with the mode OFF is expected to fail on 429s; that is the
 baseline it proves.
 
 [Rubric §31, Cost / FinOps] assesses whether capacity tracks need. A date-bounded switch makes the
@@ -1003,34 +1090,63 @@ loss would matter.
 
 ### Recovery moves
 
-`OPERATIONS.md:892-919` is the fast reference: roll a bad revision back with `az containerapp
+`OPERATIONS.md:815-841` is the fast reference: roll a bad revision back with `az containerapp
 revision list` and `revision copy`, follow `DISASTER-RECOVERY.md` for a database restore, re-run the
-referenced workflow when a freshness gate blocks a deploy, and revert a surge. Its freshness
-quick-reference (`OPERATIONS.md:900-903`) names three windows, and each one matches the step that
-enforces it: `dr-freshness` 8 days (`deploy.yml:1253`), `load-freshness` 35 days
-(`deploy.yml:1272`), `cross-service-freshness` 5 days (`deploy.yml:1297`). Those numbers live in two
-places, so treat the workflow as the source of truth and re-check the runbook line whenever a window
-moves: `deploy.yml` enforces a fourth window the quick reference does not name,
-`cross-browser-freshness` at 10 days (`deploy.yml:1336`), which is the drift this pairing produces
-whenever a gate is added and the prose is updated separately.
+referenced workflow when a freshness gate blocks a deploy, and revert a surge. Its database-restore
+entry quotes the measured restore time as it is, 2 to 4 minutes through 2026-09 and 25 to 59 minutes
+since, both inside the 2 h RTO (`OPERATIONS.md:819-821`). Its freshness quick-reference
+(`OPERATIONS.md:822-825`) names three windows, and each one matches the step that enforces it:
+`dr-freshness` 8 days (`deploy.yml:1283`), `load-freshness` 35 days (`deploy.yml:1303`),
+`cross-service-freshness` 5 days (`deploy.yml:1328`). Those numbers live in two places, so treat the
+workflow as the source of truth and re-check the runbook line whenever a window moves: `deploy.yml`
+enforces a fourth window the quick reference does not name, `cross-browser-freshness` at 10 days
+(`deploy.yml:1367`), which is the drift this pairing produces whenever a gate is added and the prose
+is updated separately. The quick reference also says only "re-run the referenced workflow"; for
+`dr-freshness` that means a drill of the database whose job failed, because the gate's failure key
+is per database (see the drill section above).
 
 The two surge entries are worth reading as a pair. The routine revert is the conference-day step:
-deploy once `CONFERENCE_MODE_UNTIL` has passed, then delete the variable (`OPERATIONS.md:904-905`).
-The other is a deadlock breaker (`OPERATIONS.md:906-914`): if someone surged by hand with `az` and
+deploy once `CONFERENCE_MODE_UNTIL` has passed, then delete the variable (`OPERATIONS.md:827-828`).
+The other is a deadlock breaker (`OPERATIONS.md:829-837`): if someone surged by hand with `az` and
 the variable is unset, `cost-guard` blocks every deploy and a plain re-run cannot clear it, because
 the deploy job needs `cost-guard` to pass. The way out is to set the variable to yesterday, because
 an expired window is the one state in which the gate lets a surged footprint through, and the deploy
 it allows applies `main.bicep` at baseline; then delete the variable and re-run `cost-guard.yml` to
 confirm.
 
-The last entry answers the first instinct of anyone used to VMs (`OPERATIONS.md:915-918`): the
+The last entry answers the first instinct of anyone used to VMs (`OPERATIONS.md:838-841`): the
 runbook names the runtime images as `aspnet:10.0-noble-chiseled-extra`, with no shell, package
 manager, `curl` or `dotnet-dump` inside a running replica, so `az containerapp exec` has nothing to
 run and diagnosis goes through App Insights and the console log stream instead.
 
+### Credential compromise and signing-key rotation
+
+Two procedures sit between the recovery moves and the governance note, and they answer different
+questions. **Credential compromise and rotation** (`OPERATIONS.md:843-886`) is for a secret that may
+have left its owner, or a security alert (`key-ring-access`, `auth-failure-spike`,
+`sql-auth-failures`) that points at one: contain, rotate, revoke sessions, check what was done with
+it, record it. Containment comes first and targets principals rather than values: delete the deploy
+identity's `github-env-production` federated credential (the deploy stops until `azure-setup.sh`
+recreates it), or remove the role assignments of a suspect app identity, read and deleted with
+`az rest` because `az role assignment list` can misreport on this tenant (`OPERATIONS.md:850-856`).
+The rotation table names every secret class, where it lives and how to rotate it, each one a
+redeploy or a single CLI call (`OPERATIONS.md:862-876`). Its RS256 row is the one to read twice: a
+leaked private key is a hard cut with no overlap, because every token signed with it, a forged one
+included, must stop validating (`OPERATIONS.md:864`). The deploy identity's three `AZURE_*` secrets
+are identifiers, not credentials, so there is nothing to rotate there, only a principal to contain
+(`OPERATIONS.md:876`).
+
+**JWKS signing-key rotation** (`OPERATIONS.md:889-918`) is the planned change with no leak, and it
+keeps live tokens valid: generate the new pair offline, switch signing to it and publish the
+outgoing public key under `Jwks__AdditionalKeys` in the same deploy, then retire the old key after
+the 7-day refresh-token lifetime, checking the published `kid` values with `curl` at each step
+(`OPERATIONS.md:898-918`). Separating the leak path from the planned path is what keeps a routine
+rotation from signing every user out while making sure a real leak does. MMCA.Store carries the same
+pair of procedures (`MMCA.Store/infra/OPERATIONS.md:548`, `:585`).
+
 ### Why there is no Aspire dashboard in production
 
-`OPERATIONS.md:963-994` closes the file by answering the question every new operator asks. The
+`OPERATIONS.md:933-964` closes the file by answering the question every new operator asks. The
 absence is a decision ([ADR-098](https://ivanball.github.io/docs/adr/098-aspire-orchestration-not-testing-or-dashboards.html)), not an omission, and it rests on three facts.
 
 The production telemetry stream is deliberately thinned, so a full-fidelity dashboard would have
@@ -1040,15 +1156,15 @@ against the workspace (Serilog is the only console writer, so each line reaches
 `ContainerAppConsoleLogs_CL` once, `main.bicep:314-317`), `Telemetry__DisableHttpClientMetrics` and `Telemetry__DisableRuntimeMetrics`
 (`main.bicep:343-350`; together about 65% of AppMetrics ingestion when measured, `main.bicep:337-338`),
 and `OTEL_METRIC_EXPORT_INTERVAL=300000` against a 60-second default (`main.bicep:371-381`). The
-runbook's own pointer, `infra/main.bicep:223-263` (`OPERATIONS.md:970`), predates later template
+runbook's own pointer, `infra/main.bicep:223-263` (`OPERATIONS.md:939-940`), predates later template
 growth; the settings now sit at `main.bicep:305-381`. The dashboard's value is live, unsampled,
 per-request detail, which is exactly the data production does not carry.
 
-The durable operational surface is the workspace, not a dashboard (`OPERATIONS.md:979`): the alert
+The durable operational surface is the workspace, not a dashboard (`OPERATIONS.md:949`): the alert
 rules and their action group, the SLO workbook, and KQL over `ContainerAppConsoleLogs_CL`,
 `AppRequests` and `AppDependencies` all survive a revision restart and stay queryable weeks later.
 And the ACA dashboard component is ephemeral and full-fidelity, which is the wrong pair for
-production (`OPERATIONS.md:985`): it holds its data in the running container's memory, so a restart
+production (`OPERATIONS.md:955`): it holds its data in the running container's memory, so a restart
 discards it, while ingesting at exactly the fidelity the settings above were tuned to avoid.
 
 [Rubric §31, Cost / FinOps] meets §13 here: the observability posture is shaped by ingestion cost,
@@ -1059,27 +1175,29 @@ implicit in the bicep.
 
 ## infra/SQL-MANAGED-IDENTITY.md, staged passwordless-SQL runbook
 
-**File:** `MMCA.ADC/infra/SQL-MANAGED-IDENTITY.md` (100 lines)
+**File:** `MMCA.ADC/infra/SQL-MANAGED-IDENTITY.md` (336 lines)
 
 **What it is.** The runbook for moving the four service apps from SQL-login (password) auth to Entra
-managed-identity auth against their per-service databases, and the written acceptance of the SQL data
-plane staying on public network access with no VNet.
+managed-identity auth against their per-service databases, the further identity-hardening stages
+that build on it (one identity per app, Entra-only SQL sign-in, keyless Redis and Service Bus, Shared
+Key off on the key-ring storage account), and the written acceptance of the SQL data plane staying
+on public network access with no VNet.
 
 **When to run.** Only when deliberately advancing that hardening. Nothing here is on the normal
-deploy path: all three bicep knobs are default-safe, so a deploy with the defaults changes nothing
-(`SQL-MANAGED-IDENTITY.md:7-9`, the knob table at `SQL-MANAGED-IDENTITY.md:29-33`).
+deploy path: the three SQL knobs are default-safe, so a deploy with the defaults changes nothing
+(`SQL-MANAGED-IDENTITY.md:7-9`, the knob table at `SQL-MANAGED-IDENTITY.md:30-36`).
 
 [Rubric §11, Security] assesses credential hardening. **All three stages have been run in ADC
 production.** The template default is still `false` (`main.bicep:36`), because that is what makes a
 fresh environment start on password auth and each stage independently deployable, but the deployed
-value comes from a repository variable, not the default: `deploy.yml:1663` reads
-`vars.USE_MANAGED_IDENTITY_SQL` and `deploy.yml:1855-1861` rewrites the parameter to a literal JSON
+value comes from a repository variable, not the default: `deploy.yml:1703` reads
+`vars.USE_MANAGED_IDENTITY_SQL` and `deploy.yml:1901-1905` rewrites the parameter to a literal JSON
 `true` when it is set. All three variables are set in `ivanball/ADC` (`USE_MANAGED_IDENTITY_SQL`,
 `SQL_AAD_ADMIN_LOGIN` and `SQL_AAD_ADMIN_OID`, all dated 2026-06-28), so the deployed apps use
 passwordless `Active Directory Managed Identity` connection strings. The ADC scorecard records the
 same activation on that date, with all four services healthy and mapped `db_owner` in every
 per-service database, which is what lifted §17 DevOps Implementation from 8 to 9.
-`OPERATIONS.md:45-46` is therefore correct when it tells an on-call engineer that production runs
+`OPERATIONS.md:77-78` is therefore correct when it tells an on-call engineer that production runs
 passwordless SQL.
 
 Note for a reader trying to verify this: the live value is repository configuration, not source, so
@@ -1093,119 +1211,102 @@ The migration is staged because managed-identity auth needs a database user mapp
 (`CREATE USER ... FROM EXTERNAL PROVIDER`), which is data-plane T-SQL that must run as an Entra
 admin. The deploy principal holds Contributor, not SQL AAD-admin, so it cannot perform that grant.
 Flipping the connection strings before the grants exist takes every app offline
-(`SQL-MANAGED-IDENTITY.md:11-18`). Password auth keeps working at every step, because
-`azureADOnlyAuthentication` is deliberately not set (`SQL-MANAGED-IDENTITY.md:35-37`), so each stage
-is independently deployable and reversible.
+(`SQL-MANAGED-IDENTITY.md:11-18`). Password auth keeps working through all three stages, because
+they do not set `azureADOnlyAuthentication` (`SQL-MANAGED-IDENTITY.md:38`), so each stage is
+independently deployable and reversible. Turning password sign-in off is a separate, later stage
+with its own parameter, `sqlEntraOnlyAuthentication` (`main.bicep:42`), which sets
+`azureADOnlyAuthentication: true` through a conditional resource (`main.bicep:1298-1302`); see "The
+stages after passwordless SQL" below.
 
-1. **Stage 1, add the Entra admin** (`SQL-MANAGED-IDENTITY.md:50-54`). Set the `SQL_AAD_ADMIN_LOGIN`
-   and `SQL_AAD_ADMIN_OID` repository variables; `deploy.yml:1847-1854` folds them into the bicep
-   parameter file, and `main.bicep:1235` provisions the AAD admin only when the object id is
+1. **Stage 1, add the Entra admin** (`SQL-MANAGED-IDENTITY.md:56-61`). Set the `SQL_AAD_ADMIN_LOGIN`
+   and `SQL_AAD_ADMIN_OID` repository variables; `deploy.yml:1893-1899` folds them into the bicep
+   parameter file, and `main.bicep:1282` provisions the AAD admin only when the object id is
    non-empty. Additive, zero app impact.
-2. **Stage 2, grant the identity in each database** (`SQL-MANAGED-IDENTITY.md:56-68`). Connect to
+2. **Stage 2, grant the identity in each database** (`SQL-MANAGED-IDENTITY.md:62-75`). Connect to
    each of the four `ADC_*` databases as the Entra admin and run `CREATE USER
    [adc-prod-apps-identity] FROM EXTERNAL PROVIDER` plus `ALTER ROLE db_owner ADD MEMBER`.
-   `db_owner` because each service is its own sole migrator and applies DDL at startup
-   (`SQL-MANAGED-IDENTITY.md:66-68`, which also names the tighter alternative).
-3. **Stage 3, flip the apps** (`SQL-MANAGED-IDENTITY.md:70-75`). Set `USE_MANAGED_IDENTITY_SQL=true`
+   `db_owner` because each service is its own sole migrator and applies DDL at startup (the same
+   stage names the tighter alternative).
+3. **Stage 3, flip the apps** (`SQL-MANAGED-IDENTITY.md:76-82`). Set `USE_MANAGED_IDENTITY_SQL=true`
    and deploy; `main.bicep:245-250` swaps the auth segment of every connection string to
    `Authentication=Active Directory Managed Identity` with the UAMI's client id and no password. No
    app-code or package change is needed: `Microsoft.Data.SqlClient` honours the keyword and
    `Azure.Identity` is already present transitively.
 
-**Rollback** is unsetting the variable and redeploying (`SQL-MANAGED-IDENTITY.md:77-79`): the
-password path is never removed in this wave, and the per-database users are inert when unused.
+**Rollback** is unsetting the variable and redeploying (`SQL-MANAGED-IDENTITY.md:83-85`): the
+password path stays in place through these three stages, and the per-database users are inert when
+unused.
 
-**Accepted risk (`SQL-MANAGED-IDENTITY.md:81-100`).** The SQL server keeps `publicNetworkAccess:
+**Accepted risk (`SQL-MANAGED-IDENTITY.md:317-336`).** The SQL server keeps `publicNetworkAccess:
 Enabled` and the `AllowAzureServices` rule, because there is no VNet and moving to a private endpoint
 would require recreating the Container Apps environment (and therefore every container app). The
-compensating controls are a TLS 1.2 minimum (`main.bicep:1213`), Key Vault secrets reached through the
-managed identity, and, with stages 1 to 3 complete, no shared SQL password in the data path at all,
-so network reachability no longer implies credential exposure.
+compensating controls are a TLS 1.2 minimum (`main.bicep:1260`), Key Vault secrets reached through
+the managed identity, and, with stages 1 to 3 complete, no shared SQL password in the data path at
+all, so network reachability no longer implies credential exposure.
+
+### The stages after passwordless SQL
+
+The file continues past the three-stage migration with four further hardening sections, each one a
+repository variable, a bicep parameter and a default-off rollback:
+
+- **One identity per app (AI-1)** (`SQL-MANAGED-IDENTITY.md:87`). `USE_PER_APP_IDENTITIES` drives
+  `usePerAppIdentities` (`main.bicep:39`, default `false`), so each app runs as its own identity
+  instead of the shared `adc-prod-apps-identity`. The checklist runs
+  `scripts/security/bootstrap-identities.ps1` with `-WhatIf` first, then for real, then creates the
+  per-database users, verifies them and flips the variable (`SQL-MANAGED-IDENTITY.md:116-162`).
+- **Entra-only sign-in (AI-2)** (`SQL-MANAGED-IDENTITY.md:176`). `SQL_ENTRA_ONLY_AUTH` drives
+  `sqlEntraOnlyAuthentication` (`main.bicep:42`), which sets `azureADOnlyAuthentication` on the
+  server (`main.bicep:1298-1302`), so password sign-in stops working. The section lists the checks
+  that make the flip safe (`SQL-MANAGED-IDENTITY.md:191-193`).
+- **Redis and Service Bus: identity sign-in, then keys off (AI-3)** (`SQL-MANAGED-IDENTITY.md:222`).
+  Four variables: two sign the services in to Redis and Service Bus with their identities, and two
+  switch the Redis access keys and the Service Bus SAS off (`SQL-MANAGED-IDENTITY.md:231-234`).
+- **Key-ring storage: Shared Key off (AI-4)** (`SQL-MANAGED-IDENTITY.md:271`).
+  `STORAGE_ALLOW_SHARED_KEY_ACCESS` drives `storageAllowSharedKeyAccess`, which defaults to `false`,
+  so the variable exists only to turn the account key back on for a restore that needs it
+  (`SQL-MANAGED-IDENTITY.md:283`, `main.bicep:158`).
 
 ---
 
-## infra/POST-CUTOVER-atldevcon-downgrade.md, archive downgrade and drop runbook
+## The AtlDevCon archive, recorded in the DR runbook
 
-**File:** `MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md` (117 lines)
+**Where it lives:** `MMCA.ADC/infra/DISASTER-RECOVERY.md:25-37` and the comment block at
+`MMCA.ADC/infra/main.bicep:1391-1400`. There is no separate post-cutover runbook: once the archive
+was gone, the step-by-step downgrade, export and drop record was retired, its final state lives in
+the DR runbook, and git history keeps the full text (`DISASTER-RECOVERY.md:30-32`).
 
-**What it is.** The record of what happened to the legacy `AtlDevCon` database after the
-database-per-service cutover, in three acts. The first act is the S0 to Basic downgrade that was the
-third and final commit of the rollout. The second, on 2026-09-02, is the archive-and-drop that
-retired the database entirely. The third, on 2026-10-03, is the deletion of the archive itself. The
-file opens with a status banner (`POST-CUTOVER-atldevcon-downgrade.md:3-9`) that tells you which act
-is current: `AtlDevCon` no longer exists, the bacpac it was exported to was itself deleted on
-2026-10-03, and everything above the "Final state" section is history whose "never delete this
-resource" instruction has been superseded.
+**What it records.** The legacy `AtlDevCon` database was exported to a bacpac and dropped on
+2026-09-02, and the bacpac was deleted permanently on 2026-10-03 by the owner's decision, as personal
+data with no remaining purpose; blob soft delete and versioning were off, so no copy remains, and the
+empty `sql-archive` container stays (`DISASTER-RECOVERY.md:25-29`). Its data had been copied into the
+live `ADC_*` databases at cutover, so no pre-cutover rollback copy exists and none is needed
+(`DISASTER-RECOVERY.md:30-31`). The template adds the ordering that made the drop safe: the resource
+declaration left the template first, Incremental mode left the database in place, and the operator
+dropped it by hand afterwards (`main.bicep:1394-1396`).
 
-**When to consult.** When someone asks for the pre-cutover data (the answer is that it no longer
-exists outside the live databases), when you are rebuilding the environment after a disaster and
-want to know what the archive was and why there is none, or when you meet the "NEVER delete" comment
-quoted in an older document and need to know it was retired deliberately. Nothing in this runbook is
-a step on the normal deploy path any more.
+**When to consult.** When someone asks for the pre-cutover data (the answer is that it exists only in
+the live databases), when you are rebuilding after a disaster and want to know why there is no
+archive, or when you meet a "NEVER delete" instruction in an older copy of a document and need to
+know it was retired deliberately.
 
-[Rubric §31, Cost/FinOps] assesses whether cost is actively managed and right-sized. This file is
-that principle applied twice, with a measurement between the two applications. The first pass
-downgraded an idle database from S0 to Basic. The second pass retired it altogether once the numbers
-were in: 32 MB of data and **0 DTU for the whole summer** while still billing as a Basic database
-(`POST-CUTOVER-atldevcon-downgrade.md:81-83`). The reasoning fits in one sentence: a "data must never
-be lost" constraint was satisfied just as well by a bacpac in blob storage, at a small fraction of
-the cost.
+[Rubric §31, Cost/FinOps] assesses whether cost is actively managed and right-sized. The archive was
+retired on a measurement rather than a guess: 32 MB of data and **0 DTU for the whole summer** while
+still billing as a Basic database (`main.bicep:1392-1394`).
 
 [Rubric §8, Data Architecture] assesses data lifecycle and migration hygiene. Retiring the data
-estate's last legacy member happened in deliberate, recorded steps: an export was verified present
-and non-empty before the drop, and the later deletion of that export is recorded with its date, its
-reason and its consequence rather than performed silently (`POST-CUTOVER-atldevcon-downgrade.md:103-110`).
+estate's last legacy member happened in recorded steps, and the later deletion of the export is
+recorded with its date, its reason and its consequence rather than performed silently
+(`DISASTER-RECOVERY.md:25-32`).
 
 [Rubric §30, Compliance & Privacy] assesses whether personal data is kept only as long as it has a
 purpose. The archive was deleted as personal data with no remaining purpose, by the owner's
-decision, and the runbook states plainly that blob soft delete and versioning were off, so no copy
-remains (`POST-CUTOVER-atldevcon-downgrade.md:105-108`). Writing down that the deletion is
-irreversible is what makes it auditable.
+decision, and the runbook states plainly that no copy remains (`DISASTER-RECOVERY.md:27-29`).
+Writing down that the deletion is irreversible is what makes it auditable.
 
-### Walkthrough
-
-**Act one, the downgrade (`POST-CUTOVER-atldevcon-downgrade.md:11-77`).** Kept as history, and still
-worth reading for the shape of a safe SKU change:
-
-1. **Prerequisites (`:21-41`).** Confirm the flip is live and healthy (all four `adc-prod-*` apps
-   serving from their `ADC_*` databases, no writes to `AtlDevCon` for at least 24 h, its outbox
-   drained to a `ProcessedOn IS NULL` count of 0), confirm the database fits the 2 GB Basic cap with
-   `az sql db list-usages` and leave it at S0 if it does not (`:27-32`), and export a `.bacpac` first
-   because Basic drops PITR retention from 35 days to 7 (`:34-41`).
-2. **The Bicep change (`:43-65`).** Replace `sku` and `maxSizeBytes` only. Note the inline
-   supersession marker at `:47-48`: the original instruction was "keep the resource, never remove
-   it", and the file flags that line as overtaken by the drop rather than quietly rewriting it, which
-   is what lets an operator holding an older copy recognize which version they have.
-3. **Why commit 3 was separate (`:18-19`).** If `main.bicep` had carried the Basic SKU when commit 2
-   deployed, `AtlDevCon` would have been downgraded before the new databases were proven. Separating
-   the commits eliminated that risk.
-4. **Deploy, verify, roll back (`:67-77`).** Merge and let the normal `deploy.yml` run apply it
-   (Incremental mode changes only the SKU, data untouched), verify with `az sql db show` that the SKU
-   reads `Basic` and the cap is 2147483648, and revert the commit to return to S0 if needed. Rolling
-   back the SKU was always independent of rolling back the app flip.
-
-**Act two, archive and drop (`POST-CUTOVER-atldevcon-downgrade.md:79-101`).** Three steps, in this
-order, and the order is the whole design (`:85-101`):
-
-1. `infra/main.bicep` stopped declaring the `sqlDatabase` resource, and that change deployed. The
-   database was still there afterwards, because Incremental mode does not delete a resource just
-   because it left the template. That property is what made the sequence safe rather than a race.
-2. `az sql db export` wrote `sql-archive/AtlDevCon-20260902.bacpac` into storage account
-   `adcprodstpys4way4uzb3g`.
-3. The export was verified present and non-empty in the blob container, and only then was the
-   database dropped **by hand** with `az sql db delete`.
-
-**Act three, archive deleted (`:103-110`).** The bacpac was deleted permanently on 2026-10-03. There
-is no longer any rollback path to the pre-cutover `AtlDevCon` data; its contents had already been
-copied into the live per-service databases at cutover, and the four live `ADC_*` databases keep
-their own PITR plus LTR. The empty `sql-archive` container remains. The `az sql db import` restore
-this section used to carry is gone with it, which is also what unblocked turning off storage
-Shared Key access (see the DR section above).
-
-**"Not ours": the `atldevcon` SQL server (`:112-117`).** A SQL server named `atldevcon` in westus2
-lives in the same shared resource group. It predates MMCA, belongs to something else, and has never
-hosted an ADC database. In a shared resource group, a name collision like this is a real
-operational hazard, and writing it down is the mitigation.
+**"Not ours": the `atldevcon` SQL server (`DISASTER-RECOVERY.md:33-37`, `main.bicep:1398-1400`).** A
+SQL server named `atldevcon` in westus2 lives in the same shared resource group. It predates MMCA,
+belongs to something else, and has never hosted an ADC database. In a shared resource group, a name
+collision like this is a real operational hazard, and writing it down is the mitigation.
 
 ---
 
@@ -1313,15 +1414,16 @@ Upload the results directly to Play Console, Main store listing, Phone screensho
 
 ## Docs/MobileReleaseRunbook.md, store-submission runbook
 
-**File:** `MMCA.ADC/Docs/MobileReleaseRunbook.md` (205 lines)
+**File:** `MMCA.ADC/Docs/MobileReleaseRunbook.md` (250 lines)
 
 **What it is.** The manual, credential-holding steps around a store submission that code and CI
 cannot perform, each tagged with when it must happen relative to the submission
 (`MobileReleaseRunbook.md:3-5`). Its companion is `Docs/DeviceTestChecklist.md` (178 lines), the
 physical-device pass to re-run after any behavior-affecting bump.
 
-**When to run.** Before a Play or TestFlight upload. The eight sections are independent; read the one
-that matches the step you are on.
+**When to run.** Before a Play or TestFlight upload, and before every iOS archive. The nine sections
+are independent; read the one that matches the step you are on. The ninth, iOS toolchain alignment
+and launch-crash evidence, applies before every iOS archive (`MobileReleaseRunbook.md:216`).
 
 [Rubric §17, DevOps & Deployment] assesses whether the release path is documented end to end. The
 mobile head is the part of ADC that CI cannot fully automate (signing keys, provisioning profiles,
@@ -1336,25 +1438,27 @@ that section and `appsettings.Production.json` does not override it, so the base
 values are verbatim what production serves (`MobileReleaseRunbook.md:13-18`). Android verifies a link
 only when both `package_name` and `sha256_cert_fingerprints` match the installed app. Two traps: the
 Release android property group overrides the package id to `ivanball.AtlDevCon`
-(`MMCA.ADC.UI.csproj:58`) while Debug installs as `com.ivanball.atldevcon`
-(`MMCA.ADC.UI.csproj:29`), and the checked-in fingerprint is still a placeholder that must be replaced
-with the **Play App Signing** certificate fingerprint, not the local upload keystore's, which Google
-discards when it re-signs (`MobileReleaseRunbook.md:32-34`;
-[ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html) records the same open item). The fingerprint belongs in the repo rather than Key Vault
-because it is public by design: it is served to anyone who requests the document
-(`MobileReleaseRunbook.md:39-40`).
+(`MMCA.ADC.UI.csproj:85`) while Debug installs as `com.ivanball.atldevcon`
+(`MMCA.ADC.UI.csproj:39`), and the fingerprint must be the **Play App Signing** certificate's, not
+the local upload keystore's, which Google discards when it re-signs (`MobileReleaseRunbook.md:32-34`;
+[ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html) tracks the same item). The runbook
+step still tells the operator to replace a placeholder (`MobileReleaseRunbook.md:38`), but
+`MMCA.ADC.UI.Web/appsettings.json:109-111` holds a full SHA-256 fingerprint; whether it is the Play
+App Signing one is not determinable from source (see the last section). The fingerprint belongs in
+the repo rather than Key Vault because it is public by design: it is served to anyone who requests
+the document (`MobileReleaseRunbook.md:39-40`).
 
 **iOS associated domains (`MobileReleaseRunbook.md:61-75`).** `Entitlements.plist` requests
 `com.apple.developer.associated-domains` and is wired in through `CodesignEntitlements`
-(`MMCA.ADC.UI.csproj:81`). The existing "AtlDevCon App Store" provisioning profile does not carry
+(`MMCA.ADC.UI.csproj:123`). The existing "AtlDevCon App Store" provisioning profile does not carry
 that capability, so the next Release build fails signing until the capability is enabled and the
 profile regenerated under the identical name (the csproj pins `CodesignProvision`,
-`MMCA.ADC.UI.csproj:90`). The AASA document must be live on the prod UI host before App Review,
+`MMCA.ADC.UI.csproj:132`). The AASA document must be live on the prod UI host before App Review,
 because Apple's CDN fetches it at submission (`MobileReleaseRunbook.md:72-75`).
 
 **Release signing password (`MobileReleaseRunbook.md:77-81`).** Keystore passwords are not in the
 csproj: `AndroidSigningKeyPass` and `AndroidSigningStorePass` read the `ADC_ANDROID_SIGNING_PASSWORD`
-environment variable (`MMCA.ADC.UI.csproj:73-74`), which must be set in the shell before any local
+environment variable (`MMCA.ADC.UI.csproj:100-101`), which must be set in the shell before any local
 Release android build.
 
 **Native push and the avatar grant, two Bicep switches pointing in opposite directions.** Both are
@@ -1363,10 +1467,10 @@ worth reading against the template rather than the prose:
 - Native push is **wired and enabled by default**: `nativePushEnabled` defaults to `true`
   (`main.bicep:148-149`) and `deployNotificationHub` defaults to `true` (`main.bicep:151-152`). What
   the second flag gates is only the *wiring*, the Key Vault connection-string secret plus the secret
-  and env refs on the Identity and Notification apps that read it (`main.bicep:2237`, `:2345`,
-  `:2498`, `:2944`, `:3032`). The namespace, hub and auth rule are never deployed by this template:
-  they are declared `existing` (`main.bicep:1751-1763`) because ARM PUTs on this namespace never reach
-  a terminal state, which hit twice on 2026-08-24 at two API versions (`main.bicep:1743-1750`). They
+  and env refs on the Identity and Notification apps that read it (`main.bicep:2269`, `:2377`,
+  `:2532`, `:2978`, `:3066`). The namespace, hub and auth rule are never deployed by this template:
+  they are declared `existing` (`main.bicep:1813-1825`) because ARM PUTs on this namespace never reach
+  a terminal state, which hit twice on 2026-08-24 at two API versions (`main.bicep:1805-1812`). They
   have to be provisioned out of band through section 5 of the runbook before the flag can be true.
   Read that section from the bottom up: the opening paragraph (`MobileReleaseRunbook.md:94-99`) still
   says the hub is not provisioned and describes the guard as `deployNotificationHub=false`, but the
@@ -1375,22 +1479,25 @@ worth reading against the template rather than the prose:
   the APNs key (`MobileReleaseRunbook.md:107-121`). Registration works on the connection string
   alone; only sends need those credentials, and a failed native send now pages through
   `adc-prod-alert-native-push-failed` (`main.bicep:710-715`).
-- Avatar storage still needs a one-time manual role grant, because the deploy identity deliberately
-  lacks `Microsoft.Authorization/roleAssignments/write` (`main.bicep:154-155`,
-  `grantAvatarStorageRole` default `false`, the guarded resource at `main.bicep:1904-1906`). Until the
-  grant is applied, avatar uploads fail cleanly with `FileStorage.UploadFailed` and nothing else
-  breaks (`MobileReleaseRunbook.md:123-146`, which includes the `az rest` form because
-  `az role assignment create` misreports on this tenant). One detail the template adds and the
-  runbook does not: the grant is scoped to the storage **account**, so the same assignment also
-  covers the Data Protection key-ring container (`main.bicep:1895-1897`).
+- Avatar storage still needs a one-time out-of-band role grant, because the deploy identity
+  deliberately lacks `Microsoft.Authorization/roleAssignments/write`, so `main.bicep` declares no
+  role assignment for it. For the shared apps identity the grant is the runbook's by-hand step
+  (`MobileReleaseRunbook.md:123-149`, which includes the `az rest` form because
+  `az role assignment create` misreports on this tenant); until it is applied, avatar uploads fail
+  cleanly with `FileStorage.UploadFailed` and nothing else breaks. Under per-app identities,
+  `scripts/security/bootstrap-identities.ps1` makes the equivalent grant: Storage Blob Data
+  Contributor on the `avatars` and `dataprotection-keys` containers for the Identity app's own
+  identity (`bootstrap-identities.ps1:21-22`).
 
-**Play target API level (`MobileReleaseRunbook.md:155-205`).** A recurring annual deadline: from
-2026-08-31 an update must target API 36 (Android 16) or higher. The level is pinned in the csproj
-(`MMCA.ADC.UI.csproj:54`, `TargetPlatformVersion` 36.0) precisely so a build machine one Android
-workload behind fails outright instead of quietly producing a rejectable AAB
-(`MobileReleaseRunbook.md:171-176`). Raising it is a behavior change (API 35+ forces edge-to-edge
-layout), so the device checklist is re-run before rollout, and the runbook prescribes verifying the
-merged manifest before every upload (`MobileReleaseRunbook.md:183-192`).
+**Play target API level (`MobileReleaseRunbook.md:158-215`).** A recurring annual deadline: from
+2026-08-31 an update must target API 36 (Android 16) or higher (`MobileReleaseRunbook.md:161`). The
+store build comes from the default `net11.0` line, so it targets API 37
+(`MobileReleaseRunbook.md:175`). The level is pinned per framework line in the csproj
+(`MMCA.ADC.UI.csproj:69-70`: `TargetPlatformVersion` 36.0, and 37.0 when the target framework is
+`net11.0`) precisely so a build machine one Android workload behind fails outright instead of quietly
+producing a rejectable AAB. Raising it is a behavior change (the API 35+ jump forces edge-to-edge
+layout, `MobileReleaseRunbook.md:211`), so the device checklist is re-run before rollout, and the
+runbook prescribes verifying the merged manifest before every upload.
 
 ---
 
@@ -1400,30 +1507,32 @@ The surviving artifacts form one story that starts at bootstrap and ends at day-
 
 | Step | Who runs it | Artifact |
 |---|---|---|
-| **Bootstrap**, create the deploy identity and its OIDC credentials | Operator, once per environment | `scripts/azure-setup.sh` |
-| **Archive retirement**, downgrade `AtlDevCon`, then export it and drop it | Developer (Bicep PR plus normal deploy), then operator (export and drop by hand) | `infra/POST-CUTOVER-atldevcon-downgrade.md` |
+| **Bootstrap**, create the deploy identity and its OIDC credential | Operator, once per environment | `scripts/azure-setup.sh` |
+| **Per-app identities**, create the app identities and their data-plane grants | Operator with role-assignment rights, once per environment | `scripts/security/bootstrap-identities.ps1` |
+| **Archive retirement**, the finished downgrade, export and drop of `AtlDevCon` | Nobody: recorded, not run | `infra/DISASTER-RECOVERY.md` (archive record), `infra/main.bicep` comment block |
 | **Weekly recovery proof**, PITR-restore a throwaway copy and time it | GitHub Actions (weekly cron) plus operator on demand | `dr-drill.yml` into `scripts/dr-restore-drill.ps1` |
 | **Disaster recovery**, restore a database, roll back a deploy | On-call operator | `infra/DISASTER-RECOVERY.md` |
 | **Day-2 alert triage**, answer a page and pick the recovery move | On-call operator | `infra/OPERATIONS.md` |
-| **Passwordless SQL**, advance or roll back the auth hardening | Operator plus one deploy per stage | `infra/SQL-MANAGED-IDENTITY.md` |
+| **Credential compromise**, contain, rotate, revoke | On-call operator | `infra/OPERATIONS.md` |
+| **Passwordless SQL and identity hardening**, advance or roll back each stage | Operator plus one deploy per stage | `infra/SQL-MANAGED-IDENTITY.md` |
 | **Store assets and submission**, capture, compose, upload | Developer on a device or emulator | `scripts/play-store-*.ps1`, `Docs/MobileReleaseRunbook.md` |
 
 The `AtlDevCon` database is the thread that runs through the database half of that table, and that
-thread now ends: it was the source of data truth during the copy, then the rollback path after the
+thread ends: it was the source of data truth during the copy, then the rollback path after the
 flip, then a Basic-tier archive, from 2026-09-02 a bacpac blob, and since 2026-10-03 nothing at all
-(`main.bicep:1329-1335`, `POST-CUTOVER-atldevcon-downgrade.md:79-121`). Three practical consequences
-follow for an operator. The four live `ADC_*` databases are the entire estate covered by PITR and LTR
-(`main.bicep:1376-1381`). The weekly drill rotates over exactly those four and cannot target anything
-else (`dr-drill.yml:21-25`, `:79-82`). And pre-cutover data has no separate recovery path any more:
+(`main.bicep:1391-1397`, `DISASTER-RECOVERY.md:25-32`). Three practical consequences follow for an
+operator. The four live `ADC_*` databases are the entire estate covered by PITR and LTR
+(`main.bicep:1441-1443`). The weekly drill rotates over exactly those four and cannot target anything
+else (`dr-drill.yml:28-32`, `:77`, `:87-90`). And pre-cutover data has no separate recovery path:
 the bacpac is gone, and the live databases already hold that data, copied in at cutover.
 
 Cross-links:
 - [IaC chapter](devops-iac.md): `infra/main.bicep` provisions the four `ADC_*` databases, the LTR
   policies, the SLO alerts and workbook, and the Service Bus namespace with its broker queues, topics and
-  subscriptions (`main.bicep:1491`, `:1589`, `:1610`, `:1628`).
+  subscriptions (the namespace at `main.bicep:1553`, the queues at `main.bicep:1651`).
 - [CI/CD chapter](devops-cicd.md): `deploy.yml` carries the revision-activation and smoke gates, the
   rollback, and the four recency gates (`dr-freshness`, `load-freshness`,
-  `cross-service-freshness`, `cross-browser-freshness`, `deploy.yml:1226-1227`).
+  `cross-service-freshness`, `cross-browser-freshness`, the `freshness` job at `deploy.yml:1258`).
 - [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html), the decision to adopt database-per-service, its trade-offs, and the
   `CrossDataSourceDegradeConvention` that removes cross-database FKs.
 - [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html), the resilience and recovery objectives framework, including the requirement
@@ -1433,7 +1542,7 @@ Cross-links:
 - [ADR-064](https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html), deploy preconditions as proof of recency, which is what turns the weekly
   drill into a production gate.
 - [ADR-098](https://ivanball.github.io/docs/adr/098-aspire-orchestration-not-testing-or-dashboards.html), Aspire for orchestration and not for production dashboards, which
-  `OPERATIONS.md:621-652` operationalizes.
+  `OPERATIONS.md:933-964` operationalizes.
 - [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html), the outbox pattern that the per-service databases each own independently and
   that the outbox dead-letter alert watches.
 
@@ -1443,41 +1552,51 @@ Cross-links:
 
 | Tag | Artifact(s) |
 |---|---|
-| §8 Data Architecture | [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) and the per-service database declarations; the POST-CUTOVER archive-and-drop runbook |
-| §11 Security | `azure-setup.sh` (UAMI / OIDC / least privilege), `dr-drill.yml` (least-privilege token scopes, dispatch inputs passed through `env` instead of command-line interpolation), `DISASTER-RECOVERY.md` (managed identity, Key Vault), `SQL-MANAGED-IDENTITY.md` (staged passwordless SQL, accepted public-network risk) |
+| §8 Data Architecture | [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) and the per-service database declarations; the `AtlDevCon` archive-and-drop record in `DISASTER-RECOVERY.md` |
+| §11 Security | `azure-setup.sh` (UAMI / one environment-scoped OIDC credential / least privilege), `scripts/security/bootstrap-identities.ps1` (per-app identities and grants), `dr-drill.yml` (a credential-free `select` job that validates dispatch inputs, `environment: production` on the OIDC job, inputs passed through `env` instead of command-line interpolation), `DISASTER-RECOVERY.md` (managed identity, Key Vault, Shared Key off), `OPERATIONS.md` (credential compromise and rotation, JWKS overlap rotation), `SQL-MANAGED-IDENTITY.md` (staged passwordless SQL, the later identity stages, accepted public-network risk) |
 | §13 Observability | `DISASTER-RECOVERY.md` (alert thresholds and severities), `OPERATIONS.md` (per-alert triage, the build-gated pairing, the no-dashboard decision) |
-| §17 DevOps & Deployment | `azure-setup.sh`, `POST-CUTOVER-atldevcon-downgrade.md`, `Docs/MobileReleaseRunbook.md` (the manual store-submission path) |
-| §29 Resilience & Business Continuity | `DISASTER-RECOVERY.md` (RTO/RPO, PITR, LTR, restore runbook, drill ledger), `dr-drill.yml` plus `dr-restore-drill.ps1` (the drill itself, gated for recency by `dr-freshness`) |
+| §17 DevOps & Deployment | `azure-setup.sh` (a printed checklist that matches every deploy guard), `Docs/MobileReleaseRunbook.md` (the manual store-submission path) |
+| §29 Resilience & Business Continuity | `DISASTER-RECOVERY.md` (RTO/RPO, PITR, LTR, restore runbook, drill ledger), `dr-drill.yml` plus `dr-restore-drill.ps1` (the drill itself, gated for recency and for per-database failure by `dr-freshness`); geo-restore and LTR restore accepted as undrilled ([ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html)) |
 | §30 Compliance/Privacy | `play-store-capture.ps1`, `play-store-compose.ps1` |
-| §31 Cost/FinOps | `POST-CUTOVER-atldevcon-downgrade.md` (S0 to Basic, then archive-and-drop on a measured 0 DTU); the 2026-09-02 alert-cadence changes (`main.bicep:561-565`, `:1066-1071`); the thinned telemetry stream documented in `OPERATIONS.md:621-652`; the `dr-drill.yml` `always()` sweep of leftover `-drill` copies (`dr-drill.yml:104-120`), so a drill cancelled at its timeout cannot leave a billed database behind |
-| §32 Dependency & Supply-Chain | `dr-drill.yml` (`actions/checkout` and `azure/login` pinned to full commit SHAs with the version in a trailing comment, `dr-drill.yml:59`, `:62`) |
-| §34 Architecture Governance | The deliberate deletion of the spent one-time cutover tooling, and then of the archive database itself once it was measurably idle; `OPERATIONS.md:609-616`, which states exactly which alerts the pairing gate does and does not cover |
+| §31 Cost/FinOps | the `AtlDevCon` retirement on a measured 0 DTU (`main.bicep:1391-1397`); the 2026-09-02 alert-cadence changes (`main.bicep:561-565` and the web-test comment above `main.bicep:1128`); the thinned telemetry stream documented in `OPERATIONS.md:933-964`; the `dr-drill.yml` `always()` sweep of leftover `-drill` copies (`dr-drill.yml:153-169`), so a drill cancelled at its timeout cannot leave a billed database behind |
+| §32 Dependency & Supply-Chain | `dr-drill.yml` (`actions/checkout` and `azure/login` pinned to full commit SHAs with the version in a trailing comment, `dr-drill.yml:124`, `:129`) |
+| §34 Architecture Governance | The deliberate deletion of the spent one-time cutover tooling, of the archive database once it was measurably idle, and of the archive runbook once its record moved into the DR runbook; `OPERATIONS.md:920-928`, which states exactly which alerts the pairing gate does and does not cover |
 
 ---
 
 ## Not determinable from source
 
-- **Whether the newest weekly drill is green**: the drill ledger is maintained through 2026-08-10
-  (`DISASTER-RECOVERY.md:210-217`), but `dr-drill.yml` runs every Monday and a run reaches the ledger
-  only when an operator pastes the printed row back into `DISASTER-RECOVERY.md`. Any drill newer than
-  the last ledger row exists only in the Actions history, which is exactly what `dr-freshness` queries
-  (`deploy.yml:1240-1256`, which reads `MMCA.Common/.github/actions/freshness-gate/action.yml:184-187`); it cannot be read from the repository.
+- **Whether the newest weekly drill is green**: the drill ledger runs through 2026-11-30
+  (`DISASTER-RECOVERY.md:213-224`), with no rows between 2026-08-10 and 2026-11-09, and a run
+  reaches the ledger only when an operator pastes the printed row back into `DISASTER-RECOVERY.md`.
+  Any drill newer than the last ledger row exists only in the Actions history, which is exactly what
+  `dr-freshness` queries (`deploy.yml:1272-1287`, through the shared `freshness-gate` action); it
+  cannot be read from the repository.
+- **Why ADC's restores slowed from minutes to 25 to 59 minutes**: the DR runbook records the
+  slowdown across every database from 2026-09-28 and states that the cause is not established
+  (`DISASTER-RECOVERY.md:226-233`). Only the restore operation details on the Azure side can settle
+  it.
 - **The live values of the three SQL managed-identity repository variables**: `main.bicep:36` shows
-  the safe default (`false`) and `deploy.yml:1663` shows that the deployed value comes from
+  the safe default (`false`) and `deploy.yml:1703` shows that the deployed value comes from
   `vars.USE_MANAGED_IDENTITY_SQL`. The variable's current value is repository configuration, not
-  source. Check Settings, then Secrets and variables, then Actions.
-- **That the archive bacpac is really gone**: the template and the post-cutover runbook record its
-  deletion on 2026-10-03 (`main.bicep:1334-1335`, `POST-CUTOVER-atldevcon-downgrade.md:103-110`), but
-  nothing in the repository can attest to the storage container's current state. An
-  `az storage blob list` against that container is the only confirmation, and the answer should be
-  empty: there is no pre-cutover copy to rely on.
-- **Whether the Notification Hub namespace actually exists in Azure**: `main.bicep:1751-1763` declares
-  the namespace, hub and auth rule as `existing`, so the template asserts nothing about their
-  presence. With `deployNotificationHub` defaulting to `true` (`main.bicep:152`), a deploy fails to
-  resolve `listKeys()` if they were never provisioned out of band. Only an `az` query against the
-  subscription can settle it.
-- **Azure list prices**: the DTU counts and the cadences are in source (`main.bicep:1366-1368` sets
-  Basic capacity 5 for each per-service database), and the template quotes measured monthly figures
-  for the alert rules and the web test (`main.bicep:561-565`, `:1066-1071`). Those figures are
-  point-in-time measurements on this subscription, not a price list. Check Azure pricing before
-  quoting a saving.
+  source. Check Settings, then Secrets and variables, then Actions. The same holds for the later
+  identity stages' variables and for `ENABLE_SECURITY_SIGNAL_ALERTS`.
+- **That the archive bacpac is really gone**: the template and the DR runbook record its deletion
+  on 2026-10-03 (`main.bicep:1396-1397`, `DISASTER-RECOVERY.md:25-30`), but nothing in the
+  repository can attest to the storage container's current state. An `az storage blob list` against
+  that container is the only confirmation, and the answer should be empty: there is no pre-cutover
+  copy to rely on.
+- **Whether the checked-in App Links fingerprint is the Play App Signing one**:
+  `MMCA.ADC.UI.Web/appsettings.json:109-111` holds a full SHA-256 value while the mobile runbook
+  still describes a placeholder (`MobileReleaseRunbook.md:38`); only the Play Console's app-signing
+  page can say whether they match.
+- **Whether the Notification Hub namespace actually exists in Azure**: `main.bicep:1813-1825`
+  declares the namespace, hub and auth rule as `existing`, so the template asserts nothing about
+  their presence. With `deployNotificationHub` defaulting to `true` (`main.bicep:152`), a deploy
+  fails to resolve `listKeys()` if they were never provisioned out of band. Only an `az` query
+  against the subscription can settle it.
+- **Azure list prices**: the DTU counts and the cadences are in source (`main.bicep:1430` sets Basic
+  capacity 5 for each per-service database outside conference mode), and the template quotes
+  measured monthly figures for the alert rules and the web test (`main.bicep:561-565`, and the
+  comment above `main.bicep:1128`). Those figures are point-in-time measurements on this
+  subscription, not a price list. Check Azure pricing before quoting a saving.

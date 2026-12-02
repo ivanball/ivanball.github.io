@@ -194,7 +194,7 @@ load balancer rather than the user: random sign-outs and "The antiforgery token 
 errors that fit no pattern.
 
 `builder.AddAzureDataProtection()` (ADR-069, in `MMCA.Common.Azure.Startup`, which `MMCA.Common.Azure`
-references and type-forwards) is the one-call answer on Azure;
+references) is the one-call answer on Azure;
 `AddAwsDataProtection()` and `AddGoogleCloudDataProtection()` are its peers in the other
 [vendor adapter packages](cloud-neutral-vendor-adapters.md), and a host keeps exactly one ring. Given a
 `DataProtection:BlobStorageUri` it

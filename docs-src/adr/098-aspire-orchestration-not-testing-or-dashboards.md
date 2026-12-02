@@ -15,6 +15,9 @@ standing divergences from the default .NET Aspire path as
 decisions rather than as gaps. Both parts describe what the four repos already do, with the single
 bounded exception recorded in Decision 1, and the value of writing them down is that a reader (or a
 new module author) stops treating each absence as an oversight to be closed.
+Revised 2026-12-02 (MMCA.Common v1.329.0): `MMCA.Common.Azure` no longer type-forwards
+`AzureMonitorExporterExtensions` (`MMCA.Common/CHANGELOG.md:13`); Decision 2 cites the package
+reference instead, and the Revision (2026-11-23) item 5 stays as recorded.
 
 ## Context
 Aspire is used on exactly two surfaces here.
@@ -182,8 +185,8 @@ extension of it.
   workspace, with telemetry landing in the workspace tables under its PerGB2018 pricing and retention
   (`MMCA.ADC/infra/main.bicep:285-295`, the workspace binding at `:292`); hosts export to it through
   `MMCA.Common.Azure`'s `AddAzureMonitorExporter` (it lives in the `MMCA.Common.Azure.Startup`
-  project under the same namespace, type-forwarded by `MMCA.Common.Azure` at
-  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:7`), called after
+  project under the same namespace, which `MMCA.Common.Azure` references at
+  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), called after
   `AddServiceDefaults` and wrapping `UseAzureMonitor`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42`, the
   ordering guard at `:50-51`, `:65`), whenever the injected connection string is present

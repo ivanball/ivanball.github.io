@@ -229,7 +229,7 @@
           <tr>
           <td>Cloud</td>
           <td><code>MMCA.Common.Azure</code></td>
-          <td>Vendor adapter, one call per capability: <code>AddAzureBlobFileStorage</code>, <code>AddAzureNotificationHubsPush</code>, <code>AddAzureServiceBusTransport</code>, <code>AddAzurePostgreSqlEntraAuthentication</code>, plus the three <code>MMCA.Common.Azure.Startup</code> calls, which it references and type-forwards, so a host on this package keeps all of them.</td>
+          <td>Vendor adapter, one call per capability: <code>AddAzureBlobFileStorage</code>, <code>AddAzureNotificationHubsPush</code>, <code>AddAzureServiceBusTransport</code>, <code>AddAzurePostgreSqlEntraAuthentication</code>, plus the three <code>MMCA.Common.Azure.Startup</code> calls: it references that package, so a host on this package keeps all of them.</td>
           </tr>
           <tr>
           <td>Cloud</td>

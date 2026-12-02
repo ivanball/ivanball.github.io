@@ -519,7 +519,7 @@ The three metric-knob anchors (`DisableAspNetCoreMetrics`, `DisableHttpClientMet
 and `FilterProbeTelemetryConfigKey` are carried. Azure Monitor:
 `Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs` (namespace `MMCA.Common.Azure` `:6`,
 `ConnectionStringKey` `:18`, `AddAzureMonitorExporter` `:42`, order guard `:50-51`, `UseAzureMonitor()` `:65`);
-`MMCA.Common.Azure` references and type-forwards it per `MMCA.Common/AGENTS.md` (cloud vendor adapters bullet).
+`MMCA.Common.Azure` references it (`Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`).
 Health (`Hosting/MMCA.Common.Aspire/Extensions.Health.cs`): `MapDefaultEndpoints` `:143`, `/health` cached
 `:154`, `/health/ready` cached with the `Live`/`Optional` exclusion `:174-176`; the `/alive` mapping and the
 "self" check tag are carried. Carried unchanged: the poll filter (`OutboxPollFilterProcessor.cs:26-29`, `:49`,

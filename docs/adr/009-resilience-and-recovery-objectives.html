@@ -295,6 +295,10 @@
           retry is enabled, Store&#39;s Stripe pipeline is its own class shared by the payment service and the tax
           calculator, and the RabbitMQ check&#39;s rationale names the framework&#39;s own check rather than a
           package; other anchors refreshed. See the Revision (2026-11-23) at the end.</p>
+          <p>Revised 2026-12-02: only point-in-time restore is drilled, and the owner accepts that geo-restore and
+          long-term-retention restore are not, so the 4 h region-loss RTO is a planning figure; both
+          <code>dr-freshness</code> gates key a failed drill to its database; and ADC&#39;s recent drill restores are recorded
+          against the 1 h single-database RTO. See the Revision (2026-12-02) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework already supplies the <em>mechanisms</em> for surviving partial failure: a standard Polly
           resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -840,6 +844,43 @@
           <code>:294-307</code> with the range test at <code>:299</code> and the throw at <code>:301-303</code>). Citations inside the earlier
           Revision sections are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
+          <p>The Decision&#39;s three points and the reference objectives table stand as written. Three facts about how
+          far the drill evidence reaches are recorded.</p>
+          <ol>
+          <li><strong>Only point-in-time restore is drilled; the geo-restore and long-term-retention gap is accepted.</strong>
+          The weekly drill restores one database to a recent point in time, verifies it Online and deletes
+          the copy (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:196-198</code>), and every row of the ADC drill table is a
+          PITR restore (<code>:215-224</code>). No drill has exercised a geo-restore into another region or a restore
+          from a long-term-retention backup, although the DR doc documents both procedures (LTR at
+          <code>:144-147</code>, region loss at <code>:152</code>). The owner accepts that gap and adds no quarterly geo-restore or
+          LTR drill. The consequence is stated here: the 4 h full-region-loss RTO in the reference objectives
+          above and in the ADC DR doc (<code>:14</code>) is a planning figure, not a measured one, and the drill evidence
+          covers the accidental-data-loss and single-database rows only.</li>
+          <li><strong>A failed drill blocks deploys until that database drills green.</strong> The shared <code>freshness-gate</code>
+          composite action takes an optional <code>failure-key-job-prefix</code> input, empty by default
+          (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:71-77</code>). When it is set, the gate also reads
+          the newest completed runs, and a job whose name starts with the prefix and that concluded failure
+          (or timed out) with no success of the same job name in a newer run fails the gate; a cancelled or
+          skipped job neither blocks nor clears (<code>:28-34</code>; <code>MMCA.Common/CHANGELOG.md:21</code>). Both consumers&#39;
+          <code>dr-freshness</code> steps pass <code>failure-key-job-prefix: &#39;drill (&#39;</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1285</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1073</code>), and
+          both <code>dr-drill.yml</code> workflows name the drill job <code>drill (&lt;database&gt;)</code> from the selected database
+          (<code>MMCA.ADC/.github/workflows/dr-drill.yml:107</code>, <code>MMCA.Store/.github/workflows/dr-drill.yml:108</code>). A
+          failed drill of one database therefore keeps the deploy gate red until a newer drill of that same
+          database succeeds, and a green drill of another database in the rotation does not clear it. The
+          8-day window stands (<code>MMCA.ADC/.github/workflows/deploy.yml:1283</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1071</code>). <a href="064-deploy-recency-gates.html">ADR-064</a> records the
+          gate mechanics.</li>
+          <li><strong>ADC&#39;s measured restores sit at the 1 h single-database RTO.</strong> ADC drill restores took 1.8 to
+          4.4 min through 2026-08-10 (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:215-220</code>) and 25.6 to 58.7 min in
+          the four most recent drills, 2026-11-09 to 2026-11-30 (<code>:221-224</code>). The DR doc&#39;s drift note places
+          the time inside the platform restore itself, notes that MMCA.Store&#39;s identical drill stays in
+          minutes, and leaves the cause not established (<code>:226-230</code>). Every drill passes the 2 h drill
+          criterion (<code>:202</code>), but the slowest, 58.7 min, is at the 1 h single-service-database-corruption RTO
+          (<code>:12</code>, <code>:230-232</code>), so that row is a target the drill does not demonstrate with margin. The drill
+          workflow allows 90 min for this reason (<code>:232</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -866,6 +907,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-12">Revision (2026-11-12)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             </ul>
           </nav>
         </aside>
