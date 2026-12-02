@@ -36,6 +36,11 @@ attempts now log per attempt (an Information line on each counter increment, and
 failed sign-in); the two-factor
 management bases are three more principal-keyed call sites; `auth-ip` covers more endpoints; hosts
 reach the hybrid cache through `AddMmcaServiceHost`; anchors refreshed.
+Revised 2026-12-02: the registration throttle answers 429 `Auth.RegistrationRateLimitExceeded` with a
+`Retry-After` header instead of 401, and the password-reset, email-confirmation and sign-in-link
+request throttles answer the same way; a user lock answers 503 `UserAdministration.LockMarkerNotWritten`
+when the deleted-or-locked marker cannot be confirmed in the shared store; both passkey ceremonies
+require user verification; see Revision (2026-12-02).
 
 ## Context
 ADR-019's global rate limiter is **principal-keyed**: it caps requests per authenticated principal,
@@ -72,15 +77,17 @@ table.
   sufficiently persistent attacker. `1 << 30` already exceeds any permitted `MaxLockoutSeconds`, so deep
   excess always lands on the cap. `CheckLockoutAsync(email)` returns `Result.Failure(Error.TooManyRequests(
   "Auth.TooManyAttempts", ...))` while locked
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:103`), which the
-  edge answers as `429`. The error carries a `RetryAfter` (`:107`) computed from a separate
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:106`), which the
+  edge answers as `429`. The error carries a `RetryAfter` (`:110`) computed from a separate
   lockout-until key (`:69`) that the trip writes beside the lockout flag with the same TTL
   (`:162-166`). `ResetFailedAttemptsAsync(email)` clears all three keys (attempts, lockout flag and
   lockout-until, `:187-189`) on a successful login.
 - **Registration throttle (IP-keyed).** `CheckRegistrationRateLimitAsync(ip)` fails with
-  `Error.Unauthorized("Auth.RegistrationRateLimitExceeded", ...)` (`LoginProtectionService.cs:221`,
-  so `401`) once `MaxRegistrationsPerIpPerHour`
-  (default 10) registrations from one IP land inside `RegistrationRateLimitWindowMinutes` (default 60);
+  `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)` (`LoginProtectionService.cs:218-219`,
+  so `429`) once `MaxRegistrationsPerIpPerHour`
+  (default 10) registrations from one IP land inside `RegistrationRateLimitWindowMinutes` (default 60).
+  The error carries that whole window as its `RetryAfter` (`:223`), not the time left in it, so the
+  `Retry-After` header never tells a client to come back too early.
   `IncrementRegistrationCountAsync(ip)` bumps the per-IP counter. A missing/empty IP is a deliberate
   **no-op (fail-open)**.
 - **Keyed by submitted email / client IP, not by principal**, so it works before authentication: the
@@ -132,8 +139,9 @@ table.
   `ApiControllerBase.HandleFailure`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:49`) resolves the
   status through `ErrorHttpMapping` (`:62`, which ranks the most severe error type,
-  `ErrorHttpMapping.cs:54-55`), so a login or change-password lockout answers `429`
-  (`ErrorHttpMapping.cs:34`) and the registration throttle answers `401` (`:29`). A `429` whose
+  `ErrorHttpMapping.cs:54-55`), so a login or change-password lockout and the registration throttle
+  both answer `429`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33`). A `429` whose
   `TooManyRequests` error carries a `RetryAfter` also gets a `Retry-After` header
   (`ApiControllerBase.cs:74`, `:87-99`), so a locked-out client learns when the lockout ends.
 - **Centralized in framework code, not in consumer code.** The login and registration call sequence
@@ -173,8 +181,9 @@ table.
   against one account* (keyed on the submitted email, so it holds however many addresses the attempts
   come from) plus signups per IP over an hour rather than a minute. The keys differ and so does the
   response shape: the limiters reject at the middleware with `429` and no auth outcome, while these
-  checks return a `Result` failure carrying an auth error code (`Auth.TooManyAttempts`, answered
-  `429`; `Auth.RegistrationRateLimitExceeded`, answered `401`). Three mechanisms by design, not one.
+  checks return a `Result` failure carrying an auth error code (`Auth.TooManyAttempts` and
+  `Auth.RegistrationRateLimitExceeded`, both answered `429` with a `Retry-After` header). Three
+  mechanisms by design, not one.
 - **Cache-backed, no new table.** Reusing ADR-026's substrate means the protection scales from monolith
   to distributed with no schema and no per-handler branching, and a lockout's natural lifetime is a TTL,
   not a row to clean up.
@@ -546,6 +555,52 @@ of the 2026-11-07 pass, and the `MMCA.Common/CHANGELOG.md` lines) record those p
    `:880-882`), reset `:274`, rehash `:295` (defined `:1001`), registration check `:322` and increment
    `:385`; `ChangePasswordHandlerBase.cs` `:60`, `:95-99`, `:101`, `:102`, `:110`, `:115`,
    `:144-145`.
+
+## Revision (2026-12-02)
+Re-verified against current source for the behaviors below. The lockout model, the backoff formula,
+the thresholds, the non-atomic counters and the fail-open posture are unchanged. Three behaviors
+moved; the live Status, Decision (the registration bullet and the "Returns `Result`" bullet) and
+Rationale were corrected to match. The `401` for the registration throttle that the 2026-10-07
+Revision (item 2) records as kept, and that the 2026-10-21 to 2026-11-23 passes restate, is reversed;
+those passes record the code as it stood then.
+
+1. **Every pre-authentication request throttle answers `429` with a `Retry-After` header.**
+   `CheckRegistrationRateLimitAsync` fails with `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:218-219`)
+   carrying the registration window as `RetryAfter` (`:223`); the error code is unchanged, the
+   error type is not. The three emailed-token request throttles take the same shape, each with its
+   `RequestWindowMinutes` as `RetryAfter`: password reset
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:77`,
+   `RetryAfter` `:82`), email confirmation (`.../Infrastructure/Auth/EmailConfirmationTokenService.cs:67`,
+   `:72`) and sign-in link (`.../Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:73`, `:78`).
+   `ErrorHttpMapping` maps `TooManyRequests` to `429`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33`), and a
+   `TooManyRequests` error carrying `RetryAfter` gets the `Retry-After` header the Decision describes
+   for a lockout. The `RetryAfter` is the full window, not the time left in it: a client may wait
+   longer than it strictly needs to, never less. A throttled caller now gets the status and header a
+   locked-out one gets, rather than the status a wrong credential gets.
+2. **A lock whose marker cannot be confirmed answers `503`.** `SoftDeletedUserCache.MarkDeletedForAsync`
+   writes the deleted-or-locked marker, reads it back through `GetFromSharedStoreAsync` (the read the
+   middleware makes), retries once, and throws `InvalidOperationException` when the shared store still
+   does not hold it
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:97`, loop
+   `:106-113`, read-back `:109`, throw `:115`). The read-back exists because a two-level cache does
+   not report a failed shared-store write (`:89-96`), the same L1 trap the counters avoid by reading
+   past L1. `UserAdministrationServiceBase.SetLockedAsync` keeps the lock it already saved
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:136`),
+   writes the marker (`:142`), revokes the refresh sessions regardless (`:143`), and when the marker
+   was not confirmed answers `Error.Unavailable` with code `UserAdministration.LockMarkerNotWritten`
+   (`:146-149`, code constant `:74`, error `:284-288`), mapped to `503` (`ErrorHttpMapping.cs:34`).
+   The account's already-issued access tokens keep working until they expire, so the administrator is
+   told to lock again rather than shown a success; a failed marker clear on an unlock stays best
+   effort, since it only keeps tokens refused longer (`UserAdministrationServiceBase.cs:27-33`). The
+   lock is an administrator action, not a throttle; it is recorded here because it rides the same
+   shared-store read discipline as the counters.
+3. **Passkey ceremonies require user verification.** `Fido2PasskeyCeremony` sets
+   `UserVerification = UserVerificationRequirement.Required` on both ceremonies, registration and
+   sign-in (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs:40`, `:89`), so an
+   authenticator response that proves presence without verification (no PIN or biometric) is refused
+   at both. The two passkey endpoints stay under `auth-ip` as the 2026-11-23 Revision (item 5) records.
 
 ## Alternatives rejected
 - **Making the failed-attempt and registration counters atomic.** The increment in
