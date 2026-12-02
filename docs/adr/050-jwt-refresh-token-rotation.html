@@ -281,13 +281,16 @@
           (<code>Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:116</code>), the one-token-per-user model
           is replaced by a per-user family of per-device sessions
           (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:40-52</code>), and revocation on an
-          account-state change moved out of the aggregates into each app&#39;s user-administration service: locking
-          an account (Store&#39;s lock is its <code>IsActive</code> deactivation) and changing its role both revoke every live
-          refresh session (ADC
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Administration/UserAdministrationService.cs:85</code>
-          and <code>:139</code>, Store
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs:82</code>
-          and <code>:134</code>), while the aggregate transitions themselves carry no refresh state (ADC
+          account-state change moved out of the aggregates into the shared user-administration base. Locking an
+          account revokes every live refresh session
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:130-136</code>),
+          and Store&#39;s lock is its <code>IsActive</code> deactivation
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/Administration/UserAdministrationService.cs:27</code>,
+          <code>IsLocked</code> at <code>:53</code>). Changing a role revokes nothing: <code>SetRolesAsync</code> saves and logs only
+          (<code>UserAdministrationServiceBase.cs:195-199</code>), the new role reaches the next refresh because the refresh
+          path mints from the stored role (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:17-19</code>),
+          and an access token already issued keeps its claims until it expires. The aggregate transitions
+          themselves carry no refresh state (ADC
           <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:523</code>, <code>:545</code>, Store
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:229</code>, <code>:328</code>).
           Revised 2026-10-21: anchors refreshed after the <code>AuthSessionIssuer</code>, <code>JwtSettings</code>, changelog and
@@ -304,7 +307,7 @@
           record was written (ADC revoked in <code>Delete()</code> and <code>Anonymize()</code>, Store in <code>Deactivate()</code> and
           <code>Anonymize()</code>), and stopped describing it on 2026-08-26, when the refresh-sessions sweep removed the
           refresh-token members from both aggregates. Neither aggregate transition touches refresh state today;
-          the administrative lock and role change do, from the application layer (see the Status paragraph
+          the administrative lock does, from the application layer (see the Status paragraph
           above).</p>
           <p>Note (2026-09-19): three content corrections re-verified against current source, with the body&#39;s other
           line anchors left as they stood. The removed <code>UpdateRefreshToken</code> and <code>RevokeRefreshToken</code> are recorded
@@ -317,7 +320,7 @@
           (ADC <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:57</code>,
           forwarded at <code>:67</code>; Store
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:33</code>,
-          forwarded at <code>:43</code>). Account lock and role change revoke live refresh sessions in both apps (Status
+          forwarded at <code>:43</code>). An account lock revokes live refresh sessions in both apps and a role change does not (Status
           paragraph above). The refresh workflow was then not identical across the two apps in one respect: Store
           alone overrode <code>CreateRefreshUserMissingError</code> to answer a vanished user with 404, where ADC kept the
           base&#39;s 401. That difference is gone: see Revision (2026-10-06) at the end.
@@ -422,9 +425,9 @@
           ADC in <code>Delete()</code> and <code>Anonymize()</code>, Store in <code>Deactivate()</code> and <code>Anonymize()</code>. That half stopped
           applying on 2026-08-26 (see the Status note): those methods leave refresh state untouched today
           (ADC <code>MMCA.ADC/.../Identity.Domain/Users/User.cs:523,545</code>, Store
-          <code>MMCA.Store/.../Identity.Domain/Users/User.cs:229,328</code>), and the revocation on an account lock or a
-          role change now runs in each app&#39;s user-administration service instead (ADC
-          <code>UserAdministrationService.cs:85,139</code>, Store <code>UserAdministrationService.cs:82,134</code>).</li>
+          <code>MMCA.Store/.../Identity.Domain/Users/User.cs:229,328</code>), and the revocation on an account lock now runs in
+          the shared <code>UserAdministrationServiceBase.SetLockedAsync</code> instead (<code>UserAdministrationServiceBase.cs:130-136</code>);
+          a role change revokes nothing (<code>:195-199</code>).</li>
           <li><strong>Both apps inherit the workflow through a sealed subclass.</strong> ADC&#39;s <code>AuthenticationService</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:50</code>,
           <code>IAuthSessionIssuer</code> taken at <code>:56</code> and forwarded to the base at <code>:64</code>) and Store&#39;s

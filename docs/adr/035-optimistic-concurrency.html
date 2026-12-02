@@ -711,6 +711,37 @@
           <code>IRepository.cs</code> (<code>:396</code>, <code>:407</code>, <code>:468</code>) and <code>ConcurrencyConventionTests.cs</code> (<code>:13</code>, <code>:15</code>) are
           unchanged. Anchors inside earlier Revisions are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-01">Revision (2026-12-01)</h2>
+          <p>Re-verified against current ADC source. The token mapping, the header-only transport and the status
+          codes are unchanged. ADC&#39;s room and category-item PUTs became conditional, which gives the
+          <code>IRowVersioned</code> overload its child-entity shape in a consumer.</p>
+          <ol>
+          <li><strong>A child PUT carries the child&#39;s own token.</strong> The room and category-item updates carry
+          <code>[SupportsIfMatch]</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:253</code>,
+          <code>.../Controllers/Categories/CategoryItemsController.cs:118</code>) and hand the decoded token to the command
+          as its <code>RowVersion</code> (<code>CategoryItemsController.cs:125</code>). The handler stamps the token on the tracked
+          child through <code>SetOriginalRowVersion(IRowVersioned, byte[])</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomHandler.cs:36-41</code>;
+          <code>.../Categories/UseCases/UpdateCategoryItem/UpdateCategoryItemHandler.cs:46</code>), so the child&#39;s UPDATE
+          carries the caller&#39;s token and a stale one fails with 412. The room handler reports no root token
+          (<code>UpdateRoomHandler.cs:25-30</code>), so the aggregate root, the <code>Event</code>, is not conditioned by the write:
+          the <code>If-Match</code> value is the room&#39;s version, not the event&#39;s.</li>
+          <li><strong>The DTOs carry the version.</strong> <code>RoomDTO</code> and <code>CategoryItemDTO</code> implement <code>IConcurrencyAware</code> with a
+          <code>RowVersion</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomDTO.cs:13</code>, <code>:31</code>;
+          <code>.../Categories/CategoryItemDTO.cs:13</code>, <code>:22</code>), which is what a client reads the version from to send
+          it back as <code>If-Match</code>.</li>
+          <li><strong>ADC makes a conditional PUT the default by test.</strong> The framework still requires nothing (the
+          Trade-offs bullet &quot;Opt-in per action&quot; holds for the framework), but ADC&#39;s
+          <code>ConditionalWriteConventionTests.EveryPut_AcceptsTheConcurrencyTokenFromIfMatch_UnlessAllowListed</code>
+          (<code>MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs:50</code>)
+          discovers every PUT the Conference API declares and fails one without <code>[SupportsIfMatch]</code> unless the
+          allow-list names it with a reason (<code>:25-33</code>). Three entries stand: the two whole-value answer replaces
+          (<code>EventQuestionAnswersController.UpdateAsync</code>, <code>SessionQuestionAnswersController.UpdateAsync</code>) and
+          <code>SpeakerLinksController.LinkUserAsync</code>. <code>TheAllowList_NamesOnlyExistingUnconditionalPuts</code> (<code>:63</code>)
+          fails a stale entry.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-017 (HTTP request idempotency, which dedups retries of the <strong>same</strong> request, the mirror-image
           concern to two <strong>distinct</strong> edits racing here, and whose declared-intent gate sits at this same
@@ -746,6 +777,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -630,6 +630,32 @@ content in place; item 5 re-points the anchors that moved.
    `SessionQuestionSubmittedPointsHandler.cs` at-most-once `:31-39`, decline logging `:40-46` and
    `:104-111`, `Added` filter `:65-69`, `BestEffort` `:81-101`, subject key `:94`.
 
+## Revision (2026-12-01)
+Re-verified against current ADC source. The opaque credential, the scoped `CheckIn` aggregate, the
+ledger index and the points model are unchanged. Two surfaces were added.
+
+1. **A badge can be reissued.** `AttendeeBadge.Regenerate()`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Badges/AttendeeBadge.cs:59`) is
+   reachable over HTTP. `POST my-badge/regenerate` on `CheckInsController` lets the attendee reissue
+   their own credential and answers 200 with the new badge
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/CheckInsController.cs:100-105`);
+   `POST badges/{userId}/regenerate` does it for an attendee under `engagement:checkin:manage` and
+   answers 204 (`:121-127`). Both are `[NonIdempotent]` (`:101`, `:123`), since each call rotates the
+   credential and revokes the previous one. Both handlers share `BadgeRegeneration.RegenerateAsync`
+   (`.../Engagement.Application/CheckIns/UseCases/RegenerateBadge/BadgeRegeneration.cs:22`), which
+   refuses an erased user (`ErasedUserGuard`, `:28-30`) and a badge never issued (`:38`) before it
+   calls `Regenerate()` (`:40`).
+2. **Every room carries a check-in code.** `Room.Create` issues one
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:80`,
+   `RotateCheckInCode` at `:113`), and `Event.AddRoom` builds its room through it
+   (`.../Conference.Domain/Events/Event.cs:397`, `Room.Create` at `:415`); the
+   `20261201170154_BackfillRoomCheckInCodes` migration gives rooms created before then a code
+   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Conference/Migrations/20261201170154_BackfillRoomCheckInCodes.cs:14`).
+   `Room.AcceptsCheckInCode` (`Room.cs:174-183`) always refuses a wrong code; a request with no code,
+   or a room with no code, is accepted only while `RoomCheckInSettings.RequireCode` is off, and that
+   setting defaults to `false`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInSettings.cs:20`).
+
 ## Related
 [ADR-071](071-barcode-scanning-and-qr-display.md) (the framework halves this consumes: the QR component on
 `/my-badge` and the scanner capability behind `/check-in`),

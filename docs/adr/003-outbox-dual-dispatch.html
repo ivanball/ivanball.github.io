@@ -1119,6 +1119,40 @@
           <li>Marked in place: the two Trade-offs sentences on the dead-letter retention cutoff and on the
           <code>RetryCount &gt;= MaxRetries</code> poll filter. The dated Revisions keep their wording.</li>
           </ol>
+          <h2 id="revision-2026-12-01-no-outbox-row-for-a-local-event-nothing-in-the-host-handles">Revision (2026-12-01): no outbox row for a local event nothing in the host handles</h2>
+          <p>MMCA.Common v1.327.0. The dual-dispatch decision, the lease, the per-event finalization and the
+          dead-letter state are unchanged. One behavior changed: a local event that nothing in the host handles
+          is no longer written to the outbox.</p>
+          <ol>
+          <li><strong>A local event gets a row only when this host handles it.</strong> The capture loop writes a row only for
+          events that pass <code>NeedsOutboxRow</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:276</code>,
+          predicate at <code>:317-320</code>, its reasoning at <code>:309-316</code>). A local (non-<code>IIntegrationEvent</code>) event passes
+          only when the host registers an <code>IDomainEventHandler&lt;T&gt;</code> for its exact type (<code>:320</code>). A skipped event
+          never reaches the list of events dispatched in-process (<code>:287</code>), so it gets neither a row nor a
+          dispatch (class remarks <code>:24-26</code>). Both save paths run the same capture,
+          <code>CaptureEventsAndPersistToOutbox</code> (<code>:233</code>): the async <code>SavingChangesAsync</code> (<code>:96</code>, call at <code>:103</code>)
+          and the sync <code>SavingChanges</code> (<code>:109</code>, call at <code>:116</code>). Before this release every captured local
+          event wrote a row, and a handler-less one was inserted, dispatched to nothing and marked processed.</li>
+          <li><strong>Presence is answered by the dispatcher, per host container.</strong>
+          <code>DomainEventDispatcher.HasDomainEventHandlers(Type)</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:98-106</code>)
+          asks the container&#39;s <code>IServiceProviderIsService</code> (resolved on first use, <code>:39-40</code>) whether
+          <code>IDomainEventHandler&lt;T&gt;</code> is registered for exactly that type, the same exact-type rule dispatch
+          resolves handlers by (<code>:85-88</code>). Handlers from every module loaded into the container count. The
+          answer is cached per type per dispatcher instance, not statically, because two containers (two
+          hosts, or two test fixtures) can register different handler sets (<code>:42-45</code>, lookup at <code>:102-105</code>).</li>
+          <li><strong>The check is conservative.</strong> A container that cannot answer registration questions reports a
+          handler as present (<code>:104</code>), and an open generic handler registration counts as present even where
+          its constraints would reject the type (remarks <code>:90-95</code>). A host that replaces
+          <code>IDomainEventDispatcher</code> with anything other than <code>DomainEventDispatcher</code> keeps every local row,
+          since that dispatcher may route by its own rule (<code>DomainEventSaveChangesInterceptor.cs:319</code>).</li>
+          <li><strong>Integration events always keep their row</strong> (<code>DomainEventSaveChangesInterceptor.cs:318</code>): their
+          handlers live wherever the transport delivers them, so the publishing host cannot answer for them.</li>
+          <li><strong>An ephemeral event with a handler still writes a row.</strong> A local event raised only to drive a
+          post-commit push, but handled in the host, passes the check and costs one row; no ephemeral-event
+          marker exists to exempt it. ADR-039 records the two ADC events this affects.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1151,6 +1185,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-23">Amendment (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-01-no-outbox-row-for-a-local-event-nothing-in-the-host-handles">Revision (2026-12-01): no outbox row for a local event nothing in the host handles</a></li>
             </ul>
           </nav>
         </aside>

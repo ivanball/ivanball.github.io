@@ -74,9 +74,9 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   registered as a singleton by `AddModuleIdentityInfrastructure`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:25`).
   It reads the header and refuses an oversize image before any frame is allocated
-  (`SkiaSharpImageProcessor.cs:81-90`); accepts JPEG, PNG, WebP and GIF only, checked first by magic
-  bytes before any decoder parses the upload and then on the codec Skia picked (`:145-172`,
-  `:301-302`, `:313-314`); decodes the first frame only (`:185-202`); applies the EXIF orientation
+  (`SkiaSharpImageProcessor.cs:81-90`); accepts JPEG, PNG and WebP only, checked first by magic
+  bytes before any decoder parses the upload and then on the codec Skia picked (`:146-148`,
+  `HasAllowedSignature` at `:301`, `IsAllowedFormat` at `:307-308`); decodes the first frame only (`:185-202`); applies the EXIF orientation
   before a centered cover crop to an exact square (`:224-229`); and encodes a quality-85 JPEG
   (`:46`, `:105`) from the fresh pixel buffer alone, which carries no color space and no metadata
   (`:103-104`), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original

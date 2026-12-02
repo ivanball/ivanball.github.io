@@ -176,7 +176,12 @@ tokens (the Identity service) has to register every module's compiled grants, so
 full permission set rather than only the Identity module's; stored grants live in that one host and
 reach the other services through the claims alone. A module therefore declares its role-to-permission
 grants in its own Shared project and registers them twice: in its own host, and in the Identity host.
-A permission change is visible after the next sign-in, exactly like a role change.
+A permission change is visible after the next sign-in. A role change is visible at the next refresh:
+`SetRolesAsync` saves the role and leaves the refresh sessions live, and the refresh path mints from the
+stored role
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:195-199`,
+`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:17-19`). An access
+token already issued keeps its claims until it expires.
 
 ## Rationale
 - **Capabilities decouple endpoints from roles.** A route says what it *does*

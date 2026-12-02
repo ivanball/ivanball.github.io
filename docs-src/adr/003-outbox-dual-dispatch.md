@@ -870,3 +870,37 @@ the lease claim, the backoff and the per-key ordering are unchanged. Three behav
    are unchanged.
 5. Marked in place: the two Trade-offs sentences on the dead-letter retention cutoff and on the
    `RetryCount >= MaxRetries` poll filter. The dated Revisions keep their wording.
+
+## Revision (2026-12-01): no outbox row for a local event nothing in the host handles
+MMCA.Common v1.327.0. The dual-dispatch decision, the lease, the per-event finalization and the
+dead-letter state are unchanged. One behavior changed: a local event that nothing in the host handles
+is no longer written to the outbox.
+
+1. **A local event gets a row only when this host handles it.** The capture loop writes a row only for
+   events that pass `NeedsOutboxRow`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:276`,
+   predicate at `:317-320`, its reasoning at `:309-316`). A local (non-`IIntegrationEvent`) event passes
+   only when the host registers an `IDomainEventHandler<T>` for its exact type (`:320`). A skipped event
+   never reaches the list of events dispatched in-process (`:287`), so it gets neither a row nor a
+   dispatch (class remarks `:24-26`). Both save paths run the same capture,
+   `CaptureEventsAndPersistToOutbox` (`:233`): the async `SavingChangesAsync` (`:96`, call at `:103`)
+   and the sync `SavingChanges` (`:109`, call at `:116`). Before this release every captured local
+   event wrote a row, and a handler-less one was inserted, dispatched to nothing and marked processed.
+2. **Presence is answered by the dispatcher, per host container.**
+   `DomainEventDispatcher.HasDomainEventHandlers(Type)`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:98-106`)
+   asks the container's `IServiceProviderIsService` (resolved on first use, `:39-40`) whether
+   `IDomainEventHandler<T>` is registered for exactly that type, the same exact-type rule dispatch
+   resolves handlers by (`:85-88`). Handlers from every module loaded into the container count. The
+   answer is cached per type per dispatcher instance, not statically, because two containers (two
+   hosts, or two test fixtures) can register different handler sets (`:42-45`, lookup at `:102-105`).
+3. **The check is conservative.** A container that cannot answer registration questions reports a
+   handler as present (`:104`), and an open generic handler registration counts as present even where
+   its constraints would reject the type (remarks `:90-95`). A host that replaces
+   `IDomainEventDispatcher` with anything other than `DomainEventDispatcher` keeps every local row,
+   since that dispatcher may route by its own rule (`DomainEventSaveChangesInterceptor.cs:319`).
+4. **Integration events always keep their row** (`DomainEventSaveChangesInterceptor.cs:318`): their
+   handlers live wherever the transport delivers them, so the publishing host cannot answer for them.
+5. **An ephemeral event with a handler still writes a row.** A local event raised only to drive a
+   post-commit push, but handled in the host, passes the check and costs one row; no ephemeral-event
+   marker exists to exempt it. ADR-039 records the two ADC events this affects.

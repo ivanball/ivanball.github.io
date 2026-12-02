@@ -146,13 +146,13 @@ rows really are visible to every caller allowed to reach it opts in with `=> tru
 administrator opts in for that role only (Store's `OrdersController` and `ShoppingCartsController`).
 
 ### The CSV writer is in-house
-`CsvWriter` (internal static, `Source/Presentation/MMCA.Common.API/Export/CsvWriter.cs:44`) implements
+`CsvWriter` (public static, `Source/Core/MMCA.Common.Shared/Serialization/CsvWriter.cs:45`) implements
 RFC 4180: quote a field when it contains the separator, a quote, or a line break; escape an embedded quote by
 doubling it; terminate rows with CRLF; lead with a UTF-8 BOM. The BOM is **unconditional**, not a setting
-(`CsvWriter.cs:46-55`). It is written once by the exporter at `EntityCsvExporter.cs:161` (through
-`WriteByteOrderMark`, `CsvWriter.cs:82`), via the
-page-buffer `StreamWriter` constructed with `CsvWriter.Utf8NoPreamble` (`EntityCsvExporter.cs:135`, encoding at
-`CsvWriter.cs:65`), so the encoding emits no preamble of its own and the file gets exactly one BOM rather
+(`CsvWriter.cs:58`). It is written once by the exporter at `EntityCsvExporter.cs:162` (through
+`WriteByteOrderMark`, `CsvWriter.cs:85`), via the
+page-buffer `StreamWriter` constructed with `CsvWriter.Utf8NoPreamble` (`EntityCsvExporter.cs:136`, encoding at
+`CsvWriter.cs:68`), so the encoding emits no preamble of its own and the file gets exactly one BOM rather
 than two. Without it Excel reads a UTF-8 file in
 the machine's ANSI code page and every accented character becomes mojibake on the desktops these exports are
 opened on; three bytes is a cheaper price than a flag nobody would find in time, and the parsers that show a
@@ -295,7 +295,7 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   `Controllers/Partners/PartnersController.cs:133`, `Controllers/Activities/ActivitiesController.cs:143`): a deliberate
   privileged-reader-only policy on a whole-catalog file, not a gap in what the framework can scope.
   v1.151.0 also hardened the formatter: binary and collection properties produce no column instead of
-  rendering type names (`IsExportableType`, `EntityCsvExporter.cs:238-241`, which excludes `byte[]`, `ReadOnlyMemory<byte>` and
+  rendering type names (`IsExportableType`, `EntityCsvExporter.cs:239-242`, which excludes `byte[]`, `ReadOnlyMemory<byte>` and
   non-string enumerables), and a `fields=` request naming one fails
   validation up front (`ValidateFields`, `EntityCsvExporter.cs:61-78`, called first in `ExportAsync` at
   `EntityControllerBase.cs:266-268`).
@@ -316,16 +316,17 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   separator, and encoding all become framework correctness obligations covered by framework tests. The
   spreadsheet formula-injection question (a cell whose value begins with `=`, `+`, `-`, or `@`) is answered
   by the shipped writer, and answered in the exposed direction: it does **not** prefix or otherwise
-  neutralize such values (`Export/CsvWriter.cs:38-41`), because CSV is treated here as a data-faithful
+  neutralize such values (`Serialization/CsvWriter.cs:39`; pinned by
+  `CsvWriterTests.WriteRow_FormulaLikeValue_IsWrittenVerbatim`, `Tests/Core/MMCA.Common.Shared.Tests/Serialization/CsvWriterTests.cs:181`), because CSV is treated here as a data-faithful
   format and mangling a field that opens with a minus sign would corrupt legitimate negative numbers. The
   price is a known spreadsheet risk carried by every consumer: a host that opens untrusted exports has to
   import them as text rather than double-click them.
 - **CSV flattens, and the query surface does not.** A collection-valued field has no natural cell and is
-  dropped as a column (`IsExportableType`, `EntityCsvExporter.cs:238-241`). A nested or class-typed field
+  dropped as a column (`IsExportableType`, `EntityCsvExporter.cs:239-242`). A nested or class-typed field
   is kept and rendered by a framework convention, not a standard (`CsvWriter.FormatCell` and
-  `FormatObject`, `Export/CsvWriter.cs:141-165`): an `IFormattable` value in its invariant form (`:148`),
-  `Money` as amount and currency code (`"49.99 USD"`, `:173-177`), `Currency` as its code (`:162`), a type
-  whose `ToString` is compiler-generated or inherited from `object` as compact web-default JSON (`:163`,
+  `FormatObject`, `Serialization/CsvWriter.cs:144-168`): an `IFormattable` value in its invariant form (`:151`),
+  `Money` as amount and currency code (`"49.99 USD"`, `:176-180`), `Currency` as its code (`:165`), a type
+  whose `ToString` is compiler-generated or inherited from `object` as compact web-default JSON (`:166`,
   `HasNoValueText` at `:187-195`), and any other type as its own `ToString` text (`:164`). The `Money`
   and `Currency` cells do not round-trip back into the JSON shape those values have on the sibling read
   routes.

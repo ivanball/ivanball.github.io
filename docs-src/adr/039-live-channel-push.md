@@ -80,6 +80,13 @@ delivery guarantee).
 - If a hub-hosting service ever runs more than one replica, the already-detected Redis backplane
   (ADR-024) is required for group sends to reach connections on other replicas; single-replica
   deployments need nothing.
+- Since the ADR-003 revision of 2026-12-01, a local domain event that no handler in the host
+  subscribes to writes no outbox row. `LivePollVoteChanged` and `SessionQuestionUpvoteChanged` each
+  have a post-commit handler
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:38-41`,
+  `.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:39-43`), so each
+  vote and each upvote still costs one row. Removing that row needs an ephemeral-event marker, which
+  does not exist.
 
 ## Revision (2026-07-24)
 Two corrections from a code review; the best-effort, per-session-ordered decision is unchanged.

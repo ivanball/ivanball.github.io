@@ -446,6 +446,37 @@ conditional-write helpers and the Cosmos gap all hold as written. Only anchors h
    `IRepository.cs` (`:396`, `:407`, `:468`) and `ConcurrencyConventionTests.cs` (`:13`, `:15`) are
    unchanged. Anchors inside earlier Revisions are left as recorded.
 
+## Revision (2026-12-01)
+Re-verified against current ADC source. The token mapping, the header-only transport and the status
+codes are unchanged. ADC's room and category-item PUTs became conditional, which gives the
+`IRowVersioned` overload its child-entity shape in a consumer.
+
+1. **A child PUT carries the child's own token.** The room and category-item updates carry
+   `[SupportsIfMatch]`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:253`,
+   `.../Controllers/Categories/CategoryItemsController.cs:118`) and hand the decoded token to the command
+   as its `RowVersion` (`CategoryItemsController.cs:125`). The handler stamps the token on the tracked
+   child through `SetOriginalRowVersion(IRowVersioned, byte[])`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomHandler.cs:36-41`;
+   `.../Categories/UseCases/UpdateCategoryItem/UpdateCategoryItemHandler.cs:46`), so the child's UPDATE
+   carries the caller's token and a stale one fails with 412. The room handler reports no root token
+   (`UpdateRoomHandler.cs:25-30`), so the aggregate root, the `Event`, is not conditioned by the write:
+   the `If-Match` value is the room's version, not the event's.
+2. **The DTOs carry the version.** `RoomDTO` and `CategoryItemDTO` implement `IConcurrencyAware` with a
+   `RowVersion`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomDTO.cs:13`, `:31`;
+   `.../Categories/CategoryItemDTO.cs:13`, `:22`), which is what a client reads the version from to send
+   it back as `If-Match`.
+3. **ADC makes a conditional PUT the default by test.** The framework still requires nothing (the
+   Trade-offs bullet "Opt-in per action" holds for the framework), but ADC's
+   `ConditionalWriteConventionTests.EveryPut_AcceptsTheConcurrencyTokenFromIfMatch_UnlessAllowListed`
+   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs:50`)
+   discovers every PUT the Conference API declares and fails one without `[SupportsIfMatch]` unless the
+   allow-list names it with a reason (`:25-33`). Three entries stand: the two whole-value answer replaces
+   (`EventQuestionAnswersController.UpdateAsync`, `SessionQuestionAnswersController.UpdateAsync`) and
+   `SpeakerLinksController.LinkUserAsync`. `TheAllowList_NamesOnlyExistingUnconditionalPuts` (`:63`)
+   fails a stale entry.
+
 ## Related
 ADR-017 (HTTP request idempotency, which dedups retries of the **same** request, the mirror-image
 concern to two **distinct** edits racing here, and whose declared-intent gate sits at this same

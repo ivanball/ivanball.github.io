@@ -321,10 +321,8 @@
           the static factory), <code>:304</code> (Updated, from <code>Update</code>), <code>:323</code> (Updated, from <code>UnassignRoom</code>) and <code>:344</code>
           (Deleted, inside the <code>Delete</code> override once the base soft delete and the child cascade succeed), all
           constructing the same <code>SessionChanged</code> (<code>.../Sessions/DomainEvents/SessionChanged.cs:13-18</code>).</li>
-          <li><strong>Handlers filter on <code>State</code>, or deliberately do not.</strong> <code>SpeakerDeletedHandler</code> subscribes to
-          <code>SpeakerChanged</code> and returns immediately unless the state is <code>Deleted</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DomainEventHandlers/SpeakerDeletedHandler.cs:30-31</code>),
-          and the points award for asking a question does the same for <code>Added</code> on <code>SessionQuestionChanged</code>
+          <li><strong>Handlers filter on <code>State</code>, or deliberately do not.</strong> The points award for asking a question
+          subscribes to <code>SessionQuestionChanged</code> and returns immediately unless the state is <code>Added</code>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:65-69</code>).
           A handler that genuinely wants every transition writes no filter and logs the discriminator instead:
           <code>TicketChangedAuditHandler</code> passes <code>domainEvent.State</code> straight into its <code>LoggerMessage</code> template
@@ -439,7 +437,7 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Every selective handler pays a filter.</strong> A handler that cares about one transition has to open with
-          a <code>State</code> guard and return (<code>SpeakerDeletedHandler.cs:30-31</code> is the shape to copy); omit it and the
+          a <code>State</code> guard and return (<code>SessionQuestionSubmittedPointsHandler.cs:65-69</code> is the shape to copy); omit it and the
           handler fires on all three. The compiler cannot help, because the wrong behavior is an extra silent
           invocation, not a build error.</li>
           <li><strong>The subscription surface is coarser.</strong> Subscribing means subscribing to the whole entity lifecycle:
@@ -476,7 +474,7 @@
           from past-tense-fact naming, and declined the same day. The one-event-per-aggregate convention
           this record decides is deliberate; integration events are separately past-tense and stay that
           way; and the churn of renaming high-traffic events plus every handler was judged not worth the
-          purity. Handler-side state filtering (a <code>SpeakerDeletedHandler</code> narrowing to <code>Deleted</code>) is
+          purity. Handler-side state filtering (the question-points handler narrowing to <code>Added</code>) is
           conformant with this record, not a smell.</li>
           <li><strong>A past-tense naming fitness rule in <code>EventConventionTestsBase</code>.</strong> Rejected alongside the rename,
           and for a stronger reason: the rule would fail the build on the convention this ADR accepts.</li>

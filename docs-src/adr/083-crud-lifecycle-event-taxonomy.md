@@ -70,10 +70,8 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   the static factory), `:304` (Updated, from `Update`), `:323` (Updated, from `UnassignRoom`) and `:344`
   (Deleted, inside the `Delete` override once the base soft delete and the child cascade succeed), all
   constructing the same `SessionChanged` (`.../Sessions/DomainEvents/SessionChanged.cs:13-18`).
-- **Handlers filter on `State`, or deliberately do not.** `SpeakerDeletedHandler` subscribes to
-  `SpeakerChanged` and returns immediately unless the state is `Deleted`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DomainEventHandlers/SpeakerDeletedHandler.cs:30-31`),
-  and the points award for asking a question does the same for `Added` on `SessionQuestionChanged`
+- **Handlers filter on `State`, or deliberately do not.** The points award for asking a question
+  subscribes to `SessionQuestionChanged` and returns immediately unless the state is `Added`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:65-69`).
   A handler that genuinely wants every transition writes no filter and logs the discriminator instead:
   `TicketChangedAuditHandler` passes `domainEvent.State` straight into its `LoggerMessage` template
@@ -187,7 +185,7 @@ records exactly that gap (`TicketChangedAuditHandler.cs:13-14`).
 
 ## Trade-offs
 - **Every selective handler pays a filter.** A handler that cares about one transition has to open with
-  a `State` guard and return (`SpeakerDeletedHandler.cs:30-31` is the shape to copy); omit it and the
+  a `State` guard and return (`SessionQuestionSubmittedPointsHandler.cs:65-69` is the shape to copy); omit it and the
   handler fires on all three. The compiler cannot help, because the wrong behavior is an extra silent
   invocation, not a build error.
 - **The subscription surface is coarser.** Subscribing means subscribing to the whole entity lifecycle:
@@ -223,7 +221,7 @@ records exactly that gap (`TicketChangedAuditHandler.cs:13-14`).
   from past-tense-fact naming, and declined the same day. The one-event-per-aggregate convention
   this record decides is deliberate; integration events are separately past-tense and stay that
   way; and the churn of renaming high-traffic events plus every handler was judged not worth the
-  purity. Handler-side state filtering (a `SpeakerDeletedHandler` narrowing to `Deleted`) is
+  purity. Handler-side state filtering (the question-points handler narrowing to `Added`) is
   conformant with this record, not a smell.
 - **A past-tense naming fitness rule in `EventConventionTestsBase`.** Rejected alongside the rename,
   and for a stronger reason: the rule would fail the build on the convention this ADR accepts.
