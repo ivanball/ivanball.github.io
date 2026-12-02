@@ -290,7 +290,12 @@
           attempts now log per attempt (an Information line on each counter increment, and a Warning on each
           failed sign-in); the two-factor
           management bases are three more principal-keyed call sites; <code>auth-ip</code> covers more endpoints; hosts
-          reach the hybrid cache through <code>AddMmcaServiceHost</code>; anchors refreshed.</p>
+          reach the hybrid cache through <code>AddMmcaServiceHost</code>; anchors refreshed.
+          Revised 2026-12-02: the registration throttle answers 429 <code>Auth.RegistrationRateLimitExceeded</code> with a
+          <code>Retry-After</code> header instead of 401, and the password-reset, email-confirmation and sign-in-link
+          request throttles answer the same way; a user lock answers 503 <code>UserAdministration.LockMarkerNotWritten</code>
+          when the deleted-or-locked marker cannot be confirmed in the shared store; both passkey ceremonies
+          require user verification; see Revision (2026-12-02).</p>
           <h2 id="context">Context</h2>
           <p>ADR-019&#39;s global rate limiter is <strong>principal-keyed</strong>: it caps requests per authenticated principal,
           and anonymous traffic is exempt with one metered exception, the configured real-time hub path
@@ -324,15 +329,17 @@
           negative and <code>1 &lt;&lt; 32</code> wraps back to 1, silently shrinking (or negating) the lockout TTL for a
           sufficiently persistent attacker. <code>1 &lt;&lt; 30</code> already exceeds any permitted <code>MaxLockoutSeconds</code>, so deep
           excess always lands on the cap. <code>CheckLockoutAsync(email)</code> returns <code>Result.Failure(Error.TooManyRequests( &quot;Auth.TooManyAttempts&quot;, ...))</code> while locked
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:103</code>), which the
-          edge answers as <code>429</code>. The error carries a <code>RetryAfter</code> (<code>:107</code>) computed from a separate
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:106</code>), which the
+          edge answers as <code>429</code>. The error carries a <code>RetryAfter</code> (<code>:110</code>) computed from a separate
           lockout-until key (<code>:69</code>) that the trip writes beside the lockout flag with the same TTL
           (<code>:162-166</code>). <code>ResetFailedAttemptsAsync(email)</code> clears all three keys (attempts, lockout flag and
           lockout-until, <code>:187-189</code>) on a successful login.</li>
           <li><strong>Registration throttle (IP-keyed).</strong> <code>CheckRegistrationRateLimitAsync(ip)</code> fails with
-          <code>Error.Unauthorized(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code> (<code>LoginProtectionService.cs:221</code>,
-          so <code>401</code>) once <code>MaxRegistrationsPerIpPerHour</code>
-          (default 10) registrations from one IP land inside <code>RegistrationRateLimitWindowMinutes</code> (default 60);
+          <code>Error.TooManyRequests(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code> (<code>LoginProtectionService.cs:218-219</code>,
+          so <code>429</code>) once <code>MaxRegistrationsPerIpPerHour</code>
+          (default 10) registrations from one IP land inside <code>RegistrationRateLimitWindowMinutes</code> (default 60).
+          The error carries that whole window as its <code>RetryAfter</code> (<code>:223</code>), not the time left in it, so the
+          <code>Retry-After</code> header never tells a client to come back too early.
           <code>IncrementRegistrationCountAsync(ip)</code> bumps the per-IP counter. A missing/empty IP is a deliberate
           <strong>no-op (fail-open)</strong>.</li>
           <li><strong>Keyed by submitted email / client IP, not by principal</strong>, so it works before authentication: the
@@ -384,8 +391,9 @@
           <code>ApiControllerBase.HandleFailure</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:49</code>) resolves the
           status through <code>ErrorHttpMapping</code> (<code>:62</code>, which ranks the most severe error type,
-          <code>ErrorHttpMapping.cs:54-55</code>), so a login or change-password lockout answers <code>429</code>
-          (<code>ErrorHttpMapping.cs:34</code>) and the registration throttle answers <code>401</code> (<code>:29</code>). A <code>429</code> whose
+          <code>ErrorHttpMapping.cs:54-55</code>), so a login or change-password lockout and the registration throttle
+          both answer <code>429</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33</code>). A <code>429</code> whose
           <code>TooManyRequests</code> error carries a <code>RetryAfter</code> also gets a <code>Retry-After</code> header
           (<code>ApiControllerBase.cs:74</code>, <code>:87-99</code>), so a locked-out client learns when the lockout ends.</li>
           <li><strong>Centralized in framework code, not in consumer code.</strong> The login and registration call sequence
@@ -426,8 +434,9 @@
           against one account</em> (keyed on the submitted email, so it holds however many addresses the attempts
           come from) plus signups per IP over an hour rather than a minute. The keys differ and so does the
           response shape: the limiters reject at the middleware with <code>429</code> and no auth outcome, while these
-          checks return a <code>Result</code> failure carrying an auth error code (<code>Auth.TooManyAttempts</code>, answered
-          <code>429</code>; <code>Auth.RegistrationRateLimitExceeded</code>, answered <code>401</code>). Three mechanisms by design, not one.</li>
+          checks return a <code>Result</code> failure carrying an auth error code (<code>Auth.TooManyAttempts</code> and
+          <code>Auth.RegistrationRateLimitExceeded</code>, both answered <code>429</code> with a <code>Retry-After</code> header). Three
+          mechanisms by design, not one.</li>
           <li><strong>Cache-backed, no new table.</strong> Reusing ADR-026&#39;s substrate means the protection scales from monolith
           to distributed with no schema and no per-handler branching, and a lockout&#39;s natural lifetime is a TTL,
           not a row to clean up.</li>
@@ -797,6 +806,52 @@
           <code>:385</code>; <code>ChangePasswordHandlerBase.cs</code> <code>:60</code>, <code>:95-99</code>, <code>:101</code>, <code>:102</code>, <code>:110</code>, <code>:115</code>,
           <code>:144-145</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
+          <p>Re-verified against current source for the behaviors below. The lockout model, the backoff formula,
+          the thresholds, the non-atomic counters and the fail-open posture are unchanged. Three behaviors
+          moved; the live Status, Decision (the registration bullet and the &quot;Returns <code>Result</code>&quot; bullet) and
+          Rationale were corrected to match. The <code>401</code> for the registration throttle that the 2026-10-07
+          Revision (item 2) records as kept, and that the 2026-10-21 to 2026-11-23 passes restate, is reversed;
+          those passes record the code as it stood then.</p>
+          <ol>
+          <li><strong>Every pre-authentication request throttle answers <code>429</code> with a <code>Retry-After</code> header.</strong>
+          <code>CheckRegistrationRateLimitAsync</code> fails with <code>Error.TooManyRequests(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:218-219</code>)
+          carrying the registration window as <code>RetryAfter</code> (<code>:223</code>); the error code is unchanged, the
+          error type is not. The three emailed-token request throttles take the same shape, each with its
+          <code>RequestWindowMinutes</code> as <code>RetryAfter</code>: password reset
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:77</code>,
+          <code>RetryAfter</code> <code>:82</code>), email confirmation (<code>.../Infrastructure/Auth/EmailConfirmationTokenService.cs:67</code>,
+          <code>:72</code>) and sign-in link (<code>.../Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:73</code>, <code>:78</code>).
+          <code>ErrorHttpMapping</code> maps <code>TooManyRequests</code> to <code>429</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33</code>), and a
+          <code>TooManyRequests</code> error carrying <code>RetryAfter</code> gets the <code>Retry-After</code> header the Decision describes
+          for a lockout. The <code>RetryAfter</code> is the full window, not the time left in it: a client may wait
+          longer than it strictly needs to, never less. A throttled caller now gets the status and header a
+          locked-out one gets, rather than the status a wrong credential gets.</li>
+          <li><strong>A lock whose marker cannot be confirmed answers <code>503</code>.</strong> <code>SoftDeletedUserCache.MarkDeletedForAsync</code>
+          writes the deleted-or-locked marker, reads it back through <code>GetFromSharedStoreAsync</code> (the read the
+          middleware makes), retries once, and throws <code>InvalidOperationException</code> when the shared store still
+          does not hold it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:97</code>, loop
+          <code>:106-113</code>, read-back <code>:109</code>, throw <code>:115</code>). The read-back exists because a two-level cache does
+          not report a failed shared-store write (<code>:89-96</code>), the same L1 trap the counters avoid by reading
+          past L1. <code>UserAdministrationServiceBase.SetLockedAsync</code> keeps the lock it already saved
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:136</code>),
+          writes the marker (<code>:142</code>), revokes the refresh sessions regardless (<code>:143</code>), and when the marker
+          was not confirmed answers <code>Error.Unavailable</code> with code <code>UserAdministration.LockMarkerNotWritten</code>
+          (<code>:146-149</code>, code constant <code>:74</code>, error <code>:284-288</code>), mapped to <code>503</code> (<code>ErrorHttpMapping.cs:34</code>).
+          The account&#39;s already-issued access tokens keep working until they expire, so the administrator is
+          told to lock again rather than shown a success; a failed marker clear on an unlock stays best
+          effort, since it only keeps tokens refused longer (<code>UserAdministrationServiceBase.cs:27-33</code>). The
+          lock is an administrator action, not a throttle; it is recorded here because it rides the same
+          shared-store read discipline as the counters.</li>
+          <li><strong>Passkey ceremonies require user verification.</strong> <code>Fido2PasskeyCeremony</code> sets
+          <code>UserVerification = UserVerificationRequirement.Required</code> on both ceremonies, registration and
+          sign-in (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs:40</code>, <code>:89</code>), so an
+          authenticator response that proves presence without verification (no PIN or biometric) is refused
+          at both. The two passkey endpoints stay under <code>auth-ip</code> as the 2026-11-23 Revision (item 5) records.</li>
+          </ol>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>Making the failed-attempt and registration counters atomic.</strong> The increment in
@@ -849,6 +904,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
