@@ -277,7 +277,11 @@
           converter (Context, Decision points 9, 11, 12 and 13, Trade-offs).
           Revised 2026-11-23: the shipped surface is twenty declarations (fourteen in Shared, six in
           Infrastructure) and the Context counts forty test methods; <code>AddAPI</code> no longer registers a
-          <code>CurrencyJsonConverter</code> (<code>Currency</code> carries its own attribute), and anchors are refreshed.</p>
+          <code>CurrencyJsonConverter</code> (<code>Currency</code> carries its own attribute), and anchors are refreshed.
+          Revised 2026-12-02: the two nullable converters (<code>NullableEnumerationValueConverter&lt;TEnumeration&gt;</code>,
+          <code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>) are removed and an optional column takes the
+          plain converter; the read leg throws on a non-empty unknown stored value instead of materializing
+          null (Context, Decision points 9, 10, 12 and 13, Trade-offs; see Revision (2026-12-02)).</p>
           <h2 id="context">Context</h2>
           <p>A bounded set of named values shows up everywhere in this workspace: the state that triggered a
           domain event, an error category, a rate-limiting algorithm, a JWT signing algorithm. The framework answers that need with an ordinary CLR enum. <code>DomainEntityState</code>
@@ -290,7 +294,7 @@
           <p>The framework ships that base. <code>Enumeration&lt;TEnumeration&gt;</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs:77-78</code>) is complete rather
           than sketched: reflection-based member discovery, <code>Result</code>-returning lookups, type-guarded equality,
-          a System.Text.Json converter factory, <code>DataContract</code> attribution for the XML formatter, and three
+          a System.Text.Json converter factory, <code>DataContract</code> attribution for the XML formatter, and two
           EF Core value converters in Infrastructure. Forty test methods across three files pin its
           contract. It also sits in the <code>MMCA.Common.Shared.ValueObjects</code> namespace but deliberately does not
           derive from <code>ValueObject</code>. The <code>ValueObjectsAreImmutableSealedInShared</code> fitness rule asserts three
@@ -377,21 +381,31 @@
           holds names.</strong>
           <code>EnumerationValueConverter&lt;TEnumeration&gt;</code> is a <code>ValueConverter&lt;TEnumeration, int&gt;</code> writing
           <code>member.Value</code> and reading through <code>FromValue</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:33-45</code>),
-          and <code>NullableEnumerationValueConverter&lt;TEnumeration&gt;</code> passes null through both legs so an absent
-          member stays NULL instead of collapsing onto the member valued zero (<code>:100-111</code>). Beside them,
-          <code>EnumerationNameValueConverter&lt;TEnumeration&gt;</code> is a <code>ValueConverter&lt;TEnumeration, string&gt;</code> writing
-          <code>member.Name</code> and reading through <code>FromName</code> (<code>:71-83</code>). It fits a column that already holds
-          names, such as a CLR enum mapped with <code>HasConversion&lt;string&gt;()</code>: the column stays text with the
-          same stored values, so replacing that enum with a smart enumeration is neither a column type
-          change nor a data rewrite, while an <code>int</code> column takes the integer converter (<code>:49-53</code>). Its read
-          leg trusts the column the same way, and <code>FromName</code> matches case-insensitively (<code>:64-67</code>). It has
-          no nullable counterpart. Mapping through
-          <code>HasConversion</code> rather than <code>OwnsOne</code> keeps the backing column a plain <code>int</code>, so replacing a CLR
-          enum property with a smart enumeration is not a schema change (<code>:9-11</code>). Column facets stay at
-          the call site by design (<code>:19-21</code>). The read leg trusts the column: a value no member declares
-          materializes a null reference for that row, which only a write made outside EF can produce
-          (<code>:23-30</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:38-50</code>,
+          both legs at <code>:46-47</code>). The same converter serves an optional property, so there is no separate
+          nullable converter: EF never passes a null to a converter that does not convert nulls, so a NULL
+          column stays a null member and the reverse, and the optional column is mapped through the
+          non-generic <code>HasConversion(ValueConverter)</code> overload plus <code>IsRequired(false)</code>, because the generic
+          overload compares the converter&#39;s non-nullable model type with the property&#39;s nullable one
+          (<code>:19-25</code>). Beside it, <code>EnumerationNameValueConverter&lt;TEnumeration&gt;</code> is a
+          <code>ValueConverter&lt;TEnumeration, string&gt;</code> writing <code>member.Name</code> and reading through <code>FromName</code>
+          (<code>:77-91</code>). It fits a column that already holds names, such as a CLR enum mapped with
+          <code>HasConversion&lt;string&gt;()</code>: the column stays text with the same stored values, so replacing that
+          enum with a smart enumeration is neither a column type change nor a data rewrite, while an <code>int</code>
+          column takes the integer converter (<code>:52-58</code>). <code>FromName</code> matches case-insensitively (<code>:70</code>).
+          Mapping through <code>HasConversion</code> rather than <code>OwnsOne</code> keeps the backing column a plain <code>int</code>, so
+          replacing a CLR enum property with a smart enumeration is not a schema change (<code>:9-11</code>). Column
+          facets stay at the call site by design (<code>:19-20</code>). <strong>The read leg does not trust the column.</strong> A
+          stored value no member declares throws <code>InvalidOperationException</code> naming the type and the value
+          (<code>:28-34</code>), through the internal <code>UnknownStoredValue.Throw</code> on the right of a <code>??</code>, since an
+          expression tree cannot hold a <code>throw</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/UnknownStoredValue.cs:17</code>,
+          <code>:24-28</code>; integer leg <code>EnumerationValueConverter.cs:47</code>, name leg <code>:88</code>). Only a value written
+          outside EF can reach it. The name converter keeps one exception: empty text, which no member
+          declares and the write leg never writes, still materializes a null member (<code>:69-74</code>, <code>:86-87</code>).
+          The money mapping&#39;s currency column uses the same helper, reading an empty code as
+          <code>Currency.None</code> and throwing on a non-empty unknown one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:87-89</code>).</p>
           </li>
           <li><p><strong>The contract is pinned by tests, not by adoption.</strong> <code>EnumerationTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/ValueObjects/EnumerationTests.cs:1-144</code>, 15
@@ -400,9 +414,10 @@
           (<code>.../ValueObjects/Serialization/EnumerationSerializationTests.cs:1-139</code>, 11 methods) covers both routes to the
           converter and pins the documented limitation that an unattributed enumeration under unconfigured
           options falls back to the default object shape (<code>:68-75</code>); <code>EnumerationValueConverterTests</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:1-226</code>,
-          14 methods) covers the three converters, including the nullable converter&#39;s null pass-through
-          (<code>:71-79</code>) and the name converter (from <code>:90</code>).</p>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs</code>,
+          14 methods) covers the two converters, including the read-leg throw on an unknown stored value
+          and a SQLite round-trip of the plain converter on an optional column mapped with
+          <code>IsRequired(false)</code> (<code>:234</code>).</p>
           </li>
           <li><p><strong>The rule for choosing.</strong> Use a plain C# enum when the members are names for states or options
           and every decision about them is made by the code that reads them: it is the cheaper type, it
@@ -418,12 +433,14 @@
           <li><p><strong>The surface is frozen public API.</strong> Every member of the base and the factory is in
           <code>MMCA.Common.Shared</code>&#39;s shipped baseline
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:986-991</code>, <code>:1351-1355</code>,
-          <code>:1663-1665</code>), and the three converters are in Infrastructure&#39;s
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:378-381</code>, <code>:384-385</code>):
-          the name converter shipped with v1.289.0 (<code>:378-379</code>). Under
+          <code>:1663-1665</code>), and the two converters are in Infrastructure&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:457-460</code>): the name
+          converter shipped with v1.289.0 (<code>:457-458</code>). The removed <code>NullableEnumerationValueConverter</code>
+          still sits in that baseline (<code>:463-464</code>), with its removal recorded as <code>*REMOVED*</code> entries in
+          <code>PublicAPI.Unshipped.txt</code> (<code>:22-23</code>) until the next release promotes it. Under
           ADR-015&#39;s RS0016/RS0017 gate, removing or reshaping any of it is a reviewable text diff and a
-          breaking change to the package surface, which is precisely why leaving an unadopted capability
-          in place is a decision rather than an oversight.</p>
+          breaking change to the package surface (the nullable converter&#39;s removal is one), which is
+          precisely why leaving an unadopted capability in place is a decision rather than an oversight.</p>
           </li>
           <li><p><strong>Adoption is one set, in the reference app, and this record says so.</strong> No production type in
           MMCA.Common, MMCA.Store or MMCA.ADC derives from <code>Enumeration&lt;T&gt;</code>. MMCA.Helpdesk, the reference
@@ -453,7 +470,7 @@
           justification string, as the precedent the strongly typed identifiers and the entity base cite
           (for example <code>IStronglyTypedId.cs:54</code>, <code>BaseEntity.cs:31</code>, <code>:50</code>). Besides Helpdesk&#39;s set, the only derivations are the five private
           fixtures in those tests (<code>EnumerationTests.cs:122</code>, <code>:134</code>,
-          <code>EnumerationSerializationTests.cs:111</code>, <code>:122</code>, <code>EnumerationValueConverterTests.cs:215</code>).</p>
+          <code>EnumerationSerializationTests.cs:111</code>, <code>:122</code>, <code>EnumerationValueConverterTests.cs:275</code>).</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -494,20 +511,24 @@
           <code>Enumeration&lt;T&gt;</code>, and the rule in Decision point 11 is prose, not a fitness function. Nothing
           fails a build when a set that would benefit from behavior stays a <code>switch</code>, and nothing fails when
           a trivial set is declared as a smart enumeration.</li>
-          <li><strong>Public API surface with one consumer.</strong> Twenty shipped declarations across two packages
-          (<code>Shared/PublicAPI.Shipped.txt:986-991</code>, <code>:1351-1355</code>, <code>:1663-1665</code>;
-          <code>Infrastructure/PublicAPI.Shipped.txt:378-381</code>, <code>:384-385</code>) are frozen under ADR-015 and can only
-          be removed as a breaking change.</li>
+          <li><strong>Public API surface with one consumer.</strong> Eighteen declarations across two packages once the next
+          release promotes the nullable converter&#39;s removal, fourteen in Shared
+          (<code>Shared/PublicAPI.Shipped.txt:986-991</code>, <code>:1351-1355</code>, <code>:1663-1665</code>) and four in Infrastructure
+          (<code>Infrastructure/PublicAPI.Shipped.txt:457-460</code>), are frozen under ADR-015 and can only be removed
+          as a breaking change, the way the nullable converter was.</li>
           <li><strong>The JSON attribute does not inherit.</strong> A concrete enumeration serialized outside <code>AddAPI</code>&#39;s
           options (a hand-built <code>JsonSerializerOptions</code>, a <code>System.Text.Json</code> call in a test or a tool)
           falls back to the default object shape unless it repeats <code>[JsonConverter]</code> or registers the
           factory. That is a documented, tested limitation
           (<code>Enumeration.cs:191-194</code>, <code>EnumerationSerializationTests.cs:68-75</code>), not a defect, but it is a
           trap for the first adopter.</li>
-          <li><strong>The EF read leg trusts the column.</strong> A row carrying a value no member declares materializes a
-          null reference rather than failing loudly (<code>EnumerationValueConverter.cs:23-30</code>, <code>:42</code>). The write
+          <li><strong>The EF read leg fails loudly, at the read.</strong> A row carrying a non-empty value no member declares
+          throws <code>InvalidOperationException</code> when it is materialized (<code>EnumerationValueConverter.cs:28-34</code>,
+          <code>:47</code>, <code>:88</code>), so one bad row fails the query that reads it, not only its own property. The write
           leg cannot produce such a row, so this is reachable only through a manual script, a data fix, or a
-          member deleted from the enumeration after rows were written.</li>
+          member deleted from the enumeration after rows were written, and the message says to fix the row
+          or restore the member (<code>UnknownStoredValue.cs:26-28</code>). Empty name text still reads as a null
+          member, and an empty currency code as <code>Currency.None</code> (<code>EntityTypeBuilderExtensions.cs:87-88</code>).</li>
           <li><strong>Member discovery is reflection over declared fields.</strong> Members declared on an intermediate base
           are invisible by design (<code>DeclaredOnly</code>, <code>Enumeration.cs:173</code>), and a duplicate value or name is
           caught when the lookup is first built rather than at compile time, so a declaration bug surfaces
@@ -642,6 +663,43 @@
           <code>Status</code> property); <code>EnumerationTests.cs:122</code>, <code>:134</code> and
           <code>EnumerationSerializationTests.cs:111</code>, <code>:122</code> (fixtures, unchanged).</li>
           </ol>
+          <h2 id="revision-2026-12-02">Revision (2026-12-02)</h2>
+          <p>Two decisions are reversed. The plain-enum default, the choosing rule and the posture are unchanged,
+          adoption is still the one Helpdesk set, and the integer <code>EnumerationValueConverter&lt;TEnumeration&gt;</code>
+          stays the default converter for an <code>int</code> column. The live Status, Context, Decision points 9, 10, 12
+          and 13 and the Trade-offs were corrected; the dated revisions above record the code as it stood then
+          (including the <code>NullableEnumerationValueConverter</code> anchors of the 2026-10-28 pass, the twenty
+          declarations of the 2026-11-23 pass, and its null pass-through test anchor
+          <code>EnumerationValueConverterTests.cs:71-79</code>).</p>
+          <ol>
+          <li><strong>The two nullable converters are removed.</strong> <code>NullableEnumerationValueConverter&lt;TEnumeration&gt;</code> and
+          <code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code> are gone from source; their removal is
+          recorded as <code>*REMOVED*</code> entries
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Unshipped.txt:22-25</code>) against the
+          shipped baseline (<code>PublicAPI.Shipped.txt:463-466</code>). An optional enumeration column maps through the
+          plain converter, <code>.HasConversion((ValueConverter)new EnumerationValueConverter&lt;T&gt;()).IsRequired(false)</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:19-25</code>),
+          pinned by a SQLite round-trip of a nullable column
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:234</code>).
+          For a strongly typed identifier (ADR-115) EF lifts the plain struct converter over <code>Nullable&lt;T&gt;</code>.
+          Once the next release promotes the removal, Infrastructure&#39;s share of the surface is four
+          declarations (<code>PublicAPI.Shipped.txt:457-460</code>) and the total eighteen.</li>
+          <li><strong>The read leg throws on a non-empty unknown stored value.</strong> The Trade-offs entry &quot;The EF read leg
+          trusts the column&quot;, which accepted a null reference for a value no member declares, is reversed.
+          The integer leg (<code>EnumerationValueConverter.cs:47</code>), the name leg (<code>:88</code>) and the money mapping&#39;s
+          currency column
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:89</code>)
+          call <code>UnknownStoredValue.Throw</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/UnknownStoredValue.cs:24-28</code>),
+          which throws <code>InvalidOperationException</code> naming the type and the value: the same verdict the JSON
+          converter gives for an unknown name (Decision point 6). A bad row surfaces at the read instead of
+          as a <code>NullReferenceException</code> or a silently wrong aggregate far from it (<code>UnknownStoredValue.cs:3-9</code>).
+          Empty name text still materializes null (<code>EnumerationValueConverter.cs:86-87</code>), and an empty
+          currency code reads as <code>Currency.None</code> (<code>EntityTypeBuilderExtensions.cs:87-88</code>).</li>
+          <li><code>EnumerationValueConverterTests</code> still holds 14 test methods: the nullable-converter tests are
+          gone, and the read-leg throw and the optional-column round-trip replace them. The fixture moved to
+          <code>EnumerationValueConverterTests.cs:275</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="037-field-level-encryption-at-rest.html">ADR-037</a> (the precedent for recording a shipped, tested and
           unadopted framework capability as a decision rather than leaving it to read as unfinished adoption),
@@ -677,6 +735,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
