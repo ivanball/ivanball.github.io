@@ -164,8 +164,8 @@ it as the security boundary, and the real enforcement stays at the API.
   from unverified claims.
 
 ## Revision (2026-10-06)
-- Both apps run the same-origin API proxy (ADR-131): `POST /auth/session-cookie` now answers 204
-  without writing, and the cookies are written server-side by the proxy transformer and the
+- Both apps run the same-origin API proxy (ADR-131): the browser seed request then answered 204
+  without writing (the seed endpoint is gone since v1.331.0, Revision 2026-12-03), and the cookies are written server-side by the proxy transformer and the
   `/auth/session-cookie/handoff` endpoint.
 - `SameSite` is documented as a setting (default Lax, proxy default Strict, configured Lax in both
   apps); the proxy's `X-CSRF` header is the CSRF gate on unsafe proxied methods.
@@ -177,13 +177,13 @@ it as the security boundary, and the real enforcement stays at the API.
 
 ## Revision (2026-10-07)
 Re-verified against current source. The decision is unchanged: the server is the only writer of the
-session cookies under the proxy, `POST /auth/session-cookie` answers 204 without writing, the refresh
+session cookies under the proxy, the browser seed request answered 204 without writing, the refresh
 endpoint returns a claims-only token and checks `Sec-Fetch-Site`, and both apps run the proxy. Only
 line numbers moved.
 
 1. Anchors re-verified against current source:
    `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:43`
-   (`SessionCookieJar.Append`), `:41-46` (claims-only guard and 204), `:47` and `:53`
+   (`SessionCookieJar.Append`), `:41-46` (the then-current seed guard and 204), `:47` and `:53`
    (`DisableAntiforgery` on POST and DELETE), `:49-53` (DELETE clears the cookies), `:60`
    (`/auth/session/token`), `:63` (cross-site check), `:74-77` (`SessionClaimsToken` under
    claims-only), `:78` (token plus expiry), `:91-93` (`IsCrossSite`);
@@ -195,7 +195,7 @@ line numbers moved.
 
 ## Revision (2026-10-21)
 Re-verified against current source. The decision is unchanged: both apps run the same-origin proxy,
-`POST /auth/session-cookie` answers 204 without writing under claims-only tokens, the server writes
+the browser seed request answered 204 without writing, the server writes
 the cookies through the proxy transformer and the handoff endpoint, the refresh endpoint returns a
 claims-only token and checks `Sec-Fetch-Site`, and unsafe proxied methods require `X-CSRF`. Only
 line numbers moved (the default-mode `POST` gained a missing-token 400 check ahead of the cookie
@@ -203,7 +203,7 @@ write in v1.247.0, which shifted every later line of `SessionCookieEndpoints.cs`
 
 1. Anchors re-verified against current source:
    `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:52`
-   (`SessionCookieJar.Append`), `:41-55` (claims-only guard and 204), `:56` and `:62`
+   (`SessionCookieJar.Append`), `:41-55` (the then-current seed guard and 204), `:56` and `:62`
    (`DisableAntiforgery` on POST and DELETE), `:58-62` (DELETE clears the cookies), `:69`
    (`/auth/session/token`), `:72` (cross-site check), `:84-86` (`SessionClaimsToken` under
    claims-only), `:87` (token plus expiry), `:100-102` (`IsCrossSite`);
@@ -293,8 +293,8 @@ end call is best effort with a 5-second budget; when it fails the cookies are de
 session lapses at its expiry. `IAuthSessionIssuer` gains `SignOutByRefreshTokenAsync`, a breaking
 addition for an implementer.
 
-The Decision's cookie bullets are also restated to match the source. No `POST /auth/session-cookie`
-seed endpoint exists and no claims-only switch exists: the server is the only writer of the cookies
+The Decision's cookie bullets are also restated to match the source. No browser seed endpoint
+exists and no claims-only switch exists: the server is the only writer of the cookies
 (`SessionCookieEndpoints.cs:16-18`, `ISessionCookieStore.cs:17`), `/auth/session/token` always answers
 a `SessionClaimsToken` (`SessionCookieEndpoints.cs:105-107`), and the proxy transformer and the cookie
 handoff are the two write paths (`SameOriginProxyTransformer.cs:258-260`, `SessionHandoffEndpoints.cs:73`).
