@@ -297,7 +297,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -697,7 +697,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

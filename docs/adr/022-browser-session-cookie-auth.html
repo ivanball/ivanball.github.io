@@ -419,8 +419,8 @@
           </ul>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
-          <li>Both apps run the same-origin API proxy (ADR-131): <code>POST /auth/session-cookie</code> now answers 204
-          without writing, and the cookies are written server-side by the proxy transformer and the
+          <li>Both apps run the same-origin API proxy (ADR-131): the browser seed request then answered 204
+          without writing (the seed endpoint is gone since v1.331.0, Revision 2026-12-03), and the cookies are written server-side by the proxy transformer and the
           <code>/auth/session-cookie/handoff</code> endpoint.</li>
           <li><code>SameSite</code> is documented as a setting (default Lax, proxy default Strict, configured Lax in both
           apps); the proxy&#39;s <code>X-CSRF</code> header is the CSRF gate on unsafe proxied methods.</li>
@@ -432,13 +432,13 @@
           </ul>
           <h2 id="revision-2026-10-07">Revision (2026-10-07)</h2>
           <p>Re-verified against current source. The decision is unchanged: the server is the only writer of the
-          session cookies under the proxy, <code>POST /auth/session-cookie</code> answers 204 without writing, the refresh
+          session cookies under the proxy, the browser seed request answered 204 without writing, the refresh
           endpoint returns a claims-only token and checks <code>Sec-Fetch-Site</code>, and both apps run the proxy. Only
           line numbers moved.</p>
           <ol>
           <li>Anchors re-verified against current source:
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:43</code>
-          (<code>SessionCookieJar.Append</code>), <code>:41-46</code> (claims-only guard and 204), <code>:47</code> and <code>:53</code>
+          (<code>SessionCookieJar.Append</code>), <code>:41-46</code> (the then-current seed guard and 204), <code>:47</code> and <code>:53</code>
           (<code>DisableAntiforgery</code> on POST and DELETE), <code>:49-53</code> (DELETE clears the cookies), <code>:60</code>
           (<code>/auth/session/token</code>), <code>:63</code> (cross-site check), <code>:74-77</code> (<code>SessionClaimsToken</code> under
           claims-only), <code>:78</code> (token plus expiry), <code>:91-93</code> (<code>IsCrossSite</code>);
@@ -450,7 +450,7 @@
           </ol>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The decision is unchanged: both apps run the same-origin proxy,
-          <code>POST /auth/session-cookie</code> answers 204 without writing under claims-only tokens, the server writes
+          the browser seed request answered 204 without writing, the server writes
           the cookies through the proxy transformer and the handoff endpoint, the refresh endpoint returns a
           claims-only token and checks <code>Sec-Fetch-Site</code>, and unsafe proxied methods require <code>X-CSRF</code>. Only
           line numbers moved (the default-mode <code>POST</code> gained a missing-token 400 check ahead of the cookie
@@ -458,7 +458,7 @@
           <ol>
           <li>Anchors re-verified against current source:
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:52</code>
-          (<code>SessionCookieJar.Append</code>), <code>:41-55</code> (claims-only guard and 204), <code>:56</code> and <code>:62</code>
+          (<code>SessionCookieJar.Append</code>), <code>:41-55</code> (the then-current seed guard and 204), <code>:56</code> and <code>:62</code>
           (<code>DisableAntiforgery</code> on POST and DELETE), <code>:58-62</code> (DELETE clears the cookies), <code>:69</code>
           (<code>/auth/session/token</code>), <code>:72</code> (cross-site check), <code>:84-86</code> (<code>SessionClaimsToken</code> under
           claims-only), <code>:87</code> (token plus expiry), <code>:100-102</code> (<code>IsCrossSite</code>);
@@ -547,8 +547,8 @@
           end call is best effort with a 5-second budget; when it fails the cookies are deleted anyway and the
           session lapses at its expiry. <code>IAuthSessionIssuer</code> gains <code>SignOutByRefreshTokenAsync</code>, a breaking
           addition for an implementer.</p>
-          <p>The Decision&#39;s cookie bullets are also restated to match the source. No <code>POST /auth/session-cookie</code>
-          seed endpoint exists and no claims-only switch exists: the server is the only writer of the cookies
+          <p>The Decision&#39;s cookie bullets are also restated to match the source. No browser seed endpoint
+          exists and no claims-only switch exists: the server is the only writer of the cookies
           (<code>SessionCookieEndpoints.cs:16-18</code>, <code>ISessionCookieStore.cs:17</code>), <code>/auth/session/token</code> always answers
           a <code>SessionClaimsToken</code> (<code>SessionCookieEndpoints.cs:105-107</code>), and the proxy transformer and the cookie
           handoff are the two write paths (<code>SameOriginProxyTransformer.cs:258-260</code>, <code>SessionHandoffEndpoints.cs:73</code>).
