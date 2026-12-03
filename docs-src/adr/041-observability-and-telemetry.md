@@ -67,6 +67,8 @@ Revised 2026-11-12: `AddAzureMonitorExporter()` lives in the new `MMCA.Common.Az
 Revised 2026-11-23: the meter chain carries twelve subscriptions (eleven `MMCA.Common.*` plus `Polly`) now that `MMCA.Common.Auth` and its `mmca.auth.signin` counter are subscribed, the service and Blazor hosts reach `AddCommonSerilog` through the composed `AddMmcaServiceHost` and `AddMmcaBlazorWebHost` calls rather than from their own `Program.cs`, ADC's auth-failure alert no longer matches Store's (it adds the sign-in counter, threshold 25), and the live-section anchors are refreshed. See Revision (2026-11-23) at the end.
 Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): `MMCA.Common.Azure` no longer type-forwards `AzureMonitorExporterExtensions`; the class lives only in `MMCA.Common.Azure.Startup`, which `MMCA.Common.Azure` references (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), so the call a host writes is unchanged and only a binary compiled against an older `MMCA.Common.Azure` is rebuilt (`MMCA.Common/UPGRADING.md:39`). The Decision's exporter bullet is corrected in place; the Revision (2026-11-12) item citing `TypeForwards.cs` stays as recorded.
 
+Revised 2026-12-03 (MMCA.Common v1.331.0): `AddAzureMonitorExporter()` hands `Telemetry:TracesSampleRatio` to the Azure Monitor distro, whose own sampler otherwise replaces the host's, and the framework trace sources are one exported list, `Extensions.FrameworkActivitySourceNames`, held equal to the sources Common creates by a fitness test. The Decision's sampling and exporter bullets are corrected in place and a trace-sources bullet is added. See Revision (2026-12-03) at the end.
+
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
 the same telemetry has to make sense whether a request stays in one process or crosses a gateway and
@@ -178,13 +180,32 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   exports the ASP.NET Core meter family.
 
 - **Head-based sampling as a cost knob, off by default.** `Telemetry:TracesSampleRatio`
-  (`Extensions.Telemetry.cs:139`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs:181`,
-  which reads the key at `Extensions.Telemetry.cs:184`) is unset by default, so a host samples everything and behavior does not
+  (`Extensions.Telemetry.cs:187`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs:229`,
+  which reads the key at `Extensions.Telemetry.cs:232`) is unset by default, so a host samples everything and behavior does not
   change. A deployed host sets a ratio in
   the open interval (0,1) to keep that fraction of traces; the value wraps a `TraceIdRatioBasedSampler`
-  in a `ParentBasedSampler` (`Extensions.Telemetry.cs:140`) so a sampled-in request keeps its whole
+  in a `ParentBasedSampler` (`Extensions.Telemetry.cs:188`) so a sampled-in request keeps its whole
   trace across service boundaries. A key that is absent, unparseable, or outside (0,1) falls back to
-  sample-all (`Extensions.Telemetry.cs:185`-`:190`), so a typo can never silently drop all telemetry.
+  sample-all (`Extensions.Telemetry.cs:233`-`:239`), so a typo can never silently drop all telemetry.
+  Under Azure Monitor the same ratio governs: the distro installs its own trace sampler, which
+  replaces the host's, so `AddAzureMonitorExporter()` passes the parsed ratio to the distro as
+  `AzureMonitorOptions.SamplingRatio` with `TracesPerSecond` cleared, a fixed-percentage sampler in
+  place of the distro's rate-limited default; with no ratio configured the distro's default stands
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:71`-`:86`,
+  documented at `:36`-`:39`, pinned by
+  `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Startup.Tests/Telemetry/AzureMonitorSamplerPrecedenceTests.cs`).
+
+- **Framework trace sources are one exported list.** `Extensions.FrameworkActivitySourceNames`
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:87`-`:93`) names every trace source the
+  Common packages publish (`MMCA.Common.Outbox`, `MMCA.Common.Messaging`,
+  `MMCA.Common.InternalCommands` and the AI package's source), and `ConfigureOpenTelemetry` subscribes
+  it beside the host's application-name source (`Extensions.Telemetry.cs:132`-`:133`). The names are
+  literals because the Aspire package references none of the defining assemblies, so
+  `FrameworkActivitySourceExportTests`
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkActivitySourceExportTests.cs:28`,
+  `:39`, `:52`) holds the list equal to the activity sources Common actually creates, and holds
+  `OutboxPollFilterProcessor`'s source and operation names to it, so a new source cannot ship
+  unexported.
 
 - **Outbox poll spans are filtered out of export.** `OutboxPollFilterProcessor`
   (`Source/Hosting/MMCA.Common.Aspire/Telemetry/OutboxPollFilterProcessor.cs:17`), registered before
@@ -212,8 +233,8 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   it, because the poll-span and probe filter processors must sit ahead of the vendor exporter (the core
   leaves its `ServiceDefaultsTelemetry` marker at `Extensions.Telemetry.cs:147`). Three adapters exist.
   Azure Monitor is `AddAzureMonitorExporter()`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42`,
-  `UseAzureMonitor` at `:65`), in the `MMCA.Common.Azure.Startup` package that `MMCA.Common.Azure`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:48`,
+  `UseAzureMonitor` at `:77` with a configured sample ratio and `:85` without), in the `MMCA.Common.Azure.Startup` package that `MMCA.Common.Azure`
   references (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), for a
   host whose cloud deployment sets `APPLICATIONINSIGHTS_CONNECTION_STRING`. AWS is
   `AddAwsTelemetryExporter()`
@@ -1084,3 +1105,19 @@ make their Serilog call, ADC's auth-failure alert rule, and most `Extensions.Tel
    `CqrsMetrics.cs:24`, `:30`, `:36`, and in `Extensions.Telemetry.cs` `:70`, `:74`-`:75`, `:83`-`:85`,
    `:105`-`:108`, `:112`-`:113`, `:123`, `:139`-`:140`, `:147`, `:163`, `:181`, `:184`, `:204`, `:250`,
    `:271`, `:278`, `:290`. The anchors the dated sections keep are left as recorded.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. Instrumentation, meters, the metrics knobs, poll-span filtering and the
+exporters are unchanged. Two points are corrected in the Decision.
+
+1. **The sample ratio reaches Azure Monitor.** The distro's own sampler replaces the
+   `ParentBasedSampler` that `AddServiceDefaults` sets, so `AddAzureMonitorExporter()` now passes a
+   configured `Telemetry:TracesSampleRatio` to it as `SamplingRatio` and clears `TracesPerSecond`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:75`-`:81`),
+   reusing the same `TryGetTraceSampleRatio` parser (`Extensions.Telemetry.cs:229`). A deployment that
+   sets `Telemetry__TracesSampleRatio` therefore samples at that fixed percentage; without the key the
+   distro's rate-limited default applies (`:83`-`:86`).
+2. **One exported list of framework trace sources.** `FrameworkActivitySourceNames`
+   (`Extensions.Telemetry.cs:87`-`:93`, subscribed at `:132`-`:133`) and
+   `FrameworkActivitySourceExportTests` keep the subscribed sources and the Common-created sources
+   equal.

@@ -321,6 +321,7 @@
           Revised 2026-11-12: <code>AddAzureMonitorExporter()</code> lives in the new <code>MMCA.Common.Azure.Startup</code> package (call name unchanged), a third vendor exporter, <code>AddAwsTelemetryExporter()</code> in MMCA.Common.Aws, sends traces and logs (never metrics) to AWS, and the <code>MMCA.Common.InternalCommands</code> meter carries five <code>internal_commands.lane.*</code> instruments for the webhook delivery lane (<a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>); the Decision&#39;s exporter bullet is corrected in place. See Revision (2026-11-12) at the end.
           Revised 2026-11-23: the meter chain carries twelve subscriptions (eleven <code>MMCA.Common.*</code> plus <code>Polly</code>) now that <code>MMCA.Common.Auth</code> and its <code>mmca.auth.signin</code> counter are subscribed, the service and Blazor hosts reach <code>AddCommonSerilog</code> through the composed <code>AddMmcaServiceHost</code> and <code>AddMmcaBlazorWebHost</code> calls rather than from their own <code>Program.cs</code>, ADC&#39;s auth-failure alert no longer matches Store&#39;s (it adds the sign-in counter, threshold 25), and the live-section anchors are refreshed. See Revision (2026-11-23) at the end.
           Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): <code>MMCA.Common.Azure</code> no longer type-forwards <code>AzureMonitorExporterExtensions</code>; the class lives only in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>), so the call a host writes is unchanged and only a binary compiled against an older <code>MMCA.Common.Azure</code> is rebuilt (<code>MMCA.Common/UPGRADING.md:39</code>). The Decision&#39;s exporter bullet is corrected in place; the Revision (2026-11-12) item citing <code>TypeForwards.cs</code> stays as recorded.</p>
+          <p>Revised 2026-12-03 (MMCA.Common v1.331.0): <code>AddAzureMonitorExporter()</code> hands <code>Telemetry:TracesSampleRatio</code> to the Azure Monitor distro, whose own sampler otherwise replaces the host&#39;s, and the framework trace sources are one exported list, <code>Extensions.FrameworkActivitySourceNames</code>, held equal to the sources Common creates by a fitness test. The Decision&#39;s sampling and exporter bullets are corrected in place and a trace-sources bullet is added. See Revision (2026-12-03) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
           the same telemetry has to make sense whether a request stays in one process or crosses a gateway and
@@ -430,13 +431,32 @@
           exports the ASP.NET Core meter family.</p>
           </li>
           <li><p><strong>Head-based sampling as a cost knob, off by default.</strong> <code>Telemetry:TracesSampleRatio</code>
-          (<code>Extensions.Telemetry.cs:139</code>, parsed by <code>TryGetTraceSampleRatio</code> at <code>Extensions.Telemetry.cs:181</code>,
-          which reads the key at <code>Extensions.Telemetry.cs:184</code>) is unset by default, so a host samples everything and behavior does not
+          (<code>Extensions.Telemetry.cs:187</code>, parsed by <code>TryGetTraceSampleRatio</code> at <code>Extensions.Telemetry.cs:229</code>,
+          which reads the key at <code>Extensions.Telemetry.cs:232</code>) is unset by default, so a host samples everything and behavior does not
           change. A deployed host sets a ratio in
           the open interval (0,1) to keep that fraction of traces; the value wraps a <code>TraceIdRatioBasedSampler</code>
-          in a <code>ParentBasedSampler</code> (<code>Extensions.Telemetry.cs:140</code>) so a sampled-in request keeps its whole
+          in a <code>ParentBasedSampler</code> (<code>Extensions.Telemetry.cs:188</code>) so a sampled-in request keeps its whole
           trace across service boundaries. A key that is absent, unparseable, or outside (0,1) falls back to
-          sample-all (<code>Extensions.Telemetry.cs:185</code>-<code>:190</code>), so a typo can never silently drop all telemetry.</p>
+          sample-all (<code>Extensions.Telemetry.cs:233</code>-<code>:239</code>), so a typo can never silently drop all telemetry.
+          Under Azure Monitor the same ratio governs: the distro installs its own trace sampler, which
+          replaces the host&#39;s, so <code>AddAzureMonitorExporter()</code> passes the parsed ratio to the distro as
+          <code>AzureMonitorOptions.SamplingRatio</code> with <code>TracesPerSecond</code> cleared, a fixed-percentage sampler in
+          place of the distro&#39;s rate-limited default; with no ratio configured the distro&#39;s default stands
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:71</code>-<code>:86</code>,
+          documented at <code>:36</code>-<code>:39</code>, pinned by
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Startup.Tests/Telemetry/AzureMonitorSamplerPrecedenceTests.cs</code>).</p>
+          </li>
+          <li><p><strong>Framework trace sources are one exported list.</strong> <code>Extensions.FrameworkActivitySourceNames</code>
+          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:87</code>-<code>:93</code>) names every trace source the
+          Common packages publish (<code>MMCA.Common.Outbox</code>, <code>MMCA.Common.Messaging</code>,
+          <code>MMCA.Common.InternalCommands</code> and the AI package&#39;s source), and <code>ConfigureOpenTelemetry</code> subscribes
+          it beside the host&#39;s application-name source (<code>Extensions.Telemetry.cs:132</code>-<code>:133</code>). The names are
+          literals because the Aspire package references none of the defining assemblies, so
+          <code>FrameworkActivitySourceExportTests</code>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkActivitySourceExportTests.cs:28</code>,
+          <code>:39</code>, <code>:52</code>) holds the list equal to the activity sources Common actually creates, and holds
+          <code>OutboxPollFilterProcessor</code>&#39;s source and operation names to it, so a new source cannot ship
+          unexported.</p>
           </li>
           <li><p><strong>Outbox poll spans are filtered out of export.</strong> <code>OutboxPollFilterProcessor</code>
           (<code>Source/Hosting/MMCA.Common.Aspire/Telemetry/OutboxPollFilterProcessor.cs:17</code>), registered before
@@ -464,8 +484,8 @@
           it, because the poll-span and probe filter processors must sit ahead of the vendor exporter (the core
           leaves its <code>ServiceDefaultsTelemetry</code> marker at <code>Extensions.Telemetry.cs:147</code>). Three adapters exist.
           Azure Monitor is <code>AddAzureMonitorExporter()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42</code>,
-          <code>UseAzureMonitor</code> at <code>:65</code>), in the <code>MMCA.Common.Azure.Startup</code> package that <code>MMCA.Common.Azure</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:48</code>,
+          <code>UseAzureMonitor</code> at <code>:77</code> with a configured sample ratio and <code>:85</code> without), in the <code>MMCA.Common.Azure.Startup</code> package that <code>MMCA.Common.Azure</code>
           references (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>), for a
           host whose cloud deployment sets <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code>. AWS is
           <code>AddAwsTelemetryExporter()</code>
@@ -1345,6 +1365,22 @@
           <code>:105</code>-<code>:108</code>, <code>:112</code>-<code>:113</code>, <code>:123</code>, <code>:139</code>-<code>:140</code>, <code>:147</code>, <code>:163</code>, <code>:181</code>, <code>:184</code>, <code>:204</code>, <code>:250</code>,
           <code>:271</code>, <code>:278</code>, <code>:290</code>. The anchors the dated sections keep are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. Instrumentation, meters, the metrics knobs, poll-span filtering and the
+          exporters are unchanged. Two points are corrected in the Decision.</p>
+          <ol>
+          <li><strong>The sample ratio reaches Azure Monitor.</strong> The distro&#39;s own sampler replaces the
+          <code>ParentBasedSampler</code> that <code>AddServiceDefaults</code> sets, so <code>AddAzureMonitorExporter()</code> now passes a
+          configured <code>Telemetry:TracesSampleRatio</code> to it as <code>SamplingRatio</code> and clears <code>TracesPerSecond</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:75</code>-<code>:81</code>),
+          reusing the same <code>TryGetTraceSampleRatio</code> parser (<code>Extensions.Telemetry.cs:229</code>). A deployment that
+          sets <code>Telemetry__TracesSampleRatio</code> therefore samples at that fixed percentage; without the key the
+          distro&#39;s rate-limited default applies (<code>:83</code>-<code>:86</code>).</li>
+          <li><strong>One exported list of framework trace sources.</strong> <code>FrameworkActivitySourceNames</code>
+          (<code>Extensions.Telemetry.cs:87</code>-<code>:93</code>, subscribed at <code>:132</code>-<code>:133</code>) and
+          <code>FrameworkActivitySourceExportTests</code> keep the subscribed sources and the Common-created sources
+          equal.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1379,6 +1415,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-12">Revision (2026-11-12)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             </ul>
           </nav>
         </aside>

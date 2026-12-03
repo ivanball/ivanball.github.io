@@ -284,7 +284,10 @@
           (<code>RevokeCurrentPath</code>, treated like <code>RevokePath</code>, and <code>ViewAsEndPath</code>), the proxy carries the
           <a href="137-read-only-view-as-support-access.html">ADR-137</a> view-as overlay cookie, the UI rate limiter
           exempts no path by its file extension alone, two gate classes join, and anchors are refreshed
-          through MMCA.Common v1.315.0.</p>
+          through MMCA.Common v1.315.0.
+          Revised 2026-12-03 (MMCA.Common v1.331.0): the claims-only browser token is the framework&#39;s only
+          mode rather than a setting the proxy turns on, and no endpoint accepts a token from script; see the
+          Revision (2026-12-03).</p>
           <h2 id="context">Context</h2>
           <p>A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
           UI host, so the HttpOnly session cookies the UI host writes (ADR-022) never travel with those calls.
@@ -425,10 +428,13 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionClaimsToken.cs:25-33</code>)
           keeps the access token&#39;s payload under an <code>{&quot;alg&quot;:&quot;none&quot;,&quot;typ&quot;:&quot;JWT&quot;}</code> header with an empty
           signature (<code>:17</code>), enough to render authentication state and nothing any API accepts (<code>:7-13</code>).
-          Opting in sets <code>SessionCookieSettings.ClaimsOnlyBrowserTokens</code>, so <code>/auth/session/token</code> returns the
-          claims copy and <code>POST /auth/session-cookie</code> ignores script-supplied tokens
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:21-29</code>,
-          set at <code>SameOriginApiProxyServiceExtensions.cs:69-74</code>).</li>
+          <code>/auth/session/token</code> always returns the claims copy, never the access token
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:105-107</code>),
+          and no endpoint takes a token from script: the server is the only writer of the session cookies
+          (<code>SessionCookieEndpoints.cs:16-18</code>), through the proxy&#39;s <code>TokenIssuing</code> rewrite, which writes the
+          pair and hands the browser the claims copy with <code>refreshToken</code> emptied
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:258-260</code>),
+          and the circuit&#39;s protected cookie handoff (<code>SessionHandoffEndpoints.cs:73</code>).</li>
           <li><strong>Refresh outcomes are three, not two.</strong> <code>SessionRefreshStatus</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionRefreshOutcome.cs:4</code>) is
           <code>Refreshed</code>, <code>Rejected</code> (no refresh cookie, or the identity endpoint answered 400, 401 or 403) and
@@ -820,6 +826,14 @@
           <code>AuthDelegatingHandler.cs:15</code> -&gt; <code>:36</code>; <code>SameOriginApiProxyAuthFlowTests.cs:20</code> -&gt; <code>:19</code>. Anchors
           inside the dated revisions above stay as written. The other live anchors still hold.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. No decision changed. The &quot;browser holds an unsigned claims copy&quot; bullet no longer
+          describes a setting or a browser seed endpoint, because neither exists: <code>/auth/session/token</code> always
+          answers a <code>SessionClaimsToken</code> (<code>SessionCookieEndpoints.cs:105-107</code>), the server is the only writer of
+          the cookies (<code>SessionCookieEndpoints.cs:16-18</code>, <code>ISessionCookieStore.cs:17</code>, <code>:23</code>), and the writes
+          come from the <code>TokenIssuing</code> rewrite (<code>SameOriginProxyTransformer.cs:258-260</code>) and the cookie handoff
+          (<code>SessionHandoffEndpoints.cs:73</code>). The proxy&#39;s own cookie setting is the <code>SameSite</code> override
+          (<code>SameOriginApiProxyServiceExtensions.cs:70</code>).</p>
           <h2 id="related">Related</h2>
           <p><a href="022-browser-session-cookie-auth.html">ADR-022</a> (the HttpOnly session cookie the proxy reads),
           <a href="051-client-auth-token-lifecycle.html">ADR-051</a> (client token lifecycle across render modes),
@@ -854,6 +868,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

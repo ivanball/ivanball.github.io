@@ -58,6 +58,7 @@ Revised 2026-10-28: the Store gateway's source comments now match its five packa
 Revised 2026-11-12: `AddMmcaGateway` can install an opt-in connect-failure retry confined to a body-less GET or HEAD that never reached its destination, so the proxy-hop retry delegation now names its one exception, and the `Wire` anchors are refreshed; see What the edge delegates below.
 Revised 2026-11-23: a trusted internal caller is now metered in its end visitor's window by default (`TrustedCallerMode.PerVisitor`) instead of being exempt from the per-IP and route limiters, the Gateway package adds a second request transform that strips the bypass headers and a Kestrel header-encoding post-configuration, gateway hosts take `MMCA.Common.Azure.Startup` rather than `MMCA.Common.Azure`, and anchors are refreshed after the v1.315.0 release; see the Revision (2026-11-23) below.
 Revised 2026-12-01: the downstream health checks are tagged `Optional` instead of `Ready`, so they still run on `/health` and still fail as Unhealthy (availability tests alert) but never gate `/health/ready`, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
+Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter's `Retry-After` writer is the shared `RetryAfterRejection`, one source file linked into every package that registers a limiter, and the edge window keys an IPv6 /64 as one client (ADR-019); Decision item 2 is re-anchored. See the Revision (2026-12-03) below.
 
 ## Context
 [ADR-008](008-service-extraction-topology.md) made the Gateway the only client entry point and gave it
@@ -157,18 +158,24 @@ composes with a host that has no DI graph beyond YARP.
 **2. Rate limiting at the edge counts anonymous callers, and chains a global concurrency cap behind
 it.** `AddGatewayRateLimiting` installs a per-client-IP fixed window partitioned on
 `Connection.RemoteIpAddress` with **no authentication exemption of any kind**
-(`ClientIpPartition`, `.../Gateway/GatewayRateLimitingExtensions.cs:240`, the address read at `:275`,
-the window built by `FixedWindowPartition` at `:317-332`), chained through
-`PartitionedRateLimiter.CreateChained` (`:412`) with a process-wide concurrency limiter
-(`ConcurrencyPartition`, `:343`, the limiter at `:352`), rejecting overage with 429 (`:403`). A
-rejection carries a `Retry-After` header, in whole seconds rounded up, whenever the rejecting lease
-has a retry hint: `WithRetryAfterHeader` (`:92`) wraps the `OnRejected` callback (assigned at
-`:407`), so the fixed window sends the header and a concurrency rejection, which has no hint, sends
-none. The window is a `RemainingWindowFixedWindowRateLimiter` rather than the framework's fixed
-window, so the hint is the time actually left in the window, not the whole window (`:321-324`). The
-named per-route policies of `MMCA.Common.Gateway` chain the same writer onto the shared `OnRejected`
-slot (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:82`,
-through `RateLimiting/GatewayRetryAfter.cs:13`). The two limiters answer different failures: the window answers one noisy
+(`ClientIpPartition`, `.../Gateway/GatewayRateLimitingExtensions.cs:222`, the address read through
+`ClientAddressKey.For` at `:258`, which keys an IPv6 /64 as one client per ADR-019, the window built by
+`FixedWindowPartition` at `:300-315`), chained through `PartitionedRateLimiter.CreateChained` (`:395`)
+with a process-wide concurrency limiter (`ConcurrencyPartition`, `:326`, the limiter at `:335`),
+rejecting overage with 429 (`:386`). A rejection carries a `Retry-After` header, in whole seconds
+rounded up, whenever the rejecting lease has a retry hint: `RetryAfterRejection.WithRetryAfterHeader`
+(`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:42`, formatting at `:27`) wraps the
+`OnRejected` callback (assigned at `GatewayRateLimitingExtensions.cs:390`), so the fixed window sends
+the header and a concurrency rejection, which has no hint, sends none. The window is a
+`RemainingWindowFixedWindowRateLimiter`
+(`MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs:31`) rather than the
+framework's fixed window, so the hint is the time actually left in the window, not the whole window
+(`GatewayRateLimitingExtensions.cs:304-306`). `RetryAfterRejection` is one source file compiled as an
+internal type into each of the four packages that register a limiter, the Gateway package among them
+(`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:24`), because that package
+references no MMCA project (`RetryAfterRejection.cs:12-17`). The named per-route policies of
+`MMCA.Common.Gateway` chain the same writer onto the shared `OnRejected` slot
+(`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:82`). The two limiters answer different failures: the window answers one noisy
 source, and the concurrency cap answers total in-flight work regardless of how many sources produced
 it, which is the failure a per-IP window structurally cannot see. Defaults live in
 `GatewayRateLimitingSettings` (section `"GatewayRateLimiting"`,
@@ -965,8 +972,8 @@ release.
    callback configured earlier still runs after the header is written. The named per-route policies
    chain the same writer
    (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:71`,
-   through `RateLimiting/GatewayRetryAfter.cs:13`, an internal copy because that package references
-   no MMCA package). The plain-429 statement in Decision item 2 still holds and now records the
+   through the gateway's internal Retry-After writer, an internal copy because that package references
+   no MMCA package; since v1.331.0 that copy is the shared `RetryAfterRejection`, Revision 2026-12-03). The plain-429 statement in Decision item 2 still holds and now records the
    header beside it.
 2. **A gateway host takes three framework packages, not two.** Both gateway project files reference
    `MMCA.Common.Azure` beside `MMCA.Common.Aspire` and `MMCA.Common.Gateway`
@@ -1209,6 +1216,20 @@ and the bypass tiers are unchanged.
    `:186`, service-discovery address `:199`, client timeout `:200`, stripped resilience handler
    `:208-225`, registration `:241-246`); `Extensions.Health.cs` (`/health` `:154`, `Live` `:160`,
    readiness `:176`). The anchors for item 3 in earlier revisions are superseded by these.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. No decision changed.
+
+1. **One Retry-After writer.** The Gateway package's private copy of the rejection wrapper is replaced
+   by `RetryAfterRejection` (`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:19`, wrapper
+   `:42`), linked as source into `MMCA.Common.API`, `MMCA.Common.Aspire`, `MMCA.Common.UI.Web` and
+   `MMCA.Common.Gateway` (`MMCA.Common.Gateway.csproj:24`), so the edge window, the route policies
+   (`GatewayRoutePolicyExtensions.cs:82`) and the service-tier limiters write the header the same way.
+2. **The edge window keys clients through `ClientAddressKey`.** An IPv6 /64 is one client and an
+   IPv4-mapped address counts as its IPv4 address (`GatewayRateLimitingExtensions.cs:249`, `:258`;
+   ADR-019 Decision item 6).
+3. Decision item 2's anchors are refreshed against the carrier (`GatewayRateLimitingExtensions.cs:222`,
+   `:300-315`, `:326`, `:335`, `:386`, `:390`, `:395`).
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (the record that made the Gateway the only entry point

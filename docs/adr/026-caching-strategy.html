@@ -325,7 +325,10 @@
           <code>AddQueryCaching()</code>; without it <code>IQueryCacheable</code> and <code>ICacheInvalidating</code> are inert, so a host that
           caches no query results no longer pays a prefix bump and a delayed re-eviction on every write. The
           populate-lock wait defaults to five seconds instead of unbounded. The substrate and the output-cache
-          edge are unchanged; see the Revision (2026-11-30) at the end.</p>
+          edge are unchanged; see the Revision (2026-11-30) at the end.
+          Revised 2026-12-03 (MMCA.Common v1.331.0): <code>CacheOptions</code> keeps only <code>DefaultDuration</code>; the
+          entry-options default is removed and the stores apply the configured duration themselves. See the
+          Revision (2026-12-03) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework needs caching in two distinct places. Inside the application pipeline, query results
           are memoized and invalidated on mutation (the Caching decorators of ADR-014, keyed by
@@ -397,20 +400,18 @@
           <code>ICacheInvalidating.CachePrefix</code> takes (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:92-112</code>).</li>
           <li><strong>A short default TTL bounds staleness.</strong> The 30 seconds is one figure with one home:
           <code>CacheOptions.DefaultDuration</code> (<code>= TimeSpan.FromSeconds(30)</code>,
-          <code>MMCA.Common.Infrastructure/Caching/CacheOptions.cs:23</code>), a bare <code>TimeSpan</code> so that an
-          implementation which does not speak <code>DistributedCacheEntryOptions</code> (<code>HybridCacheService</code>, whose
-          entry options are its own type, ADR-077) defaults to the same policy instead of hard-coding a
-          second 30 seconds. <code>CacheOptions.DefaultExpiration</code> is that duration expressed as an absolute
-          expiration (<code>AbsoluteExpirationRelativeToNow = DefaultDuration</code>,
-          <code>MMCA.Common.Infrastructure/Caching/CacheOptions.cs:28-31</code>); callers may override per entry. A host
-          may also move the default without code: <code>CacheSettings.DefaultDuration</code>
-          (<code>MMCA.Common.Infrastructure/Caching/CacheSettings.cs:34</code>, the <code>Cache:DefaultDuration</code> key) defaults
-          to <code>CacheOptions.DefaultDuration</code>, is bound by <code>AddCaching</code> when it receives configuration
-          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:48-51</code>), and is what the cache services
-          apply to an entry whose caller supplies no expiration (for example
-          <code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:460</code>). The same section carries an
-          optional L1 ceiling for <code>HybridCacheService</code> (<code>CacheSettings.cs:47</code>, at least one second when set,
-          <code>:46</code>) and the populate-lock timeout (<code>:62</code>). The short default means even a prefix invalidation that
+          <code>MMCA.Common.Infrastructure/Caching/CacheOptions.cs:17</code>), a bare <code>TimeSpan</code> and the only member of
+          that static class, so every store, whatever its entry-options type, defaults to the same policy
+          instead of hard-coding a second 30 seconds; callers may override per entry. A host may also move the
+          default without code: <code>CacheSettings.DefaultDuration</code>
+          (<code>MMCA.Common.Infrastructure/Caching/CacheSettings.cs:41</code>, the <code>Cache:DefaultDuration</code> key, at least
+          one second <code>:40</code>) defaults to <code>CacheOptions.DefaultDuration</code>, is bound and validated at startup by
+          <code>AddCaching</code> when it receives configuration
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:53-56</code>), and is what the cache services
+          apply to an entry whose caller supplies no expiration (<code>MemoryCacheService.cs:138</code>,
+          <code>HybridCacheService.cs:410</code>). The same section carries the memory store&#39;s entry limit
+          (<code>CacheSettings.cs:55</code>), an optional L1 ceiling for <code>HybridCacheService</code> (<code>:68</code>, at least one second
+          when set, <code>:67</code>) and the populate-lock timeout (<code>:84</code>). The short default means even a prefix invalidation that
           cannot reach every replica (memory mode, or the hybrid store without a multiplexer, where the
           generation tokens are process-local) self-heals within seconds. With Redis configured the bound is
           the local expiration: a single-key removal clears L2 and this process&#39;s L1, but other replicas&#39; L1
@@ -805,12 +806,13 @@
           <p>One substrate correction plus a line-anchor re-verification. No decision and no behavior changed.</p>
           <ol>
           <li><strong>The 30-second default now has a named home, <code>CacheOptions.DefaultDuration</code>.</strong> Tier 1 described
-          the default TTL as <code>DefaultExpiration</code>&#39;s literal <code>TimeSpan.FromSeconds(30)</code>. <code>CacheOptions</code> has
+          the default TTL as a literal <code>TimeSpan.FromSeconds(30)</code> inside a <code>DistributedCacheEntryOptions</code>. <code>CacheOptions</code> has
           since gained a <code>DefaultDuration</code> property (<code>CacheOptions.cs:17</code>), a bare <code>TimeSpan</code> added for the
           ADR-077 <code>HybridCacheService</code>, whose entry options are <code>HybridCacheEntryOptions</code> rather than
-          <code>DistributedCacheEntryOptions</code> and so could not have reused <code>DefaultExpiration</code> without
-          hard-coding the figure a second time. <code>DefaultExpiration</code> now reads
-          <code>AbsoluteExpirationRelativeToNow = DefaultDuration</code> (<code>CacheOptions.cs:22-25</code>). The value is still
+          <code>DistributedCacheEntryOptions</code> and so could not have reused that entry-options value without
+          hard-coding the figure a second time. The entry-options value then read
+          <code>AbsoluteExpirationRelativeToNow = DefaultDuration</code> (<code>CacheOptions.cs:22-25</code>); it is gone since
+          v1.331.0 (Revision 2026-12-03). The value is still
           30 seconds and every claim built on it still holds; there is now one place to change it.</li>
           <li><strong>The seven paired Redis registrations are confirmed exhaustive.</strong> Previous revisions re-anchored
           the seven named services one by one without ever asking whether an eighth had appeared. A sweep of
@@ -978,7 +980,7 @@
           line 177 is now inside <code>AddInfrastructure</code>, at its <code>IOutboxSignal</code> registration. The
           presence-of-a-real-<code>IDistributedCache</code> swap it describes is unchanged.</li>
           <li><strong><code>CacheOptions</code>.</strong> <code>DefaultDuration</code> is at <code>CacheOptions.cs:23</code> (from <code>:17</code>, now a line of the
-          doc comment above it) and <code>DefaultExpiration</code>&#39;s
+          doc comment above it) and the entry-options value&#39;s
           <code>AbsoluteExpirationRelativeToNow = DefaultDuration</code> at <code>:28-31</code> (from <code>:22-25</code>). The figure is
           still 30 seconds and still has exactly one home.</li>
           <li><strong>Tier 2.</strong> ADC Conference&#39;s <code>AddStackExchangeRedisOutputCache(...)</code> is at <code>Program.cs:140</code> (from
@@ -1531,6 +1533,16 @@
           so the setting bounds latency and never decides success. Zero or a negative value still means no
           bound (<code>QueryCachePipelineSettings.cs:40-41</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. One substrate correction; no decision changed.</p>
+          <ol>
+          <li><strong><code>CacheOptions</code> is the duration alone.</strong> The <code>DistributedCacheEntryOptions</code>-typed default and its
+          factory are removed; <code>CacheOptions.DefaultDuration</code> (<code>CacheOptions.cs:17</code>) is the class&#39;s only
+          member, and the stores apply the configured <code>CacheSettings.DefaultDuration</code> to an entry written
+          without an expiration (<code>MemoryCacheService.cs:138</code>, <code>HybridCacheService.cs:410</code>). The Tier 1
+          default-TTL bullet is re-anchored to match: <code>CacheSettings.cs:40-41</code>, <code>:55</code>, <code>:67-68</code>, <code>:84</code>;
+          <code>DependencyInjection.Caching.cs:53-56</code>. The value is still 30 seconds.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1571,6 +1583,7 @@
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             </ul>
           </nav>
         </aside>

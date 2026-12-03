@@ -47,6 +47,8 @@ Revised 2026-11-23: a native client's device metadata is recorded per session (`
 1.298.0), `POST auth/revoke/current` is the everyday single-device sign-out (1.295.0), the table
 carries three indexes, the Cosmos mapping citation names `CosmosDbContext`, and anchors are
 refreshed after 1.298.0.
+Revised 2026-12-03 (MMCA.Common v1.331.0): client renewal belongs to the token storages and
+`AuthDelegatingHandler`; `AuthUIService` no longer refreshes. See the Revision (2026-12-03).
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
 `RefreshTokenExpiry` on the app's `User` aggregate. That model settles rotation and reuse detection
@@ -162,14 +164,18 @@ chained on rotation.
   grace (`:546-552`, pinned by `AuthSessionIssuerReuseGraceTests.cs:98`). `AuthControllerBase`'s
   refresh action documents and declares the 409 (`AuthControllerBase.cs:158-161`, `:169`), and the
   clients treat it as transient: `CookieSessionRefresher` keeps the cookie
-  (`.../MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:117`, only 400, 401 and 403
-  classified as rejected by `ClassifyFailure` at `:122`), `DirectApiTokenRefresher`
-  never reports it as signed out: it returns the newer stored pair when another refresh in the same
-  process already stored one, and reports unavailable with the stored pair untouched otherwise
-  (`.../MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:25`, the 409 branch at
-  `:85-87`, `ReadSupersededOutcomeAsync` at `:111`, documented at `:108`), and
-  `AuthUIService.TryRefreshTokenAsync` keeps the stored tokens on that outcome
-  (`.../MMCA.Common.UI/Services/Auth/AuthUIService.cs:167`).
+  (`.../MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:129-132`, only 400, 401 and 403
+  classified as rejected by `ClassifyFailure`, the 409 reasoning at `:124-127`), and
+  `DirectApiTokenRefresher` never reports it as signed out: it returns the newer stored pair when
+  another refresh in the same process already stored one, and reports unavailable with the stored pair
+  untouched otherwise (`.../MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:26`, the
+  409 branch at `:86-89`, `ReadSupersededOutcomeAsync` at `:123`, documented at `:120`). Renewal on
+  the client belongs to the token storages and `AuthDelegatingHandler`, not to `AuthUIService`: a 401
+  to a request that carried a bearer is reported to the storage that holds the token
+  (`.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:244`, `:391`, contract `:21-24`), and
+  the storage keeps its pair on an unavailable outcome, a 409 superseded included, clearing it only on
+  a definitive "no session" (`.../MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:14-22`,
+  `:260-263`).
 - **A lost rotation response can be recovered (opt-in, since 1.273.0).** A mobile client can lose the
   response to a refresh that succeeded on the server, for example when the app is suspended
   mid-request or the network drops. It still holds the old pair and presents it again minutes later,
@@ -665,8 +671,8 @@ a supersede: reuse detection still revokes the family past the grace.
    names that exception (`EFRefreshSessionStore.cs:25-29`).
 3. **The 409 is part of the HTTP contract and the clients honour it.** The refresh action documents
    and declares it (`AuthControllerBase.cs:116-121`, `:128`); `CookieSessionRefresher.cs:117`,
-   `DirectApiTokenRefresher.cs:64-67` and `AuthUIService.TryRefreshTokenAsync` (`:151`, `:165`)
-   treat it as transient (`MMCA.Common/CHANGELOG.md:21`). `DirectApiTokenRefresher` answers a 409
+   `DirectApiTokenRefresher.cs:64-67` and the then-current `AuthUIService` refresh method (`:151`,
+   `:165`; removed in v1.331.0, Revision 2026-12-03) treat it as transient (`MMCA.Common/CHANGELOG.md:21`). `DirectApiTokenRefresher` answers a 409
    with the newer stored pair when another in-process refresh already stored one, and as unavailable
    otherwise (`DirectApiTokenRefresher.cs:26-32`, `:88-97`). The grace is pinned by
    `AuthSessionIssuerReuseGraceTests.cs:24`.
@@ -936,6 +942,18 @@ the index count, one wrong-file citation and most anchors. Content corrected in 
    (`:88`, `:91`, `:93`), `DeleteUserHandlerBase.cs:178` and `AuthControllerBaseTests.cs`
    (`:484-488`, `:506`, `:518`). Dated revisions and the 2026-11-07 amendment above keep their
    anchors as written.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. No decision changed.
+
+1. **`AuthUIService` no longer refreshes.** Its public refresh method and the `ITokenRefresher`
+   constructor parameter are removed (`MMCA.Common/Source/Presentation/MMCA.Common.UI/PublicAPI.Unshipped.txt:10-11`).
+   Client renewal is owned by the token storages, which a 401 reaches through `AuthDelegatingHandler`
+   (`AuthDelegatingHandler.cs:244`, `:391`), and a storage keeps its pair on a 409 superseded
+   (`SecureStoreTokenStorageService.cs:14-22`, `:260-263`). The refresh-race bullet of the Decision is
+   restated accordingly, and its `CookieSessionRefresher` and `DirectApiTokenRefresher` anchors are
+   refreshed (`CookieSessionRefresher.cs:124-132`; `DirectApiTokenRefresher.cs:26`, `:86-89`, `:120`,
+   `:123`).
 
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the

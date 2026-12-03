@@ -29,6 +29,9 @@ in the MAUI package), all three storage services are session-aware so the MAUI h
 a definitive "no session", an API 401 to a request that carried a bearer now drives one refresh
 through `RenewRejectedAccessTokenAsync`, the auth-state provider forgets list-page state rather than
 a UI read cache, and the Server host wiring is recorded in the shared `AddMmcaBlazorWebHost`.
+Revised 2026-12-03 (MMCA.Common v1.331.0): the server is the only writer of the browser session
+cookies, the browser sync only clears them, and `/auth/session/token` always answers a claims-only
+token; see the Revision (2026-12-03) at the end.
 
 ## Context
 ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host's
@@ -93,19 +96,18 @@ match its safe-storage story; the UI code above them never branches on render mo
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:142`,
   `BlazorWebHostExtensions.cs:210`; ADR-131). That call replaces the Server circuit's `ITokenRefresher` with `HandoffTokenRefresher` and its
   `ISessionCookieSync` with `HandoffSessionCookieSync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:83-84`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:79-80`).
   They call `mmcaAuthHandoff.getToken` / `mmcaAuthHandoff.setCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:24`,
-  `HandoffSessionServices.cs:58`, `mmca-auth-cookie.js:69-103`) against `/auth/session/handoff` and
-  `/auth/session-cookie/handoff` (`SessionHandoffEndpoints.cs:17-18`), so the page carries only
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:25`,
+  `HandoffSessionServices.cs:59`, `mmca-auth-cookie.js:53-87`) against `/auth/session/handoff` and
+  `/auth/session-cookie/handoff` (`SessionHandoffEndpoints.cs:19-20`), so the page carries only
   `SessionHandoffProtector` ciphertext and the circuit opens it server-side; a handoff it cannot open
-  is unavailable, not "no session" (`HandoffSessionServices.cs:32-34`). Boot fails if a later
+  is unavailable, not "no session" (`HandoffSessionServices.cs:31-35`). Boot fails if a later
   registration displaces either replacement (`SameOriginApiProxyEndpointExtensions.cs:64-92`). The
-  same call sets `ClaimsOnlyBrowserTokens` (`SameOriginApiProxyServiceExtensions.cs:73`), so the
-  WASM client's `/auth/session/token` answers with an unsigned `alg:none` claims copy rather than
-  the access token
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:93-96`,
-  `SessionClaimsToken.cs:10`, `SessionClaimsToken.cs:17`).
+  WASM client's `/auth/session/token` always answers with an unsigned `alg:none` claims copy rather
+  than the access token
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:105-107`,
+  `SessionClaimsToken.cs:14`, `SessionClaimsToken.cs:17`, `SessionClaimsToken.cs:25-34`).
 - **MAUI refreshes directly against the API.** `DirectApiTokenRefresher` reads the stored access and
   refresh tokens out of OS SecureStorage through `ISecureTokenStore`, posts them to the API's
   cross-origin `auth/refresh` endpoint, and persists the rotated pair back
@@ -216,27 +218,30 @@ match its safe-storage story; the UI code above them never branches on render mo
   (`ISecureTokenStore.cs:4-9`). The browser heads implement nothing here, because they hold the access
   token in memory and leave the refresh token in an HttpOnly cookie, so they have no raw store to
   expose (`ISecureTokenStore.cs:10-14`).
-- **Login seeds the browser HttpOnly cookie through a JS fetch.** `SetTokensAsync` on both browser
-  storage services caches the access token in memory and calls `ISessionCookieSync.SyncAsync`, which
-  fires a browser fetch to `/auth/session-cookie` so the resulting `Set-Cookie` lands in the user's
-  cookie jar in both Server interactive mode and WASM
-  (`WasmTokenStorageService.cs:142-157`, `ISessionCookieSync.cs:8`,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:13`,
-  `JsFetchSessionCookieSync.cs:19`, `mmca-auth-cookie.js:10-23`). The refresh token transits JS only for
-  that single same-origin POST and is never persisted in localStorage. The sync is registered via
+- **The server writes the browser HttpOnly cookies; the browser only clears them.** `SetTokensAsync`
+  on both browser storage services caches the access token in memory and calls
+  `ISessionCookieSync.SyncAsync`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs:130`,
+  `:141`; `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:184`,
+  `:197`; contract `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/ISessionCookieSync.cs:8`,
+  `:15`, `:20`). The browser implementation, `JsFetchSessionCookieSync`, writes nothing there and
+  reports success, because the server is the only writer of those cookies and already wrote them
+  when it obtained the pair; the refresh token never transits JS
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:15`,
+  `:24`, class remarks `:5-10`). Its `ClearAsync` fires `mmcaAuthCookie.clear`, a same-origin
+  `DELETE /auth/session-cookie` tried twice, so the resulting `Set-Cookie` lands in the user's cookie
+  jar (`JsFetchSessionCookieSync.cs:27`, `mmca-auth-cookie.js:7-23`). The sync is registered via
   `AddClientAuthSessionCookieSync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:289`,
-  `DependencyInjection.cs:291`). That is the default mode. On a same-origin API proxy host the Server
-  circuit seeds the cookies through the protected handoff instead (above), and in WASM the proxy's
-  `TokenIssuing` rewrite writes the cookies from the sign-in response and hands the browser the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:303-307`), which the shared
+  Server host and both WASM clients call
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:124`;
+  `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:49`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:52`). The cookies are written on
+  two server paths: the Server circuit seeds them through the protected handoff (above), and the
+  proxy's `TokenIssuing` rewrite writes them from a sign-in response and hands the browser the
   claims-only token with `refreshToken` emptied
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:113-116`,
-  `SameOriginProxyTransformer.cs:133-148`, `SameOriginProxyTransformer.cs:256-258`);
-  the WASM client still registers `AddClientAuthSessionCookieSync`
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:55`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:56`), but its
-  `POST /auth/session-cookie` then writes nothing and answers 204 (`SessionCookieEndpoints.cs:41`,
-  `SessionCookieEndpoints.cs:55`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:114-117`,
+  `SameOriginProxyTransformer.cs:135`, `SameOriginProxyTransformer.cs:258-260`).
 - **Every outgoing API request is bearer-stamped by one handler.** `AuthDelegatingHandler` reads the
   current access token from `ITokenStorageService` and attaches it as a `Bearer` authorization header
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:36`,
@@ -331,15 +336,16 @@ match its safe-storage story; the UI code above them never branches on render mo
   again: only the MAUI freshness layer and the MAUI refresher consume it.
 - **Keep the refresh token off the highest-risk surface.** The browser heads are the ones with an XSS
   attack surface, so their refresh token stays in an HttpOnly cookie and rotation happens server-side
-  through the same-origin proxy; the token the browser holds is memory-only and short-lived, and on a
-  same-origin API proxy host it is only a claims-only copy, never the credential
-  (`SessionCookieEndpoints.cs:93-96`, `SameOriginProxyTransformer.cs:256-258`). MAUI, with no
+  through the same-origin proxy; the token the browser holds is memory-only and short-lived, and it is
+  only a claims-only copy, never the credential
+  (`SessionCookieEndpoints.cs:105-107`, `SameOriginProxyTransformer.cs:258-260`). MAUI, with no
   DOM, can safely hold both tokens in the OS secure enclave.
 - **Reuse the ADR-022 cookie plumbing rather than duplicate it.** The browser refresher is a thin JS
-  interop call onto the same `/auth/session/token` and `/auth/session-cookie` endpoints ADR-022
-  already stands up, so the default path adds the client lifecycle without a second server
-  mechanism. A same-origin API proxy host does add one, the handoff endpoints and the proxy itself
-  (`SessionHandoffEndpoints.cs:17-18`; ADR-131), so that the browser holds no credential at all.
+  interop call onto the same `/auth/session/token` and `DELETE /auth/session-cookie` endpoints
+  ADR-022 already stands up, so the client lifecycle adds no second server mechanism for reading or
+  clearing the session. The same-origin API proxy adds the writers, the handoff endpoints and the
+  proxy itself (`SessionHandoffEndpoints.cs:19-20`; ADR-131), so that the browser holds no credential
+  at all.
 - **Single-flight refresh avoids a token stampede.** On a heavily-concurrent page (delegating handler,
   auth-state, SignalR all asking at once) the shared in-flight hydration means one network round-trip,
   not several racing refreshes.
@@ -531,11 +537,10 @@ outcomes the Decision did not record are also stated.
    `mmcaAuthSession.getToken` and `mmcaAuthCookie.set` paths are not used there, and boot fails if a
    later registration displaces either (`SameOriginApiProxyEndpointExtensions.cs:64-92`). ADR-131 is
    now cross-referenced in Related.
-2. **Claims-only browser tokens.** The proxy sets `ClaimsOnlyBrowserTokens`
-   (`SameOriginApiProxyServiceExtensions.cs:73`): `/auth/session/token` returns an unsigned claims
-   copy (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:75-77`),
-   `POST /auth/session-cookie` writes nothing and answers 204 (`SessionCookieEndpoints.cs:36-46`), and
-   WASM sign-in cookies are written by the proxy's `TokenIssuing` rewrite, which empties
+2. **Claims-only browser tokens.** Under the proxy `/auth/session/token` returns an unsigned claims
+   copy (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:75-77`
+   as recorded then; since v1.331.0 it is the only answer, and no browser seed endpoint exists,
+   Revision 2026-12-03), and WASM sign-in cookies are written by the proxy's `TokenIssuing` rewrite, which empties
    `refreshToken` in the body (`SameOriginProxyTransformer.cs:122-144`).
 3. **The WASM bearer is stripped and re-stamped.** A WASM client of a proxy host points
    `"APIClient"` at the proxy and adds an innermost handler that strips `Authorization`
@@ -757,3 +762,22 @@ statements are not current.
    hosts at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:182-184` and
    `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:135-137`; `MMCA.Common.slnx:23-29`;
    `ci.yml:254-259`, `:260-264`, `:299-301`.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. No decision changed; the browser cookie bullets are restated to match the source.
+
+1. **The server is the only writer of the browser cookies.** No endpoint takes a token from the
+   browser (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:16-18`).
+   `JsFetchSessionCookieSync.SyncAsync` writes nothing and reports success
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:24`); the
+   cookies are written by the proxy's `TokenIssuing` rewrite (`SameOriginProxyTransformer.cs:258-260`)
+   and the Server circuit's protected handoff (`SessionHandoffEndpoints.cs:73`), and cleared by
+   `DELETE /auth/session-cookie` (ADR-022). The Decision bullet "Login seeds the browser HttpOnly
+   cookie through a JS fetch" is replaced by "The server writes the browser HttpOnly cookies; the
+   browser only clears them".
+2. **Claims-only is the only mode.** `/auth/session/token` always answers a `SessionClaimsToken`
+   (`SessionCookieEndpoints.cs:105-107`); there is no setting that switches it, so the Server-host
+   bullet no longer names one, and the two Rationale bullets on the browser token and the ADR-022
+   plumbing are restated to match (`SessionCookieEndpoints.cs:105-107`). Its handoff anchors are refreshed
+   (`SameOriginApiProxyServiceExtensions.cs:79-80`, `HandoffSessionServices.cs:25`, `:31-35`, `:59`,
+   `SessionHandoffEndpoints.cs:19-20`).

@@ -27,6 +27,9 @@ no longer adds a package. See Amendment (2026-11-24) at the end.
 Revised 2026-11-30 (v1.324.0): `IRequiresMfa` and the step-up branch of `AuthorizationGate` are
 removed, since nothing adopted them; the `mfa` claim and `HasMultiFactor()` stay, read by the API and UI
 (see Revision below).
+Revised 2026-12-03 (v1.331.0): a stored role edit runs under a privilege ceiling on the permissions it
+ADDS, refused with 403 `UserAdministration.PrivilegeCeiling`, the users-admin code; see item 11 and the
+Revision (2026-12-03).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -264,11 +267,27 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20-21`,
     registered at `.../Application/DependencyInjection.cs:141`, `:147`). `SetStoredPermissionsAsync` refuses
     two things against that list
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:147-154`,
-    `:156-168`): `AdministrationPermissions.ManageRoles`, outright, because granting the key to this
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-262`,
+    `:265-277`): `AdministrationPermissions.ManageRoles`, outright, because granting the key to this
     surface from a row would make access to role administration a matter of data and deleting the row
     would lock every operator out of the screen that could restore it; and any permission outside the
     catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
+    It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
+    grants more than they hold. `SetStoredPermissionsAsync(role, permissions, callerHoldsPermission,
+    changedBy, ct)` takes the ceiling as a predicate
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89`,
+    contract at `:75-80`), and every permission the set ADDS, the submitted set minus the stored one
+    read under the role's edit lock inside the same transaction, must pass it, or the set is refused
+    with 403 `UserAdministration.PrivilegeCeiling` and the refusal names no permission
+    (`StoredPermissionRoleAdministrationService.cs:279-289`, code at `:349`, rule at `:33-39`). The check
+    covers additions only, because the request replaces the whole stored list: a full-set check would
+    stop an operator from keeping or removing a permission they do not hold. `RolesAdminControllerBase`
+    supplies the predicate from the caller's principal, evaluated exactly as
+    `PermissionAuthorizationHandler.Holds` evaluates a permission check, and supplies none only on a
+    host with no `IPermissionRegistry`
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:160`,
+    `:180-189`, documented at `:59-63`). A `null` predicate applies no ceiling, which is for a trusted
+    caller with no principal such as a seeder.
 
 12. **The token carries the permissions, so a service that never sees the grants still honours them.**
     `TokenService` takes the host's `IPermissionRegistry`
@@ -694,6 +713,21 @@ only its decorator-level consumer is removed.
    `MultiFactorRoleWithholding.cs:96`) and the UI's two-factor account page
    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:131`).
 3. Marked in place: the `IRequiresMfa` sentences of item 3. The dated Revisions keep their wording.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. Stored grants, the catalog and the two existing refusals are unchanged; their
+anchors in item 11 are refreshed. One rule is added to item 11: a role edit cannot ADD a permission
+the caller does not hold. `IRoleAdministrationService.SetStoredPermissionsAsync` takes a
+`callerHoldsPermission` predicate as its third parameter
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89`),
+the default service checks the added permissions against it under the role's edit lock and refuses
+with 403 `UserAdministration.PrivilegeCeiling`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:279-289`),
+and `RolesAdminControllerBase` passes the caller's predicate
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:180-189`).
+The ceiling binds wherever a `ManageRoles` holder does not already hold every catalog permission, and
+it makes the two administration surfaces answer the same question the same way. A caller that passed
+`changedBy` positionally passes `null` for the new parameter or names its arguments.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

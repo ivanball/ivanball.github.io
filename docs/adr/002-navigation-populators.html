@@ -265,9 +265,9 @@
           <p>Two descriptor types exist:</p>
           <ul>
           <li><code>ChildNavigationDescriptor</code>: for child collection navigations (e.g., <code>Event.Rooms</code>)</li>
-          <li><code>FKNavigationDescriptor</code>: for FK reference navigations (e.g., <code>Product.Category</code>)</li>
+          <li><code>FKNavigationDescriptor</code>: for FK reference navigations (e.g., <code>Product.Category</code>). The parent&#39;s key is read by <code>ParentKeySelector</code>, a <code>Func&lt;TEntity, object?&gt;</code> that answers <code>null</code> when the parent has no reference, so a nullable value-type key and a nullable reference key read the same way; <code>ChildKeySelector</code> selects the matching key on the related entity, usually its primary key; <code>AssignAction</code> is an <code>Action&lt;TEntity, TChild?&gt;</code> that receives the one match or <code>null</code>; and <code>TChildId</code> is constrained only to <code>notnull</code>, so <code>int</code>, <code>Guid</code> and <code>string</code> keys all fit (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:16-19</code>, <code>:33</code>, <code>:39</code>, <code>:42</code>).</li>
           </ul>
-          <p>Both delegate to <code>NavigationLoader</code>, which batch-loads related entities in a single <code>WHERE FK IN (...)</code> query to avoid N+1 problems.</p>
+          <p>Both delegate to <code>NavigationLoader</code>, which batch-loads related entities in a single <code>WHERE FK IN (...)</code> query to avoid N+1 problems. Every load is bounded: the parents are already capped by the query pipeline, and one load reads at most <code>NavigationLoader.MaxChildRowsPerLoad</code> child rows, ten per parent at the pipeline&#39;s parent ceiling, 10,000 rows (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:45</code>). The read is ordered by the child key and asks for one row past the ceiling, so an overflow is detected server-side without materializing the rest (<code>NavigationLoader.cs:239-240</code>), and an overflow throws <code>InvalidOperationException</code> naming the relationship instead of returning a silently truncated collection (<code>NavigationLoader.cs:207-212</code>). The remedy is to request fewer parents per page, or to read the children through their own paged endpoint.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Multi-DB support</strong>: The query pipeline automatically falls back from Include to NavigationPopulator when the data source reports navigations as unsupported.</li>
@@ -278,6 +278,7 @@
           <ul>
           <li>Extra abstraction layer for SQL Server (where Include works fine). Mitigated: the populator is only called when the query pipeline&#39;s metadata says navigations are unsupported.</li>
           <li>Entities that need no manual loading still require a no-op populator (or use <code>NullNavigationPopulator</code>).</li>
+          <li>A navigation whose children exceed <code>MaxChildRowsPerLoad</code> for one page of parents fails loudly rather than loading partially. That is deliberate: a truncated child collection would look complete to the caller.</li>
           </ul>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
@@ -285,6 +286,12 @@
           <li>Context: Include support is stated as the code computes it, same <code>DataSourceKey</code> on a relational engine (<code>DataSourceService.cs:31-32</code>). Every Cosmos DB navigation is unsupported, not only cross-container ones (<code>CosmosDataSourceEngine.cs:44</code>), and the &quot;certain SQLite configurations&quot; case is dropped: SQLite is relational like SQL Server and PostgreSQL (<code>SqliteDataSourceEngine.cs:41</code>, <code>SQLServerDataSourceEngine.cs:44</code>, <code>PostgreSQLDataSourceEngine.cs:42</code>).</li>
           <li>Rationale: the &quot;~30-40 lines per entity&quot; figure is dropped as overstated; the Store adoption commit saved fewer lines per populator than that.</li>
           <li>Anchors and type names (<code>NavigationMetadataProvider</code>, <code>DeclarativeNavigationPopulator</code>, <code>ChildNavigationDescriptor</code>, <code>FKNavigationDescriptor</code>, <code>NavigationLoader</code>, <code>NullNavigationPopulator</code>) were re-verified against current MMCA.Common source.</li>
+          </ul>
+          <h2 id="revision-2026-12-03-bounded-child-loads-and-the-reshaped-fk-descriptor">Revision (2026-12-03): bounded child loads and the reshaped FK descriptor</h2>
+          <p>MMCA.Common v1.331.0. The descriptor and loader layer stays as decided.</p>
+          <ul>
+          <li>Child loads are capped at <code>MaxChildRowsPerLoad</code> (10,000) rows per load, ordered by the child key, and throw <code>InvalidOperationException</code> past the cap (<code>NavigationLoader.cs:45</code>, <code>:207-212</code>, <code>:239-240</code>). A <code>fields=</code> projection is applied by the query pipeline after the populator ran, so these loads always read whole child entities (<code>NavigationLoader.cs:34-35</code>).</li>
+          <li><code>FKNavigationDescriptor</code> takes <code>ChildKeySelector</code>, a <code>Func&lt;TEntity, object?&gt;</code> <code>ParentKeySelector</code>, an <code>Action&lt;TEntity, TChild?&gt;</code> <code>AssignAction</code>, and a <code>notnull</code> <code>TChildId</code> (<code>FKNavigationDescriptor.cs:16-19</code>, <code>:33</code>, <code>:39</code>, <code>:42</code>); a non-null parent key of the wrong type throws on load (<code>NavigationLoader.cs:218-225</code>).</li>
           </ul>
           
         <div class="doc-foot btn-row">
@@ -302,6 +309,7 @@
             <li><a href="#rationale">Rationale</a></li>
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#revision-2026-10-06">Revision (2026-10-06)</a></li>
+            <li><a href="#revision-2026-12-03-bounded-child-loads-and-the-reshaped-fk-descriptor">Revision (2026-12-03): bounded child loads and the reshaped FK descriptor</a></li>
             </ul>
           </nav>
         </aside>

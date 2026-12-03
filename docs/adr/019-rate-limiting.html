@@ -304,7 +304,10 @@
           hosts reach <code>AddCommonRateLimiting</code> and <code>AddTrustedCallerHeader</code> through the framework host builders
           rather than a per-app call (Helpdesk&#39;s single web host still calls <code>AddCommonRateLimiting</code> itself),
           ADC&#39;s gateway puts <code>auth-tight</code> on a third route (the machine-client token), and
-          anchors are refreshed.</p>
+          anchors are refreshed.
+          Revised 2026-12-03 (MMCA.Common v1.331.0): every per-IP partition keys on one shared client-address
+          key that treats an IPv6 /64 as one client and unmaps an IPv4-mapped address; the idempotency filter&#39;s
+          anonymous subject keeps the raw address. See the Revision (2026-12-03).</p>
           <h2 id="context">Context</h2>
           <p>Every service exposes read and write endpoints to the public internet through the gateway (ADR-008).
           Abusive or runaway clients (scrapers, credential stuffing, retry storms, a buggy SPA stuck in a loop)
@@ -428,6 +431,32 @@
           addresses that are not in the default allow-lists, and an unlisted proxy means the headers are
           ignored and every request is attributed to the proxy instead. The decision is to take a
           caller-supplied IP as canonical rather than to run with no usable client IP at all.</li>
+          <li><strong>Every per-IP partition keys on one client-address key, not the raw address.</strong>
+          <code>ClientAddressKey.For</code> unmaps an IPv4-mapped address (<code>::ffff:a.b.c.d</code>) to plain IPv4 and masks an
+          IPv6 address to its /64 prefix, so a subscriber rotating the low 64 bits of its address, or one
+          client seen through two spellings on a dual-stack hop, stays one partition
+          (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65</code>, the text overload at <code>:73-77</code>, the reasoning at <code>:13-18</code>). It
+          is one source file linked as an internal type into <code>MMCA.Common.API</code>, <code>MMCA.Common.Infrastructure</code>,
+          <code>MMCA.Common.Aspire</code>, <code>MMCA.Common.UI.Web</code> and <code>MMCA.Common.Gateway</code>, because the Gateway package
+          references no MMCA project (<code>ClientAddressKey.cs:25-28</code>,
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:23</code>). The callers are
+          the <code>auth-ip</code> window
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:322</code>),
+          the anonymous-hub partition (<code>:76</code>), the global limiter&#39;s IP fallback (<code>:166</code>), the <code>mcp</code> fallback
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:35</code>), the Blazor
+          host&#39;s edge limiter
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:135</code>),
+          the gateway&#39;s per-IP and per-visitor windows
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:249</code>,
+          <code>:258</code>; <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:276</code>), and the
+          registration cap in <code>LoginProtectionService</code>, which normalizes inside the service rather than where
+          the controller reads the address, so the session record behind sign-in history keeps the real
+          address (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:257-267</code>).
+          The idempotency filter&#39;s anonymous subject is deliberately not this key: it keeps users&#39; cached
+          replays apart and is not a limiter, so masking it to /64 would let neighbours share each other&#39;s
+          replays (<code>ClientAddressKey.cs:21-22</code>; the raw <code>anon:{address}</code> subject at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600-601</code>,
+          ADR-017).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -983,6 +1012,17 @@
           section is at <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:48</code>, with
           <code>TrustedCallerHeaderName</code> at <code>:49</code>. The Trade-offs anchors now cite these lines.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. The layering, every default, the authenticated-only global limiter and the
+          forwarded-header trust posture are unchanged. What is new is the partition key every per-IP limiter
+          uses, now Decision item 6: <code>ClientAddressKey.For</code> masks IPv6 to its /64 and unmaps IPv4-mapped
+          addresses (<code>MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65</code>), one linked source file
+          shared by the API, Infrastructure, Aspire, UI.Web and Gateway packages. The registration cap applies
+          it inside <code>LoginProtectionService</code> (<code>LoginProtectionService.cs:267</code>), so sign-in history still records
+          the real address. The idempotency anonymous key keeps the raw address (ADR-017). The same folder holds
+          <code>RetryAfterRejection.cs</code>, the <code>OnRejected</code> wrapper every MMCA limiter installs so a 429 carries
+          <code>Retry-After</code> when the lease has a hint, linked the same way into the API, Aspire, UI.Web and Gateway
+          packages (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:7-18</code>).</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),
           ADR-008 (the gateway edge this protects), ADR-017 (request idempotency, the other inbound-edge
@@ -1023,6 +1063,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

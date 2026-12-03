@@ -282,6 +282,9 @@
           Revised 2026-11-30 (v1.324.0): <code>IRequiresMfa</code> and the step-up branch of <code>AuthorizationGate</code> are
           removed, since nothing adopted them; the <code>mfa</code> claim and <code>HasMultiFactor()</code> stay, read by the API and UI
           (see Revision below).
+          Revised 2026-12-03 (v1.331.0): a stored role edit runs under a privilege ceiling on the permissions it
+          ADDS, refused with 403 <code>UserAdministration.PrivilegeCeiling</code>, the users-admin code; see item 11 and the
+          Revision (2026-12-03).
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -512,11 +515,26 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20-21</code>,
           registered at <code>.../Application/DependencyInjection.cs:141</code>, <code>:147</code>). <code>SetStoredPermissionsAsync</code> refuses
           two things against that list
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:147-154</code>,
-          <code>:156-168</code>): <code>AdministrationPermissions.ManageRoles</code>, outright, because granting the key to this
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-262</code>,
+          <code>:265-277</code>): <code>AdministrationPermissions.ManageRoles</code>, outright, because granting the key to this
           surface from a row would make access to role administration a matter of data and deleting the row
           would lock every operator out of the screen that could restore it; and any permission outside the
-          catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.</p>
+          catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
+          It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
+          grants more than they hold. <code>SetStoredPermissionsAsync(role, permissions, callerHoldsPermission, changedBy, ct)</code> takes the ceiling as a predicate
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89</code>,
+          contract at <code>:75-80</code>), and every permission the set ADDS, the submitted set minus the stored one
+          read under the role&#39;s edit lock inside the same transaction, must pass it, or the set is refused
+          with 403 <code>UserAdministration.PrivilegeCeiling</code> and the refusal names no permission
+          (<code>StoredPermissionRoleAdministrationService.cs:279-289</code>, code at <code>:349</code>, rule at <code>:33-39</code>). The check
+          covers additions only, because the request replaces the whole stored list: a full-set check would
+          stop an operator from keeping or removing a permission they do not hold. <code>RolesAdminControllerBase</code>
+          supplies the predicate from the caller&#39;s principal, evaluated exactly as
+          <code>PermissionAuthorizationHandler.Holds</code> evaluates a permission check, and supplies none only on a
+          host with no <code>IPermissionRegistry</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:160</code>,
+          <code>:180-189</code>, documented at <code>:59-63</code>). A <code>null</code> predicate applies no ceiling, which is for a trusted
+          caller with no principal such as a seeder.</p>
           </li>
           <li><p><strong>The token carries the permissions, so a service that never sees the grants still honours them.</strong>
           <code>TokenService</code> takes the host&#39;s <code>IPermissionRegistry</code>
@@ -948,6 +966,20 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:131</code>).</li>
           <li>Marked in place: the <code>IRequiresMfa</code> sentences of item 3. The dated Revisions keep their wording.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. Stored grants, the catalog and the two existing refusals are unchanged; their
+          anchors in item 11 are refreshed. One rule is added to item 11: a role edit cannot ADD a permission
+          the caller does not hold. <code>IRoleAdministrationService.SetStoredPermissionsAsync</code> takes a
+          <code>callerHoldsPermission</code> predicate as its third parameter
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89</code>),
+          the default service checks the added permissions against it under the role&#39;s edit lock and refuses
+          with 403 <code>UserAdministration.PrivilegeCeiling</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:279-289</code>),
+          and <code>RolesAdminControllerBase</code> passes the caller&#39;s predicate
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:180-189</code>).
+          The ceiling binds wherever a <code>ManageRoles</code> holder does not already hold every catalog permission, and
+          it makes the two administration surfaces answer the same question the same way. A caller that passed
+          <code>changedBy</code> positionally passes <code>null</code> for the new parameter or names its arguments.</p>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -984,6 +1016,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-24-no-third-party-totp-package">Amendment (2026-11-24): no third-party TOTP package</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
