@@ -302,7 +302,11 @@
           runs only the handlers that have not succeeded yet; a <code>ScopedIntegrationEventHandlerBase</code> handler
           stages its own row through <code>IInboxRecorder</code> inside its own scope (closing the crash window the
           Revision (2026-10-06) left open for it) and revokes it when it then fails; <code>IInboxStore</code> is reduced to
-          <code>IsProcessedAsync</code> plus <code>RecordAsync</code>. See the Revision (2026-11-30) at the end.</p>
+          <code>IsProcessedAsync</code> plus <code>RecordAsync</code>. See the Revision (2026-11-30) at the end.
+          Revised 2026-12-03 (v1.331.0): <code>IsProcessedAsync</code> is replaced by one per-message read,
+          <code>GetProcessedConsumersAsync(messageId)</code>, that answers for every handler, and <code>RecordAsync</code> reads first
+          only for a handler that staged its own row, so k handlers cost about k + 1 round trips per message
+          instead of up to 3k. See the Revision (2026-12-03) at the end.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 makes integration-event delivery <strong>at-least-once</strong>: the outbox guarantees a published event
           is not lost, and the MassTransit broker redelivers on consumer failure. At-least-once means a
@@ -342,7 +346,9 @@
           duplicate that races past the <code>AlreadyProcessedAsync</code> check fails its insert with <code>DbUpdateException</code>,
           which <code>EfInboxStore</code> swallows as &quot;already processed.&quot; (<strong>Superseded by the Revision (2026-11-30)</strong>:
           the key is per handler, (<code>MessageId</code>, <code>Consumer</code>), checked and recorded around each handler rather
-          than around all of them, under the unique <code>IX_InboxMessages_MessageId_Consumer</code>.)</li>
+          than around all of them, under the unique <code>IX_InboxMessages_MessageId_Consumer</code>. Since the
+          Revision (2026-12-03) the check is one read per message, <code>GetProcessedConsumersAsync</code>, held in
+          memory across the handlers.)</li>
           <li><strong>Bounded retention.</strong> <code>OutboxCleanupService</code> purges inbox rows older than <code>Outbox:RetentionDays</code>
           alongside outbox rows (gated on <code>EnableInbox</code>), so the table does not grow forever (ADR-005).</li>
           </ul>
@@ -873,6 +879,33 @@
           Marked in place: the Decision&#39;s unique-index bullet and its narrowing note. The dated Revisions keep
           their wording.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. The per-handler key, the legacy-row rule, the staging by
+          <code>ScopedIntegrationEventHandlerBase</code> and the delivery guarantee are unchanged. What changed is the
+          number of round trips the consume path makes.</p>
+          <ol>
+          <li><strong>One read per message.</strong> <code>IInboxStore</code> is <code>GetProcessedConsumersAsync(messageId, ct)</code>, returning
+          the set of consumer names already recorded for the message, plus <code>RecordAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/IInboxStore.cs:28</code>, <code>:41</code>, the consume path documented at
+          <code>:10-15</code>). <code>EfInboxStore</code> answers it with one query over the (<code>MessageId</code>, <code>Consumer</code>) index
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:49-59</code>); the set may hold <code>&quot;&quot;</code>, the legacy
+          message-wide row, which still answers processed for every handler (<code>:45</code>). <code>NoOpInboxStore</code>
+          returns an empty set (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/NoOpInboxStore.cs:12</code>).</li>
+          <li><strong>The loop checks the set in memory.</strong> <code>InboxHandlerLoop</code> reads the set lazily when the first
+          handler comes up, so a message with no handler touches no inbox, skips a handler the set names (or
+          every handler when it holds the legacy row), and adds each handler it records to its local copy
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/InboxHandlerLoop.cs:51-65</code>, <code>:79</code>).</li>
+          <li><strong><code>RecordAsync</code> re-reads only for a self-staging handler.</strong> <code>EfInboxRecorder.Stage</code> flags the
+          current <code>InboxConsumeScope</code> entry (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxRecorder.cs:36</code>, <code>:48</code>;
+          <code>InboxConsumeScope.cs:46-47</code>), and <code>RecordAsync</code> checks for an existing row only when that flag is
+          set, the one case where the handler&#39;s own save may already have committed it; every other handler
+          is recorded with a single insert, and a concurrent duplicate is still absorbed by re-querying after
+          the unique-index <code>DbUpdateException</code> (<code>EfInboxStore.cs:76-80</code>, <code>:99-114</code>). With k handlers a
+          message costs about k + 1 round trips instead of up to three per handler (<code>IInboxStore.cs:14-15</code>).</li>
+          <li><strong>Breaking for an implementer of <code>IInboxStore</code>.</strong> <code>IsProcessedAsync</code> is removed; no consumer
+          repository implements the interface. Revision (2026-11-30) items 3 and 6 describe the earlier
+          per-handler check and keep their wording.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -901,6 +934,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             </ul>
           </nav>
         </aside>

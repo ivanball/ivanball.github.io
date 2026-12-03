@@ -279,7 +279,11 @@
           <code>InternalCommandProcessor.cs</code> were refreshed; see Revision below.
           Revised 2026-11-23: Decision 5 now records that the queue&#39;s <code>ProcessingDelaySeconds</code> default of 0
           matches the outbox&#39;s (only <code>MaxRetryBackoffSeconds</code> differs) and lists <code>DeadLetterRetentionDays</code>,
-          the smart-wait wording matches source, and anchors were refreshed.</p>
+          the smart-wait wording matches source, and anchors were refreshed.
+          Revised 2026-12-03 (MMCA.Common v1.331.0): a command type can register a dead-letter callback,
+          <code>IInternalCommandDeadLetterHandler&lt;TCommand&gt;</code>, run best-effort after the dead-letter stamp, and the
+          push-notification page delivery uses it to mark its notification <code>Failed</code>; see Decision 5 and the
+          Revision (2026-12-03).</p>
           <h2 id="context">Context</h2>
           <p>The framework has had two ways to move work off the request thread and neither of them is a job
           queue.</p>
@@ -427,6 +431,32 @@
           mirrors <code>IOutboxAdministration</code>: count pending, list dead letters, requeue, purge completed. A
           requeue keeps <code>LastError</code> on purpose, because the reason a command failed is the first thing anyone
           asks after a requeue.</p>
+          <p><strong>Dead-letter callbacks.</strong> A dead-lettered row is not the end of the story for the feature that
+          scheduled it: an aggregate the command was driving would otherwise wait forever. A command type may
+          therefore register <code>IInternalCommandDeadLetterHandler&lt;TCommand&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs:34</code>, contract at <code>:10-32</code>), an optional
+          extension point with any number of registrations. Each receives the deserialized command and an
+          <code>InternalCommandDeadLetterNotice</code> carrying the row id, the machine-readable reason (the value the
+          dead-letter counter is tagged with), the stored error and the attempt count
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/InternalCommandDeadLetterNotice.cs:14-18</code>). The processor runs the callbacks only
+          after the dead-letter stamp matched under this replica&#39;s claim, and only for a row whose payload still
+          deserializes, so a replica that lost its lease runs none and a <code>payload_invalid</code> or
+          <code>type_unresolvable</code> row has no typed command to hand over
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:655-660</code>).
+          They run in a fresh DI scope with the scheduling user, tenant and correlation id restored through
+          <code>AmbientOrigin</code>, as the command itself ran, but not through the command pipeline and not in the
+          stamp&#39;s transaction (<code>:681-713</code>). They are best-effort: a failing callback is logged and never
+          retried, and one that throws does not stop the others (<code>:707-712</code>, the per-callback isolation at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:90-120</code>;
+          <code>IInternalCommandDeadLetterHandler.cs:19-23</code>, <code>:29-32</code>), so a callback must be idempotent and cheap and must not schedule work to make up for the
+          abandoned command. A requeue runs the command again and does not undo what a callback recorded; the
+          command&#39;s own handler decides whether to restore the earlier state (<code>IInternalCommandDeadLetterHandler.cs:24-28</code>). The framework&#39;s one
+          adopter is the push-notification page delivery:
+          <code>DeliverPushNotificationPageDeadLetterHandler</code> marks the notification <code>Failed</code> when a delivery page
+          dead-letters, so it does not stay <code>Pending</code> forever, and a requeue resumes the walk from the page&#39;s
+          cursor while the notification stays <code>Failed</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs:8-25</code>,
+          <code>:46-52</code>; registered at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:88</code>).</p>
           <p><strong>Dedicated lanes.</strong> The shared processor is not necessarily the only drainer: a command type can be
           drained by a dedicated lane instead of the shared loop. A lane is an <code>InternalCommandLaneProcessor</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:51</code>)
@@ -712,6 +742,16 @@
           <code>MMCA.Store/infra/main.bicep:1910</code> and <code>:1903</code>). The earlier revisions keep their dated anchors as
           written.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. The queue, its failure policy, the lanes and the settings are unchanged. One
+          extension point is added to Decision 5: <code>IInternalCommandDeadLetterHandler&lt;TCommand&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs:34</code>),
+          a per-command-type callback the processor runs after a successful dead-letter stamp, in a fresh scope
+          with the origin restored, best-effort and never retried
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:655-660</code>,
+          <code>:681-713</code>). Push-notification page delivery registers one that marks the notification <code>Failed</code>, so a
+          dead-lettered page leaves a visible terminal status instead of a notification pending forever. The
+          path where the stamp does not match (lease lost, callback skipped) is not covered by a test.</p>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the claim-lease, backoff and dead-letter machinery this
           record borrows as an idiom),
@@ -751,6 +791,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-12">Revision (2026-11-12)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -237,11 +237,21 @@
           results into a lookup, and assigns each parent its slice. That is one query per cross-source
           navigation for the whole batch, then O(1) assignment per parent. The compiled grouping selectors are
           cached, so repeated calls skip <code>Expression.Compile()</code>.</p>
+          <p>Every load is also bounded. The parents are already capped by the query pipeline, and one load reads at
+          most <code>NavigationLoader.MaxChildRowsPerLoad</code> children: ten per parent at the pipeline&#39;s 1,000-parent
+          ceiling, so 10,000 rows. The read is ordered by the child key and asks for one row past the ceiling, so
+          an overflow is detected server-side without materializing the rest, and it throws an
+          <code>InvalidOperationException</code> that names the relationship instead of handing back a collection that is
+          silently cut short. The remedy is in the message: request fewer parents per page, or read the children
+          through their own paged endpoint.</p>
           <p>Writing that classify-and-load boilerplate by hand means repeating the same checks in every populator: is
           this navigation requested, is it unsupported, which loader applies. The declarative layer removes it. A navigation is described once as an
           <code>INavigationDescriptor&lt;TEntity&gt;</code> (a <code>ChildNavigationDescriptor</code> for collections, an
           <code>FKNavigationDescriptor</code> for references), and <code>DeclarativeNavigationPopulator&lt;TEntity&gt;</code> drives a list of
-          them. A real consumer in ADC&#39;s Conference module, <code>EventNavigationPopulator</code>, is just a subclass
+          them. A reference descriptor reads the parent&#39;s key through <code>ParentKeySelector</code>, a function that answers
+          <code>null</code> when the parent has no reference, matches it against <code>ChildKeySelector</code> on the related entity
+          (usually its primary key), and hands each parent its one match, or <code>null</code>, through <code>AssignAction</code>; the
+          key type only has to be non-null, so <code>int</code>, <code>Guid</code> and <code>string</code> keys all fit. A real consumer in ADC&#39;s Conference module, <code>EventNavigationPopulator</code>, is just a subclass
           constructed with three <code>ChildNavigationDescriptor</code>s for <code>Rooms</code>, <code>EventSpeakers</code>, and
           <code>EventQuestionAnswers</code>. No imperative loading code at all. Once an entity has a declarative populator,
           adding a new cross-source navigation to it is &quot;add one descriptor,&quot; not &quot;write a new loader.&quot; The
@@ -286,6 +296,10 @@
           <li><strong>The classification is runtime reflection (cached).</strong> The supported/unsupported split is computed by
           reflecting over properties, then cached per <code>(entity type, navigation kind)</code>. The first query for a
           shape pays the reflection cost once.</li>
+          <li><strong>A load has a ceiling, and it fails loudly.</strong> A page whose children exceed 10,000 rows for one
+          navigation throws rather than loading part of the collection. That is the intended answer, because a
+          truncated child list looks complete to the caller, but it means a wide page over a high-fan-out
+          relationship needs a smaller page size or its own paged endpoint for the children.</li>
           <li><strong>It is eager loading, not a general ORM.</strong> This is a deliberate, narrow boundary for cross-source eager
           loading on a paged read. It is not trying to replace EF for the co-located case, and it does not give
           you cross-source JOINs (those do not exist); it gives you batch loads.</li>

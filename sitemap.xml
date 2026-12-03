@@ -52,7 +52,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/002-navigation-populators.html</loc>
-    <lastmod>2026-10-07</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -127,7 +127,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/017-request-idempotency.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -137,7 +137,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/019-rate-limiting.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -147,12 +147,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -187,7 +187,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -247,7 +247,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -412,7 +412,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -437,7 +437,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/079-shared-http-middleware-pipeline.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -562,7 +562,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/104-smart-enums-as-opt-in-capability.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -612,7 +612,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -622,7 +622,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -762,7 +762,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1197,7 +1197,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/navigation-populators.html</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1242,7 +1242,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/notifications-vertical-slice.html</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

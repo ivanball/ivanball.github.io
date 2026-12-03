@@ -266,7 +266,10 @@
           2026-11-07: a cron override applies when the host restarts, not on a running host (the runner reads its
           settings once), and a cron with no next occurrence parks the job; see Revision (2026-11-07). Revised 2026-11-23: anchors refreshed after the outbox claim path, the
           scheduler runner and settings, the <code>ConfigureScheduler</code> mapping and the consumer <code>AddScheduledJobs</code> calls
-          moved in source. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
+          moved in source. Revised 2026-12-03 (MMCA.Common v1.331.0): the framework&#39;s interval sweeps that stay
+          <code>PeriodicBackgroundService</code> subclasses (the four database purges and the PostgreSQL dead-letter sweep)
+          run on one replica per interval through an opt-in <code>CycleLock</code>; see the Decision subsection &quot;Interval
+          sweeps run on one replica&quot; and the Revision (2026-12-03). The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
           and is opt-in: a host calls <code>AddScheduledJobs(configuration)</code> and sets <code>Scheduler:Enabled</code>. Until it does,
           the framework creates no table and starts no runner.</p>
           <h2 id="context">Context</h2>
@@ -387,6 +390,30 @@
           <code>Scheduler:Enabled</code>, and <code>DesignTimeDbContextHelper</code> feeds it to the context as a fixed
           <code>SchedulerSettings</code> (<code>.../Design/DesignTimeDbContextHelper.cs:161-162</code>). Without that flag the design-time
           model diverges from the runtime model and <code>dotnet ef</code> breaks for every consumer.</p>
+          <h3 id="interval-sweeps-run-on-one-replica">Interval sweeps run on one replica</h3>
+          <p>Not every recurring job moves to the scheduler. The framework&#39;s own retention purges stay
+          <code>PeriodicBackgroundService</code> subclasses, and the &quot;every replica&quot; problem the Context names is answered in
+          that base class instead: a subclass that returns a <code>CycleLock</code> runs a cycle only while it holds that
+          <code>IDistributedLock</code> on <code>CycleLockKey</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55</code>, <code>:62-63</code>). The lock is taken with
+          a time-to-live of one <code>Interval</code> and no wait, and kept until this replica&#39;s next cycle, so every other
+          replica that wakes inside the interval finds it held and skips, and a replica that dies hands the turn
+          over within one interval (class remarks <code>:20-27</code>, the turn at <code>:149-208</code>, acquired at <code>:164-166</code>, the
+          skip at <code>:180-184</code>). A lock store that cannot be reached runs the cycle anyway (fail open, <code>:172-178</code>),
+          so the lock is for idempotent work only, where a duplicate sweep costs time and never correctness. The
+          default key names the service type and the host&#39;s entry assembly, so replicas of one service share a
+          turn while two services sharing one lock store never take each other&#39;s (<code>:57-63</code>).</p>
+          <p>Five framework sweeps take the lock, each through an optional <code>IDistributedLock</code> constructor parameter
+          that DI fills wherever a lock is registered: the notification purge
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:51</code>, <code>:68</code>), the refresh-session purge
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:58</code>, <code>:72</code>), the internal-command
+          purge (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:51</code>,
+          <code>:65</code>), the outbox purge
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:57</code>, <code>:85</code>) and the PostgreSQL
+          transport&#39;s <code>dead_letters</code> retention sweep
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:63</code>).
+          <code>PermissionGrantRefreshService</code> deliberately takes none: it refreshes each replica&#39;s own in-memory
+          snapshot of the stored grants, so it must run on every replica.</p>
           <h3 id="the-framework-dogfoods-it">The framework dogfoods it</h3>
           <p><code>AuditTrailCleanupJob</code>, the retention purge of <a href="075-audit-trail.html">ADR-075</a>, ships as the framework&#39;s first
           <code>IScheduledJob</code>, so the contract is exercised by the package that defines it before any application depends
@@ -598,6 +625,15 @@
           <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:105</code>; <code>MMCA.ADC.Notification.Service</code> still
           has no call. The earlier revision entries above are left as written; their anchors are stale.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. The scheduler, its claim lease and its defaults are unchanged. What is new is the
+          answer for the interval sweeps that stay outside it, recorded in the Decision subsection &quot;Interval sweeps
+          run on one replica&quot;: <code>PeriodicBackgroundService</code> gains an opt-in <code>CycleLock</code> and <code>CycleLockKey</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55</code>,
+          <code>:62</code>), held for one interval and failing open, and the four database purge sweeps (notification,
+          refresh-session, internal-command, outbox cleanup) plus the new PostgreSQL dead-letter sweep take it
+          (owner decision Q4). <code>PermissionGrantRefreshService</code> stays per replica. A purge on a scaled-out service
+          therefore runs once per interval rather than once per replica, without moving to a cron schedule.</p>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox whose claim-lease idiom and smart wait this reuses
           verbatim, and whose at-least-once posture it inherits along with the idempotency obligation on job bodies),
@@ -636,6 +672,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
