@@ -304,7 +304,8 @@
           Revised 2026-10-28: the Store gateway&#39;s source comments now match its five package references, its Azure calls and its disabled active probe, and anchors are refreshed after the v1.265.1 release; see the Revision (2026-10-28) below.
           Revised 2026-11-12: <code>AddMmcaGateway</code> can install an opt-in connect-failure retry confined to a body-less GET or HEAD that never reached its destination, so the proxy-hop retry delegation now names its one exception, and the <code>Wire</code> anchors are refreshed; see What the edge delegates below.
           Revised 2026-11-23: a trusted internal caller is now metered in its end visitor&#39;s window by default (<code>TrustedCallerMode.PerVisitor</code>) instead of being exempt from the per-IP and route limiters, the Gateway package adds a second request transform that strips the bypass headers and a Kestrel header-encoding post-configuration, gateway hosts take <code>MMCA.Common.Azure.Startup</code> rather than <code>MMCA.Common.Azure</code>, and anchors are refreshed after the v1.315.0 release; see the Revision (2026-11-23) below.
-          Revised 2026-12-01: the downstream health checks are tagged <code>Optional</code> instead of <code>Ready</code>, so they still run on <code>/health</code> and still fail as Unhealthy (availability tests alert) but never gate <code>/health/ready</code>, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.</p>
+          Revised 2026-12-01: the downstream health checks are tagged <code>Optional</code> instead of <code>Ready</code>, so they still run on <code>/health</code> and still fail as Unhealthy (availability tests alert) but never gate <code>/health/ready</code>, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
+          Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter&#39;s <code>Retry-After</code> writer is the shared <code>RetryAfterRejection</code>, one source file linked into every package that registers a limiter, and the edge window keys an IPv6 /64 as one client (ADR-019); Decision item 2 is re-anchored. See the Revision (2026-12-03) below.</p>
           <h2 id="context">Context</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> made the Gateway the only client entry point and gave it
           three jobs: the route-to-service map, CORS, and forwarding the caller&#39;s <code>Authorization</code> header. Nothing
@@ -392,18 +393,24 @@
           <p><strong>2. Rate limiting at the edge counts anonymous callers, and chains a global concurrency cap behind
           it.</strong> <code>AddGatewayRateLimiting</code> installs a per-client-IP fixed window partitioned on
           <code>Connection.RemoteIpAddress</code> with <strong>no authentication exemption of any kind</strong>
-          (<code>ClientIpPartition</code>, <code>.../Gateway/GatewayRateLimitingExtensions.cs:240</code>, the address read at <code>:275</code>,
-          the window built by <code>FixedWindowPartition</code> at <code>:317-332</code>), chained through
-          <code>PartitionedRateLimiter.CreateChained</code> (<code>:412</code>) with a process-wide concurrency limiter
-          (<code>ConcurrencyPartition</code>, <code>:343</code>, the limiter at <code>:352</code>), rejecting overage with 429 (<code>:403</code>). A
-          rejection carries a <code>Retry-After</code> header, in whole seconds rounded up, whenever the rejecting lease
-          has a retry hint: <code>WithRetryAfterHeader</code> (<code>:92</code>) wraps the <code>OnRejected</code> callback (assigned at
-          <code>:407</code>), so the fixed window sends the header and a concurrency rejection, which has no hint, sends
-          none. The window is a <code>RemainingWindowFixedWindowRateLimiter</code> rather than the framework&#39;s fixed
-          window, so the hint is the time actually left in the window, not the whole window (<code>:321-324</code>). The
-          named per-route policies of <code>MMCA.Common.Gateway</code> chain the same writer onto the shared <code>OnRejected</code>
-          slot (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:82</code>,
-          through <code>RateLimiting/GatewayRetryAfter.cs:13</code>). The two limiters answer different failures: the window answers one noisy
+          (<code>ClientIpPartition</code>, <code>.../Gateway/GatewayRateLimitingExtensions.cs:222</code>, the address read through
+          <code>ClientAddressKey.For</code> at <code>:258</code>, which keys an IPv6 /64 as one client per ADR-019, the window built by
+          <code>FixedWindowPartition</code> at <code>:300-315</code>), chained through <code>PartitionedRateLimiter.CreateChained</code> (<code>:395</code>)
+          with a process-wide concurrency limiter (<code>ConcurrencyPartition</code>, <code>:326</code>, the limiter at <code>:335</code>),
+          rejecting overage with 429 (<code>:386</code>). A rejection carries a <code>Retry-After</code> header, in whole seconds
+          rounded up, whenever the rejecting lease has a retry hint: <code>RetryAfterRejection.WithRetryAfterHeader</code>
+          (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:42</code>, formatting at <code>:27</code>) wraps the
+          <code>OnRejected</code> callback (assigned at <code>GatewayRateLimitingExtensions.cs:390</code>), so the fixed window sends
+          the header and a concurrency rejection, which has no hint, sends none. The window is a
+          <code>RemainingWindowFixedWindowRateLimiter</code>
+          (<code>MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs:31</code>) rather than the
+          framework&#39;s fixed window, so the hint is the time actually left in the window, not the whole window
+          (<code>GatewayRateLimitingExtensions.cs:304-306</code>). <code>RetryAfterRejection</code> is one source file compiled as an
+          internal type into each of the four packages that register a limiter, the Gateway package among them
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:24</code>), because that package
+          references no MMCA project (<code>RetryAfterRejection.cs:12-17</code>). The named per-route policies of
+          <code>MMCA.Common.Gateway</code> chain the same writer onto the shared <code>OnRejected</code> slot
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:82</code>). The two limiters answer different failures: the window answers one noisy
           source, and the concurrency cap answers total in-flight work regardless of how many sources produced
           it, which is the failure a per-IP window structurally cannot see. Defaults live in
           <code>GatewayRateLimitingSettings</code> (section <code>&quot;GatewayRateLimiting&quot;</code>,
@@ -1244,8 +1251,8 @@
           callback configured earlier still runs after the header is written. The named per-route policies
           chain the same writer
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:71</code>,
-          through <code>RateLimiting/GatewayRetryAfter.cs:13</code>, an internal copy because that package references
-          no MMCA package). The plain-429 statement in Decision item 2 still holds and now records the
+          through the gateway&#39;s internal Retry-After writer, an internal copy because that package references
+          no MMCA package; since v1.331.0 that copy is the shared <code>RetryAfterRejection</code>, Revision 2026-12-03). The plain-429 statement in Decision item 2 still holds and now records the
           header beside it.</li>
           <li><strong>A gateway host takes three framework packages, not two.</strong> Both gateway project files reference
           <code>MMCA.Common.Azure</code> beside <code>MMCA.Common.Aspire</code> and <code>MMCA.Common.Gateway</code>
@@ -1492,6 +1499,20 @@
           <code>:208-225</code>, registration <code>:241-246</code>); <code>Extensions.Health.cs</code> (<code>/health</code> <code>:154</code>, <code>Live</code> <code>:160</code>,
           readiness <code>:176</code>). The anchors for item 3 in earlier revisions are superseded by these.</li>
           </ol>
+          <h2 id="revision-2026-12-03">Revision (2026-12-03)</h2>
+          <p>MMCA.Common v1.331.0. No decision changed.</p>
+          <ol>
+          <li><strong>One Retry-After writer.</strong> The Gateway package&#39;s private copy of the rejection wrapper is replaced
+          by <code>RetryAfterRejection</code> (<code>MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:19</code>, wrapper
+          <code>:42</code>), linked as source into <code>MMCA.Common.API</code>, <code>MMCA.Common.Aspire</code>, <code>MMCA.Common.UI.Web</code> and
+          <code>MMCA.Common.Gateway</code> (<code>MMCA.Common.Gateway.csproj:24</code>), so the edge window, the route policies
+          (<code>GatewayRoutePolicyExtensions.cs:82</code>) and the service-tier limiters write the header the same way.</li>
+          <li><strong>The edge window keys clients through <code>ClientAddressKey</code>.</strong> An IPv6 /64 is one client and an
+          IPv4-mapped address counts as its IPv4 address (<code>GatewayRateLimitingExtensions.cs:249</code>, <code>:258</code>;
+          ADR-019 Decision item 6).</li>
+          <li>Decision item 2&#39;s anchors are refreshed against the carrier (<code>GatewayRateLimitingExtensions.cs:222</code>,
+          <code>:300-315</code>, <code>:326</code>, <code>:335</code>, <code>:386</code>, <code>:390</code>, <code>:395</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> (the record that made the Gateway the only entry point
           and gave it routing, CORS and auth forwarding; this is the first record to add cross-cutting behavior
@@ -1538,6 +1559,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
+            <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
