@@ -25,6 +25,10 @@ lane exists, for webhook deliveries), process timeouts are internal commands, an
 Revised 2026-11-23: Decision 5 now records that the queue's `ProcessingDelaySeconds` default of 0
 matches the outbox's (only `MaxRetryBackoffSeconds` differs) and lists `DeadLetterRetentionDays`,
 the smart-wait wording matches source, and anchors were refreshed.
+Revised 2026-12-03 (MMCA.Common v1.331.0): a command type can register a dead-letter callback,
+`IInternalCommandDeadLetterHandler<TCommand>`, run best-effort after the dead-letter stamp, and the
+push-notification page delivery uses it to mark its notification `Failed`; see Decision 5 and the
+Revision (2026-12-03).
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -186,6 +190,33 @@ a command, where the outbox caps its backoff at `LeaseSeconds` and gets one numb
 mirrors `IOutboxAdministration`: count pending, list dead letters, requeue, purge completed. A
 requeue keeps `LastError` on purpose, because the reason a command failed is the first thing anyone
 asks after a requeue.
+
+**Dead-letter callbacks.** A dead-lettered row is not the end of the story for the feature that
+scheduled it: an aggregate the command was driving would otherwise wait forever. A command type may
+therefore register `IInternalCommandDeadLetterHandler<TCommand>`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs:34`, contract at `:10-32`), an optional
+extension point with any number of registrations. Each receives the deserialized command and an
+`InternalCommandDeadLetterNotice` carrying the row id, the machine-readable reason (the value the
+dead-letter counter is tagged with), the stored error and the attempt count
+(`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/InternalCommandDeadLetterNotice.cs:14-18`). The processor runs the callbacks only
+after the dead-letter stamp matched under this replica's claim, and only for a row whose payload still
+deserializes, so a replica that lost its lease runs none and a `payload_invalid` or
+`type_unresolvable` row has no typed command to hand over
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:655-660`).
+They run in a fresh DI scope with the scheduling user, tenant and correlation id restored through
+`AmbientOrigin`, as the command itself ran, but not through the command pipeline and not in the
+stamp's transaction (`:681-713`). They are best-effort: a failing callback is logged and never
+retried, and one that throws does not stop the others (`:707-712`, the per-callback isolation at
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:90-120`;
+`IInternalCommandDeadLetterHandler.cs:19-23`, `:29-32`), so a callback must be idempotent and cheap and must not schedule work to make up for the
+abandoned command. A requeue runs the command again and does not undo what a callback recorded; the
+command's own handler decides whether to restore the earlier state (`IInternalCommandDeadLetterHandler.cs:24-28`). The framework's one
+adopter is the push-notification page delivery:
+`DeliverPushNotificationPageDeadLetterHandler` marks the notification `Failed` when a delivery page
+dead-letters, so it does not stay `Pending` forever, and a requeue resumes the walk from the page's
+cursor while the notification stays `Failed`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs:8-25`,
+`:46-52`; registered at `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:88`).
 
 **Dedicated lanes.** The shared processor is not necessarily the only drainer: a command type can be
 drained by a dedicated lane instead of the shared loop. A lane is an `InternalCommandLaneProcessor`
@@ -485,6 +516,17 @@ wording was imprecise, and line anchors moved.
    settings (`MMCA.ADC/infra/main.bicep:2210` for the queue and `:2204` for the outbox,
    `MMCA.Store/infra/main.bicep:1910` and `:1903`). The earlier revisions keep their dated anchors as
    written.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The queue, its failure policy, the lanes and the settings are unchanged. One
+extension point is added to Decision 5: `IInternalCommandDeadLetterHandler<TCommand>`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandDeadLetterHandler.cs:34`),
+a per-command-type callback the processor runs after a successful dead-letter stamp, in a fresh scope
+with the origin restored, best-effort and never retried
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:655-660`,
+`:681-713`). Push-notification page delivery registers one that marks the notification `Failed`, so a
+dead-lettered page leaves a visible terminal status instead of a notification pending forever. The
+path where the stamp does not match (lease lost, callback skipped) is not covered by a test.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the claim-lease, backoff and dead-letter machinery this

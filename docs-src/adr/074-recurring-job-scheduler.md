@@ -11,7 +11,10 @@ after the outbox claim path and the consumer `AddScheduledJobs` calls moved in s
 2026-11-07: a cron override applies when the host restarts, not on a running host (the runner reads its
 settings once), and a cron with no next occurrence parks the job; see Revision (2026-11-07). Revised 2026-11-23: anchors refreshed after the outbox claim path, the
 scheduler runner and settings, the `ConfigureScheduler` mapping and the consumer `AddScheduledJobs` calls
-moved in source. The implementation lands in the MMCA.Common "enterprise capability wave" release
+moved in source. Revised 2026-12-03 (MMCA.Common v1.331.0): the framework's interval sweeps that stay
+`PeriodicBackgroundService` subclasses (the four database purges and the PostgreSQL dead-letter sweep)
+run on one replica per interval through an opt-in `CycleLock`; see the Decision subsection "Interval
+sweeps run on one replica" and the Revision (2026-12-03). The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
@@ -148,6 +151,32 @@ running host.** The runner reads `IOptions<SchedulerSettings>.Value` once, at co
 `Scheduler:Enabled`, and `DesignTimeDbContextHelper` feeds it to the context as a fixed
 `SchedulerSettings` (`.../Design/DesignTimeDbContextHelper.cs:161-162`). Without that flag the design-time
 model diverges from the runtime model and `dotnet ef` breaks for every consumer.
+
+### Interval sweeps run on one replica
+Not every recurring job moves to the scheduler. The framework's own retention purges stay
+`PeriodicBackgroundService` subclasses, and the "every replica" problem the Context names is answered in
+that base class instead: a subclass that returns a `CycleLock` runs a cycle only while it holds that
+`IDistributedLock` on `CycleLockKey`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55`, `:62-63`). The lock is taken with
+a time-to-live of one `Interval` and no wait, and kept until this replica's next cycle, so every other
+replica that wakes inside the interval finds it held and skips, and a replica that dies hands the turn
+over within one interval (class remarks `:20-27`, the turn at `:149-208`, acquired at `:164-166`, the
+skip at `:180-184`). A lock store that cannot be reached runs the cycle anyway (fail open, `:172-178`),
+so the lock is for idempotent work only, where a duplicate sweep costs time and never correctness. The
+default key names the service type and the host's entry assembly, so replicas of one service share a
+turn while two services sharing one lock store never take each other's (`:57-63`).
+
+Five framework sweeps take the lock, each through an optional `IDistributedLock` constructor parameter
+that DI fills wherever a lock is registered: the notification purge
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:51`, `:68`), the refresh-session purge
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:58`, `:72`), the internal-command
+purge (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:51`,
+`:65`), the outbox purge
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:57`, `:85`) and the PostgreSQL
+transport's `dead_letters` retention sweep
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:63`).
+`PermissionGrantRefreshService` deliberately takes none: it refreshes each replica's own in-memory
+snapshot of the stored grants, so it must run on every replica.
 
 ### The framework dogfoods it
 `AuditTrailCleanupJob`, the retention purge of [ADR-075](075-audit-trail.md), ships as the framework's first
@@ -358,6 +387,16 @@ three, Helpdesk one) behave and stand as described. Only anchors in the body mov
    `MMCA.Store.Identity.Service/Program.cs:102`, `MMCA.Store.Sales.Service/Program.cs:106` and
    `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:105`; `MMCA.ADC.Notification.Service` still
    has no call. The earlier revision entries above are left as written; their anchors are stale.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The scheduler, its claim lease and its defaults are unchanged. What is new is the
+answer for the interval sweeps that stay outside it, recorded in the Decision subsection "Interval sweeps
+run on one replica": `PeriodicBackgroundService` gains an opt-in `CycleLock` and `CycleLockKey`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55`,
+`:62`), held for one interval and failing open, and the four database purge sweeps (notification,
+refresh-session, internal-command, outbox cleanup) plus the new PostgreSQL dead-letter sweep take it
+(owner decision Q4). `PermissionGrantRefreshService` stays per replica. A purge on a scaled-out service
+therefore runs once per interval rather than once per replica, without moving to a cron schedule.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose claim-lease idiom and smart wait this reuses

@@ -1,7 +1,7 @@
 # EF Core Include chains are a trap: navigation populators decouple eager loading
 
 > Series: MMCA.Common · Article #12 · Pillar P2/P3 · Group G11 · Rubric §8 · ADR-002 ·
-> Status: grounded in `Website/docs-src/adr/002-navigation-populators.md` (revised 2026-10-06), `Website/docs-src/onboarding/group-11-navigation-populators.md`,
+> Status: grounded in `Website/docs-src/adr/002-navigation-populators.md` (revised 2026-12-03), `Website/docs-src/onboarding/group-11-navigation-populators.md`,
 > and `MMCA.Common/AGENTS.md` (cross-source degrade convention). No em dashes.
 
 **Subtitle:** `Include(x).Include(y).ThenInclude(z)` couples your read model to one physical database.
@@ -97,11 +97,22 @@ results into a lookup, and assigns each parent its slice. That is one query per 
 navigation for the whole batch, then O(1) assignment per parent. The compiled grouping selectors are
 cached, so repeated calls skip `Expression.Compile()`.
 
+Every load is also bounded. The parents are already capped by the query pipeline, and one load reads at
+most `NavigationLoader.MaxChildRowsPerLoad` children: ten per parent at the pipeline's 1,000-parent
+ceiling, so 10,000 rows. The read is ordered by the child key and asks for one row past the ceiling, so
+an overflow is detected server-side without materializing the rest, and it throws an
+`InvalidOperationException` that names the relationship instead of handing back a collection that is
+silently cut short. The remedy is in the message: request fewer parents per page, or read the children
+through their own paged endpoint.
+
 Writing that classify-and-load boilerplate by hand means repeating the same checks in every populator: is
 this navigation requested, is it unsupported, which loader applies. The declarative layer removes it. A navigation is described once as an
 `INavigationDescriptor<TEntity>` (a `ChildNavigationDescriptor` for collections, an
 `FKNavigationDescriptor` for references), and `DeclarativeNavigationPopulator<TEntity>` drives a list of
-them. A real consumer in ADC's Conference module, `EventNavigationPopulator`, is just a subclass
+them. A reference descriptor reads the parent's key through `ParentKeySelector`, a function that answers
+`null` when the parent has no reference, matches it against `ChildKeySelector` on the related entity
+(usually its primary key), and hands each parent its one match, or `null`, through `AssignAction`; the
+key type only has to be non-null, so `int`, `Guid` and `string` keys all fit. A real consumer in ADC's Conference module, `EventNavigationPopulator`, is just a subclass
 constructed with three `ChildNavigationDescriptor`s for `Rooms`, `EventSpeakers`, and
 `EventQuestionAnswers`. No imperative loading code at all. Once an entity has a declarative populator,
 adding a new cross-source navigation to it is "add one descriptor," not "write a new loader." The
@@ -153,6 +164,10 @@ the design.
 - **The classification is runtime reflection (cached).** The supported/unsupported split is computed by
   reflecting over properties, then cached per `(entity type, navigation kind)`. The first query for a
   shape pays the reflection cost once.
+- **A load has a ceiling, and it fails loudly.** A page whose children exceed 10,000 rows for one
+  navigation throws rather than loading part of the collection. That is the intended answer, because a
+  truncated child list looks complete to the caller, but it means a wide page over a high-fan-out
+  relationship needs a smaller page size or its own paged endpoint for the children.
 - **It is eager loading, not a general ORM.** This is a deliberate, narrow boundary for cross-source eager
   loading on a paged read. It is not trying to replace EF for the co-located case, and it does not give
   you cross-source JOINs (those do not exist); it gives you batch loads.
@@ -202,6 +217,17 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 `ChildNavigationDescriptor`/`FKNavigationDescriptor`, `CrossDataSourceDegradeConvention`,
 `EventNavigationPopulator` (ADC Conference). Trade-offs drawn from ADR-002 and
 `group-11-navigation-populators.md`, stated as trade-offs, not hidden.
+**2026-12-03 run (v1.331.0 carrier 981ecf18):** two additions, no correction. (1) The per-load child
+ceiling: `NavigationLoader.MaxChildRowsPerLoad` is `10 * EntityQueryPipeline.MaxUnboundedResultLimit`
+(`Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:45`; the pipeline ceiling
+1,000 at `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:25` via
+`KeysetPageRequest.MaxPageSize`, value in `Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:1782`),
+read ordered by the child key with one row past the ceiling (`NavigationLoader.cs:239-240`) and an
+overflow thrown with the remedy in the message (`:207-212`); body paragraph after the batch-load
+paragraph and a new trade-off bullet. (2) The reference descriptor's shape: `ParentKeySelector`
+`Func<TEntity, object?>`, `ChildKeySelector`, `AssignAction` `Action<TEntity, TChild?>`, `TChildId : notnull`
+(`Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:16-19`, `:33`, `:39`,
+`:42`). Header grounding now cites ADR-002 revised 2026-12-03. The older anchors below are as recorded.
 Re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`); paths under
 `Source/` are relative to `MMCA.Common/`.
 **2026-11-25 run (v1.319.0):** one body correction and four anchor moves. (1) The single-database

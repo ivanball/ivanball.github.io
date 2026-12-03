@@ -48,6 +48,10 @@ runs only the handlers that have not succeeded yet; a `ScopedIntegrationEventHan
 stages its own row through `IInboxRecorder` inside its own scope (closing the crash window the
 Revision (2026-10-06) left open for it) and revokes it when it then fails; `IInboxStore` is reduced to
 `IsProcessedAsync` plus `RecordAsync`. See the Revision (2026-11-30) at the end.
+Revised 2026-12-03 (v1.331.0): `IsProcessedAsync` is replaced by one per-message read,
+`GetProcessedConsumersAsync(messageId)`, that answers for every handler, and `RecordAsync` reads first
+only for a handler that staged its own row, so k handlers cost about k + 1 round trips per message
+instead of up to 3k. See the Revision (2026-12-03) at the end.
 
 ## Context
 ADR-003 makes integration-event delivery **at-least-once**: the outbox guarantees a published event
@@ -90,7 +94,9 @@ and skips redeliveries.
   duplicate that races past the `AlreadyProcessedAsync` check fails its insert with `DbUpdateException`,
   which `EfInboxStore` swallows as "already processed." (**Superseded by the Revision (2026-11-30)**:
   the key is per handler, (`MessageId`, `Consumer`), checked and recorded around each handler rather
-  than around all of them, under the unique `IX_InboxMessages_MessageId_Consumer`.)
+  than around all of them, under the unique `IX_InboxMessages_MessageId_Consumer`. Since the
+  Revision (2026-12-03) the check is one read per message, `GetProcessedConsumersAsync`, held in
+  memory across the handlers.)
 - **Bounded retention.** `OutboxCleanupService` purges inbox rows older than `Outbox:RetentionDays`
   alongside outbox rows (gated on `EnableInbox`), so the table does not grow forever (ADR-005).
 
@@ -629,3 +635,30 @@ pair, now.
    handler that does not save on its own scope, or saves to another source) still redelivers it once.
    Marked in place: the Decision's unique-index bullet and its narrowing note. The dated Revisions keep
    their wording.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The per-handler key, the legacy-row rule, the staging by
+`ScopedIntegrationEventHandlerBase` and the delivery guarantee are unchanged. What changed is the
+number of round trips the consume path makes.
+
+1. **One read per message.** `IInboxStore` is `GetProcessedConsumersAsync(messageId, ct)`, returning
+   the set of consumer names already recorded for the message, plus `RecordAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/IInboxStore.cs:28`, `:41`, the consume path documented at
+   `:10-15`). `EfInboxStore` answers it with one query over the (`MessageId`, `Consumer`) index
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:49-59`); the set may hold `""`, the legacy
+   message-wide row, which still answers processed for every handler (`:45`). `NoOpInboxStore`
+   returns an empty set (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/NoOpInboxStore.cs:12`).
+2. **The loop checks the set in memory.** `InboxHandlerLoop` reads the set lazily when the first
+   handler comes up, so a message with no handler touches no inbox, skips a handler the set names (or
+   every handler when it holds the legacy row), and adds each handler it records to its local copy
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/InboxHandlerLoop.cs:51-65`, `:79`).
+3. **`RecordAsync` re-reads only for a self-staging handler.** `EfInboxRecorder.Stage` flags the
+   current `InboxConsumeScope` entry (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxRecorder.cs:36`, `:48`;
+   `InboxConsumeScope.cs:46-47`), and `RecordAsync` checks for an existing row only when that flag is
+   set, the one case where the handler's own save may already have committed it; every other handler
+   is recorded with a single insert, and a concurrent duplicate is still absorbed by re-querying after
+   the unique-index `DbUpdateException` (`EfInboxStore.cs:76-80`, `:99-114`). With k handlers a
+   message costs about k + 1 round trips instead of up to three per handler (`IInboxStore.cs:14-15`).
+4. **Breaking for an implementer of `IInboxStore`.** `IsProcessedAsync` is removed; no consumer
+   repository implements the interface. Revision (2026-11-30) items 3 and 6 describe the earlier
+   per-handler check and keep their wording.

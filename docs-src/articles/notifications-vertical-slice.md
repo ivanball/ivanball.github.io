@@ -36,11 +36,12 @@ use cases, the adapters, and the API surface together. Adding a capability to th
 in one place. Notifications is that, and it touches every layer on purpose so it doubles as a complete
 port-and-adapter reference:
 
-- **Domain** owns two small aggregates (`PushNotification` and `UserNotification`), the
-  `PushNotificationCreated` event, and the `PushNotificationStatus` enum.
+- **Domain** owns two small aggregates (`PushNotification` and `UserNotification`) and the
+  `PushNotificationStatus` enum. It raises no domain event: nothing consumes one, and the
+  notification's id is not known until its first save.
 - **Application** defines the ports (`IPushNotificationSender`, `INativePushSender`,
-  `IPushDeviceRegistrar`, `IEmailSender`, `INotificationRecipientProvider`) and the CQRS slices that
-  orchestrate them.
+  `IPushDeviceRegistrar`, `IEmailSender`, `INotificationRecipientProvider`), the CQRS slices that
+  orchestrate them, and the internal command that delivers a send page by page.
 - **Infrastructure** supplies the adapters (`SignalRPushNotificationSender`, `SmtpEmailSender`,
   `NotificationHub`) plus the no-op fallbacks, including the inert native push pair. The real native
   push implementations ship in the vendor adapter packages (`AzureNotificationHubNativePushSender` and
@@ -57,8 +58,11 @@ separately and no flag gates it.
 
 The send flow is the most instructive because it touches distinct consistency concerns: a
 deduplication check, a durable audit record, a per-user inbox, and two best-effort delivery legs
-(real-time SignalR and OS-level native push). It is driven by `SendPushNotificationHandler`, reached
-by POSTing to `NotificationsController`. The handler runs in a deliberate order:
+(real-time SignalR and OS-level native push). It runs in two stages. `SendPushNotificationHandler`,
+reached by POSTing to `NotificationsController`, accepts the send and queues its delivery. The
+fan-out itself runs page by page in durable internal commands (ADR-114), never inside the request.
+
+The request does four things, in order:
 
 1. **Deduplicate, if the caller opted in.** The command carries an optional `DedupKey`. A blank or
    whitespace-only value is normalized to null, so an empty header cannot claim the single "empty"
@@ -67,51 +71,71 @@ by POSTing to `NotificationsController`. The handler runs in a deliberate order:
    neither suppress this send nor be handed this sender's notification. The handler looks that scoped
    key up first, and a hit returns the existing DTO without sending anything at all. No key means no
    lookup, which is the default path: every send creates a new notification.
-2. **Resolve recipients.** The handler does not know who the audience is. It asks the injected
-   `INotificationRecipientProvider` for the user IDs. This is the key swap point: the framework ships a no-op
-   `NullNotificationRecipientProvider` that returns an empty list, and the consuming app overrides it.
-   ADC registers `AttendeeNotificationRecipientProvider`, which calls the Identity module to mean "every
-   attendee." An empty recipient set short-circuits to a `Validation` failure, so the framework stays
-   domain-agnostic while the app decides scope.
-3. **Persist the audit aggregate, in its own save.**
+2. **Count the recipients.** The handler does not know who the audience is. It asks the injected
+   `INotificationRecipientProvider`, and this is the key swap point: the consuming app implements it,
+   and there is no default. A host that registers the notification services without a provider fails
+   at startup with a message naming the registration, instead of failing every send. ADC registers
+   `AttendeeNotificationRecipientProvider`, which means "every attendee." The request asks only for
+   `CountRecipientsAsync`, the snapshot the audit row records; a count of zero short-circuits to a
+   `Validation` failure before anything is written, so the framework stays domain-agnostic while the
+   app decides scope.
+3. **Persist the audit aggregate.**
    `PushNotification.Create(title, body, sentByUserId, recipientCount, dedupKey, scopeKey)` validates
    title and body via `PushNotificationInvariants`, checks that the dedup key and the optional scope
    key each stay within 128 characters (the 64-character hash the handler passes always fits, so in
    practice only the scope key can trip it), and returns a `Result<PushNotification>`. It is saved with
-   `Status = Pending` and a snapshot `RecipientCount`. That save stands alone, so a lost race on the
-   dedup key fails right there, before any inbox row exists, and propagates (next section).
-4. **Fan out the inbox rows, in a second save.** For every recipient the handler creates a
-   `UserNotification` row, the durable per-user inbox entry that survives a missed real-time delivery.
-   Both writes are issued before any transport is touched. Storage first, delivery second.
-5. **Deliver in real time, best-effort.** The handler calls `IPushNotificationSender.SendToUsersAsync`.
-   That call is wrapped in a try/catch that swallows any exception by design: a SignalR or broker hiccup
-   must not lose the already-persisted inbox rows. On success it calls `notification.MarkAsSent()`, on
-   failure `notification.MarkAsFailed()`. This SignalR leg alone owns the audit status.
-6. **Deliver OS-level native push, best-effort (ADR-044).** The handler then calls
-   `INativePushSender.SendToUsersAsync` inside its own non-fatal try/catch, reaching devices the hub
-   cannot (app backgrounded or killed). The sender answers with a `NativePushOutcome`, and the handler
-   records it on the audit row through `notification.RecordNativePushOutcome(...)`: sent and failed
-   counts per platform (Android and Apple) plus the unit the provider counts in, where a null pair
-   means that platform was not attempted. A failure, whether reported in the outcome or thrown, is
-   logged as a Warning via `LogNativePushFailed`. None of this touches the audit status the SignalR leg
-   already decided. The default `NullNativePushSender` keeps the leg a no-op until a delivery adapter is
-   registered and configured.
-7. **Save and return the DTO.** The handler saves a third time, recording the observed status and the
-   native outcome, then maps the saved aggregate and returns `201 Created`.
+   `Status = Pending` and the recipient count. A lost race on the dedup key fails right there, on the
+   first save, and propagates (next section).
+4. **Queue the first delivery page and return.** The handler schedules a
+   `DeliverPushNotificationPageInternalCommand` for the notification with no cursor, maps the row and
+   returns `201 Created` with the status still `Pending`.
 
-Those three saves are one unit of work, not three. `SendPushNotificationCommand` declares
-`ITransactional`, and `TransactionalCommandDecorator` wraps any command carrying that marker in a
-single database transaction that commits only when the handler returns a success result, and rolls
-back on a failure result or a thrown exception. The dedup key is the reason. A fault between the audit save and the inbox fan-out would
-otherwise leave a committed notification row carrying a key that nothing ever delivered, and every
-later retry of that key would short-circuit on the dedup lookup and report success forever. Rolling
-the attempt back whole is what lets the retry re-run the send. A failed delivery does not trigger that
-rollback: both delivery legs swallow their exceptions and `MarkAsFailed` ends in a success result, so
-a send nobody received is still recorded.
+Each delivery page then handles one slice of the audience:
+
+5. **Read one page of recipients.** The page asks `GetRecipientPageAsync(afterUserId, take)` for the
+   next `DeliveryPageSize` ids (500 by default) after the last id the previous page delivered. It is a
+   keyset walk in ascending id order, so no page ever loads the whole audience, a recipient added after
+   the send is delivered when the walk reaches them, and one removed meanwhile is skipped. The
+   provider's contract is strict: a page holds exactly `take` ids unless the walk has reached the end,
+   because the handler reads a short page as the last one. A provider that filters rows after reading
+   them must keep reading until the page is full, and its count applies the same filter.
+6. **Write the page's inbox rows first.** For every recipient on the page the handler creates a
+   `UserNotification` row, the durable per-user inbox entry that survives a missed real-time delivery,
+   and saves them before any transport is touched. Storage first, delivery second.
+7. **Deliver in real time, best-effort.** The handler calls `IPushNotificationSender.SendToUsersAsync`
+   for the page. That call is wrapped in a try/catch that swallows any exception by design: a SignalR
+   or broker hiccup must not lose the inbox rows. A failure calls `notification.MarkAsFailed()`, and the
+   walk carries on with the next page. This SignalR leg alone owns the audit status.
+8. **Deliver OS-level native push, best-effort (ADR-044).** The handler then calls
+   `INativePushSender.SendToUsersAsync` for the page inside its own non-fatal try/catch, reaching
+   devices the hub cannot (app backgrounded or killed). The sender answers with a `NativePushOutcome`,
+   and the handler adds it to the audit row through `notification.AddNativePushOutcome(...)`: sent and
+   failed counts per platform (Android and Apple), summed across pages, plus the unit the provider
+   counts in, where a null pair means that platform was not attempted. A failure, whether reported in
+   the outcome or thrown, is logged as a Warning via `LogNativePushFailed`. None of this touches the
+   audit status. The default `NullNativePushSender` keeps the leg a no-op until a delivery adapter is
+   registered and configured.
+9. **Continue or complete.** A full page schedules the next page, with its last id as the cursor; a
+   short page ends the walk and moves a still-`Pending` notification to `Sent`, while one a page marked
+   `Failed` stays `Failed`. A page that exhausts its retries is dead-lettered, and a dead-letter
+   callback marks the notification `Failed`, so a broken walk is visible to the organizer rather than
+   `Pending` forever. Requeuing that page resumes the walk from its cursor, and the status stays
+   `Failed`.
+
+Each stage is one unit of work. `SendPushNotificationCommand` declares `ITransactional`, and the
+scheduler writes on the request's own unit of work, so the audit row and the first page's queue row
+commit together or not at all. The dedup key is the reason: a committed row always has its delivery
+queued, so answering a retry of that key with the existing row never hides a send that nothing will
+deliver, and a failed schedule fails the command and rolls the audit row back with it. A page is its
+own transaction too: its inbox rows, its status change, its native counts and the schedule of the
+next page commit together. Execution is at-least-once, so a page can run again after a host dies
+between its commit and its completion stamp. It checks first whether an inbox row already exists past
+its cursor, which can only mean it committed with its continuation queued, and then completes without
+writing, sending or scheduling anything. The live and native legs are therefore at-least-once, while
+the inbox rows are written exactly once.
 
 ```csharp
-// SendPushNotificationHandler, in order: dedup first, then audit + inbox are written
-// BEFORE any delivery is attempted. The whole method runs in one transaction (ITransactional).
+// SendPushNotificationHandler (ITransactional): dedup, count, audit row, first page queued.
 var dedupKey = string.IsNullOrWhiteSpace(command.DedupKey)
     ? null
     : SenderScopedDedupKey(sentByUserId, command.DedupKey);         // hex SHA-256 of "{sender}:{key}"
@@ -121,50 +145,59 @@ if (dedupKey is not null)
     if (alreadySent is not null) { return Result.Success(_mapper.MapToDTO(alreadySent)); } // no second send
 }
 
-var recipients = await _recipients.GetRecipientUserIdsAsync(ct);   // app decides "who"
-if (recipients.Count == 0) { return Result.Failure(...Validation...); }
+var recipientCount = await _recipients.CountRecipientsAsync(ct);   // app decides "who"
+if (recipientCount == 0) { return Result.Failure(...Validation...); }
 
 var notification = PushNotification.Create(
-    title, body, sentByUserId, recipients.Count, dedupKey, scopeKey);  // scopeKey: optional view filter
+    title, body, sentByUserId, recipientCount, dedupKey, scopeKey);  // Pending; scopeKey: view filter
 await _repository.AddAsync(notification, ct);
-await _unitOfWork.SaveChangesAsync(ct);                            // save 1: the audit row alone;
-                                                                   // a lost dedup race throws here
-foreach (var userId in recipients) { /* create a UserNotification inbox row */ }
-await _unitOfWork.SaveChangesAsync(ct);                            // save 2: the inbox rows, still no delivery
+await _unitOfWork.SaveChangesAsync(ct);                            // a lost dedup race throws here
+await _scheduler.ScheduleAsync(
+    new DeliverPushNotificationPageInternalCommand(notification.Id, AfterUserId: null), ct);
+return Result.Success(_mapper.MapToDTO(notification));             // row and first page commit together
+
+// DeliverPushNotificationPageInternalCommandHandler: one page, one transaction.
+if (await PageAlreadyCommittedAsync(command, ct)) { return Result.Success(); } // a safe re-run
+var page = await _recipients.GetRecipientPageAsync(command.AfterUserId, pageSize, ct); // keyset page
+foreach (var userId in page) { /* create a UserNotification inbox row */ }
+await _unitOfWork.SaveChangesAsync(ct);                            // inbox rows before any delivery
 
 // LiveMetadata: { "scopeKey": scopeKey } for a scoped send, null for an unscoped one
-try { await _push.SendToUsersAsync(recipients, title, body, LiveMetadata(scopeKey), ct); notification.MarkAsSent(); }
+try { await _push.SendToUsersAsync(page, title, body, LiveMetadata(scopeKey), ct); }
 catch { notification.MarkAsFailed(); }                            // CA1031: SignalR leg owns the status
 
 try                                                               // ADR-044: OS-level leg
 {
-    var outcome = await _nativePush.SendToUsersAsync(recipients, title, body, ct);
-    notification.RecordNativePushOutcome(                         // per-platform counts, not the status
+    var outcome = await _nativePush.SendToUsersAsync(page, title, body, ct);
+    notification.AddNativePushOutcome(                            // per-platform counts, summed per page
         unit, androidSent, androidFailed, appleSent, appleFailed);
     if (outcome.FirstFailure is { } failure) { /* LogNativePushFailed */ }
 }
 catch { /* LogNativePushFailed; native delivery is best-effort, audit status untouched */ } // CA1031
 
-await _unitOfWork.SaveChangesAsync(ct);         // record status + native outcome; commit on return
+if (page.Count < pageSize) { if (notification.Status == Pending) notification.MarkAsSent(); } // the end
+else { await _scheduler.ScheduleAsync(new DeliverPushNotificationPageInternalCommand(notification.Id, page[^1]), ct); }
+await _unitOfWork.SaveChangesAsync(ct);         // status, native counts and the next page commit together
 ```
 
 Notice what this ordering buys you. `PushNotificationStatus` is an observed-delivery audit field, not a
 gate, and it is decided by the SignalR leg alone. The answer to "what if the user is offline?" is built
-in: they read it later from the inbox, the native leg tries their pocket, and the organizer sees a Sent
-or Failed history. Durability lives in the database, not in any transport: the inbox row is what a
-missed delivery falls back to, and it commits with the send rather than on a transport acknowledging
-anything. This shape, a durable per-user
-inbox plus two transient best-effort delivery legs (the SignalR real-time push recorded in ADR-024 and
-the OS-level native push added in ADR-044) written in that order, keeps the inbox as the single source
-of truth.
+in: they read it later from the inbox, the native leg tries their pocket, and the organizer sees a
+Pending, Sent or Failed history. Durability lives in the database, not in any transport: the inbox row
+is what a missed delivery falls back to, and it commits with its page rather than on a transport
+acknowledging anything. This shape, a durable per-user inbox plus two transient best-effort delivery
+legs (the SignalR real-time push recorded in ADR-024 and the OS-level native push added in ADR-044)
+written in that order, keeps the inbox as the single source of truth.
 
 The send carries a second optional key alongside `DedupKey`: an opaque `ScopeKey` (for example
 `"event:2"`), stamped by the sending application and stored on the audit aggregate. The live SignalR
 leg forwards it as metadata under `NotificationScopeKey.MetadataKey` (`"scopeKey"`), so a connected
 client viewing another scope can leave the notification out of its toast and badge; an unscoped send
 carries no metadata at all. Common ships a canonical format for it (`NotificationScopeKey.ForEvent`
-and `ForSession`, matching `^(event|session):[0-9]+$`), but the send path checks only its length, and
-reads compare it as an opaque string. An app whose notifications belong to one edition of something sets it, and
+and `ForSession`, matching `^(event|session):[0-9]+\z`, anchored so a trailing newline does not
+match). The send validator rejects a present key of any other shape, so a malformed key is a
+validation error rather than a notification no scoped reader ever sees; reads compare it as an opaque
+string. An app whose notifications belong to one edition of something sets it, and
 every caller that omits it sends an unscoped notification. ADC resolves the current published event
 and scopes to `event:{id}`. When no event resolves it fails narrow rather than wide: it answers with
 the last key it resolved or, on an instance that has never resolved one, with `event:0`, a
@@ -244,8 +277,9 @@ inbox rows are written) with no real-time transport at all.
 
 This is dependency inversion done properly. The handler depends on `IPushNotificationSender`. There is
 no `if (signalRConfigured)` anywhere in the handler. The choice between real and no-op lives at the
-composition root, and the same null-object discipline applies to recipients via
-`NullNotificationRecipientProvider`. The handler is genuinely transport-agnostic.
+composition root. Recipients are the one port with no null object: a no-op audience would fail every
+send, so a host that registers notifications without an `INotificationRecipientProvider` fails at
+startup instead. The handler is genuinely transport-agnostic.
 
 ## The native push channel: reaching devices the hub cannot
 
@@ -349,19 +383,24 @@ at the call site and gives you a single place to change the underlying type late
 
 - **Best-effort real-time, durable record.** The deliberate swallow of delivery exceptions means a push
   can fail silently as far as the WebSocket is concerned. That is the right call (the inbox row commits
-  with the send either way), but it means real-time delivery is not a guarantee, it is an optimization.
+  with its delivery page either way), but it means real-time delivery is not a guarantee, it is an optimization.
   The status field is your audit trail, not a delivery receipt.
-- **The send is one transaction, so the sender calls run inside it.** `ITransactional` is what keeps the
-  dedup key honest: a fault between the audit row and the inbox rows would otherwise leave a committed
-  key that nothing delivered, and every retry of that key would answer success forever. The price is
-  that the SignalR and native calls happen with the transaction still open. Both are bounded by their
-  own timeouts and hold locks only on rows this request just inserted, but it is still a transaction
-  held across an out-of-process call. And because those calls run inside the unit, a transient fault
-  on the final status save re-runs them under the execution strategy: real-time and native delivery
-  are at-least-once, while the inbox rows are written exactly once.
-- **Inbox fan-out cost.** Step 4 writes one `UserNotification` row per recipient. For a broadcast to a
-  large audience that is a lot of rows in one save. It is the price of a durable per-user inbox with
-  per-user read state, and it is bounded by the recipient count, but it is real write amplification.
+- **Each delivery page is one transaction, so the sender calls run inside it.** The page's inbox rows,
+  its status, its native counts and the next page's schedule commit together, which is what keeps the
+  walk from skipping or repeating an inbox row. The price is that the SignalR and native calls for the
+  page happen with the transaction still open: a transaction held across an out-of-process call. And
+  because those calls run inside the unit, a page that runs again after a fault before its commit sends
+  again: real-time and native delivery are at-least-once, while the inbox rows are written exactly once.
+- **Delivery finishes after the request returns.** The send answers `201 Created` with the status
+  `Pending`; the walk moves it to `Sent` or `Failed` as the pages run. A sender that needs the outcome reads the history, not the send response.
+- **Inbox fan-out cost.** Each page writes one `UserNotification` row per recipient on it, 500 by
+  default. A large broadcast is many such saves rather than one huge one, but it is still the price of
+  a durable per-user inbox with per-user read state: bounded by the recipient count, and real write
+  amplification.
+- **The recipient provider must honor the page contract.** A page shorter than requested ends the walk,
+  so a provider that filters rows after reading them and returns a thinned page silently skips everyone
+  after it. The count and the pages must also apply the same filter, or the recorded recipient count
+  disagrees with who was reached.
 - **Deduplication is opt-in, and it is check-then-act plus a database index.** A send that carries no
   key gets no protection at all. When a key is present, the up-front
   lookup is a race the handler cannot win on its own, so correctness rests on the filtered unique
@@ -412,9 +451,10 @@ documentation.
 ---
 
 **What we covered:** why MMCA.Common ships notifications as the one concrete bounded context, how a
-vertical slice beats a horizontal layer cut for cohesion, the end-to-end send flow (deduplicate,
-resolve recipients, persist audit, fan out inbox, then best-effort deliver over SignalR and OS-level
-native push, the whole sequence one `ITransactional` transaction), the two levels of retry safety (the `[Idempotent]` filter replaying the response, the
+vertical slice beats a horizontal layer cut for cohesion, the end-to-end send flow (deduplicate, count
+recipients, then persist the audit row and queue the first delivery page in one `ITransactional`
+transaction, followed by a keyset walk over the recipients in durable internal commands, each page
+writing its inbox rows before best-effort delivery over SignalR and OS-level native push), the two levels of retry safety (the `[Idempotent]` filter replaying the response, the
 sender-scoped `DedupKey` plus its filtered unique index protecting the delivery), the optional `ScopeKey` that
 narrows a read without isolating anything, why each
 sender is a composition-root choice with a null-object fallback, the ADR-044 native push channel and its
@@ -433,7 +473,32 @@ example, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, SignalR, Vertical Slice*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (paths below are under `MMCA.Common/` unless
+*Notes: **2026-12-03 run (v1.331.0 carrier 981ecf18; paths under `MMCA.Common/`):** the send flow is
+rewritten as two stages, and the anchors below this entry that name the single-request send
+(`GetRecipientUserIdsAsync`, `RecordNativePushOutcome`, `NullNotificationRecipientProvider`, the
+`SendPushNotificationHandler` SignalR and native legs) are superseded by it. Request stage:
+`Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs` class `:47`, atomicity remarks `:22`,
+`CountRecipientsAsync` `:81`, zero-recipient `Validation` `:83`, `PushNotification.Create` `:91`, save
+`:108`, first page scheduled `:111`, schedule failure fails the command `:113`. Page stage:
+`DeliverPushNotificationPageInternalCommandHandler.cs` class `:47`, re-run remarks `:24`, already-committed
+check `:73`, page size `:79` (`DeliveryPageSize = 500`
+`Source/Core/MMCA.Common.Application/Notifications/NotificationSettings.cs:22`), short page completes `:86`,
+next page scheduled `:93`, page save `:102`, keyset read `GetRecipientPageAsync` `:128`, inbox rows
+`:141`-`:143`, live leg `:164`, `MarkAsFailed` `:175`, native leg `:189`, `AddNativePushOutcome` `:201`,
+`MarkAsSent` only when still `Pending` `:227`. Dead-lettered page marks the notification failed
+(`DeliverPushNotificationPageDeadLetterHandler.cs:51`, requeue keeps it failed, remarks `:20`). Provider
+contract: `Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INotificationRecipientProvider.cs`
+page contract remarks `:16`-`:22`, `GetRecipientPageAsync` `:35`, `CountRecipientsAsync` `:46`; no default
+provider, startup failure `Source/Core/MMCA.Common.Application/Notifications/NotificationRecipientProviderValidator.cs`
+and `Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:37-40`. Domain: no event
+raised (`Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:106`),
+`MarkAsSent` `:162`, `MarkAsFailed` `:167`, `AddNativePushOutcome` sums per page `:185`, `:192`-`:198`.
+Scope key: `Pattern` anchored with `\z` (`Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`,
+`IsValid` `:62`), shape enforced by the send validator (`Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationRequestValidator.cs:34`-`:35`).
+`201 Created` (`Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:45`, `:74`).
+Trade-offs: the single-transaction bullet is restated per page; delivery-after-return and the page
+contract are new bullets.
+**2026-11-25 run:** re-verified against MMCA.Common v1.319.0 (paths below are under `MMCA.Common/` unless
 stated). Changes this run: the native leg is restated as recording its outcome on the audit row.
 `SendPushNotificationHandler` runs the native leg in a private `SendNativeAsync`
 (`Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:142`,

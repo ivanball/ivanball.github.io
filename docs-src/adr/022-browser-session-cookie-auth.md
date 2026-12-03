@@ -11,7 +11,10 @@ and anchors refreshed after the v1.255.0 consumer adoption. Revised 2026-10-28: 
 after the v1.265.1 consumer adoption. Revised 2026-11-23: `auth/passkeys/signin` is documented as the
 fifth token-issuing path, the view-as overlay answer on both token endpoints (ADR-137) and the
 `/auth/session/handoff` endpoint are named, the proxy registration is credited to
-`AddMmcaBlazorWebHost`, and anchors refreshed.
+`AddMmcaBlazorWebHost`, and anchors refreshed. Revised 2026-12-03 (MMCA.Common v1.331.0):
+`DELETE /auth/session-cookie` ends the refresh session behind the cookie before deleting it, through
+the identity endpoint's anonymous `POST auth/session/end`, and expires a present view-as overlay; see
+Revision (2026-12-03).
 
 ## Context
 The apps are Blazor Web Apps: a server-rendered (SSR) prerender pass runs on the first request, then
@@ -51,7 +54,35 @@ companion, and both apps' Web UI hosts wire it.
   `auth/register`, `auth/oauth/exchange`, `auth/sign-in-link/redeem` and `auth/passkeys/signin`
   (`SameOriginProxyTransformer.cs:133`, `:256`, `SameOriginApiProxySettings.cs:33`) and by
   `POST /auth/session-cookie/handoff` for the Server circuit (`SessionHandoffEndpoints.cs:18`,
-  `:62`). `DELETE /auth/session-cookie` clears them at logout (`SessionCookieEndpoints.cs:58-62`).
+  `:62`). `DELETE /auth/session-cookie` ends the session and clears them at logout
+  (`SessionCookieEndpoints.cs:49-71`; see the next bullet).
+- **Sign-out ends the server session, not only the cookies.** `DELETE /auth/session-cookie` refuses a
+  cross-site request with 403 first (`SessionCookieEndpoints.cs:51-54`), then, on a host that called
+  `AddServerAuthSessionCookie`, asks `ICookieSessionEnder` to end the refresh session behind the
+  request's refresh cookie (`:56-59`; registered at
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:198`), then always deletes
+  the session cookies and any view-as overlay cookie (ADR-137) and answers 204 (`:61-67`). The ender
+  posts the refresh token server-to-server, as `EndSessionRequest(RefreshToken)`, to the identity
+  endpoint's `POST auth/session/end` through the same named client the cookie refresher uses, waits at
+  most 5 seconds on its own timeout rather than the request's, and logs a refusal or a failure at
+  Warning without stopping the sign-out
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionEnder.cs:33`, `:39`,
+  `:41-73`). `AuthControllerBase.EndSessionAsync`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-215`) is
+  anonymous, `[NonIdempotent]`, not throttled (for the same reason as `auth/refresh`: every
+  Server-circuit sign-out reaches it from the UI host's one address, and a refresh token is
+  high-entropy) and always answers 204, so the answer reveals nothing about the token. It calls
+  `IAuthSessionIssuer.SignOutByRefreshTokenAsync`, which revokes only the one live session whose token
+  hash matches and treats an empty, unknown, expired or already-revoked token as a no-op, never falling
+  back to the user's other sessions
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:117-126`,
+  `.../Auth/Sessions/AuthSessionIssuer.cs:222-244`). This is what makes a Server-circuit sign-out
+  during a view-as session revoke the staff user's own session: the circuit holds only the view-as
+  token, which the UI's `LogoutAsync` spends on the exempt `auth/view-as/end` rather than on
+  `auth/revoke/current` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:122-134`),
+  so the refresh cookie is the only remaining handle on the staff session. The Server-circuit cookie
+  handoff also expires a present overlay, so a new session never opens on the viewed account
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:74-82`).
 - **SameSite is a setting.** `SessionCookieSettings.SameSite` defaults to `Lax`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:19`). The
   proxy replaces it with `SameOriginApiProxy:SessionCookieSameSite` (default `Strict`,
@@ -243,6 +274,20 @@ token and checks `Sec-Fetch-Site`, unsafe proxied methods require `X-CSRF`, and 
    `:69`, `:72`; `SameOriginApiProxyServiceExtensions.cs:24`, `:72`, `:73`, `:83-84`;
    `SessionHandoffEndpoints.cs:18`, `:26`; `SessionCookieAuthenticationHandler.cs:51`, `:55`;
    `SessionCookieSettings.cs:19`.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The cookies, the SSR scheme, the proxy and the CSRF posture are unchanged. Sign-out
+now reaches the server session: `DELETE /auth/session-cookie` ends the refresh session behind the cookie
+through `ICookieSessionEnder` and the new anonymous `POST auth/session/end` before deleting the cookies,
+and it and the cookie handoff expire a present view-as overlay (the new Decision bullet "Sign-out ends
+the server session, not only the cookies";
+`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:49-71`,
+`.../SessionCookies/CookieSessionEnder.cs:41-73`,
+`.../Controllers/AuthControllerBase.cs:201-215`,
+`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:222-244`). The
+end call is best effort with a 5-second budget; when it fails the cookies are deleted anyway and the
+session lapses at its expiry. `IAuthSessionIssuer` gains `SignOutByRefreshTokenAsync`, a breaking
+addition for an implementer.
 
 ## Related
 ADR-004 (the JWT/JWKS validation the API performs on every call, which is why the SSR handler can skip

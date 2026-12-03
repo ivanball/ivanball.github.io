@@ -25,7 +25,9 @@ Revised 2026-11-23: the shared admin lock, unlock and view-as POSTs are now decl
 `[NonIdempotent]` by `UsersAdminControllerBase` itself and inherited by both consumers, which no longer
 override them (the 2026-10-07 statement that each consumer override declares them is recorded as
 superseded); the auth POST inventory adds `revoke/current` and `view-as/end`, and anchors are
-refreshed.
+refreshed. Revised 2026-12-03 (MMCA.Common v1.331.0): the stored record also binds the concrete path
+and query, so a key reused against another resource behind the same route template gets the same
+422, and the 30-second lock lease is recorded as not renewed; see Revision (2026-12-03).
 
 ## Context
 Write endpoints (POST / PUT / PATCH) are exposed to **client retries and double-submits**: a flaky
@@ -52,7 +54,7 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   `ClaimTypes.NameIdentifier`,
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`) or,
   unauthenticated, `anon:{remote address}` (`anon:unknown` when there is no address,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:541-542`). Keying on the bare
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600-601`). Keying on the bare
   client-supplied value made the key space global: two callers who happened to choose the same value
   shared an entry, so one user's serialized response body was replayed to another, and because
   services can share a single cache instance the collision also reached across endpoints and across
@@ -66,12 +68,16 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   replay from a fresh execution. The replay also re-emits the stored `Location` and `ETag` headers
   (`IdempotencyFilter.cs:386-392`, fields at `IdempotencyRecord.cs:25-26`); `Location` is resolved
   for `Created`, `CreatedAtRoute` and `CreatedAtAction` results (`IdempotencyFilter.cs:507-528`).
-- **The key is bound to the request body.** Every record carries a SHA-256 `RequestBodyHash`
-  (`IdempotencyRecord.cs:24`), computed from the body the resource stage buffered
-  (`IdempotencyFilter.cs:122-123`, `:183-194`). A request reusing a key with a different body is not
-  replayed: it gets **422** with an "Idempotency-Key reuse" `ProblemDetails`
-  (`IdempotencyFilter.cs:373-379`, `:323-332`), a status distinct from the in-flight 409 because the
-  client must pick a new key rather than retry.
+- **The key is bound to the request body and the concrete request target.** Every record carries a
+  SHA-256 `RequestBodyHash` and a SHA-256 `RequestTargetHash` of the path plus query string exactly as
+  received (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:27-33`,
+  computed at `IdempotencyFilter.cs:142-144` and `:208-212`). The cache key holds only the route
+  template, so the target hash is what tells `PUT /orders/1` from `PUT /orders/2`. A request reusing a
+  key with a different body, or against a different target, is not replayed: it gets **422** with an
+  "Idempotency-Key reuse" `ProblemDetails` (body check `IdempotencyFilter.cs:411-417`, result `:341-350`;
+  target check `:421-428`, result `:359-368`), a status distinct from the in-flight 409 because the
+  client must pick a new key rather than retry. Each refusal increments `idempotency.conflict` tagged
+  `kind=body_mismatch` or `kind=target_mismatch` (`IdempotencyMetrics.cs:24`, `:29`).
 - **The lock spans execute-and-store, and it is an `IDistributedLock` when one is registered.** The
   filter takes a fast-path cache read (no lock), then holds a lock across the re-check, the action, and
   the store, so a duplicate cannot slip in between the action finishing and its response reaching the
@@ -79,7 +85,10 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   registers one unconditionally: `RedisDistributedLock` when an `IConnectionMultiplexer` is present,
   the process-local `InProcessDistributedLock` (which warns once that it is degraded) otherwise. The
   Redis lock is the single-instance `SET key token NX PX ttl` acquire with a compare-and-delete release
-  script, held for a 30s time-to-live with a 5s wait for the current holder. A duplicate that cannot
+  script, held for a 30s time-to-live with a 5s wait for the current holder
+  (`IdempotencyFilter.cs:100`, `:107`). The lease is not renewed: an action that runs longer than 30s
+  is no longer exclusive for the rest of its run, so a duplicate arriving after the lease lapses
+  executes too (`IdempotentAttribute.cs:15-18`). Idempotent actions are expected to be short. A duplicate that cannot
   acquire within that wait, and finds nothing cached when it gives up, gets **409 Conflict** with a
   retry-with-the-same-key `ProblemDetails`: the original is still running somewhere, so executing would
   be the double write this filter exists to prevent (`IdempotencyFilter.cs:262-271`).
@@ -370,6 +379,32 @@ are left as written.
    other `[HttpGet]` verbs at `:115`, `:125`, `:138`, `:154` and `:174`; the entity create POST is
    still at `.../Controllers/AggregateRootEntityControllerBase.cs:75-76`, and the entity update PUT is
    at `.../Controllers/CrudEntityControllerBase.cs:89-90`.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The opt-in, the caller-scoped cache key, the lock and the fail-open posture are
+unchanged. Two points are now part of the Decision above, and the auth POST inventory grows by one.
+
+1. **The stored record binds the concrete target (owner decision Q2 C).** `IdempotencyRecord` gains a
+   trailing `RequestTargetHash`, the lowercase hex SHA-256 of the path plus query string
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:21-33`,
+   `IdempotencyFilter.cs:208-212`). A key reused against another resource behind the same route
+   template is answered with the existing 422 reuse `ProblemDetails` and counted as
+   `idempotency.conflict` with `kind=target_mismatch` (`IdempotencyFilter.cs:421-428`,
+   `IdempotencyMetrics.cs:29`). The hash is its own field, not mixed into the body hash, so a record
+   stored before the field existed carries `null` and is matched on its body alone
+   (`IdempotencyFilter.cs:419-422`). That is stored-data tolerance, not a compatibility shim: it lets
+   an offline-queue retry that spans the deploy replay instead of receiving a 422 the queue would treat
+   as permanent, and such records age out within the `IdempotencySettings.CacheExpirationHours`
+   retention (24h default, `IdempotencyFilter.cs:83`).
+2. **The 30s lock lease is not renewed.** `IdempotentAttribute` documents the bound
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotentAttribute.cs:15-18`): past
+   30s an action is no longer exclusive, so a long-running idempotent action must either stay short or
+   be naturally idempotent. Renewal was considered and not adopted.
+3. **`AuthControllerBase` has an eighth POST.** `session/end`, the anonymous token-only sign-out the
+   Blazor web head calls from `DELETE /auth/session-cookie` (ADR-022), is `[NonIdempotent]`, because
+   replaying a cached 204 would report a session as ended when the store was never touched
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-202`), so
+   every POST on `AuthControllerBase` is still `[NonIdempotent]`.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

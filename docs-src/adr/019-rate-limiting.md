@@ -50,6 +50,9 @@ hosts reach `AddCommonRateLimiting` and `AddTrustedCallerHeader` through the fra
 rather than a per-app call (Helpdesk's single web host still calls `AddCommonRateLimiting` itself),
 ADC's gateway puts `auth-tight` on a third route (the machine-client token), and
 anchors are refreshed.
+Revised 2026-12-03 (MMCA.Common v1.331.0): every per-IP partition keys on one shared client-address
+key that treats an IPv6 /64 as one client and unmaps an IPv4-mapped address; the idempotency filter's
+anonymous subject keeps the raw address. See the Revision (2026-12-03).
 ## Context
 Every service exposes read and write endpoints to the public internet through the gateway (ADR-008).
 Abusive or runaway clients (scrapers, credential stuffing, retry storms, a buggy SPA stuck in a loop)
@@ -171,6 +174,32 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    addresses that are not in the default allow-lists, and an unlisted proxy means the headers are
    ignored and every request is attributed to the proxy instead. The decision is to take a
    caller-supplied IP as canonical rather than to run with no usable client IP at all.
+6. **Every per-IP partition keys on one client-address key, not the raw address.**
+   `ClientAddressKey.For` unmaps an IPv4-mapped address (`::ffff:a.b.c.d`) to plain IPv4 and masks an
+   IPv6 address to its /64 prefix, so a subscriber rotating the low 64 bits of its address, or one
+   client seen through two spellings on a dual-stack hop, stays one partition
+   (`MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65`, the text overload at `:73-77`, the reasoning at `:13-18`). It
+   is one source file linked as an internal type into `MMCA.Common.API`, `MMCA.Common.Infrastructure`,
+   `MMCA.Common.Aspire`, `MMCA.Common.UI.Web` and `MMCA.Common.Gateway`, because the Gateway package
+   references no MMCA project (`ClientAddressKey.cs:25-28`,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:23`). The callers are
+   the `auth-ip` window
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:322`),
+   the anonymous-hub partition (`:76`), the global limiter's IP fallback (`:166`), the `mcp` fallback
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:35`), the Blazor
+   host's edge limiter
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:135`),
+   the gateway's per-IP and per-visitor windows
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:249`,
+   `:258`; `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:276`), and the
+   registration cap in `LoginProtectionService`, which normalizes inside the service rather than where
+   the controller reads the address, so the session record behind sign-in history keeps the real
+   address (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:257-267`).
+   The idempotency filter's anonymous subject is deliberately not this key: it keeps users' cached
+   replays apart and is not a limiter, so masking it to /64 would let neighbours share each other's
+   replays (`ClientAddressKey.cs:21-22`; the raw `anon:{address}` subject at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600-601`,
+   ADR-017).
 
 ## Rationale
 - **Limit the traffic that is both attributable and expensive.** An authenticated request is tied to
@@ -738,6 +767,18 @@ one ADC gateway route, and the anchors.
    loop at `:138` and the exact-set `BeEquivalentTo` at `:149`. Store's UI `GatewayRateLimiting`
    section is at `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:48`, with
    `TrustedCallerHeaderName` at `:49`. The Trade-offs anchors now cite these lines.
+
+## Revision (2026-12-03)
+MMCA.Common v1.331.0. The layering, every default, the authenticated-only global limiter and the
+forwarded-header trust posture are unchanged. What is new is the partition key every per-IP limiter
+uses, now Decision item 6: `ClientAddressKey.For` masks IPv6 to its /64 and unmaps IPv4-mapped
+addresses (`MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:42-65`), one linked source file
+shared by the API, Infrastructure, Aspire, UI.Web and Gateway packages. The registration cap applies
+it inside `LoginProtectionService` (`LoginProtectionService.cs:267`), so sign-in history still records
+the real address. The idempotency anonymous key keeps the raw address (ADR-017). The same folder holds
+`RetryAfterRejection.cs`, the `OnRejected` wrapper every MMCA limiter installs so a 429 carries
+`Retry-After` when the lease has a hint, linked the same way into the API, Aspire, UI.Web and Gateway
+packages (`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:7-18`).
 
 ## Related
 ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),
