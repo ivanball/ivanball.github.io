@@ -72,6 +72,8 @@ Revised 2026-10-28: anchors refreshed after the `Program.cs` association block m
 see Revision below.
 Revised 2026-10-31: the route a head builds from a link moved into the framework
 (`PlatformDeepLinks.TryPublish`), and MMCA.Store adopts the decision; see Revision below.
+Revised 2026-12-04 (v1.332.0): the native exchange carries a proof key (RFC 7636, S256), and an exchange
+started without one still redeems, so already-installed app builds keep working; see Revision below.
 ## Context
 Three mobile flows all need a URL to leave the web world and land inside the MAUI app:
 
@@ -581,3 +583,32 @@ The decision is unchanged. Two things moved.
    `casaboutique://app/...` custom scheme beside it, and its web head serves the association files
    through the same `MapAppAssociationEndpoints`. Its Stripe Checkout session returns to the
    `/checkout/return` page on that host, which the app claims (Store specification, section 3.5).
+
+## Revision (2026-12-04)
+MMCA.Common v1.332.0 (`MMCA.Common/CHANGELOG.md:19`, `:27`). The completion code still never carries tokens;
+the native flow now also binds the code to the app that started it, so a custom-scheme redirect another
+app captured redeems nothing.
+
+1. **The broker sends a challenge.** `MauiExternalAuthBroker` creates a verifier from 32 random bytes,
+   base64url (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:173`),
+   keeps it with the attempt's `state` through `OAuthFlowStateStore.BeginWithCodeVerifierAsync`
+   (`:90-91`; `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/OAuth/OAuthFlowStateStore.cs:70`,
+   the attempt record at `:172`) and adds `code_challenge` with `code_challenge_method=S256` to the
+   challenge URL (`MauiExternalAuthBroker.cs:95`).
+2. **The completion stashes the token pair under a key bound to the challenge**
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:258-262`; query keys
+   at `:79-80`).
+3. **The exchange rule.** A flow whose challenge request carried a `code_challenge` redeems only with the
+   matching `CodeVerifier`; a missing or wrong verifier is answered as an invalid code and leaves the code
+   redeemable by its owner until it expires. A flow started without a challenge redeems with the code alone,
+   and a verifier sent for it is refused the same way (`OAuthControllerBase.cs:299-303`). The exchange
+   hashes a well-formed verifier (43 to 128 characters, `:93-94`, `:389-390`) into the cache key it looks
+   up (`:328-338`), so the two kinds of flow never meet. That is what keeps already-installed app builds,
+   which start without a challenge, signing in: the web sign-in and an older native build redeem exactly as
+   before.
+4. **The completion page presents the verifier.** It reads the verifier kept for the returned `state`
+   (`OAuthFlowStateStore.cs:83-91`) and passes it to `IAuthUIService.ExchangeOAuthCodeAsync`, whose new
+   `string? codeVerifier` parameter (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/IAuthUIService.cs:32`)
+   rides as `OAuthCodeExchangeRequest.CodeVerifier`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/OAuthCodeExchangeRequest.cs:19`,
+   sent at `.../Services/Auth/AuthUIService.cs:102`); a web flow passes `null`.

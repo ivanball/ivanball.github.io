@@ -13,8 +13,9 @@ switched off in its production configuration as passkeys are
 declares it on eight controllers (see Consequences).
 Revised 2026-11-23: the service-account refusal behind every interactive path now sits in the
 private `IssueTokensCoreAsync`, and the revocation marker is written for the longer of the machine
-token and the host's access-token lifetime plus the 5-minute bearer clock skew (20 minutes at
-least); anchors refreshed after v1.315.0.
+token and the host's access-token lifetime plus the bearer clock skew (20 minutes at
+least); anchors refreshed after v1.315.0. Revised 2026-12-04: the skew wording now separates the
+framework validators' 30 seconds from the 5-minute library default the marker covers.
 
 ## Context
 Only a person could obtain a token: every token-issuing path in the framework is an interactive
@@ -98,8 +99,11 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    (`MachineClientSettings.cs:24-33`, `:42`; `MachineClientSettingsValidator.cs:23-27`). The
    soft-deleted marker lives at least 20 minutes (`SoftDeletedUserCache.cs:41`), and revoke writes it
    through `MarkerDurationFor`, which covers the longer of the machine token's lifetime and the host's
-   access-token lifetime plus the 5-minute bearer clock skew and never drops below those 20 minutes
-   (`SoftDeletedUserCache.cs:51-55`; `MachineClientService.cs:230-234`). A 15-minute token therefore
+   access-token lifetime plus the bearer clock skew and never drops below those 20 minutes
+   (`SoftDeletedUserCache.cs:51-55`; `MachineClientService.cs:230-234`). The framework's own
+   validators allow 30 seconds of skew (`JwtAlgorithms.cs:22`); the marker still covers the library
+   default of 5 minutes when no skew is passed, because a host may configure its own bearer validator
+   (`SoftDeletedUserCache.cs:25`, `:36-37`). A 15-minute token therefore
    always lapses while the marker still exists; a longer token would outlive the revocation that is
    meant to stop it (`MachineClientSettings.cs:27-33`).
 7. **Secrets are random, hashed and rotatable.** A secret is 32 random bytes shown once, stored as

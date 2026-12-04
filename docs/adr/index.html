@@ -95,7 +95,7 @@
       <div class="doc-layout">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 148 ADRs</summary>
+        <summary>All 149 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html" aria-current="page">Overview</a></li>
@@ -247,6 +247,7 @@
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
+        <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
           </ol>
         </nav>
       </details>
@@ -256,7 +257,7 @@
           <h1 id="architecture-decision-records">Architecture Decision Records</h1>
           <p>Accepted ADRs explaining <em>why</em> the core cross-cutting patterns exist. Read these before changing a
           pattern they describe: they capture context and trade-offs that aren&#39;t obvious from the code.</p>
-          <p><strong>148 accepted ADRs</strong>, 001-148, numbered contiguously with one row per ADR in the table below.
+          <p><strong>149 accepted ADRs</strong>, 001-149, numbered contiguously with one row per ADR in the table below.
           This file owns the ADR count and range (<code>MMCA.Common/FACTS.md</code>): read them here rather than
           recounting, and when you add an ADR, update this line with its row. <code>tools/adr-index.ps1</code> in this
           repo re-derives both from the files and fails if this line, the table, or a link drifts from them;
@@ -1008,6 +1009,11 @@
           <td><a href="148-model-contributors-for-optional-framework-tables.html">148</a></td>
           <td>Model contributors for optional framework tables</td>
           <td>Each optional framework table (stored permission grants, feature-flag overrides, view-as grants, passkeys, machine clients, webhook subscriptions, the job store, the change trail, refresh sessions) is an <code>IModelContributor</code> (<code>Phase</code>, <code>AppliesTo(PhysicalDataSource)</code>, <code>Configure(ModelBuilder, DataSource)</code>) registered as a singleton by its feature&#39;s own <code>AddX</code> call, so <code>ApplicationDbContext</code> resolves the contributors that apply to its source and runs them in <code>ModelContributorPhase</code> order (<code>BeforeEntityPasses</code>, <code>AfterEntityPasses</code>) without knowing any feature by name; relational engines only. The model cache key carries the applying contributor types in place of the nine-bit gate mask, <code>DesignTimeDbContextOptions.AddModelContributor</code> adds a host&#39;s own for <code>dotnet ef</code>, and <code>FrameworkModelSnapshotTests</code> (eighteen goldens over three engines and three configurations) proves the generated model byte-identical. Per-feature context classes (ADR-006), partial classes and <code>IEntityTypeConfiguration</code> scanning were rejected. MMCA.Common v1.324.0.</td>
+          </tr>
+          <tr>
+          <td><a href="149-crypto-agility-for-token-signing.html">149</a></td>
+          <td>Crypto agility for token signing</td>
+          <td>Outside Development, start-up refuses any configured RSA key (signing, validation, JWKS or additional) below <code>Jwt:MinimumRsaKeySizeBits</code> (default 3072, never below 2048) and any EC key not on P-384; the floor drops to 2048 only while a previous key is configured for a rotation. Keys rotate by <code>kid</code>: Identity signs with the current key and <code>Jwks:AdditionalKeys</code> publishes the outgoing public key (never used to sign) for one refresh-token lifetime, so no one is signed out. OIDC discovery advertises the distinct <code>alg</code> values of the published keys, so a later PS256, ES384 or post-quantum key needs no discovery change. ML-DSA signing is deliberately not adopted yet; the Container Apps edge&#39;s missing hybrid key exchange and TLS 1.2 acceptance are watched platform limits. Released in MMCA.Common v1.332.0; both production JWKS publish a 3072-bit key with the 2048-bit predecessor removed on or after 2026-12-11.</td>
           </tr>
           </tbody></table></div>
           <h2 id="writing-a-new-adr">Writing a new ADR</h2>
