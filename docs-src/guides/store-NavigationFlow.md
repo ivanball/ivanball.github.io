@@ -12,7 +12,7 @@ This document maps the site navigation flow for each actor in the MMCA.Store app
 | **Customer** | Anonymous + profile, server cart, own orders | Authenticated, default `Customer` role (`customer_id` claim) |
 | **Admin** | Full access: Catalog/Sales/Identity admin CRUD | Authenticated, `Admin` role |
 
-> **Roles and enforcement:** `Admin` is the only elevated role (registration creates a `Customer`). The 19 admin pages carry page-level `[Authorize(Roles = "Admin")]`. The three per-module `*RouteAuthorizationTests` (`MMCA.Store.CI.slnf:40,46,52`) regression-gate all 19 in CI; the Identity test governs `.Pages.Customers`, `.Pages.Roles` and the two user-administration namespaces `.Pages.Users.UserList` and `.Pages.Users.UserDetail` (`IdentityRouteAuthorizationTests.cs:26-32`). Customer-facing data is additionally row-scoped server-side (see **Authorization Model** at the end), so the page gate is defense-in-depth, never the boundary.
+> **Roles and enforcement:** `Admin` is the only elevated role (registration creates a `Customer`). The 19 admin pages are gated by capability, not by role name: each carries page-level `[HasPagePermission(...)]` naming the same permission its API requires, read from the token's `permission` claims, and the Admin role holds all of them. The three per-module `*RouteAuthorizationTests` (`MMCA.Store.CI.slnf:40,46,52`), subclasses of `PagePermissionRouteAuthorizationTestsBase`, regression-gate all 19 in CI and pin which permission each page states; the Identity test governs `.Pages.Customers`, `.Pages.Roles` and the two user-administration namespaces `.Pages.Users.UserList` and `.Pages.Users.UserDetail` (`IdentityRouteAuthorizationTests.cs:29-35`). Customer-facing data is additionally row-scoped server-side (see **Authorization Model** at the end), so the page gate is defense-in-depth, never the boundary.
 
 ---
 
@@ -167,7 +167,7 @@ flowchart TD
 
 ## 3. Admin
 
-Inherits all customer pages, plus the admin CRUD surfaces for all three modules and the user and role administration pages. Every page below except the shared `/orders` pair (see the customer section) carries `[Authorize(Roles = "Admin")]`; a customer deep-linking to any of them gets Forbidden on both fresh GET and F5.
+Inherits all customer pages, plus the admin CRUD surfaces for all three modules and the user and role administration pages. Every page below except the shared `/orders` pair (see the customer section) carries `[HasPagePermission(...)]` for the permission its API states (the Route Contract lists each one); a customer deep-linking to any of them gets Forbidden on both fresh GET and F5, unless the customer's role has been granted that permission.
 
 ```mermaid
 flowchart TD
@@ -239,51 +239,51 @@ flowchart TD
 
 > `/reviews` is the moderation grid: every review whatever its status, with hide and unhide. The page carries the Admin route guard, and the endpoints behind it carry the finer-grained `catalog:reviews:moderate` permission (`ReviewModerationController.cs:70`, `:107`, `:129`), which today only the Admin role holds (`CatalogPermissionGrants.cs:29`).
 
-> `/users`, `/users/{Id:int}`, `/roles` and `/roles/{Role}` are Store pages in the Identity UI module whose roster, operator actions and permission editor come from the framework's shared administration components (`UserAdminList` at `UserList.razor:12`, `RoleAdminList` at `RoleList.razor:10`, `RoleAdminEdit` at `RoleEdit.razor:10`; ADR-116). Each carries `[Authorize(Roles = "Admin")]` (`:2` on the two role pages, `:5` on the two user pages). Both the Users and the Roles nav items are gated on the Admin role (`IdentityUIModule.cs:22`, `:28`): the Roles item states exactly the role its page guards on, so the menu never shows a link the page would answer with Forbidden (`IdentityUIModule.cs:24-27`). The endpoints behind the role pages are gated on the `roles:manage` capability by the framework's `RolesAdminControllerBase` (`RoleList.razor.cs:23-24`), which is the check that decides. Store types the detail route as `/users/{Id:int}`, with the `:int` constraint like its other numeric detail routes (`UserDetail.razor:1`).
+> `/users`, `/users/{Id:int}`, `/roles` and `/roles/{Role}` are Store pages in the Identity UI module whose roster, operator actions and permission editor come from the framework's shared administration components (`UserAdminList` at `UserList.razor:12`, `RoleAdminList` at `RoleList.razor:10`, `RoleAdminEdit` at `RoleEdit.razor:10`; ADR-116). The role pages carry `[HasPagePermission(IdentityPermissions.RolesManage)]` (`:2`) and the user pages `[HasPagePermission(AdministrationPermissions.ManageUsers)]` (`:5`). The Users and Roles nav items require the same permissions (`IdentityUIModule.cs:27`, `:28`), so the menu never shows a link the page would answer with Forbidden (`IdentityUIModule.cs:24-27`). The endpoints behind the role pages are gated on the `roles:manage` capability by the framework's `RolesAdminControllerBase` (`RoleList.razor.cs:23-24`), which is the check that decides. Store types the detail route as `/users/{Id:int}`, with the `:int` constraint like its other numeric detail routes (`UserDetail.razor:1`).
 
 ---
 
 ## Route Contract
 
-This table lists every routable page Store itself ships, one row per route, with the access it requires. Store's `NavigationContractTests` (architecture tests, a subclass of the shared `NavigationContractTestsBase` in `MMCA.Common.Testing.UI`) reads this table and fails the build when a routable page has no row, a row has no page, or a row's Access differs from the page's guard; CI fetches the published copy of this file, so a route or guard change needs its row merged here first. `NavItemGuardContractTests` checks that every menu item is no looser than the guard of the page it opens, and the guards themselves are also regression-gated by `CatalogRouteAuthorizationTests`, `SalesRouteAuthorizationTests` and `IdentityRouteAuthorizationTests`. Every Store page lives in a module UI project (Catalog, Sales, Identity) except the MAUI head's device-settings page (`/settings/device`, `Source/Hosts/UI/MMCA.Store.UI/Pages/DeviceSettings.razor:1`), which only the mobile app routes; the web head declares no `@page` of its own. Framework-owned routes are listed under **Framework-owned routes** in the Authorization Model section instead. The Access column uses exactly three labels, each mapped from the page's `@attribute` line: **Anonymous** is `[Microsoft.AspNetCore.Authorization.AllowAnonymous]`, **Authenticated** is a bare `[Microsoft.AspNetCore.Authorization.Authorize]`, and **Admin** is `[Microsoft.AspNetCore.Authorization.Authorize(Roles = RoleNames.Admin)]`. No Store page uses a policy-based guard or places its guard on the partial class in the `.razor.cs`. `StoreInfo` declares five `@page` routes under one attribute, so it has five rows. Route parameters are written exactly as the `@page` directive declares them; Store's nine numeric detail routes are typed `{Id:int}` and `{Role}` stays an untyped role name, so the table carries the `:int` constraint wherever the directive does.
+This table lists every routable page Store itself ships, one row per route, with the access it requires. Store's `NavigationContractTests` (architecture tests, a subclass of the shared `NavigationContractTestsBase` in `MMCA.Common.Testing.UI`) reads this table and fails the build when a routable page has no row, a row has no page, or a row's Access differs from the page's guard; CI fetches the published copy of this file, so a route or guard change needs its row merged here first. `NavItemGuardContractTests` checks that every menu item is no looser than the guard of the page it opens, and the guards themselves are also regression-gated by `CatalogRouteAuthorizationTests`, `SalesRouteAuthorizationTests` and `IdentityRouteAuthorizationTests`. Every Store page lives in a module UI project (Catalog, Sales, Identity) except the MAUI head's device-settings page (`/settings/device`, `Source/Hosts/UI/MMCA.Store.UI/Pages/DeviceSettings.razor:1`), which only the mobile app routes; the web head declares no `@page` of its own. Framework-owned routes are listed under **Framework-owned routes** in the Authorization Model section instead. The Access column uses three forms, each mapped from the page's `@attribute` line: **Anonymous** is `[Microsoft.AspNetCore.Authorization.AllowAnonymous]`, **Authenticated** is a bare `[Microsoft.AspNetCore.Authorization.Authorize]`, and **Permission: value** is `[HasPagePermission(XPermissions.Y)]`, where the value is the constant's string and the constant comes from `CatalogPermissions`, `IdentityPermissions`, `SalesPermissions` or the framework's `AdministrationPermissions` (the four classes `NavigationContractTests` lists). No Store page uses a role gate or another policy-based guard or places its guard on the partial class in the `.razor.cs`. `StoreInfo` declares five `@page` routes under one attribute, so it has five rows. Route parameters are written exactly as the `@page` directive declares them; Store's nine numeric detail routes are typed `{Id:int}` and `{Role}` stays an untyped role name, so the table carries the `:int` constraint wherever the directive does.
 
 | Route | Page | Access |
 |---|---|---|
 | `/about` | About | Anonymous |
 | `/catalog` | CatalogBrowse | Anonymous |
 | `/catalog/{Id:int}` | CatalogProductDetail | Anonymous |
-| `/categories` | CategoryList | Admin |
-| `/categories/create` | CategoryCreate | Admin |
-| `/categories/{Id:int}` | CategoryDetail | Admin |
+| `/categories` | CategoryList | Permission: catalog:categories:manage |
+| `/categories/create` | CategoryCreate | Permission: catalog:categories:manage |
+| `/categories/{Id:int}` | CategoryDetail | Permission: catalog:categories:manage |
 | `/checkout` | Checkout | Anonymous |
 | `/checkout/return` | CheckoutReturn | Anonymous |
 | `/contact` | StoreInfo | Anonymous |
-| `/customers` | CustomerList | Admin |
-| `/customers/create` | CustomerCreate | Admin |
-| `/customers/{Id:int}` | CustomerDetail | Admin |
-| `/inventory` | InventoryItemList | Admin |
-| `/inventory/create` | InventoryItemCreate | Admin |
-| `/inventory/{Id:int}` | InventoryItemDetail | Admin |
+| `/customers` | CustomerList | Permission: identity:customers:manage |
+| `/customers/create` | CustomerCreate | Permission: identity:customers:manage |
+| `/customers/{Id:int}` | CustomerDetail | Permission: identity:customers:manage |
+| `/inventory` | InventoryItemList | Permission: sales:inventory:manage |
+| `/inventory/create` | InventoryItemCreate | Permission: sales:inventory:manage |
+| `/inventory/{Id:int}` | InventoryItemDetail | Permission: sales:inventory:manage |
 | `/orders` | OrderList | Authenticated |
 | `/orders/find` | FindGuestOrder | Anonymous |
 | `/orders/guest/{Id:int}` | GuestOrderDetail | Anonymous |
 | `/orders/{Id:int}` | OrderDetail | Anonymous |
 | `/privacy` | StoreInfo | Anonymous |
-| `/products` | ProductList | Admin |
-| `/products/create` | ProductCreate | Admin |
-| `/products/{Id:int}` | ProductDetail | Admin |
+| `/products` | ProductList | Permission: catalog:products:manage |
+| `/products/create` | ProductCreate | Permission: catalog:products:manage |
+| `/products/{Id:int}` | ProductDetail | Permission: catalog:products:manage |
 | `/profile` | Profile | Authenticated |
 | `/returns` | StoreInfo | Anonymous |
-| `/reviews` | ReviewList | Admin |
-| `/roles` | RoleList | Admin |
-| `/roles/{Role}` | RoleEdit | Admin |
+| `/reviews` | ReviewList | Permission: catalog:reviews:moderate |
+| `/roles` | RoleList | Permission: roles:manage |
+| `/roles/{Role}` | RoleEdit | Permission: roles:manage |
 | `/settings/device` | DeviceSettings | Anonymous |
 | `/shipping` | StoreInfo | Anonymous |
-| `/shoppingcarts` | ShoppingCartList | Admin |
-| `/shoppingcarts/{Id:int}` | ShoppingCartDetail | Admin |
+| `/shoppingcarts` | ShoppingCartList | Permission: sales:shopping-carts:manage |
+| `/shoppingcarts/{Id:int}` | ShoppingCartDetail | Permission: sales:shopping-carts:manage |
 | `/terms` | StoreInfo | Anonymous |
-| `/users` | UserList | Admin |
-| `/users/{Id:int}` | UserDetail | Admin |
+| `/users` | UserList | Permission: users:manage |
+| `/users/{Id:int}` | UserDetail | Permission: users:manage |
 
 ---
 
@@ -291,7 +291,7 @@ This table lists every routable page Store itself ships, one row per route, with
 
 Three cooperating layers; the API is always the boundary:
 
-1. **Page-level route guards.** The 19 admin pages carry `[Authorize(Roles = "Admin")]`, `/profile` and `/orders` carry `[Authorize]`, and the thirteen storefront routes (`/catalog` and its detail page, `/checkout`, `/checkout/return`, `/orders/guest/{Id:int}`, `/orders/find`, `/about`, the five store information routes, and `/orders/{Id:int}`) are `[AllowAnonymous]`, as is the MAUI head's `/settings/device`. `/orders/{Id:int}` is anonymous deliberately (see the customer section; the order API is its gate), and the guest order page likewise defers to the API, where the order's access token is the credential. SSR session-cookie auth (ADR-022, `mmca_auth_access` HttpOnly cookie) lets these attributes pass on fresh GETs, F5, and new tabs, so deep links never render a protected shell to the wrong actor. Regression-gated by `Catalog/Sales/IdentityRouteAuthorizationTests` in CI (commit `c4adff2`) for all 19 admin pages, the `/users` pair included (`IdentityRouteAuthorizationTests.cs:26-32`); `SharedOrderPages_AreNotAdminGated` keeps the shared order pages off the Admin role (`SalesRouteAuthorizationTests.cs:34-47`). The full route-by-route list is the **Route Contract** section above.
+1. **Page-level route guards.** The 19 admin pages carry `[HasPagePermission(...)]` for the permission their API states, `/profile` and `/orders` carry `[Authorize]`, and the thirteen storefront routes (`/catalog` and its detail page, `/checkout`, `/checkout/return`, `/orders/guest/{Id:int}`, `/orders/find`, `/about`, the five store information routes, and `/orders/{Id:int}`) are `[AllowAnonymous]`, as is the MAUI head's `/settings/device`. `/orders/{Id:int}` is anonymous deliberately (see the customer section; the order API is its gate), and the guest order page likewise defers to the API, where the order's access token is the credential. SSR session-cookie auth (ADR-022, `mmca_auth_access` HttpOnly cookie) lets these attributes pass on fresh GETs, F5, and new tabs, so deep links never render a protected shell to the wrong actor. Regression-gated by `Catalog/Sales/IdentityRouteAuthorizationTests` in CI for all 19 admin pages, the `/users` pair included (`IdentityRouteAuthorizationTests.cs:29-35`); `SharedOrderPages_AreNotAdminGated` keeps the shared order pages off any role gate and any page permission (`SalesRouteAuthorizationTests.cs:45`). The full route-by-route list is the **Route Contract** section above.
 2. **API resource ownership (ADR-033).** `OwnerOrAdminFilter` 403s requests whose `customer_id` claim mismatches the owner parameter, and `OwnershipHelper.GetOwnershipSpecification()` row-scopes collection queries so customers only ever receive their own carts/orders. Per-mutation checks on orders return 404-not-403 to avoid leaking existence. Guest orders have no customer: the anonymous guest-order actions (read, pay, cancel) take the order's access token in a request header and answer any refusal with NotFound, so they cannot be used to learn which order numbers exist (`GuestOrdersController.cs:24-31`); the anonymous link request answers 202 whatever it matched and sends the new link only to the address already on the order (`:188-216`); only the claim into an account requires a signed-in caller (`:131-132`).
 3. **In-page conditionals.** `AuthorizeView` and role checks shape the page per actor: the framework app bar renders a module's `AppBarComponentTypes` for a signed-in principal only and its `PublicAppBarComponentTypes` for every visitor (MMCA.Common v1.265.1 `MainLayout.razor:43-57`), and Store puts both of its app bar components, `CartButton` and `StoreSearchBox`, in the public slot (`SalesUIModule.cs:33`, `CatalogUIModule.cs:31`); `/orders` renders the order cards for a customer and the grid for an admin (`OrderList.razor:24-29`); the guest order page offers "add to my account" or "create an account" by sign-in state (`GuestOrderDetail.razor:157-196`); and admin-only affordances (shipment actions, the shipping label, review moderation inside the product page) render only for the Admin role (`OrderDetail.razor.cs:107-112`, `ProductReviewsPanel.razor.cs:108`). These are UX sugar on top of layers 1-2, never the enforcement.
 
