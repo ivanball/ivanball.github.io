@@ -30,6 +30,9 @@ removed, since nothing adopted them; the `mfa` claim and `HasMultiFactor()` stay
 Revised 2026-12-03 (v1.331.0): a stored role edit runs under a privilege ceiling on the permissions it
 ADDS, refused with 403 `UserAdministration.PrivilegeCeiling`, the users-admin code; see item 11 and the
 Revision (2026-12-03).
+Revised 2026-12-04 (v1.332.0): confirming an unconfirmed account that holds a password needs proof of
+the account as well as the mailbox, and an external sign-in confirms or links an account only on a
+provider-verified email; see item 10 and the Revision (2026-12-04).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -728,6 +731,38 @@ and `RolesAdminControllerBase` passes the caller's predicate
 The ceiling binds wherever a `ManageRoles` holder does not already hold every catalog permission, and
 it makes the two administration surfaces answer the same question the same way. A caller that passed
 `changedBy` positionally passes `null` for the new parameter or names its arguments.
+
+## Revision (2026-12-04)
+MMCA.Common v1.332.0 (`MMCA.Common/CHANGELOG.md:13`, `:33`). Two rules are added to item 10 (email
+confirmation) and to the external sign-in path the shared workflow serves.
+
+1. **The confirmation link proves the mailbox, not the account.** When the unconfirmed account holds a
+   password credential, the token alone confirms nothing
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:27-42`).
+   `ProveAccountAsync` (`:195-229`) completes the confirmation only when the caller is signed in as that
+   account (`:205-208`), supplies its current password, verified under the same lockout accounting as a
+   password sign-in (`:210-212`, `:239-248`), or supplies a new password that claims the account
+   (`:215-219`): `IAccountClaimService.ClaimWithNewPasswordAsync` (`:262-268`) revokes every refresh
+   session, removes any enrolled second factor and replaces the password. Otherwise the answer is
+   `EmailConfirmation.PasswordRequired` (`:228`) and nothing changes: the token is checked without being
+   spent, so the page can ask for a password and post again. An account with no password credential is
+   confirmed by the token alone (`:200-203`). `ConfirmEmailHandlerBase` now takes `ICurrentUserService`
+   and `IAccountClaimService` after the logger (`:68`), and the shipped confirmation page asks for one of
+   the two passwords on that error (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:266`,
+   request built at `:329-331`).
+2. **An unverified provider email never confirms an account or links an existing one.**
+   `IAuthenticationService.ExternalLoginAsync` takes `bool emailVerified`, the only proof of the address the
+   call receives: an implementation marks a NEW account's address confirmed, and links the login to an
+   EXISTING account found by address, only when it is true
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:144-149`, parameter at
+   `:169`). `AuthenticationServiceBase` declares it abstract (`.../Auth/AuthenticationServiceBase.cs:550`), so
+   an app that drifts fails to compile. `OAuthControllerBase` reads the normalized `email_verified` claim and
+   fails closed: an absent or unparseable assertion reads as unverified
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:413-415`). Google and
+   Apple map their `email_verified` assertion onto that claim and GitHub asserts nothing
+   (`.../MMCA.Common.API/Authentication/ExternalAuthExtensions.cs:29-32`).
+3. Item 10's earlier wording and the dated Revisions keep their values; the upgrade steps are
+   `MMCA.Common/UPGRADING.md:49-50`.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

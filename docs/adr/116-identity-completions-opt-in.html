@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 148 ADRs</summary>
+        <summary>All 149 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -248,6 +248,7 @@
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
+        <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
           </ol>
         </nav>
       </details>
@@ -285,6 +286,9 @@
           Revised 2026-12-03 (v1.331.0): a stored role edit runs under a privilege ceiling on the permissions it
           ADDS, refused with 403 <code>UserAdministration.PrivilegeCeiling</code>, the users-admin code; see item 11 and the
           Revision (2026-12-03).
+          Revised 2026-12-04 (v1.332.0): confirming an unconfirmed account that holds a password needs proof of
+          the account as well as the mailbox, and an external sign-in confirms or links an account only on a
+          provider-verified email; see item 10 and the Revision (2026-12-04).
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -980,6 +984,38 @@
           The ceiling binds wherever a <code>ManageRoles</code> holder does not already hold every catalog permission, and
           it makes the two administration surfaces answer the same question the same way. A caller that passed
           <code>changedBy</code> positionally passes <code>null</code> for the new parameter or names its arguments.</p>
+          <h2 id="revision-2026-12-04">Revision (2026-12-04)</h2>
+          <p>MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md:13</code>, <code>:33</code>). Two rules are added to item 10 (email
+          confirmation) and to the external sign-in path the shared workflow serves.</p>
+          <ol>
+          <li><strong>The confirmation link proves the mailbox, not the account.</strong> When the unconfirmed account holds a
+          password credential, the token alone confirms nothing
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:27-42</code>).
+          <code>ProveAccountAsync</code> (<code>:195-229</code>) completes the confirmation only when the caller is signed in as that
+          account (<code>:205-208</code>), supplies its current password, verified under the same lockout accounting as a
+          password sign-in (<code>:210-212</code>, <code>:239-248</code>), or supplies a new password that claims the account
+          (<code>:215-219</code>): <code>IAccountClaimService.ClaimWithNewPasswordAsync</code> (<code>:262-268</code>) revokes every refresh
+          session, removes any enrolled second factor and replaces the password. Otherwise the answer is
+          <code>EmailConfirmation.PasswordRequired</code> (<code>:228</code>) and nothing changes: the token is checked without being
+          spent, so the page can ask for a password and post again. An account with no password credential is
+          confirmed by the token alone (<code>:200-203</code>). <code>ConfirmEmailHandlerBase</code> now takes <code>ICurrentUserService</code>
+          and <code>IAccountClaimService</code> after the logger (<code>:68</code>), and the shipped confirmation page asks for one of
+          the two passwords on that error (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:266</code>,
+          request built at <code>:329-331</code>).</li>
+          <li><strong>An unverified provider email never confirms an account or links an existing one.</strong>
+          <code>IAuthenticationService.ExternalLoginAsync</code> takes <code>bool emailVerified</code>, the only proof of the address the
+          call receives: an implementation marks a NEW account&#39;s address confirmed, and links the login to an
+          EXISTING account found by address, only when it is true
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:144-149</code>, parameter at
+          <code>:169</code>). <code>AuthenticationServiceBase</code> declares it abstract (<code>.../Auth/AuthenticationServiceBase.cs:550</code>), so
+          an app that drifts fails to compile. <code>OAuthControllerBase</code> reads the normalized <code>email_verified</code> claim and
+          fails closed: an absent or unparseable assertion reads as unverified
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:413-415</code>). Google and
+          Apple map their <code>email_verified</code> assertion onto that claim and GitHub asserts nothing
+          (<code>.../MMCA.Common.API/Authentication/ExternalAuthExtensions.cs:29-32</code>).</li>
+          <li>Item 10&#39;s earlier wording and the dated Revisions keep their values; the upgrade steps are
+          <code>MMCA.Common/UPGRADING.md:49-50</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -1017,6 +1053,7 @@
             <li><a href="#amendment-2026-11-24-no-third-party-totp-package">Amendment (2026-11-24): no third-party TOTP package</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-04">Revision (2026-12-04)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

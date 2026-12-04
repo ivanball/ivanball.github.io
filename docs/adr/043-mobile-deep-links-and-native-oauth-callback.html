@@ -96,7 +96,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 148 ADRs</summary>
+        <summary>All 149 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -248,6 +248,7 @@
         <li><a href="146-ui-page-bases-and-list-shell.html">146 · UI Page Bases and the List Shell (Bases Own Plumbing, Pages Own Model and Service Call)</a></li>
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
+        <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
           </ol>
         </nav>
       </details>
@@ -326,7 +327,9 @@
           Revised 2026-10-28: anchors refreshed after the <code>Program.cs</code> association block moved down one line;
           see Revision below.
           Revised 2026-10-31: the route a head builds from a link moved into the framework
-          (<code>PlatformDeepLinks.TryPublish</code>), and MMCA.Store adopts the decision; see Revision below.</p>
+          (<code>PlatformDeepLinks.TryPublish</code>), and MMCA.Store adopts the decision; see Revision below.
+          Revised 2026-12-04 (v1.332.0): the native exchange carries a proof key (RFC 7636, S256), and an exchange
+          started without one still redeems, so already-installed app builds keep working; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>Three mobile flows all need a URL to leave the web world and land inside the MAUI app:</p>
           <ol>
@@ -832,6 +835,35 @@
           through the same <code>MapAppAssociationEndpoints</code>. Its Stripe Checkout session returns to the
           <code>/checkout/return</code> page on that host, which the app claims (Store specification, section 3.5).</li>
           </ol>
+          <h2 id="revision-2026-12-04">Revision (2026-12-04)</h2>
+          <p>MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md:19</code>, <code>:27</code>). The completion code still never carries tokens;
+          the native flow now also binds the code to the app that started it, so a custom-scheme redirect another
+          app captured redeems nothing.</p>
+          <ol>
+          <li><strong>The broker sends a challenge.</strong> <code>MauiExternalAuthBroker</code> creates a verifier from 32 random bytes,
+          base64url (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:173</code>),
+          keeps it with the attempt&#39;s <code>state</code> through <code>OAuthFlowStateStore.BeginWithCodeVerifierAsync</code>
+          (<code>:90-91</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/OAuth/OAuthFlowStateStore.cs:70</code>,
+          the attempt record at <code>:172</code>) and adds <code>code_challenge</code> with <code>code_challenge_method=S256</code> to the
+          challenge URL (<code>MauiExternalAuthBroker.cs:95</code>).</li>
+          <li><strong>The completion stashes the token pair under a key bound to the challenge</strong>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:258-262</code>; query keys
+          at <code>:79-80</code>).</li>
+          <li><strong>The exchange rule.</strong> A flow whose challenge request carried a <code>code_challenge</code> redeems only with the
+          matching <code>CodeVerifier</code>; a missing or wrong verifier is answered as an invalid code and leaves the code
+          redeemable by its owner until it expires. A flow started without a challenge redeems with the code alone,
+          and a verifier sent for it is refused the same way (<code>OAuthControllerBase.cs:299-303</code>). The exchange
+          hashes a well-formed verifier (43 to 128 characters, <code>:93-94</code>, <code>:389-390</code>) into the cache key it looks
+          up (<code>:328-338</code>), so the two kinds of flow never meet. That is what keeps already-installed app builds,
+          which start without a challenge, signing in: the web sign-in and an older native build redeem exactly as
+          before.</li>
+          <li><strong>The completion page presents the verifier.</strong> It reads the verifier kept for the returned <code>state</code>
+          (<code>OAuthFlowStateStore.cs:83-91</code>) and passes it to <code>IAuthUIService.ExchangeOAuthCodeAsync</code>, whose new
+          <code>string? codeVerifier</code> parameter (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/IAuthUIService.cs:32</code>)
+          rides as <code>OAuthCodeExchangeRequest.CodeVerifier</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/OAuthCodeExchangeRequest.cs:19</code>,
+          sent at <code>.../Services/Auth/AuthUIService.cs:102</code>); a web flow passes <code>null</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -862,6 +894,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-10-31">Revision (2026-10-31)</a></li>
+            <li><a href="#revision-2026-12-04">Revision (2026-12-04)</a></li>
             </ul>
           </nav>
         </aside>
