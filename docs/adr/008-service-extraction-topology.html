@@ -282,7 +282,8 @@
           refreshed against current source. Revised 2026-11-23: the service hosts are described through the
           composed <code>AddMmcaServiceHost</code> call (module list, gRPC client and Key Vault passed as options) instead
           of <code>AddModuleHost</code>, the session-asset upload cap is recorded as YARP route configuration rather than
-          Gateway pipeline code, and anchors are refreshed.</p>
+          Gateway pipeline code, and anchors are refreshed.
+          Amended 2026-12-05: the <code>Disabled*</code> stubs are gone (<code>IModule.RegisterDisabledStubs</code> is removed, ADR-059), so in Strangler Fig step (1) the combined host registers the extracted module&#39;s contracts as gRPC clients itself; see the Revision (2026-12-05) at the end.</p>
           <h2 id="context">Context</h2>
           <p>ADC began as a modular monolith: one <code>MMCA.ADC.WebAPI</code> host loaded every module (Identity, Conference,
           Engagement, Notification) in-process via the <code>ModuleLoader</code>, sharing one database and dispatching
@@ -313,8 +314,9 @@
           <li><strong>Extraction follows the Strangler Fig route; a rewrite is never the plan.</strong> Nothing in the topology
           needs a big-bang switch. A module is extracted by (1) starting its single-module service host beside
           the combined host, which keeps running with that module turned off (<code>Modules:{Module}:Enabled=false</code>)
-          and its peers satisfied by the <code>Disabled*</code> stubs the <code>ModuleLoader</code> registers for disabled modules
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:12-14</code>, <code>:121</code>); (2) moving
+          and the contracts of that module its peers still resolve registered by the combined host as typed
+          gRPC clients to the new service, because a disabled module registers nothing
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>); (2) moving
           that module&#39;s route prefix at the Gateway from the combined host&#39;s cluster to the new service&#39;s, one
           YARP <code>ReverseProxy</code> configuration change under ADR-089 and no client change, because the Gateway is
           the only entry point; and (3) retiring the combined host once no route points at it. Old path and
@@ -607,6 +609,16 @@
           <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:46-50</code> and the first <code>anonymous</code>
           policy at <code>:55</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
+          <p>MMCA.Common removes <code>IModule.RegisterDisabledStubs</code> (ADR-059, owner decision Q1 A). The topology is
+          unchanged. A module turned off in configuration now registers nothing: the loader logs the skip,
+          records the name and continues (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>).
+          Strangler Fig step (1) therefore needs the combined host to register, for each contract of the
+          extracted module that an enabled peer resolves, the same typed gRPC client an extracted service host
+          registers, and to list the module under <code>Modules:{Module}:RemoteDependencies</code> when the peer sets
+          <code>RequiresDependencies</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-24</code>).
+          The Decision bullet is corrected in place. The 2026-10-01 Revision&#39;s &quot;<code>ModuleLoader</code> stub path&quot; and
+          the stub anchors in the dated Revisions are historical.</p>
           <h2 id="related">Related</h2>
           <p>ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database
           per service), and ADR-007 (gRPC cross-service calls) are the facet decisions that sit under this extraction.</p>
@@ -634,6 +646,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
