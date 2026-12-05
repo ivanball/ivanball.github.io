@@ -41,6 +41,9 @@ Revised 2026-11-30 (v1.323.0): `ErrorType.Failure` is removed and `ErrorType.Una
 names a dependency that failed or did not answer in time, the member values are pinned, the unused
 railway helpers are removed, `Result` cannot be constructed outside its assembly, and the never-thrown
 domain exceptions and their handler are deleted; the Decision is corrected in place (see Revision below).
+Revised 2026-12-05 (v1.335.0): the error catalog reads every module layer except UI (Domain,
+Application, Shared, API and Infrastructure), and Helpdesk runs it; corrected in place in the catalog
+section.
 
 ## Context
 Operations at every layer fail in *expected* ways: input is invalid, a domain invariant is broken, a
@@ -314,23 +317,27 @@ rendering as a load failure that can never succeed (`:104-116`, the guard at `:1
 key ADR-027 localizes the message by, so a client switches on `Order.NotFound` and a support ticket
 quotes it. Two modules that both ship `Item.Invalid` make that vocabulary ambiguous, and the
 ambiguity only surfaces in production
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:32-38`).
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:54-59`).
 The catalog is therefore frozen the way ADR-010 froze integration-event schemas and ADR-015 Section B
 froze the `.proto` contracts. An IL scan (the testing package's own metadata reader) reads the `Error` factory call sites it
-recognizes (`:170`, `:206-207`, the recognized members at `:17-30` and `:218-223`) across a repo's
-per-module Domain and Application assemblies only (`:184-190`). The recognized set covers every
-code-first factory, `Error.TooManyRequests` included (`:26`, the factory at `Error.cs:111-112`),
-plus the primary constructor (`ArchitectureRules.ErrorCatalog.cs:29`, described at `:11-16`);
-`ErrorCodesAreUnique` (`:63`) fails the build when one literal code is constructed by more than one
-declaring type (`:74`), and `ErrorCodesUseAnAllowedPrefix` (`:103`) requires the owning prefix. A
-code built at run time is reported as UNVERIFIABLE rather than passed or failed (`:211-214`,
-`:148-156`). Consumers subclass
-`ErrorCatalogTestsBase` (`.../Bases/Contracts/ErrorCatalogTestsBase.cs:20`, the three facts at `:46`,
-`:50`, `:54`) and allowlist a deliberately shared code (`:35-36`) rather than rename a shipped one:
-Store (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ErrorCatalogTests.cs:19`)
-and ADC (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:20`)
+recognizes (`CollectErrorCodesIn` at `:226`, `IsErrorFactory` at `:285-287`, the recognized members at
+`:39-52`) across every module layer of the map except UI: the per-module Domain, Application, Shared,
+API and Infrastructure assemblies (`:30-31`, the reason at `:25-28`), because a shared value type, a
+controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
+does (since MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:15`). The recognized set covers every
+code-first factory, `Error.TooManyRequests` included (`ArchitectureRules.ErrorCatalog.cs:48`, the factory at `Error.cs:112-113`),
+plus the primary constructor (`ArchitectureRules.ErrorCatalog.cs:51`, described at `:33-38`);
+`ErrorCodesAreUnique` (`:92`) fails the build when one literal code is constructed by more than one
+declaring type (`:101-102`), and `ErrorCodesUseAnAllowedPrefix` (`:132`) requires the owning prefix. A
+code built at run time is reported as UNVERIFIABLE rather than passed or failed (`:181-184`,
+`:299`). Consumers subclass
+`ErrorCatalogTestsBase` (`.../Bases/Contracts/ErrorCatalogTestsBase.cs:26`, the three facts at `:52`,
+`:56`, `:60`) and allowlist a deliberately shared code (`:41-42`) rather than rename a shipped one:
+Store (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ErrorCatalogTests.cs:19`),
+ADC (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:20`) and
+Helpdesk (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/ErrorCatalogTests.cs:24`)
 do; MMCA.Common ships no module catalog and self-tests the rules against fixtures instead
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ErrorCatalogFitnessTests.cs:15`).
+(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ErrorCatalogFitnessTests.cs:16`).
 
 ## Rationale
 - **Failures are in the signature.** A method that can fail returns `Result<T>`, so the caller cannot

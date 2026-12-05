@@ -271,7 +271,8 @@
           Revised 2026-10-28: the hub-call cost consequence is scoped to the Notification Hubs adapter, with the SNS per-endpoint cost beside it, and the native-leg anchor is corrected.
           Revised 2026-11-07: <code>INativePushSender.BroadcastAsync</code> and the SNS and FCM broadcast topics are removed (breaking), and the Notification Hubs sender attempts every chunk on both platforms and rethrows the collected failures at the end; see Revision (2026-11-07).
           Revised 2026-11-07 (v1.280.0, breaking): <code>SendToUsersAsync</code> returns a per-platform <code>NativePushOutcome</code> instead of throwing, and the handler records it on each notification for a &quot;Phone delivery&quot; column; see Revision (2026-11-07): per-platform outcome.
-          Revised 2026-11-23: anchors refreshed after the releases since v1.280.0 that moved the registrar interface, the three adapters&#39; registration calls, senders and registrars, the startup tripwire and the client sign-out leg.</p>
+          Revised 2026-11-23: anchors refreshed after the releases since v1.280.0 that moved the registrar interface, the three adapters&#39; registration calls, senders and registrars, the startup tripwire and the client sign-out leg.
+          Revised 2026-12-05 (MMCA.Common v1.335.0): the client asks for notification permission outside the registration lock, bounds the FCM token fetch at 10 seconds and still sends the sign-out DELETE after a 5-second lock wait, and the device endpoints refuse a malformed installation id with 400 <code>PushDevice.InvalidInstallationId</code>; the Decision is corrected in place.</p>
           <h2 id="context">Context</h2>
           <p>ADR-024 established two notification channels: a durable per-user <code>UserNotification</code> inbox (the
           source of truth) and a transient SignalR push behind <code>IPushNotificationSender</code>. Both stop at the
@@ -378,11 +379,16 @@
           audit status (<code>Sent</code>/<code>Failed</code>) stays owned by the SignalR leg: the inbox remains the source
           of truth, and a hub outage must not fail the command or the other channels.</li>
           <li><strong><code>DevicesController</code> (PUT <code>/Notifications/Devices</code>, DELETE <code>/Notifications/Devices/{installationId}</code>,
-          <code>DevicesController.cs:22,35,60</code>)</strong> ships in <code>MMCA.Common.API</code> via
+          <code>DevicesController.cs:27,36,66</code>)</strong> ships in <code>MMCA.Common.API</code> via
           the existing <code>AddNotificationControllers</code> application part, <code>[Authorize]</code> for any signed-in
           user and feature-gated with the same <code>Notification.PushNotifications</code> flag as the rest of the
           pipeline. Ownership is stamped server-side from the current user; installation ids are
-          client-generated GUIDs (not enumerable). DELETE is idempotent and owner-scoped:
+          client-generated GUIDs (not enumerable), and both actions refuse an id that fails
+          <code>DeviceInstallationId.IsValid</code> (1 to 128 characters of <code>[A-Za-z0-9_-]</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/PushNotifications/DeviceInstallationId.cs:16</code>,
+          <code>:24-25</code>) with 400 <code>PushDevice.InvalidInstallationId</code> (<code>DevicesController.cs:50-52</code>, <code>:80-82</code>,
+          <code>:89-91</code>), so a route value that bypasses the request record cannot carry <code>/</code> or <code>..</code> into a
+          registry key. DELETE is idempotent and owner-scoped:
           <code>IPushDeviceRegistrar.DeleteAsync(userId, installationId, ct)</code> takes the owning user, and an
           unknown id and another user&#39;s id both answer success without deleting anything.</li>
           <li><strong>Client orchestration behind two UI capability contracts</strong> (ADR-042 pattern):
@@ -390,12 +396,22 @@
           call is authenticated) and <code>IPushDeviceTokenProvider</code> (the platform token extension point). UI.Maui
           ships <code>MauiPushRegistrationService</code> (stable installation id in <code>IDevicePreferences</code>, sync
           over the named API client, with a <code>SemaphoreSlim</code> serializing registration passes,
-          <code>MauiPushRegistrationService.cs:26,43</code>). The token provider defaults to
-          <code>NullPushDeviceTokenProvider</code> (TryAdd, <code>MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:67</code>);
-          the opt-in <code>AddMauiPushDeviceTokenProvider()</code> (<code>MMCA.Common.UI.Maui/DependencyInjection.cs:136-144</code>)
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Notifications/MauiPushRegistrationService.cs:26</code>).
+          A pass first asks the token provider for the platform&#39;s notification permission,
+          <code>IPushDeviceTokenProvider.RequestPermissionAsync</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Notifications/IPushDeviceTokenProvider.cs:22</code>),
+          OUTSIDE the registration lock and with no timeout, because the prompt waits on the user
+          (<code>MauiPushRegistrationService.cs:54-55</code>); the non-interactive token fetch is bounded at 10 seconds on
+          both platforms (<code>FcmPushDeviceTokenProvider.cs:40</code>, <code>:78-80</code>; <code>ApnsPushDeviceTokenProvider.cs:32</code>).
+          <code>UnregisterAsync</code> waits at most 5 seconds for a pass in flight and, on timeout, still sends the
+          DELETE for the stored installation id without the lock (<code>MauiPushRegistrationService.cs:32</code>,
+          <code>:127-153</code>), so a stuck registration cannot leave the device row bound to a signed-out user.
+          The token provider defaults to
+          <code>NullPushDeviceTokenProvider</code> (TryAdd, <code>MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:68</code>);
+          the opt-in <code>AddMauiPushDeviceTokenProvider()</code> (<code>MMCA.Common.UI.Maui/DependencyInjection.cs:163-171</code>)
           replaces it with <code>FcmPushDeviceTokenProvider</code> on Android (gated on the <code>Push:Fcm</code> section,
-          <code>FcmPushDeviceTokenProvider.cs:33,43-49</code>) and <code>ApnsPushDeviceTokenProvider</code> on iOS/MacCatalyst
-          (gated on <code>Push:Apns:Enabled</code>, <code>ApnsPushDeviceTokenProvider.cs:30,37</code>), while the windows TFM
+          <code>FcmPushDeviceTokenProvider.cs:33</code>, <code>:99</code>) and <code>ApnsPushDeviceTokenProvider</code> on iOS/MacCatalyst
+          (gated on <code>Push:Apns:Enabled</code>, <code>ApnsPushDeviceTokenProvider.cs:30</code>, <code>:41</code>), while the windows TFM
           keeps the Null default. A build WITHOUT push credentials is therefore wired but inert end to end.
           <code>PushRegistrationListener</code> (rendered through the host layout extension point) re-registers on
           auth-state changes, and on Android <code>MauiFirebaseMessagingService.OnNewToken</code> re-registers when

@@ -522,8 +522,9 @@ break-glass contract are unchanged. One description moved: the reference to the 
    `MMCA.Store/.github/workflows/deploy.yml:541,635,649,912,922`). Store states the policy in its
    header: first-party composite actions are pinned to a release tag's commit like third-party ones,
    so a change merged to MMCA.Common `main` reaches the pipeline only through a consumer PR, and
-   `scripts/security/lint-workflows.ps1` fails a `uses:` that is not a 40-hex SHA or a local path
-   (`MMCA.Store/.github/workflows/deploy.yml:9-14`). The Decision now records the pin, so the
+   the shared MMCA.Common `lint-workflows` action (`MMCA.Common/.github/actions/lint-workflows/action.yml`,
+   which Common, ADC, Store and Helpdesk all run) fails a `uses:` that is not a 40-hex SHA, a local
+   path or a digest-pinned `docker://` image (`MMCA.Store/.github/workflows/deploy.yml:9-15`). The Decision now records the pin, so the
    2026-10-01 note that "a merge to MMCA.Common `main` changes both apps' deploy gates with no
    consumer-side change" describes past state only.
 2. Anchors re-verified against current source: `deploy.needs` ADC `:1571`, Store `:1318`; deploy

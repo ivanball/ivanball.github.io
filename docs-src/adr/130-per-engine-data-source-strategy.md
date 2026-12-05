@@ -15,6 +15,8 @@ Revision (2026-10-25) below). Revised 2026-10-26: anchors refreshed after the v1
 Revised 2026-10-28: anchors refreshed after the v1.265.1 release. Revised 2026-11-23: only the
 branching test's failure message names this record (the stale-entry test's does not); anchors
 refreshed after the v1.315.0 release.
+Revised 2026-12-05 (v1.335.0): the branching gate's engine list is pinned to the `DataSource` enum,
+and adding an engine includes extending it.
 
 ## Context
 MMCA.Common persists through four engines named by one shipped public enum, `DataSource`
@@ -144,12 +146,17 @@ registry keyed by the shipped enum. Call sites read engine facts; they no longer
 A source-scanning fitness test keeps new branches out:
 `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:76`
 fails on any `DataSource.<Engine>` reference or engine-context type check outside a file-level
-allow-list of the reviewed remaining references (engine classes, sealed contexts naming themselves,
+allow-list keyed by each file's path under `Source/` with forward slashes (`:29-32`), so an entry exempts
+exactly one file, of the reviewed remaining references (engine classes, sealed contexts naming themselves,
 settings defaults, the design-time helper, the configuration shim bases, `IndexBuilderExtensions`'
 default parameter, framework-default engine requests and `FrameworkDefaultEngine`), each entry
 carrying its reason, and `:88` fails on an allow-list entry that no longer has a hit, so the list
-cannot go stale. The branching test's failure message names this record (`:19`, `:84`); the
-stale-entry message tells the reader to remove the entry and does not name it (`:96-98`).
+cannot go stale. The branching test's failure message names this record (`:21`, `:84`); the
+stale-entry message tells the reader to remove the entry and does not name it (`:97-99`). The
+detector's engine names are a constant regex alternation, `DataSourceMembers` (`:27`), because a
+generated regex needs a constant pattern, and `Detector_NamesEveryDataSourceMember` (`:111-123`) pins
+that list to `Enum.GetNames<DataSource>()`, so a new engine fails the gate until the detector names it
+(MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:32`).
 
 ## Rationale
 - **One place per engine.** An engine's behavior is now one class, and a fifth engine is one class
@@ -227,8 +234,10 @@ stale-entry message tells the reader to remove the entry and does not name it (`
   Cosmos-default host, remove any `IRawSqlQueryExecutor` dependency; on SQLite with migrations, add a
   migration for the re-quoted filtered indexes.
 - **Adding an engine.** Append to `DataSource` (never insert, `IDataSourceService.cs:17-21`), write
-  one `IDataSourceEngine`, add it to `DataSourceEngines.Registered` (`DataSourceEngines.cs:22-28`), and
-  add one property per settings class.
+  one `IDataSourceEngine`, add it to `DataSourceEngines.Registered` (`DataSourceEngines.cs:22-28`),
+  add one property per settings class, and add the member (and its context-type name) to
+  `DataSourceMembers` in `DataSourceBranchingFitnessTests` (`:27`, `:161-163`), which
+  `Detector_NamesEveryDataSourceMember` fails until it is there (`:111-123`).
 - **What to watch.** Allow-list growth in `DataSourceBranchingFitnessTests`: a new entry is a new
   engine-specific site outside the strategy and needs the same justification as the existing ones.
 

@@ -323,7 +323,11 @@
           <code>System.Reflection.Metadata</code> (entry point <code>ArchitectureTypes</code>, result <code>ArchitectureRuleResult</code>) with
           the same verdicts, and the IL-reading rules read method bodies through the same engine instead of
           Mono.Cecil. &quot;Via NetArchTest&quot; in the Decision and &quot;the NetArchTest suite&quot; in the Rationale are
-          superseded. See Amendment (2026-11-24) at the end.</p>
+          superseded. See Amendment (2026-11-24) at the end.
+          Revised 2026-12-05 (MMCA.Common v1.335.0): four shipped bases tighten (the domain-event-handler save
+          walk enters framework helpers, raw-queryable exemptions are repo-relative paths, the error catalog
+          reads module API and Infrastructure assemblies, the cryptography rule scans module layers and fails a
+          stale entry), and the hub exemption names the full type. See Revision (2026-12-05) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -1270,6 +1274,44 @@
           suite&quot; in Rationale read as &quot;the package&#39;s own metadata engine&quot;. The revisions above keep the
           NetArchTest wording as recorded; the namespace-segment behavior the 2026-10-25 and 2026-10-26 entries
           attribute to NetArchTest holds for the engine unchanged.</p>
+          <h2 id="revision-2026-12-05-five-bases-tighten">Revision (2026-12-05): five bases tighten</h2>
+          <p>MMCA.Common v1.335.0 changes what five shipped bases accept (<code>MMCA.Common/CHANGELOG.md:15</code>, the
+          consumer fixes in <code>MMCA.Common/UPGRADING.md</code> under 1.335.0):</p>
+          <ul>
+          <li><strong>The domain-event-handler save walk enters the framework.</strong> <code>DomainEventHandlerSaveTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22</code>) unions a fixed <code>FrameworkWalkExclusions</code> list,
+          the two <code>IEventBus</code> implementations and <code>ProcessDomainEventHandlerBase</code> (<code>:37-42</code>, reason at
+          <code>:26-36</code>), with the repo&#39;s own <code>AllowedSavingTypes</code>, which is empty by default (<code>:51</code>, union at
+          <code>:60-65</code>). Every other framework type is walked, so a handler that saves through the internal-command
+          scheduler, the audit-trail writer or the inbox store is reported, and a consumer never restates a
+          <code>MMCA.Common</code> entry.</li>
+          <li><strong>Raw-queryable exemptions are repo-relative paths.</strong> <code>RawQueryableConventionTestsBase.AllowedFiles</code>
+          entries are paths from <code>RepoRoot</code> with forward slashes, so an entry exempts exactly one file
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:36-44</code>); <code>RepoRoot</code> is virtual and defaults to the
+          directory holding <code>{RepoToken}.slnx</code> (<code>:46-50</code>). An entry that names no scanned file, or a file with
+          no raw-queryable use left, fails as stale (<code>:109</code>).</li>
+          <li><strong>The error catalog reads every module layer except UI.</strong> <code>ErrorCatalogTestsBase</code> reads codes from
+          each module&#39;s Domain, Application, Shared, API and Infrastructure assemblies
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ErrorCatalogTestsBase.cs:9-17</code>), because a controller, an MCP reader or an adapter
+          hands its code to a client exactly as a handler does.</li>
+          <li><strong>The cryptography rule scans module layers and fails stale entries.</strong> <code>CryptographyUsageTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/CryptographyUsageTestsBase.cs:22</code>) scans only module layers when the map declares
+          modules, so a consumer lists its own key-holding types and never the framework&#39;s, and an entry that
+          names no scanned type fails (<code>:9-19</code>). The restricted set adds HKDF, KMAC (including the XOF
+          variants) and the post-quantum <code>MLKem</code>, <code>MLDsa</code>, <code>SlhDsa</code> and <code>CompositeMLDsa</code> families with their
+          Cng and OpenSsl variants
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Cryptography.cs:51-66</code>).
+          ADC, Store and Helpdesk subclass it
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/CryptographyUsageTests.cs</code>,
+          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Security/CryptographyUsageTests.cs</code>).</li>
+          <li><strong>The hub exemption names the full type.</strong> <code>CancellationTokenConventionTestsBase.FrameworkExemptMethods</code>
+          lists <code>MMCA.Common.Infrastructure.Notifications.NotificationHub.JoinChannelAsync</code> and
+          <code>.LeaveChannelAsync</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs:35-39</code>), so a consumer type
+          that happens to be called <code>NotificationHub</code> is checked like any other (<code>:30-33</code>). The <code>&quot;TypeName.MethodName&quot;</code>
+          wording in the 2026-08-18 and 2026-10-01 entries describes the consumer-supplied list, which keeps
+          that form (<code>:43-50</code>).</li>
+          </ul>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1312,6 +1354,7 @@
             <li><a href="#revision-2026-10-28-the-roll-over-ran-re-counted-baselines-moved-anchors">Revision (2026-10-28): the roll-over ran, re-counted baselines, moved anchors</a></li>
             <li><a href="#revision-2026-11-23-per-framework-test-floor-29-baseline-pairs-the-fifth-cloud-adapter">Revision (2026-11-23): per-framework test floor, 29 baseline pairs, the fifth cloud adapter</a></li>
             <li><a href="#amendment-2026-11-24-the-packages-own-rule-engine">Amendment (2026-11-24): the package&#39;s own rule engine</a></li>
+            <li><a href="#revision-2026-12-05-five-bases-tighten">Revision (2026-12-05): five bases tighten</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

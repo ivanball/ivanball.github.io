@@ -68,6 +68,10 @@ Revised 2026-11-30 (v1.324.0): dead letters are an explicit state (`DeadLettered
 in-process path finalizes each outbox-backed event on its own instead of the whole save as one unit;
 and the outbox and broker serializers drop `ReferenceHandler.IgnoreCycles`, so a payload cycle throws
 at save (see the Revision (2026-11-30) at the end).
+Revised 2026-12-05 (MMCA.Common v1.335.0): the handler-save rule walks into framework helpers, with
+the framework's own by-design writers as a fixed exclusion list, so a handler that saves through the
+internal-command scheduler, the audit-trail writer or the inbox store is reported (see the Revision
+(2026-12-05) at the end).
 
 ## Context
 Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:
@@ -79,7 +83,7 @@ Use a dual-dispatch strategy:
 1. **Outbox persistence**: Domain events are serialized into `OutboxMessage` rows within the same database transaction as the aggregate changes. This guarantees at-least-once persistence.
 2. **In-process dispatch**: After `SaveChangesAsync`, events are dispatched immediately in-process via `DomainEventDispatcher` for low-latency handling.
 3. **Background processor**: `OutboxProcessor` (a `BackgroundService`) wakes on an in-memory signal when new entries are written, or after a fallback polling interval (`Outbox:PollingIntervalSeconds`, default 2s; ADC prod sets 300s). Entries become eligible `Outbox:ProcessingDelaySeconds` after creation (default 0, so a signalled entry goes out on the next cycle; it was 5s before MMCA.Common v1.306.0, see the Revision (2026-11-18)); when a cycle sees pending-but-not-yet-eligible entries it **smart-waits** only until just after the earliest becomes eligible instead of sleeping the full interval. Eligible entries that throw during dispatch are retried up to 5 times, then dropped from the eligible set (a message whose event type cannot be resolved is retried once before being dead-lettered; see the Revision (2026-08-26)), except that a publish the open broker circuit rejects consumes no retry and is re-leased for the break instead (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:641-645`, `:658-661`; see the Revision (2026-11-23)). A cycle claims its eligible rows under one lock token and every later write it makes is guarded on that token; there is no batch save (`OutboxProcessor.cs:246-249`). A failed row's retry or dead-letter state is written as soon as that row finishes (`RecordFailureOutcomeAsync` at `:757-778`, ending in `StampAsync` at `:1035-1056`, guard at `:1041-1042`). A delivered row only joins a buffer (`:740`), and the buffer is stamped processed by one set-based update per chunk of at most 500 ids (`FlushDeliveredAsync` at `:895-935`, the update at `:910-913`, `MaxIdsPerStatement` at `:93`) at the end of the batch (`:510`), before a lease renewal (`:716`) and on any early exit (`:514-520`). The lease is renewed only once less than half of `Outbox:LeaseSeconds` remains, and then for every row not yet dispatched (`RenewLeaseIfDueAsync` at `:707-721`, threshold at `:714`; `RenewRemainingLeasesAsync` at `:842-881`); a row the renewal finds under another token is skipped, not dispatched (`:547-551`).
-4. **Handlers do not save**: by default a domain event handler does not flush a unit of work itself. It mutates state and the owning save persists it; a write that must happen independently goes on the outbox. The transitive IL call-graph fitness rule `DomainEventHandlersDoNotSave` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:76`) enforces it, run through `DomainEventHandlerSaveTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22`); a consumer names each accepted exception in its allowlist (see the Revision (2026-10-01)).
+4. **Handlers do not save**: by default a domain event handler does not flush a unit of work itself. It mutates state and the owning save persists it; a write that must happen independently goes on the outbox. The transitive IL call-graph fitness rule `DomainEventHandlersDoNotSave` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:76`) enforces it, run through `DomainEventHandlerSaveTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22`). The walk enters framework helpers too: only the framework's by-design writers, a fixed `FrameworkWalkExclusions` list (the two `IEventBus` implementations and `ProcessDomainEventHandlerBase`, `:37-42`), are never descended into, and a consumer names each accepted exception of its own in `AllowedSavingTypes`, empty by default (`:51`; see the Revision (2026-12-05)).
 
 ## Rationale
 - **Guaranteed delivery**: The outbox table is written atomically with the aggregate changes. Even if the process crashes after persistence, the background processor catches up.
@@ -904,3 +908,25 @@ is no longer written to the outbox.
 5. **An ephemeral event with a handler still writes a row.** A local event raised only to drive a
    post-commit push, but handled in the host, passes the check and costs one row; no ephemeral-event
    marker exists to exempt it. ADR-039 records the two ADC events this affects.
+
+## Revision (2026-12-05): the handler-save walk enters the framework
+
+This supersedes the allowlist description in item 1 of the Revision (2026-10-01).
+
+1. **The framework exclusions are fixed and narrow.** `DomainEventHandlerSaveTestsBase` unions
+   `FrameworkWalkExclusions` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:37-42`) with the repo's
+   `AllowedSavingTypes` (`:51`) when it runs the rule (`:60-65`). The exclusions are the framework's
+   by-design writes: `BrokerEventBus` and `InProcessEventBus`, whose outbox write is the
+   integration-event publish, and `ProcessDomainEventHandlerBase`, which runs each step in its own
+   scope and transaction while its subclasses' step overrides are still walked as handlers (reason at
+   `:26-36`). Every other `MMCA.Common` type is walked, so a handler reaching
+   `IInternalCommandScheduler`, the audit-trail writer or `EfInboxStore` is reported like any other
+   save. `AllowedSavingTypes` is empty by default, and a consumer never restates a `MMCA.Common` entry
+   (`MMCA.Common/UPGRADING.md`, 1.335.0, step 4).
+2. **Adoption.** MMCA.ADC keeps its one accepted trade-off, the gamification `PointsAwarder`
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:16`,
+   `:26`). MMCA.Store keeps its three own-scope follow-up writes and records six more handlers that open
+   their own scope only to schedule an internal command, one `InternalCommands` row per save with no
+   cascade (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:64-88`).
+   MMCA.Helpdesk subclasses the base with no entries of its own
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/DomainEventHandlerSaveTests.cs:16-19`).

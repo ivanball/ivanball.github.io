@@ -296,7 +296,10 @@
           Revised 2026-11-30 (v1.323.0): <code>ErrorType.Failure</code> is removed and <code>ErrorType.Unavailable</code> (HTTP 503)
           names a dependency that failed or did not answer in time, the member values are pinned, the unused
           railway helpers are removed, <code>Result</code> cannot be constructed outside its assembly, and the never-thrown
-          domain exceptions and their handler are deleted; the Decision is corrected in place (see Revision below).</p>
+          domain exceptions and their handler are deleted; the Decision is corrected in place (see Revision below).
+          Revised 2026-12-05 (v1.335.0): the error catalog reads every module layer except UI (Domain,
+          Application, Shared, API and Infrastructure), and Helpdesk runs it; corrected in place in the catalog
+          section.</p>
           <h2 id="context">Context</h2>
           <p>Operations at every layer fail in <em>expected</em> ways: input is invalid, a domain invariant is broken, a
           requested entity is missing, a uniqueness conflict occurs, the caller lacks permission. There are two
@@ -572,23 +575,27 @@
           key ADR-027 localizes the message by, so a client switches on <code>Order.NotFound</code> and a support ticket
           quotes it. Two modules that both ship <code>Item.Invalid</code> make that vocabulary ambiguous, and the
           ambiguity only surfaces in production
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:32-38</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:54-59</code>).
           The catalog is therefore frozen the way ADR-010 froze integration-event schemas and ADR-015 Section B
           froze the <code>.proto</code> contracts. An IL scan (the testing package&#39;s own metadata reader) reads the <code>Error</code> factory call sites it
-          recognizes (<code>:170</code>, <code>:206-207</code>, the recognized members at <code>:17-30</code> and <code>:218-223</code>) across a repo&#39;s
-          per-module Domain and Application assemblies only (<code>:184-190</code>). The recognized set covers every
-          code-first factory, <code>Error.TooManyRequests</code> included (<code>:26</code>, the factory at <code>Error.cs:111-112</code>),
-          plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:29</code>, described at <code>:11-16</code>);
-          <code>ErrorCodesAreUnique</code> (<code>:63</code>) fails the build when one literal code is constructed by more than one
-          declaring type (<code>:74</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:103</code>) requires the owning prefix. A
-          code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:211-214</code>,
-          <code>:148-156</code>). Consumers subclass
-          <code>ErrorCatalogTestsBase</code> (<code>.../Bases/Contracts/ErrorCatalogTestsBase.cs:20</code>, the three facts at <code>:46</code>,
-          <code>:50</code>, <code>:54</code>) and allowlist a deliberately shared code (<code>:35-36</code>) rather than rename a shipped one:
-          Store (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ErrorCatalogTests.cs:19</code>)
-          and ADC (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:20</code>)
+          recognizes (<code>CollectErrorCodesIn</code> at <code>:226</code>, <code>IsErrorFactory</code> at <code>:285-287</code>, the recognized members at
+          <code>:39-52</code>) across every module layer of the map except UI: the per-module Domain, Application, Shared,
+          API and Infrastructure assemblies (<code>:30-31</code>, the reason at <code>:25-28</code>), because a shared value type, a
+          controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
+          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:15</code>). The recognized set covers every
+          code-first factory, <code>Error.TooManyRequests</code> included (<code>ArchitectureRules.ErrorCatalog.cs:48</code>, the factory at <code>Error.cs:112-113</code>),
+          plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:51</code>, described at <code>:33-38</code>);
+          <code>ErrorCodesAreUnique</code> (<code>:92</code>) fails the build when one literal code is constructed by more than one
+          declaring type (<code>:101-102</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:132</code>) requires the owning prefix. A
+          code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:181-184</code>,
+          <code>:299</code>). Consumers subclass
+          <code>ErrorCatalogTestsBase</code> (<code>.../Bases/Contracts/ErrorCatalogTestsBase.cs:26</code>, the three facts at <code>:52</code>,
+          <code>:56</code>, <code>:60</code>) and allowlist a deliberately shared code (<code>:41-42</code>) rather than rename a shipped one:
+          Store (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ErrorCatalogTests.cs:19</code>),
+          ADC (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:20</code>) and
+          Helpdesk (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/ErrorCatalogTests.cs:24</code>)
           do; MMCA.Common ships no module catalog and self-tests the rules against fixtures instead
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ErrorCatalogFitnessTests.cs:15</code>).</p>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ErrorCatalogFitnessTests.cs:16</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Failures are in the signature.</strong> A method that can fail returns <code>Result&lt;T&gt;</code>, so the caller cannot
