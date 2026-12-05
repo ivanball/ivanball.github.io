@@ -87,20 +87,21 @@ the best-effort live-channel push does with a two-second `PushDeadline`
 
 **How the swap actually happens at the composition root.** Each `.Contracts` project also ships an
 `extension(IServiceCollection)` DI helper, for example `AddConferenceSessionValidationClient()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:38`), that does two
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:37`), that does two
 things: (1) calls Common's `AddTypedGrpcClient<TClient>(serviceName)` to register the generated gRPC
-client against the named service (`DependencyInjection.cs:40`), and (2) calls
+client against the named service (`DependencyInjection.cs:39`), and (2) calls
 `services.Replace(ServiceDescriptor.Scoped<...>())`, *not* `TryAdd`, to overwrite whatever
 `ISessionBookmarkValidationService` is already in the container with the gRPC adapter
-(`DependencyInjection.cs:44`). The `Replace` is deliberate and documented in place
-(`DependencyInjection.cs:42-43`): by the time the host calls this, the container holds *either* the
-real in-process implementation (if that peer module is enabled in this host) *or* a `Disabled*` stub
-registered by the module when the peer is disabled. `Replace` wins over both, so after the call the
-resolved interface is always the gRPC adapter pointing at the extracted peer. Ordering is not left to
+(`DependencyInjection.cs:42`). The `Replace` is deliberate and documented in place
+(`DependencyInjection.cs:27-32`, `:41`): the adapter wins over any registration made before the call.
+In an extracted host it is in practice the only registration, because that host names only its own
+module to `ModuleLoader`, so the peer module and its in-process implementation are never discovered
+there. Either way, after the call the resolved interface is always the gRPC adapter pointing at the
+extracted peer. Ordering is not left to
 chance: each host registers these helpers as steps of the `ConfigurePipeline` callback it hands to
 `AddMmcaServiceHost`,
 `ConfigurePipeline = (pipeline, moduleHost) => pipeline.Register(moduleHost.RegisterModules).Register(s => s.AddConferenceSessionValidationClient())...`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:218-224`), which the shared host
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:225-231`), which the shared host
 forwards into `services.AddMmcaApplicationPipeline(...)`
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158`), so module
 discovery runs first and the client replacements run after it, in declaration order.
@@ -121,42 +122,42 @@ the [`Error`](group-01-result-error-handling.md#error) list
 `AddGrpcServiceDefaults()` catches it for all four server call shapes (unary, server-, client-, and
 duplex-streaming, at `GrpcResultExceptionInterceptor.cs:22`, `:42`, `:63`, `:83`), logs it through a
 source-generated `LoggerMessage` (`GrpcResultExceptionInterceptor.cs:140`), and rethrows
-`errors.ToRpcException()`. That encoder (`ResultGrpcExtensions.cs:104`) picks the status from the
+`errors.ToRpcException()`. That encoder (`ResultGrpcExtensions.cs:105`) picks the status from the
 **most severe** error rather than the first, via
 [`ErrorTypeSeverity`](group-01-result-error-handling.md#errortypeseverity)`.MostSevere`
-(`ResultGrpcExtensions.cs:109`), so an aggregate built by `Result.Combine` cannot be downgraded by
+(`ResultGrpcExtensions.cs:110`), so an aggregate built by `Result.Combine` cannot be downgraded by
 error ordering; the `ErrorType` to `StatusCode` table itself is a `FrozenDictionary`
 (`ResultGrpcExtensions.cs:41-54`) that *mirrors* the HTTP mapping in
 [`ErrorHttpMapping`](group-12-api-hosting-mapping.md#errorhttpmapping) used by
 [`ApiControllerBase`](group-12-api-hosting-mapping.md#apicontrollerbase). Every error is then
 serialized into the trailers as `error-{i}-code`, `-message`, `-type`, and (when non-empty) `-source`
-and `-target` entries (`ResultGrpcExtensions.cs:117-132`). Because gRPC text metadata is printable
+and `-target` entries (`ResultGrpcExtensions.cs:118-133`). Because gRPC text metadata is printable
 ASCII only, the message, source, and target values are percent-encoded as UTF-8 for every character
-outside that range and for `%` itself (`ResultGrpcExtensions.cs:293-320`), so an accented name or a
+outside that range and for `%` itself (`ResultGrpcExtensions.cs:294-321`), so an accented name or a
 newline in a validation message cannot break the trailer at the transport; a value that is already
-plain printable ASCII goes on the wire unchanged (`ResultGrpcExtensions.cs:295-298`).
+plain printable ASCII goes on the wire unchanged (`ResultGrpcExtensions.cs:296-299`).
 
 **`Result` over the wire, the inbound half.** The same class owns the decoder, so the round trip is
 closed by framework code rather than by hand-rolled parsing in each adapter. `Metadata.ToErrors()`
-(`ResultGrpcExtensions.cs:158`) walks `error-{i}-code` from index zero and stops at the first gap,
+(`ResultGrpcExtensions.cs:159`) walks `error-{i}-code` from index zero and stops at the first gap,
 matching the contiguous layout the encoder writes, percent-decodes the message, source, and target
-(`ResultGrpcExtensions.cs:176-179`, `:323-324`), and an unrecognized `error-{i}-type` falls back to
-`ErrorType.Unexpected` instead of throwing (`ResultGrpcExtensions.cs:284-287`), so a newer peer that adds
+(`ResultGrpcExtensions.cs:177-180`, `:323-324`), and an unrecognized `error-{i}-type` falls back to
+`ErrorType.Unexpected` instead of throwing (`ResultGrpcExtensions.cs:285-288`), so a newer peer that adds
 an error type cannot break an older client. On top of that, `RpcException.ToResult(cancellationToken)`
-and `ToResult<T>(cancellationToken)` (`ResultGrpcExtensions.cs:211` and `:238`) hand the caller a
+and `ToResult<T>(cancellationToken)` (`ResultGrpcExtensions.cs:212` and `:238`) hand the caller a
 failed `Result` directly. The caller's own cancellation is not a failure: a `Cancelled` status while
 the passed token is cancelled is rethrown as `OperationCanceledException`
-(`ResultGrpcExtensions.cs:251-254`). Otherwise structured trailers win when present, and a pure
+(`ResultGrpcExtensions.cs:252-255`). Otherwise structured trailers win when present, and a pure
 transport fault that carries none (a reset connection, an exceeded deadline, an open breaker) degrades
 to a single error coded `Grpc.{StatusCode}` and stamped with the calling member's name via
-`[CallerMemberName]` (`ResultGrpcExtensions.cs:256-257`, `:363-372`). Its type splits on the status:
+`[CallerMemberName]` (`ResultGrpcExtensions.cs:257-258`, `:363-372`). Its type splits on the status:
 `Unauthenticated`, `PermissionDenied`, and `Unimplemented` are faults in this service's own
 credentials, configuration, or deployment that waiting will not cure, so they become
 `ErrorType.Unexpected` (HTTP 500 at the edge, where the failure alerts watch); every other status
 means the peer was down, slow, or unreachable, so it becomes `ErrorType.Unavailable` (HTTP 503, where
 a later retry can succeed). Neither is a 400-family type that would blame the caller, and the message
 is fixed text rather than the RPC status detail, which can name internal hosts and ports
-(`ResultGrpcExtensions.cs:337-378`). A client adapter's catch block is therefore one line:
+(`ResultGrpcExtensions.cs:338-379`). A client adapter's catch block is therefore one line:
 `return ex.ToResult(cancellationToken);`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:51`).
 That symmetry, one error model over two transports, is the `[Rubric §9, API & Contract Design]` and
@@ -192,8 +193,8 @@ and Notification pairs `FormatUtcOrEmpty` with `ParseUtcOrNull` for a notificati
 `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/UserNotificationExportServiceGrpcAdapter.cs:38`).
 
 **Auth and the network shape.** Every typed client wired by `AddTypedGrpcClient<TClient>`
-(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:104`) gets a
-[`JwtForwardingClientInterceptor`](#jwtforwardingclientinterceptor) (`DependencyInjection.cs:113`, `:120`)
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:115`) gets a
+[`JwtForwardingClientInterceptor`](#jwtforwardingclientinterceptor) (`DependencyInjection.cs:124`, `:120`)
 that copies the inbound `Authorization` header off the current `HttpContext` onto the outgoing call's
 metadata, so the caller's JWT rides along to the downstream service and distributed authorization
 works without each handler threading a token by hand. When the inbound request authenticated without
@@ -205,13 +206,12 @@ It forwards nothing outside an HTTP request, for example in a background process
 (`JwtForwardingClientInterceptor.cs:146-149`), and it refuses to overwrite or duplicate an
 `Authorization` entry a caller or prior interceptor already set (`JwtForwardingClientInterceptor.cs:114-117`,
 `:133-136`). It forwards only the user's token (`JwtForwardingClientInterceptor.cs:28-31`); the
-service-token path below covers a call that has none. It is the gRPC counterpart of the HTTP
-[`JwtForwardingDelegatingHandler`](group-12-api-hosting-mapping.md#jwtforwardingdelegatinghandler). The
+service-token path below covers a call that has none. The
 downstream service validates that forwarded token against the issuer's **JWKS**, not a shared secret
 ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html); see
 [`RsaJwksProvider`](group-08-auth.md#rsajwksprovider) / [`IJwksProvider`](group-08-auth.md#ijwksprovider)).
 The server half also sets `EnableDetailedErrors = false` and adds server reflection
-(`DependencyInjection.cs:45`, `:48`), so tools like grpcurl can introspect the schema without exception
+(`DependencyInjection.cs:46`, `:48`), so tools like grpcurl can introspect the schema without exception
 detail leaking to callers. `[Rubric §11, Security]` is touched three times over here: federated JWT
 validation of user tokens rather than a shared secret, token forwarding that never widens the caller's
 authority, and detailed errors kept off.
@@ -290,15 +290,15 @@ The shared symmetric key is a deliberate choice for east-west traffic inside one
 issuer service to call and a key rotation that is one configuration change on every service
 (`ServiceTokenSettings.cs:12-17`), in contrast to the JWKS validation of forwarded user tokens. Both
 consumer apps wire it. In ADC, Engagement registers both halves
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:232`, `:238`) and maps
-`TicketInvitationGrpcService` under `ServiceCaller` (`Program.cs:278`), Identity registers both halves
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:239`, `:238`) and maps
+`TicketInvitationGrpcService` under `ServiceCaller` (`Program.cs:286`), Identity registers both halves
 and maps `VerifiedUserLookupGrpcService` under `InternalCaller`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:140`, `:146`, `:344`), and Notification
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137`, `:146`, `:344`), and Notification
 registers the receiving half and maps `LiveChannelGrpcService` under `ServiceCaller`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:137`, `:160`); the matching clients
+(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139`, `:160`); the matching clients
 opt in with `.WithServiceToken()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:104`,
-`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:74`,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:102`,
+`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`). In Store, Sales
 registers the calling half (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147`) and
 opts its `CustomerServiceClient` in
@@ -341,15 +341,15 @@ The breaker's HTTP predicate alone would miss both ways a gRPC peer fails, so
 also counts a trailers-only response whose `grpc-status` is `Unavailable`, `Internal`, `Unknown`, or
 `DeadlineExceeded` (never a status the peer's own `Result` produced, which means the peer is healthy)
 and a call ended by its own deadline
-(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:35-51`).
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:39-55`).
 The deadline case needs help because the client enforces a deadline by cancelling the request, the
 same signal a caller's own cancellation sends:
 [`GrpcDeadlineObserverHandler`](#grpcdeadlineobserverhandler), added after the resilience handler so
 it runs inside it once per attempt (`DependencyInjection.cs:185`), reads the `grpc-timeout` request
 header and marks a request cancelled within 50 ms of that budget
-(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:24`, `:57-72`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:25`, `:57-72`),
 rethrowing the cancellation unchanged. A failure sent after a response message travels in the HTTP
-trailers and stays invisible to the breaker (`GrpcCircuitBreakerPredicate.cs:24-26`). An edge that is
+trailers and stays invisible to the breaker (`GrpcCircuitBreakerPredicate.cs:28-30`). An edge that is
 legitimately slower passes the optional `configureResilience` callback, which runs after every
 default above (`DependencyInjection.cs:104-106`, `:180`).
 
@@ -374,39 +374,39 @@ prefix selects it.
 server-side service class; event-live validation has two consumers, so the hosts register eleven
 client edges. Reading them as consumer to producer: Engagement to Conference for
 `ISessionBookmarkValidationService` and `IEventLiveValidationService`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220-221`), Engagement to Notification
-for the best-effort live-channel push (`Program.cs:222`, replacing the framework's
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:227-228`), Engagement to Notification
+for the best-effort live-channel push (`Program.cs:229`, replacing the framework's
 [`NullLiveChannelPublisher`](group-10-notifications.md#nulllivechannelpublisher) behind
 [`ILiveChannelPublisher`](group-10-notifications.md#ilivechannelpublisher)), Engagement to Identity
-for verified-user lookup (`Program.cs:223`), Conference to Engagement
+for verified-user lookup (`Program.cs:230`), Conference to Engagement
 for `IBookmarkCountService` on the speaker dashboard
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:359`), Notification to Identity for
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:361`), Notification to Identity for
 attendee user ids and Notification to Conference for event-live validation
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119-120`), Identity to Engagement,
 Notification and Conference for the cross-service data-subject export aggregation
-(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:305-307`), and Identity to Engagement
-for re-issuing an expired ticket invitation (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:308`).
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:288-290`), and Identity to Engagement
+for re-issuing an expired ticket invitation (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:291`).
 Server sides get `AddGrpcServiceDefaults()` from the shared host
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167`) and are
 mapped with `MapGrpcService<...>()`, mostly behind `.RequireAuthorization()`; Conference keeps its three
 mappings in `ConferenceGrpcEndpoints`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:385`,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:388`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20`, `:28`). The
 exceptions are the two anonymous edges serving public or internal-ingress reads
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:262`,
-`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:40`) and the
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:270`,
+`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:44`) and the
 service-token policies from [`ServiceTokenDefaults`](#servicetokendefaults)
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:278`,
-`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:343`,
-`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:165`).
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:286`,
+`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:326`,
+`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`).
 
 **The startup-ordering edge worth knowing.** Conference and Engagement call *each other*, so the
 AppHost gives Engagement a `WithReference(conference).WaitFor(conference)` but the reverse Conference
 to Engagement edge only a `WithReference` with **no `WaitFor`**
-(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:269`, `:273`), because a reciprocal wait would
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268`, `:273`), because a reciprocal wait would
 deadlock startup with each service waiting for the other to be healthy. The same reasoning drops the
-`WaitFor` on Engagement to Notification (`Program.cs:284`) and on both Identity edges
-(`Program.cs:294-295`); only Notification to Identity keeps one (`Program.cs:267`). The transient
+`WaitFor` on Engagement to Notification (`Program.cs:285`) and on both Identity edges
+(`Program.cs:295-296`); only Notification to Identity keeps one (`Program.cs:266`). The transient
 "peer not ready" errors that result self-heal through the resilience pipeline. This is the practical
 cost [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) calls out: mutual
 synchronous dependencies need care, and the retry plus circuit breaker is what makes them tolerable.
@@ -562,9 +562,7 @@ virtue of their `.proto`.
   from the current `HttpContext` onto every outgoing gRPC call's metadata, so the caller's JWT bearer
   token rides along to downstream services. When the request authenticated without that header (a
   SignalR hub connection passes its token as `?access_token=`), it forwards the token saved on the
-  authentication ticket instead (class remarks, `JwtForwardingClientInterceptor.cs:24-25`). It is the gRPC counterpart of the HTTP
-  [`JwtForwardingDelegatingHandler`](group-12-api-hosting-mapping.md#jwtforwardingdelegatinghandler) in
-  the API/Infrastructure layer. It forwards only the **user's** token: a call with no user token goes
+  authentication ticket instead (class remarks, `JwtForwardingClientInterceptor.cs:24-25`). It forwards only the **user's** token: a call with no user token goes
   out with no `Authorization` entry unless its client opted into service tokens with
   [`ServiceTokenHttpClientBuilderExtensions`](#servicetokenhttpclientbuilderextensions)' `WithServiceToken()`,
   which adds [`ServiceTokenClientInterceptor`](#servicetokenclientinterceptor) for that client alone
@@ -637,7 +635,7 @@ virtue of their `.proto`.
   it never overrides an explicit `Authorization` value.
 - **Where it's used**: registered automatically by `AddTypedGrpcClient<TClient>` in this group's
   [`DependencyInjection`](#dependencyinjection)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:113,120`), so every typed gRPC
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:124,131`), so every typed gRPC
   client an ADC or Store service host builds gets it without explicit wiring.
 
 ### ServiceTokenDefaults
@@ -669,8 +667,8 @@ virtue of their `.proto`.
   (reads the scheme and claim names), [`ServiceTokenProvider`](#servicetokenprovider)
   (writes the claim, `ServiceTokenProvider.cs:88`), and the ADC service hosts, which map service-only
   gRPC endpoints under `ServiceCallerPolicy`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:278`,
-  `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:165`). Tests:
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:286`,
+  `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`). Tests:
   `MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceTokenAuthenticationTests.cs`
   and `ServiceCallerPolicyTests.cs` (same folder, pins the `"ServiceCaller"` name at line 41).
 
@@ -736,7 +734,7 @@ virtue of their `.proto`.
   "now". Streams are exempt because a stream may legitimately stay open far longer than one unary budget.
 - **Where it's used**: registered as a singleton and attached as a client interceptor on every typed
   client by `AddTypedGrpcClient` in this group's [`DependencyInjection`](#dependencyinjection)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:114,121`); covered by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:125,132`); covered by
   `GrpcDefaultDeadlineInterceptorTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/GrpcDefaultDeadlineInterceptorTests.cs`).
 
@@ -763,10 +761,10 @@ virtue of their `.proto`.
   a service through and still hold a user caller to a permission check. That is the shape the Identity
   edges use: `!caller.IsServiceCaller()` combined with the permission checks, so only a user caller
   lacking the permission is refused
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:43-48`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81-86`).
 - **Where it's used**: ADC gRPC services in the Engagement and Identity hosts:
   `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Grpc/TicketInvitationGrpcService.cs:40`,
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:43` and
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81` and
   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/VerifiedUserLookupGrpcService.cs:45`; tested against a
   real endpoint in `ServiceCallerPolicyTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceCallerPolicyTests.cs:164,223`).
@@ -895,10 +893,10 @@ virtue of their `.proto`.
   cannot satisfy it. See [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html).
 - **Where it's used**: the ADC service hosts. `AddServiceTokenAuthentication` is called by the
   Engagement, Identity and Notification hosts
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:238`,
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:140`,
-  `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:137`), and `AddServiceTokenClient`
-  by the Engagement and Identity hosts (`Program.cs:237` and `Program.cs:151` respectively). The tests
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:245`,
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137`,
+  `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139`), and `AddServiceTokenClient`
+  by the Engagement and Identity hosts (`Program.cs:239` and `Program.cs:153` respectively). The tests
   `ServiceTokenAuthenticationTests`, `ServiceTokenDefaultSchemeGuardTests` and `ServiceCallerPolicyTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/`) exercise it.
 
@@ -950,7 +948,7 @@ virtue of their `.proto`.
   `Error` is deliberate for a *domain* failure: a rejected command is an expected outcome, not a fault.
 - **Where it's used**: registered by `AddGrpcServiceDefaults()` in this group's
   [`DependencyInjection`](#dependencyinjection)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:40,44`), which adds it to the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:41,45`), which adds it to the
   gRPC server pipeline of every extracted service host. Its live counterparts are the gRPC service
   implementations that call `result.ThrowIfFailure()`, for example
   [`SessionBookmarksGrpcService`](group-20-conference-api-grpc.md#sessionbookmarksgrpcservice)
@@ -998,48 +996,48 @@ virtue of their `.proto`.
   - `extension(Result result)` (line 67) contributes `ThrowIfFailure()` (line 76), the guard a gRPC
     service method calls first: null-check, then
     `if (result.IsFailure) throw new ResultFailureException(result.Errors)` (lines 79-82).
-  - `extension(IReadOnlyList<Error> errors)` (line 86) contributes `ToRpcException()` (line 104), the
+  - `extension(IReadOnlyList<Error> errors)` (line 86) contributes `ToRpcException()` (line 105), the
     encoder. The status code comes from `ErrorTypeSeverity.MostSevere(errors).Type.ToGrpcStatusCode()`
-    (line 109), falling back to `StatusCode.Internal` for an empty list; the `Status.Detail` is the
-    joined `"Code: Message"` summary or the literal `"Unspecified failure"` (lines 112-114). It then
+    (line 110), falling back to `StatusCode.Internal` for an empty list; the `Status.Detail` is the
+    joined `"Code: Message"` summary or the literal `"Unspecified failure"` (lines 113-115). It then
     walks every error and writes **structured trailing metadata**: `error-{i}-code`, `error-{i}-message`,
-    and `error-{i}-type` always (lines 120-122), plus `error-{i}-source` and `error-{i}-target` only when
-    non-empty (lines 123-131). Every key is built with `CultureInfo.InvariantCulture` so the wire form
-    cannot vary by locale. The message, source, and target **values** pass through
-    `EscapeTrailerValue` (lines 121, 125, 130); the code and the type name are written raw. It returns
-    `new RpcException(new Status(statusCode, detail), trailers)` (line 134).
-  - `extension(Metadata? trailers)` (line 138) contributes `ToErrors()` (line 158), the exact inverse.
-    Null or empty trailers decode to `[]` (lines 160-163). Otherwise it loops from index zero, reading
-    `error-{i}-code` and **stopping at the first missing code** (lines 170-174), which matches the
-    contiguous layout the encoder writes; message, source, and target are percent-decoded through
-    `Unescape`, a missing message decodes to the empty string, and a missing source or target to `null`
-    (lines 176-179), mirroring the encoder's omission rule.
-  - `extension(RpcException exception)` (line 189) contributes `ToResult(CancellationToken)` (line 211)
-    and `ToResult<T>(CancellationToken)` (line 238), which close the round trip. Both return
-    `Result.Failure(...)` over the private `DecodeFailure` (line 249). That helper first rethrows the
+    and `error-{i}-type` always (lines 121-123), plus `error-{i}-source` and `error-{i}-target` only when
+    non-empty (lines 124-132). Every key is built with `CultureInfo.InvariantCulture` so the wire form
+    cannot vary by locale. The code, message, source, and target **values** pass through
+    `EscapeTrailerValue` (lines 121, 122, 126, 131); only the type, an enum name, is written as is
+    (line 123). It returns `new RpcException(new Status(statusCode, detail), trailers)` (line 135).
+  - `extension(Metadata? trailers)` (line 139) contributes `ToErrors()` (line 159), the exact inverse.
+    Null or empty trailers decode to `[]` (lines 161-164). Otherwise it loops from index zero, reading
+    and percent-decoding `error-{i}-code` and **stopping at the first missing code** (lines 171-175),
+    which matches the contiguous layout the encoder writes; message, source, and target are
+    percent-decoded through `Unescape` too, a missing message decodes to the empty string, and a missing
+    source or target to `null` (lines 177-180), mirroring the encoder's omission rule.
+  - `extension(RpcException exception)` (line 190) contributes `ToResult(CancellationToken)` (line 212)
+    and `ToResult<T>(CancellationToken)` (line 239), which close the round trip. Both return
+    `Result.Failure(...)` over the private `DecodeFailure` (line 250). That helper first rethrows the
     caller's own cancellation: a `StatusCode.Cancelled` call whose `cancellationToken` is cancelled
-    becomes an `OperationCanceledException` (lines 251-254), because a cancelled caller is not a failed
+    becomes an `OperationCanceledException` (lines 252-255), because a cancelled caller is not a failed
     peer. Otherwise it returns the decoded trailer errors when there are any, or a single
-    `TransportError(exception, source)` when there are none (lines 256-257). Both overloads also take a
+    `TransportError(exception, source)` when there are none (lines 257-258). Both overloads also take a
     `[CallerMemberName] string source = ""` parameter, so the synthesized transport error is stamped with
     the calling adapter method's name for free.
-  - The private helpers close the file. `ErrorFactories` (lines 265-278) is a second `FrozenDictionary`
-    mapping each `ErrorType` to its `Error` factory method, documented (lines 260-264) as a lookup table
+  - The private helpers close the file. `ErrorFactories` (lines 266-279) is a second `FrozenDictionary`
+    mapping each `ErrorType` to its `Error` factory method, documented (lines 261-265) as a lookup table
     rather than a `switch` so adding an error type stays a one-line entry instead of pushing the decoder
     past the cyclomatic-complexity ceiling `[Rubric §15, Best Practices & Code Quality]`.
-    `ParseErrorType` (line 284) does a case-**sensitive** `Enum.TryParse` and falls back to
-    `ErrorType.Unexpected` (line 287). `EscapeTrailerValue` (line 293) returns the value unchanged when
+    `ParseErrorType` (line 285) does a case-**sensitive** `Enum.TryParse` and falls back to
+    `ErrorType.Unexpected` (line 288). `EscapeTrailerValue` (line 294) returns the value unchanged when
     every character is verbatim-safe, otherwise walks it rune by rune and writes each byte of a
-    non-verbatim rune's UTF-8 encoding as `%XX`; `IsVerbatimTrailerChar` (line 320) defines verbatim-safe
+    non-verbatim rune's UTF-8 encoding as `%XX`; `IsVerbatimTrailerChar` (line 321) defines verbatim-safe
     as printable ASCII (`' '` to `'~'`) except `%` itself, so the decoder can tell an escape from a
-    literal. `Unescape` (line 323) is `Uri.UnescapeDataString`, with `null` staying `null`. `BuildError`
-    (line 327) dispatches through the factory table and falls back to `Error.Unexpected` (line 330).
-    `TransportError` (line 363) builds the stand-in error coded `$"Grpc.{exception.StatusCode}"`:
-    `Error.Unexpected` with `TransportRejectedMessage` (line 378) for `Unauthenticated`,
+    literal. `Unescape` (line 324) is `Uri.UnescapeDataString`, with `null` staying `null`. `BuildError`
+    (line 328) dispatches through the factory table and falls back to `Error.Unexpected` (line 331).
+    `TransportError` (line 364) builds the stand-in error coded `$"Grpc.{exception.StatusCode}"`:
+    `Error.Unexpected` with `TransportRejectedMessage` (line 379) for `Unauthenticated`,
     `PermissionDenied` and `Unimplemented`, and `Error.Unavailable` with `TransportUnavailableMessage`
-    (line 375) for every other status (lines 364-372).
+    (line 376) for every other status (lines 365-373).
 - **Why it's built this way**: four decisions are worth naming.
-  1. **The most severe error picks the status, not the first one** (line 109). The encoder ranks the list
+  1. **The most severe error picks the status, not the first one** (line 110). The encoder ranks the list
      through [`ErrorTypeSeverity`](group-01-result-error-handling.md#errortypeseverity)
      (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:72`, ties keep the
      earliest error), the same ranking the HTTP edge uses, so an aggregate built by `Result.Combine`
@@ -1047,10 +1045,10 @@ virtue of their `.proto`.
      answers `Unauthenticated`. Ranking picks the status only; **all** errors still travel in the
      trailers.
   2. **The decoder degrades rather than throws.** An unrecognized `error-{i}-type` falls back to
-     `ErrorType.Unexpected` (line 287) instead of raising, so a newer peer that adds an error type cannot
+     `ErrorType.Unexpected` (line 288) instead of raising, so a newer peer that adds an error type cannot
      break an older client, and an `RpcException` with no structured trailers at all (a reset connection,
      an exceeded deadline) still reaches the caller as a `Result` failure rather than an exception
-     (lines 332-372). The stand-in is never a 400-family type (remarks, lines 337-362): a fault with no
+     (lines 333-373). The stand-in is never a 400-family type (remarks, lines 338-363): a fault with no
      trailers never came from the peer's own `Result`, so it says nothing about the end user's request.
      Two kinds remain. `Unauthenticated`, `PermissionDenied` and `Unimplemented` are faults in this
      service's own credentials, configuration or deployment that waiting does not cure, so they become
@@ -1066,11 +1064,12 @@ virtue of their `.proto`.
   3. **Trailers carry the full error list, not a flattened string**, so the client reconstructs real
      `Error` objects with their original `Code`, `Message`, `Type`, `Source`, and `Target`. This is what
      makes the Result pattern survive the hop intact ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)).
-  4. **Trailer values are percent-encoded, not passed raw** (doc comment, lines 98-101). gRPC text
-     metadata is printable ASCII only, so an accented character or a newline in an error message would
-     break the trailer at the transport. Escaping only what needs it means a plain-ASCII value without
-     `%` goes on the wire unchanged, and the decoder's `Unescape` restores the original string exactly,
-     so the round trip holds for any message text.
+  4. **Trailer values are percent-encoded, not passed raw** (doc comment, lines 97-102). gRPC text
+     metadata is printable ASCII only, so an accented character or a newline in an error code, message,
+     source or target would break the trailer at the transport. Escaping only what needs it means a
+     plain-ASCII value without `%` goes on the wire unchanged, and the decoder's `Unescape` restores the
+     original string exactly, so the round trip holds for any text in those four fields. The type is the
+     one value written as is, because it is always an `ErrorType` enum name.
 - **Where it's used**: `ThrowIfFailure` is called by the gRPC service
   implementations in each service project, for example
   [`SessionBookmarksGrpcService`](group-20-conference-api-grpc.md#sessionbookmarksgrpcservice)
@@ -1096,12 +1095,12 @@ virtue of their `.proto`.
   [`JwtForwardingClientInterceptor`](#jwtforwardingclientinterceptor) (Level 0; it forwards only the user's
   token, and a client that opts in with `WithServiceToken()` gets this service's own token from
   [`ServiceTokenClientInterceptor`](#servicetokenclientinterceptor) when there is none, see the doc
-  comment at `DependencyInjection.cs:65-68`), and
+  comment at `DependencyInjection.cs:71-74`), and
   [`HttpResilienceDefaults`](group-16-aspire-orchestration.md#httpresiliencedefaults) (via
   `using MMCA.Common.Shared.Resilience`, `DependencyInjection.cs:7`), whose `Grpc`-prefixed members
   carry the east-west values; `Grpc.Net.ClientFactory`,
   `Microsoft.Extensions.Http.Resilience` (Polly, `DependencyInjection.cs:4`, which also supplies
-  `HttpStandardResilienceOptions`), and the `Microsoft.Extensions.DependencyInjection`
+  `HttpStandardResilienceOptions` and the `ResilienceHandler` type the method strips), and the `Microsoft.Extensions.DependencyInjection`
   helpers (NuGet and BCL).
 - **Concept reinforced, wiring the gRPC extraction boundary with resilience and h2c.** `[Rubric §7,
   Microservices Readiness]` ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html):
@@ -1112,73 +1111,85 @@ virtue of their `.proto`.
   Security]` appears twice here in a form worth noticing: detailed errors are switched off so internal
   exception text never leaks over the wire, and the transport is cleartext h2c *by design* for in-cluster
   east-west calls, which is why the S5332 analyzer is suppressed with an explicit justification
-  (lines 117 and 122, its justification text pointing back at the class-level extraction boundary
+  (lines 128 and 133, its justification text pointing back at the class-level extraction boundary
   remarks) rather than silently.
 - **Walkthrough**
-  - `AddGrpcServiceDefaults()` (line 38): `TryAddSingleton<GrpcResultExceptionInterceptor>()` (line 40),
-    then `AddGrpc(options => { options.Interceptors.Add<GrpcResultExceptionInterceptor>(); options.EnableDetailedErrors = false; })`
-    (lines 42-46), then `AddGrpcReflection()` (line 48) so tools such as `grpcurl` can introspect the
-    schema. Returns `services` for chaining.
+  - `AddGrpcServiceDefaults()` (line 39): `TryAddSingleton<GrpcResultExceptionInterceptor>()` (line 41),
+    then `AddGrpc(...)` (lines 43-52), whose options add the `GrpcResultExceptionInterceptor`, set
+    `EnableDetailedErrors = false`, and set both `MaxReceiveMessageSize` and `MaxSendMessageSize` to
+    `HttpResilienceDefaults.GrpcMaxMessageSize` (lines 50-51; 4 MiB,
+    `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:135`), then
+    `AddGrpcReflection()` (line 54) so tools such as `grpcurl` can introspect the schema. Returns
+    `services` for chaining.
   - `AddTypedGrpcClient<TClient>(string serviceName, Action<HttpStandardResilienceOptions>? configureResilience = null)`
-    (lines 104-106) does four things in order. First it
-    validates the name (`ArgumentException.ThrowIfNullOrWhiteSpace`, line 109) and registers
+    (lines 115-118) does six things in order. First it
+    validates the name (`ArgumentException.ThrowIfNullOrWhiteSpace`, line 120) and registers
     `AddHttpContextAccessor()`, `TryAddSingleton(TimeProvider.System)`,
     `TryAddTransient<JwtForwardingClientInterceptor>()`,
     `TryAddSingleton<`[`GrpcDefaultDeadlineInterceptor`](#grpcdefaultdeadlineinterceptor)`>()` and
-    `TryAddTransient<`[`GrpcDeadlineObserverHandler`](#grpcdeadlineobserverhandler)`>()` (lines 111-115).
+    `TryAddTransient<`[`GrpcDeadlineObserverHandler`](#grpcdeadlineobserverhandler)`>()` (lines 122-126).
     Second it calls `AddGrpcClient<TClient>` with the address `new Uri($"http://{serviceName}")`
-    (lines 118-119), resolved by Aspire service discovery, and attaches
-    `.AddInterceptor<JwtForwardingClientInterceptor>(InterceptorScope.Client)` (line 120) and
-    `.AddInterceptor<GrpcDefaultDeadlineInterceptor>(InterceptorScope.Client)` (line 121), so a unary
+    (lines 129-130), resolved by Aspire service discovery, and attaches
+    `.AddInterceptor<JwtForwardingClientInterceptor>(InterceptorScope.Client)` (line 131) and
+    `.AddInterceptor<GrpcDefaultDeadlineInterceptor>(InterceptorScope.Client)` (line 132), so a unary
     call whose caller set no deadline gets `HttpResilienceDefaults.GrpcCallDeadline` (doc comment,
-    lines 74-75). Third it
-    **forces the primary handler** to a `SocketsHttpHandler` (lines 133-141) with
+    lines 85-86). Third, through `ConfigureChannel` (lines 137-141), it sets the channel's
+    `MaxReceiveMessageSize` and `MaxSendMessageSize` to the same `GrpcMaxMessageSize` the server uses,
+    rather than leaving the gRPC defaults (4 MiB receive, unlimited send; comment, lines 135-136).
+    Fourth it **forces the primary handler** to a `SocketsHttpHandler` (lines 152-160) with
     `EnableMultipleHttp2Connections = true` and the connection-hygiene values re-applied from
     `HttpResilienceDefaults`: `PooledConnectionLifetime` (10 minutes), `PooledConnectionIdleTimeout`
     (5 minutes), `KeepAlivePingDelay` (60 seconds), `KeepAlivePingTimeout` (30 seconds), and
     `KeepAlivePingPolicy = WithActiveRequests`
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:46,49,56,59`).
-    Fourth it layers `AddStandardResilienceHandler` back on (lines 151-181), setting every knob from
-    [`HttpResilienceDefaults`](group-16-aspire-orchestration.md#httpresiliencedefaults) (lines 153-155
-    and 170-173): the east-west path's own `GrpcAttemptTimeout` (8 seconds) and
+    Fifth, through `ConfigureAdditionalHttpMessageHandlers` (lines 171-180), it removes every
+    `ResilienceHandler` already in the client's handler list, walking it backwards: those are the
+    outbound-HTTP pipeline `AddServiceDefaults()` puts on every factory client, and because this action
+    is registered before the gRPC pipeline it never removes that one (comment, lines 162-170).
+    Sixth it layers `AddStandardResilienceHandler` back on (lines 190-225), setting every knob from
+    [`HttpResilienceDefaults`](group-16-aspire-orchestration.md#httpresiliencedefaults) (lines 192-194,
+    209-212 and 220-221): the east-west path's own `GrpcAttemptTimeout` (8 seconds) and
     `GrpcTotalRequestTimeout` (20 seconds), tighter than the outbound-HTTP 30s/90s pair; the shared
-    `MaxRetryAttempts` (one retry beyond the initial attempt); and an explicit circuit breaker
+    `MaxRetryAttempts` (one retry beyond the initial attempt); an explicit circuit breaker
     (the shared 60-second `CircuitBreakerSamplingDuration`, then `GrpcCircuitBreakerFailureRatio` 0.5,
-    `GrpcCircuitBreakerMinimumThroughput` 10, `GrpcCircuitBreakerBreakDuration` 10 seconds)
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:18,32,79,90,96,102,108`).
-    The retry is narrowed by `options.Retry.ShouldHandle` (lines 164-169) to an `HttpRequestException`
+    `GrpcCircuitBreakerMinimumThroughput` 10, `GrpcCircuitBreakerBreakDuration` 10 seconds); and the
+    pipeline's concurrency limiter, `PermitLimit = GrpcMaxConcurrentCalls` (1000) with
+    `QueueLimit = GrpcConcurrentCallQueueLimit` (0, so a call over the ceiling is refused at once
+    rather than queued)
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:18,32,79,90,96,102,108,117,125`).
+    The retry is narrowed by `options.Retry.ShouldHandle` (lines 203-208) to an `HttpRequestException`
     whose `HttpRequestError` is `NameResolutionError`, `ConnectionError`, or `SecureConnectionError`:
     only a failure to reach the service before the request was sent is retried. The breaker's
     `ShouldHandle` is widened by
-    [`GrpcCircuitBreakerPredicate`](#grpccircuitbreakerpredicate)`.Extend(...)` (lines 175-177), because a
+    [`GrpcCircuitBreakerPredicate`](#grpccircuitbreakerpredicate)`.Extend(...)` (lines 214-216), because a
     gRPC peer fails as HTTP 200 with a `grpc-status`, or hangs until the call's deadline cancels the
     request, and the HTTP predicate sees neither. Last,
-    `configureResilience?.Invoke(options)` (line 180) runs the caller's per-client override after every
-    default, so it only needs to set what differs (the parameter doc, lines 97-102, gives a longer
+    `configureResilience?.Invoke(options)` (line 224) runs the caller's per-client override after every
+    default, so it only needs to set what differs (the parameter doc, lines 108-113, gives a longer
     `AttemptTimeout` for a legitimately slow edge as the example, and warns to keep
     `CircuitBreaker.SamplingDuration` at least twice the attempt timeout because the resilience library
     validates it when the client is first resolved). After the resilience handler it adds
-    `GrpcDeadlineObserverHandler` with `AddHttpMessageHandler` (lines 183-185), so it runs inside the
+    `GrpcDeadlineObserverHandler` with `AddHttpMessageHandler` (lines 227-229), so it runs inside the
     pipeline once per attempt and marks a request whose deadline expired for the breaker predicate. It
-    returns the original `IHttpClientBuilder` (line 186), not the resilience-pipeline builder, so callers
+    returns the original `IHttpClientBuilder` (line 230), not the resilience-pipeline builder, so callers
     can keep chaining.
-- **Why it's built this way**: four deliberate decisions live here, each documented inline and each
+- **Why it's built this way**: six deliberate decisions live here, each documented inline and each
   worth reading before changing anything.
-  1. **h2c (HTTP/2 cleartext) over `http://{serviceName}`, not HTTPS** (lines 56-64). Aspire's
+  1. **h2c (HTTP/2 cleartext) over `http://{serviceName}`, not HTTPS** (doc comment, lines 62-70). Aspire's
      project-resource endpoint discovery from `launchSettings.json` does not reliably create a
      `services__<name>__https__0` discovery key, and the resolver silently falls back to `http`
      regardless of the requested scheme. The target service must therefore serve HTTP/2 on its cleartext
      endpoint (`Kestrel:EndpointDefaults:Protocols = "Http2"`) or Kestrel rejects the frames with
      `HTTP_1_1_REQUIRED`. The per-host transport choices are
      [ADR-012](https://ivanball.github.io/docs/adr/012-grpc-host-transport.html).
-  2. **The explicit `SocketsHttpHandler`** (lines 124-132). The global `ConfigureHttpClientDefaults` from
+  2. **The explicit `SocketsHttpHandler`** (comment, lines 143-151). The global `ConfigureHttpClientDefaults` from
      `MMCA.Common.Aspire` applies to *all* `HttpClient` instances including this gRPC one, and its
      standard resilience pipeline can wrap the primary handler in a way that defeats HTTP/2 negotiation.
      Setting `SocketsHttpHandler` explicitly bypasses that wrapper for the gRPC client only, which is
      precisely why the pooled-lifetime and keep-alive values have to be re-applied from the same
      `HttpResilienceDefaults` source of truth: the override drops whatever the global default had set.
   3. **The east-west values are stated explicitly, not left at the library defaults** (comment at
-     lines 143-150, values at `HttpResilienceDefaults.cs:79-108`). The timeouts are sized from measured
+     lines 182-189, values at `HttpResilienceDefaults.cs:79-125`). The timeouts are sized from measured
      gRPC latency: `GrpcAttemptTimeout` is about ten times the slowest measured east-west p99 (784ms),
      so the outbound-HTTP 30s/90s budget would hold a caller on a hung peer far too long
      (`HttpResilienceDefaults.cs:61-64,74-79`). The breaker shape is explicit because an east-west gRPC
@@ -1187,7 +1198,7 @@ virtue of their `.proto`.
      contrast, are shared with the HTTP path so the two cannot drift, and a consumer whose edge is
      legitimately slower overrides per client through `configureResilience` rather than by changing
      the defaults.
-  4. **The retry predicate is replaced, not left at the default** (comment at lines 157-163). Every gRPC
+  4. **The retry predicate is replaced, not left at the default** (comment at lines 196-202). Every gRPC
      call is an HTTP POST, so the standard handler's unsafe-method opt-out would switch the retry off
      entirely. Instead only an `HttpRequestException` whose `HttpRequestError` is `NameResolutionError`,
      `ConnectionError`, or `SecureConnectionError` (failures before the request was sent, for example
@@ -1196,15 +1207,33 @@ virtue of their `.proto`.
      error, or `Unknown` wrapping a connection reset) may already have reached the handler, and
      replaying it could run the call twice. That keeps the single retry safe for
      non-idempotent calls `[Rubric §29, Resilience & Business Continuity]`.
+  5. **The gRPC pipeline is the client's only resilience pipeline** (comment, lines 162-170; doc
+     comment, lines 79-82). `AddServiceDefaults()` puts the outbound-HTTP standard pipeline on every
+     factory client through `ConfigureHttpClientDefaults`, this one included, which would stack a second
+     breaker and concurrency limiter at library defaults around the gRPC one. The defaults' handler
+     actions run before the client's own, so the handlers present when the stripping action runs are
+     exactly the defaults', and registering it before `AddStandardResilienceHandler` means it never
+     removes the gRPC pipeline. The comment names this as what `RemoveAllResilienceHandlers()` does,
+     written against the stable `ConfigureAdditionalHttpMessageHandlers` because that helper is still
+     experimental. The remaining pipeline's limiter is then sized explicitly (lines 218-221): 1000
+     concurrent calls per client per replica and no queue, because a peer already serving the full
+     ceiling is saturated and a queued call would only spend its deadline waiting
+     (`HttpResilienceDefaults.cs:110-125`).
+  6. **Message-size limits are equal on both sides** (lines 50-51 server, 137-141 client). Both
+     directions use `GrpcMaxMessageSize`, 4 MiB, the gRPC default receive size stated explicitly, so a
+     reply too large for the caller fails as `ResourceExhausted` at the sender, the server, where it is
+     logged, rather than after the bytes crossed the network (comment, lines 48-49;
+     `HttpResilienceDefaults.cs:127-135`). An edge that returns a whole data set in one message is
+     bounded by it, and the source's guidance is to page or stream rather than raise the limit.
 
   The doc comment is explicit that application code should **not** consume the generated client
-  directly (lines 78-87): register a hand-written adapter implementing the consuming module's own C#
+  directly (lines 88-98): register a hand-written adapter implementing the consuming module's own C#
   interface contract (the doc comment's example is `IProductVariantService`) that delegates to the typed
   gRPC client. That adapter *is* the module's Anti-Corruption Layer: the one place where the peer's
   wire model (the generated protobuf types) is translated into the module's own interface contract and
   domain types, so the peer's contract never leaks inward past it. The source names the pattern and
-  cites [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) (lines 85-86). Extraction
-  itself follows the Strangler Fig route (lines 88-93,
+  cites [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) (lines 96-97). Extraction
+  itself follows the Strangler Fig route (lines 99-104,
   [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)): the new service
   host is stood up beside the modular monolith, the typed client and its Anti-Corruption Layer adapter
   move traffic to it, and the in-process path is retired last.
@@ -1212,14 +1241,14 @@ virtue of their `.proto`.
   Conference, Engagement, Identity, and Notification `Program.cs`, and Store's Catalog, Identity, and
   Sales `Program.cs`); each consumer wires `AddTypedGrpcClient<TClient>("<servicename>")` indirectly
   through the per-contract DI helper in the matching `*.Contracts` project, for example
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:40,68,96`.
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:39,66,93`.
 - **Caveats / not-in-source**: many classes across the framework and the modules are named
   `DependencyInjection` (one per package or module); this section is specifically the
   `MMCA.Common.Grpc` one. The `_typemap.tsv` anchor for the bare name is owned by another group, so
   link to this one as `#dependencyinjection` from within this chapter only.
 
 ### GrpcDeadlineObserverHandler
-> MMCA.Common.Grpc · `MMCA.Common.Grpc.Resilience` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:15` · Level 0 · class (internal sealed, `DelegatingHandler`)
+> MMCA.Common.Grpc · `MMCA.Common.Grpc.Resilience` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:16` · Level 0 · class (internal sealed, `DelegatingHandler`)
 
 - **What it is**: an HTTP message handler on every typed gRPC client that tells the circuit breaker
   when a call ended because **its own deadline expired**, as opposed to the caller cancelling it.
@@ -1231,49 +1260,63 @@ virtue of their `.proto`.
   deadline by cancelling the underlying HTTP request, which is exactly the signal a caller's own
   cancellation sends (`GrpcDeadlineObserverHandler.cs:6-8`). To the resilience pipeline the two look
   alike, yet only one of them says the peer is unwell: a hung peer should open the breaker, a user who
-  navigated away should not. The client writes its remaining budget into the `grpc-timeout` request
-  header, so this handler reads that budget, times the request, and when a cancellation arrives after
-  the budget is spent it stamps a flag on the request for the breaker to read. The cancellation itself
-  is rethrown unchanged, so the caller still sees `StatusCode.DeadlineExceeded` (lines 11-12).
+  navigated away should not. The client writes its budget into the `grpc-timeout` request header, so
+  this handler reads that budget, times the call from its first attempt, and when a cancellation
+  arrives after the budget is spent it stamps a flag on the request for the breaker to read (lines
+  9-11). The cancellation itself is rethrown unchanged, so the caller still sees
+  `StatusCode.DeadlineExceeded` (lines 12-13).
 - **Walkthrough**:
-  - `TimeoutHeader` (line 17) is the literal `"grpc-timeout"`.
-  - `Tolerance` (line 24) is 50 ms: how far short of its budget a cancelled request still counts as an
+  - `TimeoutHeader` (line 18) is the literal `"grpc-timeout"`.
+  - `Tolerance` (line 25) is 50 ms: how far short of its budget a cancelled request still counts as an
     expired deadline, covering the gap between the client stamping the header and the request reaching
-    this handler, plus the header's whole-unit rounding (doc comment lines 19-23).
-  - `DeadlineExpiredKey` (line 26) is an `HttpRequestOptionsKey<bool>` named
-    `"MMCA.Common.Grpc.DeadlineExpired"`; `DeadlineExpired(HttpRequestMessage?)` (line 29) answers
+    this handler, plus the header's whole-unit rounding (doc comment lines 20-24).
+  - `DeadlineExpiredKey` (line 27) is an `HttpRequestOptionsKey<bool>` named
+    `"MMCA.Common.Grpc.DeadlineExpired"`; `DeadlineExpired(HttpRequestMessage?)` (line 32) answers
     whether this handler set it, and is null-safe.
-  - `TryParseTimeout` (line 36) parses the header per the gRPC over HTTP/2 wire format: 2 to 9
+  - `CallStartedKey` (line 29) is an `HttpRequestOptionsKey<long>` named
+    `"MMCA.Common.Grpc.CallStarted"`: the timestamp of the call's first attempt.
+  - `TryParseTimeout` (line 39) parses the header per the gRPC over HTTP/2 wire format: 2 to 9
     characters, an unsigned digit run (`NumberStyles.None`, invariant culture), then one unit char.
-    `TicksPerUnit` (line 76) maps `H`, `M`, `S`, `m`, `u` to ticks, `n` to zero (nanoseconds are
-    smaller than a tick, so line 48 divides by `TimeSpan.NanosecondsPerTick` instead), and any other
+    `TicksPerUnit` (line 99) maps `H`, `M`, `S`, `m`, `u` to ticks, `n` to zero (nanoseconds are
+    smaller than a tick, so line 51 divides by `TimeSpan.NanosecondsPerTick` instead), and any other
     unit to `null`, which fails the parse.
-  - `SendAsync` (line 53): with no header, or an unparseable one, the request passes straight through
-    (lines 57-61). Otherwise it reads `timeProvider.GetTimestamp()` (line 63), sends, and an exception
-    filter catches `OperationCanceledException` only when `GetElapsedTime(started) >= budget - Tolerance`
-    (line 68), sets the flag (line 70), and rethrows with `throw;` (line 71). An early cancellation is
-    never caught at all.
-- **Why it's built this way**: the flag rides on `HttpRequestMessage.Options` because that is the one
-  object both this handler and the Polly breaker can reach (the predicate gets it back through
-  `ResilienceContext.GetRequestMessage()`), so no ambient state is needed. Using an exception filter
-  rather than a catch-and-rethrow leaves the stack untouched in the common (caller-cancelled) case.
-  Timing through an injected `TimeProvider` makes the boundary testable with a fake clock.
+  - `SendAsync` (line 56): with no header, or an unparseable one, the request passes straight through
+    (lines 60-64). Otherwise it takes its start time from `CallStarted(request)` (line 69), sends, and
+    an exception filter catches `OperationCanceledException` only when
+    `GetElapsedTime(started) >= budget - Tolerance` (line 74), sets the flag (line 76), and rethrows
+    with `throw;` (line 77). An early cancellation is never caught at all.
+  - `CallStarted` (line 86) returns the stamp under `CallStartedKey` when an earlier attempt left one
+    (lines 88-91); otherwise it reads `timeProvider.GetTimestamp()` and stamps it on the request
+    (lines 93-94). The header is stamped once per call and resent unchanged by a retry, so the budget
+    is measured from the first attempt: a retried attempt cut by the call deadline has had only what
+    the first attempt and the backoff left of it (comment lines 66-68).
+- **Why it's built this way**: the flag and the start stamp ride on `HttpRequestMessage.Options`
+  because that is the one object this handler, its later attempts and the Polly breaker can all reach
+  (the predicate gets it back through `ResilienceContext.GetRequestMessage()`; the pipeline resends the
+  same request message on a retry, doc comment lines 82-84), so no ambient state is needed. Timing
+  each attempt from its own start would let a retried attempt, killed by the call deadline, look like
+  an early caller cancellation and escape the breaker. Using an exception filter rather than a
+  catch-and-rethrow leaves the stack untouched in the common (caller-cancelled) case. Timing through
+  an injected `TimeProvider` makes the boundary testable with a fake clock.
 - **Where it's used**: registered by `AddTypedGrpcClient<TClient>` in the Grpc
   [`DependencyInjection`](#dependencyinjection), which adds `TimeProvider.System` with `TryAddSingleton`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:112`), the handler with
-  `TryAddTransient` (line 115), and attaches it with `AddHttpMessageHandler` after
-  `AddStandardResilienceHandler` (line 185), so it runs **inside** the resilience pipeline, once per
-  attempt (comment lines 183-184). Its flag is read by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:123`), the handler with
+  `TryAddTransient` (line 126), and attaches it with `AddHttpMessageHandler` (line 229) after
+  `AddStandardResilienceHandler` (line 190), so it runs **inside** the resilience pipeline, once per
+  attempt (comment lines 227-228). Its flag is read by
   [`GrpcCircuitBreakerPredicate`](#grpccircuitbreakerpredicate)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:42-45`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:46-49`).
   The budget it reads is normally the one
   [`GrpcDefaultDeadlineInterceptor`](#grpcdefaultdeadlineinterceptor) sets when a call carries no
   deadline of its own
   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcDefaultDeadlineInterceptor.cs:42-47`).
   Covered by `GrpcDeadlineObserverHandlerTests`
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Resilience/GrpcDeadlineObserverHandlerTests.cs`).
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Resilience/GrpcDeadlineObserverHandlerTests.cs`)
+  and, inside a real resilience pipeline, by `GrpcDeadlineObserverPipelineTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Resilience/GrpcDeadlineObserverPipelineTests.cs`).
 - **Caveats / not-in-source**: a caller that cancels inside the last 50 ms of the budget is counted as
-  a deadline by design (doc comment line 22).
+  a deadline by design (doc comment line 23). Because the budget runs from the first attempt, a caller
+  that cancels a retried attempt late in the call's budget is likewise counted as a deadline.
 
 ### ServiceContractAttribute
 > MMCA.Common.Shared · `MMCA.Common.Shared.Abstractions` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs:23` · Level 0 · class (sealed attribute)
@@ -1324,7 +1367,7 @@ virtue of their `.proto`.
   to interfaces (no integration-event record or DTO carries it, `ServiceContractAttribute.cs:16-18`).
   Thirteen interfaces carry it today. In ADC (nine):
   [`IAttendeeQueryService`](group-24-identity-module.md#iattendeequeryservice)
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IAttendeeQueryService.cs:10`),
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IAttendeeQueryService.cs:16`),
   [`IVerifiedUserLookupService`](group-24-identity-module.md#iverifieduserlookupservice)
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IVerifiedUserLookupService.cs:15`),
   [`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice)
@@ -1362,7 +1405,7 @@ virtue of their `.proto`.
   wire-level contract version.
 
 ### GrpcCircuitBreakerPredicate
-> MMCA.Common.Grpc · `MMCA.Common.Grpc.Resilience` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:28` · Level 1 · class (internal static)
+> MMCA.Common.Grpc · `MMCA.Common.Grpc.Resilience` · `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:32` · Level 1 · class (internal static)
 
 - **What it is**: the widening step that teaches a typed gRPC client's HTTP circuit breaker the two
   ways a gRPC peer actually fails: a failing `grpc-status` on an HTTP 200 response, and an expired call
@@ -1395,12 +1438,12 @@ virtue of their `.proto`.
 - **Why it's built this way**: wrapping the existing predicate instead of replacing it keeps every HTTP
   rule intact and keeps the caller's `configureResilience` override able to replace the whole thing,
   because that override runs after the widening
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:177-180`). Counting only a
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:216-224`). Counting only a
   *marked* cancellation keeps caller cancellations (a closed page, a shutdown) from tripping the breaker.
 - **Where it's used**: `AddTypedGrpcClient<TClient>` in the Grpc
   [`DependencyInjection`](#dependencyinjection) assigns
   `options.CircuitBreaker.ShouldHandle = GrpcCircuitBreakerPredicate.Extend(options.CircuitBreaker.ShouldHandle)`
-  (`DependencyInjection.cs:177`), after setting the gRPC breaker values from `HttpResilienceDefaults`
+  (`DependencyInjection.cs:216`), after setting the gRPC breaker values from `HttpResilienceDefaults`
   (lines 170-173).
 - **Caveats / not-in-source**: a status sent after a response message (a mid-stream failure) travels
   in the HTTP trailers, which arrive after the pipeline has returned, so the breaker cannot see it; a

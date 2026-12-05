@@ -1477,6 +1477,55 @@ double-counted (each type maps to exactly one group).
 > - **Known residual:** the residual pass reported 63 items in 26 parts that it did not change. Some are citations in sections no pass was scoped to (the `LocalLease` and `CapturedState` sections of G07, the `SendSignInLinkHandlerBase<TUser, TCommand>` section of G14). Others are source-comment drift in MMCA.Common itself (`SafeDomainEventHandler`, `UserAccountAuthControllerBase`, `EntityTypeExtensions`), where only the guide was corrected. They carry to the next sweep (`Tools/invtool/out/_residual-result-2026-12-01.json`).
 > - **Governance events:** classifier rules approved by the maintainer 2026-12-01, no new group. Two `Source/Build/` linked files map by prefix: `MMCA.Common.DependencyInjection` to G14 and `MMCA.Common.Redis` to G12. ADR-148 was added to the primer's ADR table.
 
+> **Regeneration note (re-verified against current source, 2026-12-04 full drift sweep).** Regenerated
+> at MMCA.Common `08d52064` + MMCA.ADC `56d8787bc` (both clean; prior pass `0134db6e` /
+> `9045d7dc5`, with Common releases v1.328.0 to v1.333.0 in between: the 26-29, DevOps, 01-08 and 09-16
+> second-pass onboarding waves, then the identity, token-key, edge and MAUI hardening of v1.332.0 (#850),
+> adopted by ADC in #393 to #397). Net change: **+265** distinct nodes (8,349 to **8,614**),
+> 374 added and 109 removed by name, **425** relocated (same type, new `file:line`),
+> 1,167 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
+> sum to 8,614. Individually-sectioned types 4,131 to **4,248**, roll-ups 4,205 to **4,366**,
+> `###` sections 4,049 to **4,158**, cycles 79 to **81**,
+> edges 32,328 by namespace / 1,369 by unique-name fallback / 268 dropped.
+> - **Per-group movement** (28 of 29 groups moved; G01 is unchanged):
+>   - **G02 Domain Building Blocks** (members 33): `DomainHelper` removed; `Currency`/`Money` reshaped (the `None` sentinel crosses the wire as a zero amount's empty code).
+>   - **G03 Querying** (members 46): the three `Decimal`/`Int`/`LongFilterStrategy` classes folded into one generic `NumericFilterStrategy<TNumber>`; `KeyCarrier<TPrincipalId>` and `TypeAndNameIgnoreCaseComparer` added.
+>   - **G04 Events + Outbox** (members 100): `InboxSettings` and `InboxPosture` added (inbox on/off and retention as one posture); outbox claim and dead-letter paths reworked.
+>   - **G05 CQRS pipeline** (members 71): `RequestShape<T>` added to `ValidationGate`; 8 decorator bodies changed.
+>   - **G06 Validation** (members 23): `UsCityRules<T>` removed.
+>   - **G07 Persistence** (members 205): the `DeferredDispatch` record replaced by a per-context deferred-dispatch queue in `DomainEventSaveChangesInterceptor`; `IDbSeeder`, the two nullable value converters and `ReadRepositoryExtensions` removed; `KeyFix` and `UnknownStoredValue` added.
+>   - **G08 Auth** (members 282): the v1.332.0 hardening (#850): the `Source/Build/` linked `JwtAlgorithms` and `JwtKeyMaterial` ([ADR-149](https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html)), `AccountClaimService`, `CookieSessionEnder`, `AuthSecurityMetrics`, `OidcReservedProviderNames` and the permission-role edit unit.
+>   - **G09 Caching** (members 16): `CacheKeyPrefixOptionsValidator` added.
+>   - **G10 Notifications** (members 62): push dead-letter handler and `LiveChannelVisibilityCache` added; `DisabledUserNotificationExportService` and `PushNotificationCreated` removed.
+>   - **G11 Navigation populators** (members 15): `BoundedChildLoad<TChildEntity, TChildIdentifierType>` added.
+>   - **G12 API hosting** (members 162): `JwtKeyStrengthValidator`/`JwksKeyStrengthValidator` (ADR-149), `JsonRequestBodyLimitMiddleware`, `RedisOutageCircuit`, the serialized JWKS/discovery document caches and rate-limit partition keys added; `JwtForwardingDelegatingHandler` removed.
+>   - **G13 gRPC** (members 20): 3 bodies changed, no membership change.
+>   - **G14 Module system** (members 155): internal-command dead-letter handling, the PostgreSQL dead-letter cleanup service and the RabbitMQ connection-security notice added.
+>   - **G15 Common UI** (members 317): client-config OAuth/OIDC flags and the replay-verdict types added; `IApiSettings` removed.
+>   - **G16 Aspire** (members 89): `AccessTokenQueryRedactionProcessor` added (access tokens stripped from traced query strings); `GatewayRetryAfter` removed.
+>   - **G17 Conference domain** (members 117): `SpeakerPhotoSettings` added; the content-similarity DTOs and three `Disabled*` fallbacks removed.
+>   - **G18 Conference application** (members 364): the category-distribution, content-similarity, bookmark-count and speaker-overlap analytics slices and `SpeakerDeletedHandler` removed; the feedback participant gate, the room/speaker-bio field-rule families, `ManualIdAllocator` and the Sessionize sync kind added.
+>   - **G19 Conference infrastructure** (members 28): `ConferenceCategoryConfiguration` renamed `CategoryConfiguration`; the session-scores cache evictor removed.
+>   - **G20 Conference API** (members 72): 24 bodies changed, no membership change.
+>   - **G21 Conference UI** (members 172): `ADCHomePageContent` moved in from G24 (a repack flag handed to the authors); `EventSpeakerService`/`IEventSpeakerUIService` and `FeedbackQuestionLoader` removed.
+>   - **G22 Engagement** (members 363): the verified-participant gate (#397), live-scope gates, badge regeneration and the insight-suppression cells added; `OptionState` moved in from G26; check-in DTOs and three `Disabled*` fallbacks removed.
+>   - **G26 Engagement live layer** (members 83): `LivePollChanged` removed and `OptionState` moved to G22; 39 bodies changed.
+>   - **G23 Identity** (members 143): `UserDTO`/`UserDTOMapper`, the external-login email verifier and two `Disabled*` fallbacks removed; the attendee keyset specification added.
+>   - **G24 ADC host** (members 18): `AppActionTitleRefresher` and `DevelopmentCertificatePolicy` added; `ADCHomePageContent` moved to G21.
+>   - **G27 Device capabilities** (members 123): `IFormFactor` and its three adapters removed; the local-cache key store, app-snapshot protection and notification-tap routing added.
+>   - **G28 Common AI** (members 50): the `Source/Build/` linked `InvisibleText` rule (with `InvisibleKind`, `InvisibleRune`) and `NamespacedDistributedCache` added.
+>   - **G29 Cloud adapters** (members 121): secret-reload logging for AWS and GCP added.
+>   - **G25 Testing & Quality** (members 5,345): added 253, removed 48, body 582; most new types are in `MMCA.Common.Architecture.Tests` (50), `Infrastructure.Tests` (46), `API.Tests` (32) and `Application.Tests` (28). The per-project rollup and `devops-testing` counts were reconciled to the inventory.
+> - **Handled mechanically (no re-authoring):** citation remaps 7,326 over 322 part files, 1,214 flagged for an author (all handed to the authors as per-part repair lists, 35 resolved by the residual text match); repack moves 1,994, 61 flagged.
+> - **Authoring pass:** 328 units re-authored on opus (302 delta units: 27 overview, 274 sections, 1 rollup; 21 citation-repair-only units; 5 devops) across 29 groups, all against real source
+>   with `path:line` citations. Adversarial spot-check: 6 units, 4 CONFIRMED and 2 DRIFTED (a stale `DomainEventSaveChangesInterceptor.cs` range in the G02 overview, and `IAuditTrailWriter` unmentioned in the G05 overview), both fixed in the follow-up pass.
+> - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
+>   each because a file it cites has newer commits than the chapter: ADC `deploy.yml`, `e2e.yml` and `infra/main.bicep` (#392, #393, #395, #397); Common `ci.yml`, `release.yml` and `samples/deployment/main.bicep` (#843, #850); plus the per-project test-count drift.
+>   - Coverage gaps: `MMCA.ADC/.github/workflows/nuget-audit.yml` is now covered in `devops-cicd` (maintainer-approved 2026-12-04). The five `.bicep` fixtures under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are test inputs, not operational files, and stay out of the devops chapters.
+> - **CONCEPT-MAPS.md:** unchanged. Both checker findings were false positives again (the same-name E2E `PointsEntry` record, and the three cloud adapter packages compared against the 30-package total).
+> - **Verification:** `verify.ps1` against the pinned trees: **0 missing**, rubric **34/34**, 0 rollup, 0 citation (14,020 full-path cites), 0 anchor (36,420 links), 0 short-cite (23,565). The first post-author run reported 11 citation, 56 anchor and 12 short-cite failures (mostly prose still naming types this window removed, such as the `Disabled*` module stubs, `UserDTO` and `IFormFactor`); a follow-up pass re-authored those sentences from source rather than unlinking them.
+> - **Governance events:** classifier rules approved by the maintainer 2026-12-04, no new group. Two more `Source/Build/` linked files map by prefix: `MMCA.Common.Auth` to G08 and `MMCA.Common.Text` to G28. ADR-149 was added to the primer's ADR table.
+
 ---
 
 ## 2. Exceptions log (every deliberate omission, with reason)

@@ -45,9 +45,9 @@ is an abstract primary-constructor class over EF's `DbContext`. It holds the cro
 configuration every engine shares. It applies a global soft-delete query filter to every non-owned
 [`IAuditableEntity`](group-02-domain-building-blocks.md#iauditableentity) using a runtime-built
 expression tree, registered as a **named** `"SoftDelete"` filter (`HasQueryFilter` at
-`ApplicationDbContext.cs:485`, name at `:494`); it applies a second named `"Tenant"` filter to every
+`ApplicationDbContext.cs:703`, name at `:494`); it applies a second named `"Tenant"` filter to every
 non-owned [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity)
-(`ApplicationDbContext.cs:597`, name at `:497`); it configures the `RowVersion`
+(`ApplicationDbContext.cs:815`, name at `:497`); it configures the `RowVersion`
 optimistic-concurrency token by the engine's [`RowVersionStrategy`](#rowversionstrategy), mapped as a
 SQL Server `rowversion` or as a plain token the audit interceptor stamps on PostgreSQL and SQLite
 (`ConfigureConcurrencyTokens` at `:613`, called at `:435`); and it maps the three framework
@@ -73,15 +73,15 @@ a contributor declares a [`ModelContributorPhase`](#modelcontributorphase) (`:46
 singleton with `TryAddEnumerable`, so a new optional table is a new contributor, never an edit to the
 base (`:12-20`). The base resolves every registered contributor in `OnConfiguring`, keeps those whose
 `AppliesTo` accepts this context's physical source, and orders them by phase with a stable sort so
-contributors sharing a phase keep registration order (`ApplicationDbContext.cs:332-336`); Cosmos gets an
+contributors sharing a phase keep registration order (`ApplicationDbContext.cs:550-554`); Cosmos gets an
 empty list, because it never runs the base model pipeline (`:329-332`, `IModelContributor.cs:35-38`).
 `OnModelCreating` then runs them in two passes through `ApplyModelContributors` (`:457-464`): the
 [`ModelContributorPhase`](#modelcontributorphase)
 (`.../DbContexts/ModelContributorPhase.cs:8`) value `BeforeEntityPasses` (`:16`) runs beside the module
 configurations, ahead of the soft-delete, tenant and concurrency passes, so an auditable or tenant-owned
-contributed table gets its filter and its token (`ApplicationDbContext.cs:431-435`), and
+contributed table gets its filter and its token (`ApplicationDbContext.cs:649-653`), and
 `AfterEntityPasses` (`ModelContributorPhase.cs:23`) runs after the three bookkeeping tables, for a table
-no pass may touch (`ApplicationDbContext.cs:446-448`). This group ships six of them, each beside the
+no pass may touch (`ApplicationDbContext.cs:664-666`). This group ships six of them, each beside the
 model-builder extension that holds its mapping:
 
 | Contributor | Phase | `AppliesTo` (the gate) |
@@ -103,9 +103,9 @@ all decline this source, builds exactly the base model, so its migrations never 
 opt into (`ApplicationDbContext.cs:74-80`). The rule that keeps this safe is the model cache: the key
 carries the applying contributor **types**, never their state, so `Configure` must be a pure function of
 the contributor's type and the engine, and anything a host setting should change belongs in `AppliesTo`
-(`IModelContributor.cs:27-33`, key at `ApplicationDbContext.cs:107`).
+(`IModelContributor.cs:27-33`, key at `ApplicationDbContext.cs:114`).
 
-Its `SaveChangesAsync(userId, ...)` overload (`ApplicationDbContext.cs:199-213`) is the one entry
+Its `SaveChangesAsync(userId, ...)` overload (`ApplicationDbContext.cs:206-220`) is the one entry
 point handlers care about: it stashes the current user id in `CurrentSaveUserId` so the audit
 interceptor can read it, delegates to `base`, then clears it in a `finally` so a later internal save
 cannot silently reuse the previous caller's identity (`:202`, `:207-212`). The base also overrides the
@@ -126,7 +126,7 @@ database name). To keep EF from silently reusing the first-built model for every
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:23`)
 keys EF's model cache by context type, physical source name, the applying model contributors, the
 declared strongly typed identifier wrappers and the design-time flag (`:26-33`), and is installed by
-the base in `OnConfiguring` (`ApplicationDbContext.cs:359`). This is deliberately
+the base in `OnConfiguring` (`ApplicationDbContext.cs:577`). This is deliberately
 not a per-module context split: one sealed context per engine over the abstract base is
 [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)'s ruling. Each instance
 also exposes the engine it targets as an internal `Engine` property resolved through
@@ -192,14 +192,14 @@ never holds the data source in a field, because the container owns and disposes 
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SensitiveDataLoggingGate.cs:24`)
 decides whether EF may render parameter **values** into logs and exception messages, and the answer is
 an AND rather than a single switch: the host must both ask for it and report itself as Development
-(`ApplicationDbContext.cs:345`, `:376-380`). A null `IHostEnvironment`, which is what design-time
+(`ApplicationDbContext.cs:563`, `:376-380`). A null `IHostEnvironment`, which is what design-time
 tooling and a directly-constructed test context have, counts as not Development, so unknown fails
 closed (`SensitiveDataLoggingGate.cs:10-22`). That is [Rubric §11, Security] in one helper.
 
 ## SaveChanges as an interceptor pipeline
 
 The base context resolves its interceptors from DI in `OnConfiguring`
-(`ApplicationDbContext.cs:295-327`), and **registration order is execution order**. The audit
+(`ApplicationDbContext.cs:512-545`), and **registration order is execution order**. The audit
 interceptor runs first, the tenant interceptor between it and the domain-event interceptor (so the
 outbox rows describe an entity whose tenant is already final, `:300-312`), and the change-trail
 interceptor last, because it diffs the final values (`:314-322`). Two of the four are resolved with
@@ -240,65 +240,70 @@ handler.
 is the producer end of the outbox, and it is the most subtle type in the group. On `SavingChanges` it
 snapshots each tracked [`IAggregateRoot`](group-02-domain-building-blocks.md#iaggregateroot) and its
 pending [`IDomainEvent`](group-04-events-outbox.md#idomainevent)s into an
-[`AggregateCapture`](#aggregatecapture) record (`:247-251`, record at `:467`), then writes an
+[`AggregateCapture`](#aggregatecapture) record (`:262-266`, record at `:482`), then writes an
 [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) row for each event into the same context, so
-the events land in the database **in the same transaction** as the aggregate changes (`:233-307`). The
+the events land in the database **in the same transaction** as the aggregate changes (`:248-322`). The
 routing split happens right there: an
 [`IIntegrationEvent`](group-04-events-outbox.md#iintegrationevent) gets a row but no in-process
 dispatch (its row stays unprocessed so the [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor)
 publishes it over [`IMessageBus`](group-04-events-outbox.md#imessagebus)), while a local event gets both
-a row and the fast in-process path (`:276-289`). On the async path that local row is inserted
-**already leased**: `NewLocalLease` builds a [`LocalLease`](#locallease) record struct (`:487`) of now
-plus `Outbox:LeaseSeconds` under a fresh token (`:333-334`, the seconds read once into a field at
-`:71`), and `ApplyLocalLease` writes it onto the row's `LockedUntil` and `LockToken` (`:323-330`). No
+a row and the fast in-process path (`:291-304`). On the async path that local row is inserted
+**already leased**: `NewLocalLease` builds a [`LocalLease`](#locallease) record struct (`:502`) of now
+plus `Outbox:LeaseSeconds` under a fresh token (`:348-349`, the seconds read once into a field at
+`:71`), and `ApplyLocalLease` writes it onto the row's `LockedUntil` and `LockToken` (`:338-345`). No
 replica's poller can therefore deliver the event a second time while this process is still dispatching
 it, a crash leaves the row to be retried once the lease expires, and a failed dispatch hands it back
 early (`:20-24`). Only the async path leases, because only it dispatches in-process (`:101-103`). Before
 capturing, `DiscardAbandonedCapture` detaches the `Added` outbox rows left by a previous
-`SavingChanges` that never reached `SavedChanges` (`:341-358`, called at `:239`), which is what stops an
+`SavingChanges` that never reached `SavedChanges` (`:356-373`, called at `:254`), which is what stops an
 execution-strategy retry from writing a second row per event and publishing every integration event
 twice. The captured state, including the lease token its local rows were written under, is parked in a
-[`CapturedState`](#capturedstate) record (`:477`) held in a `ConditionalWeakTable` keyed by context
-(`:78`, stored at `:306`), so it is cleaned up automatically when the context is disposed. A third weak
-table (`:93`) holds a per-context capture exclusion set: `BeginCaptureExclusion` / `EndCaptureExclusion`
-(`:199`, `:215`) let [`DbContextFactory`](#dbcontextfactory) name exactly the entries it hides from an
+[`CapturedState`](#capturedstate) record (`:492`) held in a `ConditionalWeakTable` keyed by context
+(`:78`, stored at `:321`), so it is cleaned up automatically when the context is disposed. A third weak
+table (`:94`) holds a per-context capture exclusion set: `BeginCaptureExclusion` / `EndCaptureExclusion`
+(`:214`, `:230`) let [`DbContextFactory`](#dbcontextfactory) name exactly the entries it hides from an
 explicit-key insert round, so an event is never serialized and cleared a round before the insert that
 justifies it. The exclusion is by instance rather than by entity state on purpose: a state-based filter
 would also drop events raised on an already-saved aggregate, which is how the identity module publishes
-its registration events (`:192-196`).
+its registration events (`:207-211`).
 
 After the save, the post-save path `DispatchAndFinalizeAsync`
-(`DomainEventSaveChangesInterceptor.cs:364-381`, reached from `SavedChangesAsync` at `:122-131`) does
+(`DomainEventSaveChangesInterceptor.cs:379-396`, reached from `SavedChangesAsync` at `:123-131`) does
 one of two things. With no ambient transaction it flushes immediately through `FlushStateAsync`
-(`:388-447`): dispatch local events through
+(`:403-462`): dispatch local events through
 [`IDomainEventDispatcher`](group-04-events-outbox.md#idomaineventdispatcher), remove exactly the
 captured events from their aggregates, mark the local outbox rows processed through
 [`OutboxFinalizer`](group-04-events-outbox.md#outboxfinalizer), and signal the outbox for integration
-events (`:395-426`). With an active transaction it removes the captured events (so a second save inside
-the same transaction cannot re-capture them) and parks a [`DeferredDispatch`](#deferreddispatch)
-(`:490`) in a second weak table (`:85`, parked at `:371-378`); [`DbContextFactory`](#dbcontextfactory)
-then calls the static `FlushDeferredAsync` only after a successful commit (`:165-174`) and
-`DropDeferred` on rollback (`:182`). That is what keeps handler side effects from acting on state that
-could still roll back, and what keeps a retrying execution strategy from dispatching the same events
-once per attempt. Note the precision of the clearing: the interceptor calls
-`RemoveDomainEvents(capture.Events)` rather than clearing the aggregate wholesale (`:449-459`), so an
+events (`:426-441`). With an active transaction it removes the captured events (so a second save inside
+the same transaction cannot re-capture them) and defers the same `FlushStateAsync` call through
+`DeferUntilCommit` (`:386-393`), which appends it as plain post-commit work to a list held in a second
+weak table (`:86`, method at `:188-189`). That method is the one post-commit hook for in-process
+delivery: the save interceptor and `InProcessEventBus` both defer through it, so the two cannot
+disagree on when a transactional unit's events reach their handlers (`:177-185`).
+[`DbContextFactory`](#dbcontextfactory) then calls the static `FlushDeferredAsync` only after a
+successful commit, running the deferred work in the order it was deferred (`:166-175`, called at
+`DbContextFactory.cs:669`), and `DropDeferred` on rollback or an execution-strategy retry (`:197`,
+reached through `DbContextFactory.cs:890-892`). That is what keeps handler side effects from acting on
+state that could still roll back, and what keeps a retrying execution strategy from dispatching the
+same events once per attempt. Note the precision of the clearing: the interceptor calls
+`RemoveDomainEvents(capture.Events)` rather than clearing the aggregate wholesale (`:464-474`), so an
 event a handler raises on the same aggregate during in-process dispatch survives to a later capture
 instead of being wiped. The dispatch loop itself lives in
 [`InProcessDispatch`](group-04-events-outbox.md#inprocessdispatch), which the interceptor calls at
-`DomainEventSaveChangesInterceptor.cs:397-408`. For outbox-backed local events, `DispatchBackedAsync`
+`DomainEventSaveChangesInterceptor.cs:410-423`. For outbox-backed local events, `DispatchBackedAsync`
 dispatches one event at a time and reports each outcome, so a handler failure is settled per event: the
 rows of the events that succeeded are marked processed, and a failed event's row (plus the later rows
 sharing its ordering key, held back unattempted) is returned as undelivered
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:16-74`).
 The interceptor then releases the lease those undelivered rows were inserted under and signals the
 outbox, so the processor retries them after the processing delay rather than after the full lease
-(`DomainEventSaveChangesInterceptor.cs:413-422`). The release runs through
+(`DomainEventSaveChangesInterceptor.cs:430-437`). The release runs through
 `InProcessDispatch.ReleaseLeaseAsync`, guarded by the save's lease token and run with
 `CancellationToken.None`, so a dispatch that failed by cancellation still hands its rows back; a failed
 release is itself only logged, and the rows then wait out the lease (`InProcessDispatch.cs:111-142`,
 `:150-151`). The interceptor's own catch is reached only by a cancellation or a failed finalize: it logs,
 releases every local row of the save, and signals the outbox
-(`DomainEventSaveChangesInterceptor.cs:428-441`). Local events that no outbox row backs (the outbox is
+(`DomainEventSaveChangesInterceptor.cs:443-456`). Local events that no outbox row backs (the outbox is
 off, or the engine is not relational) take `DispatchUnbackedAsync` instead (`:397-401`), because nothing
 will ever retry them: it dispatches one event at a time and logs each failure at Error naming the event
 type, so one throwing handler cannot take the later events of the save down with it
@@ -306,7 +311,7 @@ type, so one throwing handler cannot take the later events of the save down with
 handler, and the doc comment says so: a host whose handlers must all run, or run again, enables the
 outbox (`:76-84`). The synchronous `SavedChanges` path cannot await a dispatcher at all, so it removes
 the captured events, signals the outbox, and leaves delivery entirely to it
-(`DomainEventSaveChangesInterceptor.cs:143-157`). Two conditions take the everything-in-process branch
+(`DomainEventSaveChangesInterceptor.cs:144-158`). Two conditions take the everything-in-process branch
 instead: Cosmos DB has no relational outbox table, so the interceptor asks the context's engine whether
 it is relational (`DataSourceEngineCapabilities.IsRelational`, read at `:146` and `:262`), which is
 false only for [`CosmosDbContext`](#cosmosdbcontext)'s engine; and a host can turn the outbox off
@@ -483,7 +488,7 @@ audit-trail sweep does: that database has a queue table nothing else would drain
 Multi-tenancy ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)) is two
 independent halves that meet in this group. The **read** half is the named `Tenant` query filter the
 base context applies to every non-owned [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity)
-(`ApplicationDbContext.cs:539-598`). Three details make it work: the filter body embeds the context
+(`ApplicationDbContext.cs:757-816`). Three details make it work: the filter body embeds the context
 instance as a constant typed as `ApplicationDbContext`, so EF rewrites it to the executing context and
 lifts `CurrentTenantId` into a SQL parameter, letting **one compiled model serve every tenant**
 (`:502-507`, `:519-523`); the predicate is `CurrentTenantId == null || e.TenantId == CurrentTenantId`,
@@ -503,7 +508,7 @@ stays in force: the repository contract says so in as many words
 (`.../Repositories/EFReadRepository.cs:41`).
 
 The **write** half is [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:36`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:44`).
 It stamps the scope's tenant onto an insert that declares none (`:116-119`), refuses an insert that
 names a different one (`:122-123`), and on update or delete checks **both** the original and the current
 value, so touching another tenant's row and reassigning a row to another tenant are both rejected
@@ -512,7 +517,7 @@ insert from an untenanted scope is refused too, because silently writing a row n
 is worse than failing the save (`:107-110`). Owned types are skipped on both sides: an owned value has
 no independent existence and its owner's tenant is already the row's tenant (`:69-75`). Failures
 surface as [`CrossTenantWriteException`](#crosstenantwriteexception)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/CrossTenantWriteException.cs:24`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/CrossTenantWriteException.cs:25`),
 which derives from `InvalidOperationException` so existing catch sites treat it like any other save-time
 invariant failure (`:19-22`). The deliberate asymmetry is documented in the interceptor's own remarks: a
 caller who bypasses the read filter with EF's parameterless `IgnoreQueryFilters()` can read across
@@ -524,7 +529,7 @@ set-once-per-scope and idempotent for the same value, and throws rather than swi
 mid-scope (`:20-44`).
 
 What a host declares about tenancy is bound into [`TenancySettings`](#tenancysettings)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:44`) from the
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:47`) from the
 `Tenancy` section (`:53`), and the settings themselves carry the shape of the feature. `Enabled` gates
 **resolution**, not isolation, so the query filter and the save interceptor are always present and simply
 inert while no tenant is resolved, which is why a host that never opts in keeps exactly the behavior it had
@@ -545,7 +550,7 @@ names `Host` (`:54-65`) and checks each tenant's overrides against the resolved 
 [`IDataSourceResolver`](#idatasourceresolver) is registered (`:14-18`, `:39-42`), on the reasoning that
 every failure here would otherwise surface as silent cross-tenant behavior, which is the exact bug class
 tenancy exists to prevent (`:8-13`). Declaring a tenant is only required for the database-per-tenant case:
-a [`TenantEntrySettings`](#tenantentrysettings) (`TenancySettings.cs:132`) entry holds per-source overrides
+a [`TenantEntrySettings`](#tenantentrysettings) (`TenancySettings.cs:135`) entry holds per-source overrides
 keyed by **physical** source name, and each
 [`TenantDataSourceOverrideSettings`](#tenantdatasourceoverridesettings) (`:138`) carries connection
 information only, because a tenant database has the same schema as the shared one and the migrations
@@ -571,7 +576,7 @@ of those tables (`:21-22`).
 ## Recording what changed, the audit trail
 
 [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:81`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:83`)
 is the fourth interceptor ([ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html)).
 It records a field-level history for entities marked
 [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity), writing
@@ -582,7 +587,7 @@ produce a single summary row with a null `PropertyName`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:17-23`,
 class at `:23`). An owner left `Unchanged` whose owned value object changed is recorded too, through
 the same [`OwnedDependents`](#owneddependents) check the audit interceptor uses
-(`AuditTrailSaveChangesInterceptor.cs:264-271`, the `Unchanged` arm at `:259`), with the owned property
+(`AuditTrailSaveChangesInterceptor.cs:272-279`, the `Unchanged` arm at `:259`), with the owned property
 named `navigation.property` (`:418`). Four things are worth knowing about it. It is opt-in twice over,
 once through `AddAuditTrail` (the interceptor is resolved with `GetService`) and once through
 `AuditTrail:Enabled` (which maps the table), and both are checked cheaply per save by asking the model
@@ -614,14 +619,21 @@ service, because a singleton interceptor holding a context built by the singleto
 cannot reach a scoped service without a lifetime bug; the doc comment says exactly that and names the
 accessor pattern tenancy introduced as the way to change it later (`:61-70`). The values every row of
 one save shares (user, instant, trace id, tenant) are gathered once into a
-[`CaptureContext`](#capturecontext) record struct (`:213-217`, declared at `:732`), and a row describing
-an insert whose key the database has not assigned yet is parked as a
-[`PendingEntityKey`](#pendingentitykey) (`:741`) until the store-generated key exists (created at
-`:303`, parked at `:227-239`, read back after the save at `:516` and `:550`).
+[`CaptureContext`](#capturecontext) record struct (created at `:230`, declared at `:874`), and a row
+describing an insert whose key the database has not assigned yet is parked as a
+[`PendingEntityKey`](#pendingentitykey) (`:883`) until the store-generated key exists (created at
+`:320`, collected at `:244-252` into a per-context weak table declared at `:119`, read back after the
+save at `:550` and `:570`). After the insert each pending row is resolved into a
+[`KeyFix`](#keyfix) record (`:888`, built at `:618-628`), the row plus its now-known key, and the fixes
+are written set-based: one `ExecuteUpdate` per batch of up to `KeyFixUpBatchSize` (256, `:113`) rows
+whose value is a `CASE` on the row id, so a bulk insert of N identity-keyed rows costs N / 256
+statements rather than N. The fix-up bypasses the change tracker, runs inside the save's transaction so
+the trail row and its key commit together, and clears its capture marker only once it succeeded
+(`:533-547`, batching at `:552-561` and `:572-580`).
 Every free-text value a row carries (entity type, key, property name, trace id, tenant) is cut to its
 column width through [`ColumnWidth`](#columnwidth)`.Truncate`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/ColumnWidth.cs:4`, body at
-`:10-11`), an internal helper that truncates and preserves null (`AuditTrailSaveChangesInterceptor.cs:225-226`,
+`:10-11`), an internal helper that truncates and preserves null (`AuditTrailSaveChangesInterceptor.cs:233-234`,
 `:277`, `:346`, `:418`, `:628`); the internal-command processor and the scheduled-job runner reuse it for their
 error columns (`InternalCommandProcessor.cs:549`, `:573`).
 Two more types close the feature: [`AuditTrailReader`](#audittrailreader)
@@ -655,24 +667,21 @@ operator's job (`:23-26`).
 Handlers do not touch a `DbContext` directly. They ask a [`UnitOfWork`](#unitofwork)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:20`) for a repository.
 The repository contract is deliberately interface-segregated
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/IRepository.cs`, the contract
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs`, the contract
 [ADR-055](https://ivanball.github.io/docs/adr/055-repository-and-specification-contract.html) states): a
 handler that only needs a lookup can depend on the narrow
 [`IEntityReader<TEntity, TIdentifierType>`](#ientityreadertentity-tidentifiertype) (`IRepository.cs:21`)
 or [`IEntityQuerier<TEntity, TIdentifierType>`](#ientityqueriertentity-tidentifiertype) (`:80`);
 [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) (`:332`) combines
 both plus four `IQueryable` surfaces (tracking, no-tracking, single-query, split-query, `:336-345`),
-[`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) (`:369`) adds
-mutation, and [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`:497`) is
-the union. That layering is the group's clearest [Rubric §1, SOLID] (interface-segregation) statement,
-and [`ReadRepositoryExtensions`](#readrepositoryextensions)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ReadRepositoryExtensions.cs:10`) adds the
-`GetByIdOrFailAsync` convenience that turns a miss into a
-[`Result`](group-01-result-error-handling.md#result) failure (`:27-48`). The concrete
+[`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) (`:385`) adds
+mutation, and [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`:508`) is
+the union. That layering is the group's clearest [Rubric §1, SOLID] (interface-segregation) statement.
+The concrete
 [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype)
 (`.../Repositories/EFReadRepository.cs:21`) and
 [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:26`) wrap
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:27`) wrap
 an EF `DbSet`; the read side keeps its `GROUP BY` projections in the private
 [`GroupedCount<TKey>`](#groupedcounttkey) and [`GroupedSum<TKey>`](#groupedsumtkey) records
 (`EFReadRepository.cs:185`, `:190`) so the aggregation happens in the database rather than in memory.
@@ -690,12 +699,12 @@ cached by the property's **canonical** name and capped at 512 entries (`:30`, `:
 case permutations of one column name sent to an anonymous endpoint cannot mint unbounded cache entries
 (`:305-311`).
 The write side patches already-tracked entities in place through an O(1)
-`Local.FindEntry` lookup instead of re-attaching (`EFRepository.cs:55-67`) and seeds `RowVersion`
+`Local.FindEntry` lookup instead of re-attaching (`EFRepository.cs:56-68`) and seeds `RowVersion`
 original values for optimistic concurrency on both the aggregate and any child implementing
 [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) (`:75-93`,
 [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). Two set-based escape
 hatches sit beside the tracked path: `ExecuteDeleteAsync`, which the interface itself documents as
-bypassing domain events, audit stamps, and soft-delete (`IRepository.cs:459`), and
+bypassing domain events, audit stamps, and soft-delete (`IRepository.cs:464`), and
 `ExecuteUpdateAsync` (`:480`), the contention-proof conditional update whose guard predicate lets
 the database arbitrate two racing callers with no rowversion retry loop. The latter is described
 through the persistence-agnostic
@@ -703,7 +712,7 @@ through the persistence-agnostic
 builder by [`UpdatePropertySetterBuilder<TEntity>`](#updatepropertysetterbuildertentity)
 (`.../Repositories/UpdatePropertySetterBuilder.cs:14`), which is what keeps EF Core out of the
 Application layer, and because `ExecuteUpdate` bypasses the interceptor pipeline the repository stamps
-`LastModifiedOn/By` itself unless the caller assigned them (`EFRepository.cs:114-128`).
+`LastModifiedOn/By` itself unless the caller assigned them (`EFRepository.cs:115-129`).
 
 The read repository does not compose queries by hand. [`SpecificationEvaluator`](#specificationevaluator)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/SpecificationEvaluator.cs:21`)
@@ -789,7 +798,7 @@ pool between commands (`DbContextFactory.cs:351-361`). It also runs the
 `MigrateAsync` / `HasPendingMigrationsAsync` sweeps (`:784`, `:820`) over every source whose resolved
 [`PhysicalDataSource`](#physicaldatasource)`.IsMigrationTarget` holds: the source `UsesMigrations` under
 its engine's [`MigrationPolicy`](#migrationpolicy), and it is not an optional source left without a
-connection string (`PhysicalDataSource.cs:42-60`, target selection at `DbContextFactory.cs:842-855`).
+connection string (`PhysicalDataSource.cs:42-60`, target selection at `DbContextFactory.cs:844-857`).
 
 [`UnitOfWork`](#unitofwork) sits on top, resolving an entity's physical source through
 [`IDataSourceService`](#idatasourceservice), handing the matching context to the factory, and caching the
@@ -807,8 +816,8 @@ section below, including the type that exists only because of what the coordinat
 (`.../Factory/TransactionCommitAmbiguousException.cs:22`), which the commit path raises when the commit
 itself fails with an outcome nobody can vouch for, naming each physical source's outcome (committed,
 ambiguous, or rolled back) so the partial state is observable rather than inferred (`:57-70`,
-`DbContextFactory.cs:753-780`). That exception is thrown **outside** the execution strategy on purpose
-(`DbContextFactory.cs:618-619`), because the strategy walks an exception's whole inner chain to decide
+`DbContextFactory.cs:755-782`). That exception is thrown **outside** the execution strategy on purpose
+(`DbContextFactory.cs:620-621`), because the strategy walks an exception's whole inner chain to decide
 retriability and would otherwise re-run the operation on top of a possibly-durable commit.
 
 ## Routing an entity to its database
@@ -945,8 +954,8 @@ genuinely differ get a member, and everything that splits the engines exactly al
 is the single `IsRelational` flag: same-source `.Include()`, transactions, raw parameterized SQL,
 indexes, foreign keys whose delete behavior matters, `Any(predicate)` translation and the framework's
 own relational tables (`:3-20`). That one flag is what the outbox capture, the transaction coordinator,
-the conventions and the `.Include()` check read (`DomainEventSaveChangesInterceptor.cs:262`,
-`DbContextFactory.cs:898-899`, `SoftDeleteUniqueIndexConvention.cs:43`, `DataSourceService.cs:32`).
+the conventions and the `.Include()` check read (`DomainEventSaveChangesInterceptor.cs:277`,
+`DbContextFactory.cs:900-901`, `SoftDeleteUniqueIndexConvention.cs:43`, `DataSourceService.cs:32`).
 [`MigrationPolicy`](#migrationpolicy) (`.../Engines/MigrationPolicy.cs:8`) decides whether a source is
 migrated or created outright: `Never` for Cosmos, `WhenAssemblyConfigured` for SQLite and PostgreSQL,
 and `Always` for SQL Server, where a named source with no assembly falls back to the Default source's
@@ -978,11 +987,11 @@ excluding their domain events and pinning the connection stay in [`DbContextFact
 ## Three model-finalizing conventions and the identifier mapping
 
 The base context adds all three of its conventions in `ConfigureConventions`
-(`ApplicationDbContext.cs:387-409`), and each exists because a cross-cutting policy above would
+(`ApplicationDbContext.cs:605-627`), and each exists because a cross-cutting policy above would
 otherwise produce an invalid or surprising model.
 [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:34`,
-added at `ApplicationDbContext.cs:396`) is what lets routing be lazy and attribute-driven and still
+added at `ApplicationDbContext.cs:614`) is what lets routing be lazy and attribute-driven and still
 produce a valid EF model. When a relationship's two ends live in different physical sources it removes
 the foreign key (a database cannot enforce an FK into another database), keeps the declared scalar FK
 columns plus a compensating index unless an existing index already covers them as a prefix, ignores the
@@ -1001,7 +1010,7 @@ the same codebase run as a monolith today and as split services later without a 
 [Rubric §7, Microservices Readiness] claim.
 
 [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention)
-(`.../Conventions/SoftDeleteUniqueIndexConvention.cs:34`, added at `ApplicationDbContext.cs:402`) closes
+(`.../Conventions/SoftDeleteUniqueIndexConvention.cs:34`, added at `ApplicationDbContext.cs:620`) closes
 a smaller but sharper hole. Soft-delete hides a row from queries, but a plain unique index still enforces
 uniqueness against it, so "deleting" a speaker would permanently block re-creating one with the same
 email. The convention adds an `IsDeleted = 0` filter to every unique index on a soft-deletable entity
@@ -1024,7 +1033,7 @@ relationship discovery, which is why they can see the finished picture.
 
 The third convention is [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/RestrictDeleteByDefaultConvention.cs:42`,
-added last of the three at `ApplicationDbContext.cs:409` so it never stamps a relationship the
+added last of the three at `ApplicationDbContext.cs:627` so it never stamps a relationship the
 cross-source convention has already removed,
 [ADR-119](https://ivanball.github.io/docs/adr/119-restrict-delete-by-default.html)). EF's own default
 is the opposite posture: a required relationship cascades, so deleting a parent silently deletes its
@@ -1045,7 +1054,7 @@ restrict and where stamping a decision the provider cannot enforce would only ma
 `ConfigureConventions` ends with the one piece that is not a convention at all:
 [`StronglyTypedIdModelConfiguration`](#stronglytypedidmodelconfiguration)`.Apply`
 (`.../Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:21`, called at
-`ApplicationDbContext.cs:411-419`,
+`ApplicationDbContext.cs:629-637`,
 [ADR-115](https://ivanball.github.io/docs/adr/115-strongly-typed-identifiers-opt-in.html)). A host
 that calls `AddStronglyTypedIds` registers a `StronglyTypedIdRegistry`, and this declares one
 **pre-convention type mapping** per declared identifier, so every property of that type maps to the
@@ -1053,16 +1062,16 @@ primitive it wraps: keys, cross-module scalar references, owned-type members and
 columns alike, on SQL Server, PostgreSQL, SQLite and Cosmos, because it runs on the one base context
 (`:7-20`). Absent the registry it is a no-op, which is the default posture: the primitive identifier
 aliases stay the identifier model and no existing entity changes
-(`ApplicationDbContext.cs:411-419`). Pre-convention is the load-bearing word. The actual conversion is
+(`ApplicationDbContext.cs:629-637`). Pre-convention is the load-bearing word. The actual conversion is
 [`StronglyTypedIdValueConverter<TSelf, TValue>`](#stronglytypedidvalueconvertertself-tvalue)
-(`.../Persistence/Conversions/StronglyTypedIdValueConverter.cs:28`), with
-[`NullableStronglyTypedIdValueConverter<TSelf, TValue>`](#nullablestronglytypedidvalueconvertertself-tvalue)
-(`:56`) and [`StronglyTypedIdValueComparer<TSelf>`](#stronglytypedidvaluecomparertself) (`:80`) beside
-it, and a converter attached at model finalization would arrive after the provider's value-generation
+(`.../Persistence/Conversions/StronglyTypedIdValueConverter.cs:33`), with
+[`StronglyTypedIdValueComparer<TSelf>`](#stronglytypedidvaluecomparertself) (`:57`) beside it; the same
+converter serves an optional identifier, because EF lifts a non-nullable struct converter over
+`Nullable<T>` itself, so there is no nullable counterpart (`:21-25`). A converter attached at model finalization would arrive after the provider's value-generation
 conventions had already inspected the property, so a wrapped `int` key would silently lose its
 IDENTITY strategy. Declared pre-convention, the provider CLR type is known before any of that runs,
 the column stays the same `int`, `bigint`, `uniqueidentifier` or `nvarchar` it was, and adopting a
-wrapper is therefore neither a schema change nor a migration (`StronglyTypedIdValueConverter.cs:7-25`).
+wrapper is therefore neither a schema change nor a migration (`StronglyTypedIdValueConverter.cs:7-19`).
 
 ## Entity configuration and engine portability
 
@@ -1116,21 +1125,27 @@ the lengths and required-ness the framework's consumers already configured by ha
 ([`EmailValueConverter`](#emailvalueconverter) at `:33`) and optional
 ([`NullableEmailValueConverter`](#nullableemailvalueconverter) at `:60`) flavors; and
 [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration)
-(`.../Conversions/EnumerationValueConverter.cs:33`) plus its nullable sibling
-[`NullableEnumerationValueConverter<TEnumeration>`](#nullableenumerationvalueconvertertenumeration) (`:62`)
-store a smart enumeration as its plain `int` value, so replacing a CLR enum property with an enumeration
-is not a schema change.
+(`.../Conversions/EnumerationValueConverter.cs:38`) stores a smart enumeration as its plain `int`
+value, so replacing a CLR enum property with an enumeration is not a schema change (`:6-11`). The same
+converter serves an optional property, since EF never hands a null to a converter that does not
+convert nulls; an optional one is mapped through the non-generic `HasConversion` overload (`:19-25`).
 [`EnumerationNameValueConverter<TEnumeration>`](#enumerationnamevalueconvertertenumeration)
-(`EnumerationValueConverter.cs:71`) is the opt-in alternative that stores the member's `Name` instead,
+(`EnumerationValueConverter.cs:77`) is the opt-in alternative that stores the member's `Name` instead,
 read back through
 [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration)`.FromName`,
-which matches case-insensitively; a name no member declares materializes as a `null` reference for that
-row, the same read-leg contract as the value converter (`:56-68`, legs at `:77-82`).
+which matches case-insensitively (`:52-74`, legs at `:85-88`). Both read legs share one contract: a
+stored value no member declares throws an `InvalidOperationException` naming the type and the value
+through [`UnknownStoredValue`](#unknownstoredvalue)
+(`.../Conversions/UnknownStoredValue.cs:17`, `Throw<T>` at `:24-28`), called on the right of a `??`
+because a converter body is an expression tree and cannot hold a `throw` (`:10-16`). Only a value
+written outside EF can reach it, so the failure surfaces at the read rather than as a `null` member far
+from it (`EnumerationValueConverter.cs:27-35`, `:47`); empty text in a name column still materializes
+`null` (`:70-73`, `:86-87`).
 
 Discovery runs through [`ModelBuilderExtensions`](#modelbuilderextensions)`.ApplyAllConfigurations`
 (`.../DbContexts/ModelBuilderExtensions.cs:10`, an `extension(ModelBuilder)` block at `:12`), which the
 base calls with an entity filter so each database's model receives only its own entities
-(`ApplicationDbContext.cs:855-889`, filter application at `ModelBuilderExtensions.cs:57-60`), over the
+(`ApplicationDbContext.cs:1073-1107`, filter application at `ModelBuilderExtensions.cs:57-60`), over the
 assemblies supplied by [`IEntityConfigurationAssemblyProvider`](#ientityconfigurationassemblyprovider) and
 its [`DefaultEntityConfigurationAssemblyProvider`](#defaultentityconfigurationassemblyprovider)
 implementation (`.../Persistence/DefaultEntityConfigurationAssemblyProvider.cs:12`), which scans loaded
@@ -1291,11 +1306,17 @@ scheduling type documented in [Group 14](group-14-module-system-composition.md),
 [ADR-052](https://ivanball.github.io/docs/adr/052-background-job-execution.html) covers in-process
 background work generally.
 
-Seeding and design time close the loop. [`IDbSeeder`](#idbseeder)
-(`.../Seeding/IDbSeeder.cs:7`) and the [`DbSeeder`](#dbseeder) base
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11`) give
-module seeders a `GetId<TIdentifier>` helper that maps integer seed ids to either `int` or a deterministic
-`Guid` so seed data reproduces across key strategies (`:20-39`), and
+Seeding and design time close the loop. The abstract [`DbSeeder`](#dbseeder) base
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11`)
+declares the module seeder's `SeedAsync` (`:18`) and gives it a `GetId<TIdentifier>` helper that maps
+integer seed ids to either `int` or a deterministic `Guid` so seed data reproduces across key
+strategies (`:20-47`), plus `SaveToleratingConcurrentSeedAsync` (`:76`), which treats a unique or
+primary-key violation as a lost race against a replica seeding the same rows: it detaches the pending
+entries of the failed save and returns `false` instead of failing startup, classifying the violation
+through the unit of work's [`IUniqueConstraintViolationDetector`](#iuniqueconstraintviolationdetector)
+when one is exposed, else through
+[`SqlServerUniqueConstraintViolationDetector`](#sqlserveruniqueconstraintviolationdetector)
+(`:49-75`), and
 [`IdentityModuleDbSeederBase<TUser>`](#identitymoduledbseederbasetuser)
 (`.../Seeding/IdentityModuleDbSeederBase.cs:57`) hoists the repeated account-seeding idiom out of the two
 app identity modules, leaving only app-specific hooks (`Accounts` at `:83`, `EmailExistsAsync` at `:114`,
@@ -1448,12 +1469,13 @@ survives a module being pulled out into its own service.
   for the live-channel-push design this sits inside.
 - **Where it's used**: injected as the optional `joinAuthorizer` parameter of
   [`NotificationHub`](group-10-notifications.md#notificationhub)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:30`), consulted before
-  admitting a join (`NotificationHub.cs:161-167`). MMCA.ADC is the first registered implementation:
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:38`), consulted before
+  admitting a join (`NotificationHub.cs:211-227`); with none registered the join is refused (fail closed,
+  `NotificationHub.cs:213-217`). MMCA.ADC is the first registered implementation:
   `LiveChannelJoinAuthorizer`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Live/LiveChannelJoinAuthorizer.cs:43-45`) is wired
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Live/LiveChannelJoinAuthorizer.cs:50-53`) is wired
   with `AddScoped<IChannelJoinAuthorizer, LiveChannelJoinAuthorizer>()`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:130`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:132`).
 
 ### NativePushDeliveryUnit
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/NativePushDeliveryUnit.cs:4` · Level 0 · enum
@@ -1478,12 +1500,12 @@ survives a module being pulled out into its own service.
   reports `Batch`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:69`),
   [`SnsNativePushSender`](group-28-common-cloud-provider-adapters.md#snsnativepushsender) reports `Endpoint`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs:202`) and
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs:193`) and
   [`FcmNativePushSender`](group-28-common-cloud-provider-adapters.md#fcmnativepushsender) reports `Message`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmNativePushSender.cs:87`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmNativePushSender.cs:88`).
   [`DeliverPushNotificationPageInternalCommandHandler`](group-10-notifications.md#deliverpushnotificationpageinternalcommandhandler)
   stores the unit's name on the notification row only when it is not `None`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:196`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:202`).
 
 ### NativePushPlatformCounts
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/NativePushPlatformCounts.cs:9` · Level 0 · record struct
@@ -1539,13 +1561,13 @@ survives a module being pulled out into its own service.
 - **Where it's used**: returned by every sender: `Task.FromResult(NativePushOutcome.None)` in
   [`NullNativePushSender`](group-14-module-system-composition.md#nullnativepushsender)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NullNativePushSender.cs:16`), `From`
-  in the Azure and SNS adapters (`AzureNotificationHubNativePushSender.cs:69`, `SnsNativePushSender.cs:202`), and
-  an object initializer in the FCM adapter (`FcmNativePushSender.cs:87`).
+  in the Azure and SNS adapters (`AzureNotificationHubNativePushSender.cs:69`, `SnsNativePushSender.cs:193`), and
+  an object initializer in the FCM adapter (`FcmNativePushSender.cs:88`).
   [`DeliverPushNotificationPageInternalCommandHandler`](group-10-notifications.md#deliverpushnotificationpageinternalcommandhandler)
   reads it once per delivery page and, when it carries counts or a failure, calls
   [`PushNotification`](group-10-notifications.md#pushnotification)`.AddNativePushOutcome`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:183-201`),
-  then logs `FirstFailure` as a Warning (`DeliverPushNotificationPageInternalCommandHandler.cs:203-206,245`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:189-207`),
+  then logs `FirstFailure` as a Warning (`DeliverPushNotificationPageInternalCommandHandler.cs:209-212,251`).
 
 ### INativePushSender
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INativePushSender.cs:12` · Level 2 · interface
@@ -1585,18 +1607,18 @@ survives a module being pulled out into its own service.
   SDKs out of the core).
 - **Where it's used**: injected into
   [`DeliverPushNotificationPageInternalCommandHandler`](group-10-notifications.md#deliverpushnotificationpageinternalcommandhandler)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:49`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:51`)
   alongside the SignalR sender and called once per delivery page at
-  `DeliverPushNotificationPageInternalCommandHandler.cs:183`; the handler still wraps the call in a best-effort
-  catch (`DeliverPushNotificationPageInternalCommandHandler.cs:208-213`).
+  `DeliverPushNotificationPageInternalCommandHandler.cs:189`; the handler still wraps the call in a best-effort
+  catch (`DeliverPushNotificationPageInternalCommandHandler.cs:214-219`).
   [`SendPushNotificationHandler`](group-10-notifications.md#sendpushnotificationhandler) no longer takes the
   sender: it persists the audit row and schedules the first page
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:47-52,110-111`).
   [`NullNativePushSender`](group-14-module-system-composition.md#nullnativepushsender) is registered by default with
-  `TryAddTransient` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:412`) and an
+  `TryAddTransient` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425`) and an
   adapter call replaces it:
   [`AzureNotificationHubNativePushSender`](group-28-common-cloud-provider-adapters.md#azurenotificationhubnativepushsender)
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:133`),
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:135`),
   [`SnsNativePushSender`](group-28-common-cloud-provider-adapters.md#snsnativepushsender)
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:194`) or
   [`FcmNativePushSender`](group-28-common-cloud-provider-adapters.md#fcmnativepushsender)
@@ -1665,12 +1687,12 @@ survives a module being pulled out into its own service.
   and returns a failure unchanged so the internal-command processor retries it; the
   [`DeleteUserPushInstallationsInternalCommand`](group-14-module-system-composition.md#deleteuserpushinstallationsinternalcommand)
   is scheduled by account erasure
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:198`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:192`).
   [`NullPushDeviceRegistrar`](group-14-module-system-composition.md#nullpushdeviceregistrar) is the default
-  registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:413`); an adapter call
+  registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:426`); an adapter call
   replaces it:
   [`AzureNotificationHubDeviceRegistrar`](group-28-common-cloud-provider-adapters.md#azurenotificationhubdeviceregistrar)
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:134`),
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:136`),
   [`SnsPushDeviceRegistrar`](group-28-common-cloud-provider-adapters.md#snspushdeviceregistrar)
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:195`) or
   [`FcmPushDeviceRegistrar`](group-28-common-cloud-provider-adapters.md#fcmpushdeviceregistrar)
@@ -1859,7 +1881,7 @@ survives a module being pulled out into its own service.
     (its own query language, no SQL command surface to parameterize) has no registration at all, and a
     service that injects this interface there fails when the container is validated. The gate is
     `DataSourceEngines.For(defaultEngine).Capabilities.IsRelational` in
-    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:494`.
+    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:507`.
 - **Why it's built this way**: an interpolated `FormattableString` parameter, rather than a plain `string`
   plus a parameter array, keeps the parameterization automatic at the call site: a developer writes
   ordinary string interpolation and the implementation is responsible for turning each hole into a
@@ -1867,7 +1889,7 @@ survives a module being pulled out into its own service.
 - **Where it's used**: implemented by
   [`EFRawSqlQueryExecutor`](#efrawsqlqueryexecutor)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/EFRawSqlQueryExecutor.cs:2`), registered
-  conditionally as scoped in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:496`
+  conditionally as scoped in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:509`
   (covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionInfrastructureTests.cs`). Exercised by the
   architecture fitness base
   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawSqlConventionTestsBase.cs` and
@@ -1906,8 +1928,8 @@ survives a module being pulled out into its own service.
   (`IUniqueConstraintViolationDetector.cs:21-25`).
 - **Where it's used**: implemented by
   [`SqlServerUniqueConstraintViolationDetector`](#sqlserveruniqueconstraintviolationdetector)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:32`),
-  which walks the inner-exception chain (`SqlServerUniqueConstraintViolationDetector.cs:49-70`) matching the two
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:37`),
+  which walks the inner-exception chain (`SqlServerUniqueConstraintViolationDetector.cs:63-83`) matching the two
   error numbers (`:34` and `:37`) with a message fallback for engines that report the same rejection in words
   (`:40`, `:43`, matched at `:63-64`). It is registered with `TryAddSingleton`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:123`), deliberately `TryAdd` so a
@@ -1917,12 +1939,12 @@ survives a module being pulled out into its own service.
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs:22`
   and `:53`),
   [`CreateSessionHandler`](group-18-conference-application.md#createsessionhandler)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:27`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:30`
   and `:60`, where the catch drives a bounded manual-id retry),
   [`CreateBookmarkHandler`](group-22-engagement-module.md#createbookmarkhandler) (`CreateBookmarkHandler.cs:22`),
   [`SetLeaderboardParticipationHandler`](group-22-engagement-module.md#setleaderboardparticipationhandler)
   (`SetLeaderboardParticipationHandler.cs:36`), and
-  [`PointsAwarder`](group-22-engagement-module.md#pointsawarder) (`PointsAwarder.cs:33`). The framework-level
+  [`PointsAwarder`](group-22-engagement-module.md#pointsawarder) (`PointsAwarder.cs:39`). The framework-level
   registration replaced per-module copies: the ADC Conference module records that it no longer carries its own
   pair (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:28`).
 
@@ -1933,7 +1955,7 @@ survives a module being pulled out into its own service.
   *which* properties change and *to what*, and Infrastructure translates the description into the provider's
   set-based `UPDATE`.
 - **Depends on**: `System.Linq.Expressions` (BCL, `IUpdatePropertySetter.cs:1`) only. It is the parameter type of
-  [`IWriteRepository.ExecuteUpdateAsync`](#iwriterepositorytentity-tidentifiertype) (`IRepository.cs:484`),
+  [`IWriteRepository.ExecuteUpdateAsync`](#iwriterepositorytentity-tidentifiertype) (`IRepository.cs:491`),
   which the doc comment cross-references (`IUpdatePropertySetter.cs:7`).
 - **Concept introduced, describing a SET clause without leaking EF Core.** `[Rubric §3, Clean Architecture]`
   assesses whether the technology choice stays outside the inner layers;
@@ -1962,47 +1984,47 @@ survives a module being pulled out into its own service.
   property names (`UpdatePropertySetterBuilder.cs:17` and `:64`) and exposes `SetsProperty`
   (`UpdatePropertySetterBuilder.cs:49`) so [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype)
   can stamp `LastModifiedOn` and `LastModifiedBy` only when the caller did not
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:116-132`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:117-133`),
   keeping audit fields correct on a path that bypasses the save pipeline (`EFRepository.cs:22`).
 
 ### OutboxDeadLetter
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:109` · Level 0 · record (sealed, positional)
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:122` · Level 0 · record (sealed, positional)
 
 - **What it is**: one dead-lettered outbox row flattened for an operator view: the handle to replay it, which
   source it came from, what it was, when it happened, how hard delivery was tried, and why the last attempt
   failed.
 - **Depends on**: nothing first-party (BCL `Guid` and `DateTime`). It is the element type returned by
-  [`IOutboxAdministration.ListDeadLettersAsync`](#ioutboxadministration) (`IOutboxAdministration.cs:30`) and it
+  [`IOutboxAdministration.ListDeadLettersAsync`](#ioutboxadministration) (`IOutboxAdministration.cs:33`) and it
   shares that interface's file.
 - **Concept introduced, projecting an operational row without projecting its payload.**
   `[Rubric §30, Compliance, Privacy & Data Governance]` assesses whether personal data is exposed only where
   it is needed; the type doc says outright that the event PAYLOAD is deliberately not projected, because it can
   carry personal data ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)) and
-  nothing an operator decides about a replay depends on reading it (`IOutboxAdministration.cs:95-99`).
+  nothing an operator decides about a replay depends on reading it (`IOutboxAdministration.cs:108-112`).
   `[Rubric §13, Observability & Operability]` assesses whether an operator can see enough to act: `RetryCount`
   and `LastError` are what turn "this failed" into a decision, `DeadLetterReason` says which of the two
   abandonment paths fired, and `OrderingKey` says whether the row belongs to an ordered stream. See
   [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) for the persisted row this flattens.
 - **Walkthrough**: nine positional members, each documented on the record
-  (`IOutboxAdministration.cs:100-108`): `Id` (`:110`), the outbox row id and the handle
+  (`IOutboxAdministration.cs:113-121`): `Id` (`:110`), the outbox row id and the handle
   `ReplayDeadLettersAsync` takes; `DataSource` (`:111`), the source whose outbox table holds the row, and the
   same string the `dataSource` filters accept; `EventType` (`:112`), the stored event type name; `OccurredOn`
   (`:113`); `RetryCount` (`:114`), attempts made before the row was abandoned; the nullable `LastError`
   (`:115`) and nullable `OrderingKey` (`:116`); `DeadLetteredOn` (`:117`), the UTC instant the processor
   abandoned the row; and the nullable `DeadLetterReason` (`:118`), either `retries_exhausted` or
-  `type_unresolvable` (`IOutboxAdministration.cs:107-108`), the two reason constants the processor stamps
+  `type_unresolvable` (`IOutboxAdministration.cs:120-121`), the two reason constants the processor stamps
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:99`,
   `:105`).
 - **Why it's built this way**: a positional record gives an immutable, structurally comparable read model for
   free, and keeping it in the Application layer beside its interface means an admin surface can render dead
   letters without referencing the EF entity or the Infrastructure assembly.
 - **Where it's used**: built by the Infrastructure implementation's projection
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:113`), from
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:127`), from
   rows matching the dead-letter predicate `ProcessedOn == null && DeadLetteredOn != null`
-  (`OutboxAdministration.cs:109`), so a row is a dead letter because the processor stamped it, not because a
+  (`OutboxAdministration.cs:123`), so a row is a dead letter because the processor stamped it, not because a
   retry count crossed a threshold at read time. `DeadLetteredOn` is read with `!.Value`
-  (`OutboxAdministration.cs:121`), safe under that predicate. Rows are collected across sources and returned
-  oldest first, ties broken by id (`OutboxAdministration.cs:132`).
+  (`OutboxAdministration.cs:135`), safe under that predicate. Rows are collected across sources and returned
+  oldest first, ties broken by id (`OutboxAdministration.cs:146`).
 
 ### DataSourceKey
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/DataSourceKey.cs:15` · Level 1 · record struct (readonly)
@@ -2081,7 +2103,7 @@ survives a module being pulled out into its own service.
   republish a window of already-processed integration events, and count the pending backlog.
 - **Depends on**: [`Result`](group-01-result-error-handling.md#result) and its generic form (via
   `MMCA.Common.Shared.Abstractions`, `IOutboxAdministration.cs:1`) and
-  [`OutboxDeadLetter`](#outboxdeadletter), the record declared in the same file (`IOutboxAdministration.cs:109`).
+  [`OutboxDeadLetter`](#outboxdeadletter), the record declared in the same file (`IOutboxAdministration.cs:122`).
 - **Concept introduced, a way BACK into delivery for an undelivered event.**
   `[Rubric §13, Observability & Operability]` assesses whether the system can be operated after something goes
   wrong, not just observed while it works. The interface doc puts the alternative plainly
@@ -2098,58 +2120,72 @@ survives a module being pulled out into its own service.
   nullable `dataSource` filter where `null` means "every source this host owns"; the republish always spans
   every source.
   - `ListDeadLettersAsync(string? dataSource, int skip, int take, CancellationToken cancellationToken)`
-    (`IOutboxAdministration.cs:30-34`): the read. Dead-lettered means unprocessed with a dead-letter stamp, and
+    (`IOutboxAdministration.cs:33-37`): the read. Dead-lettered means unprocessed with a dead-letter stamp, and
     rows come back oldest first (`IOutboxAdministration.cs:18-21`) as
-    [`OutboxDeadLetter`](#outboxdeadletter) records, paged by `skip`/`take`.
+    [`OutboxDeadLetter`](#outboxdeadletter) records, paged by `skip`/`take`. The offset runs 0 to 10,000; a
+    larger one is a validation failure, because each source returns up to `skip + take` rows for the
+    in-memory merge (`IOutboxAdministration.cs:26-29`).
   - `ReplayDeadLettersAsync(string? dataSource, IReadOnlyCollection<Guid>? ids, CancellationToken cancellationToken)`
-    (`IOutboxAdministration.cs:51-54`): returns rows to the pending pool and answers with the number of rows
-    moved. The doc comment (`IOutboxAdministration.cs:36-41`) pins the semantics: the dead-letter stamp and reason
+    (`IOutboxAdministration.cs:54-57`): returns rows to the pending pool and answers with the number of rows
+    moved. The doc comment (`IOutboxAdministration.cs:39-44`) pins the semantics: the dead-letter stamp and reason
     cleared, `RetryCount` back to zero and the claim lease cleared, so the next poll cycle picks the rows up, while `LastError` is deliberately KEPT
     (the reason a message failed is the first thing anyone asks after a replay) and `OccurredOn` is untouched,
     so a replayed row keeps its place in its ordering key. A `null` or empty `ids` replays EVERY dead letter in
-    the selected scope (`IOutboxAdministration.cs:45-48`), which is a wide operation stated as such.
+    the selected scope (`IOutboxAdministration.cs:48-51`), which is a wide operation stated as such.
   - `RepublishProcessedAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)`
-    (`IOutboxAdministration.cs:78-81`): returns the INTEGRATION-event rows processed inside `[fromUtc, toUtc)`
+    (`IOutboxAdministration.cs:91-94`): returns the INTEGRATION-event rows processed inside `[fromUtc, toUtc)`
     to the pending pool, across every source this host owns, so the processor publishes them again; the
     processed stamp, the retry count and the claim lease are cleared in one set-based update per source, while
-    `LastError` and `OccurredOn` are untouched (`IOutboxAdministration.cs:57-61`). It exists for a broker-side
-    loss after a successful publish and for a transport cutover (`IOutboxAdministration.cs:63-64`). Delivery is
+    `LastError` and `OccurredOn` are untouched (`IOutboxAdministration.cs:60-64`). It exists for a broker-side
+    loss after a successful publish and for a transport cutover (`IOutboxAdministration.cs:66-67`). Delivery is
     at-least-once, so consumers absorb the duplicates through the inbox
     ([ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)); domain-event rows are
     never reset, because their in-process handlers have no inbox and already ran. Without the consumer inbox
-    the call is refused with `Outbox.RepublishRequiresInbox` and nothing is touched
-    (`IOutboxAdministration.cs:65-69`). Both bounds must be UTC, `toUtc` after `fromUtc`, and the window at most
-    seven days wide (`IOutboxAdministration.cs:72-74`).
+    (the in-process message bus, which wires none whatever `MessageBus:EnableInbox` says, or a broker host
+    that set `MessageBus:EnableInbox=false`) the call is refused with `Outbox.RepublishRequiresInbox` and
+    nothing is touched (`IOutboxAdministration.cs:70-73`). The window is bounded by age as well as width: one
+    that starts before the inbox horizon (`Inbox:RetentionDays`, default 30 days) is refused with
+    `Outbox.RepublishWindowPastInboxHorizon`, because consumers dead-letter an event older than their horizon
+    without running it. The check uses this host's horizon, which cannot prove anything about other hosts, so
+    the doc comment asks for `Inbox:RetentionDays` to stay equal across the services of one application
+    (`IOutboxAdministration.cs:76-81`). Both bounds must be UTC, `fromUtc` inside the horizon, `toUtc` after
+    `fromUtc`, and the window at most seven days wide (`IOutboxAdministration.cs:84-87`).
   - `CountPendingAsync(string? dataSource, CancellationToken cancellationToken)`
-    (`IOutboxAdministration.cs:92`): counts rows still awaiting dispatch. The doc comment draws the distinction
-    that matters for operators (`IOutboxAdministration.cs:83-88`): unlike the `outbox.pending.depth` gauge,
+    (`IOutboxAdministration.cs:105`): counts rows still awaiting dispatch. The doc comment draws the distinction
+    that matters for operators (`IOutboxAdministration.cs:96-101`): unlike the `outbox.pending.depth` gauge,
     which reports what the processor last observed
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:76`), this counts
-    the tables at the moment of the call and includes rows currently under a claim lease. The doc comment
-    still words "pending" as "retries not exhausted" (`IOutboxAdministration.cs:84`); the implementation
-    counts unprocessed rows that carry no dead-letter stamp
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:296`).
+    the tables at the moment of the call and includes rows currently under a claim lease. "Pending" means
+    unprocessed and not dead-lettered (`IOutboxAdministration.cs:96`), which is exactly the predicate the
+    implementation counts
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:312`).
 - **Why it's built this way**: declaring the operator surface in Application means an admin endpoint, a support
   command, or a scheduled job can drive it without referencing EF or the outbox entity, and the `Result` return
   keeps a bad source name on the same rails as any other user error. The retention sweep that would otherwise
   be a dead letter's only exit is [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice),
   whose own comment points at `IOutboxAdministration.ReplayDeadLettersAsync` as the alternative
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:152`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:177`).
 - **Where it's used**: implemented by [`OutboxAdministration`](group-04-events-outbox.md#outboxadministration)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:36-42`),
-  registered with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:298-299`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:38-45`),
+  registered with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:310-311`),
   scoped because it creates one child scope per data source it visits and holds no state of its own
-  (`DependencyInjection.cs:296-297`). The implementation caps one page at 500 rows so an admin call cannot ask
-  for the whole table at once (`OutboxAdministration.cs:45`), rejects a negative `skip` or an out-of-range
-  `take` as validation errors (`OutboxAdministration.cs:47-51`, `OutboxAdministration.cs:80-84`), and
+  (`DependencyInjection.cs:308-309`). The implementation caps one page at 500 rows so an admin call cannot ask
+  for the whole table at once (`OutboxAdministration.cs:48`), bounds the offset as `MaxSkip` = 10,000 so one
+  call cannot materialize a whole dead-letter table per source (`OutboxAdministration.cs:50-55`), rejects a
+  `skip` outside 0 to 10,000 or a `take` outside 1 to 500 as validation errors (`OutboxAdministration.cs:57-61`,
+  `OutboxAdministration.cs:96-100`), and
   expresses replay as one set-based `UPDATE` per target that clears `DeadLetteredOn` and `DeadLetterReason`,
-  zeroes `RetryCount` and drops the lease (`OutboxAdministration.cs:170-177`) rather than as loaded entities. The republish reads
-  the inbox switch from `MessageBusSettings.IsInboxEnabled` (`OutboxAdministration.cs:71`), refuses with a
-  conflict error before validating anything else (`OutboxAdministration.cs:65-68`, `OutboxAdministration.cs:217-218`),
-  enforces the seven-day cap as `MaxRepublishWindow` (`OutboxAdministration.cs:54`,
-  `OutboxAdministration.cs:311-320`), resolves each source's DISTINCT stored event names and updates only those
-  that resolve to an integration event (`OutboxAdministration.cs:239-263`), and logs every source, a zero
-  included (`OutboxAdministration.cs:267-270`).
+  zeroes `RetryCount` and drops the lease (`OutboxAdministration.cs:184-191`) rather than as loaded entities. The republish reads
+  the inbox switch and horizon from the injected [`InboxPosture`](group-04-events-outbox.md#inboxposture)
+  (`OutboxAdministration.cs:86-87`), which derives both from `MessageBusSettings.IsInboxEnabled` and
+  `Inbox:RetentionDays` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxPosture.cs:18-25`),
+  refuses with a conflict error before validating anything else (`OutboxAdministration.cs:75-78`,
+  `OutboxAdministration.cs:232-233`), enforces the seven-day cap as `MaxRepublishWindow`
+  (`OutboxAdministration.cs:64`, `OutboxAdministration.cs:327-336`), refuses a window that starts before the
+  horizon measured on the injected `TimeProvider`, with no age bound when there is no horizon
+  (`OutboxAdministration.cs:80-83`, `OutboxAdministration.cs:338-349`), resolves each source's DISTINCT stored event names and updates only those
+  that resolve to an integration event (`OutboxAdministration.cs:255-279`), and logs every source, a zero
+  included (`OutboxAdministration.cs:283-286`).
 - **Caveats / not-in-source**: the framework registers the service but ships no controller over it. No
   `MMCA.Common.API` endpoint and no ADC call site references `ListDeadLettersAsync`,
   `ReplayDeadLettersAsync`, `RepublishProcessedAsync`, or `CountPendingAsync` today; outside the registration
@@ -2201,7 +2237,7 @@ survives a module being pulled out into its own service.
   `:52`, `:81`, `:102`, `:198`, `:288`, `:365`, `:379`, and `:445-446`) rather than EF's parameterless form; its
   own comment (`EFReadRepository.cs:38`) spells out that dropping both would let a caller asking to see deleted
   rows silently read every tenant's data. The two named filters come from
-  [`ApplicationDbContext`](#applicationdbcontext) (`ApplicationDbContext.cs:494` and `:391`).
+  [`ApplicationDbContext`](#applicationdbcontext) (`ApplicationDbContext.cs:712` and `:391`).
 - **Walkthrough**
   - `GetAllAsync(IEnumerable<string> includes, where?, orderBy?, select?, asTracking, ignoreQueryFilters, CancellationToken)`
     (`IRepository.cs:85-92`): the general collection read with optional includes, filter, ordering, and same-type
@@ -2331,12 +2367,7 @@ survives a module being pulled out into its own service.
   reads clearly at the constructor and mocks in two lines in a test.
 - **Where it's used**: command handlers that load an aggregate before mutating it; folded into
   [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype)
-  (`IRepository.cs:333`). Note that the `GetByIdOrFailAsync` extension on
-  [`ReadRepositoryExtensions`](#readrepositoryextensions), which turns a miss into a
-  [`Result`](group-01-result-error-handling.md#result) failure carrying `Error.NotFound`, hangs off
-  `IReadRepository` rather than this interface and is implemented over `GetAllAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ReadRepositoryExtensions.cs:12`, `:27`, and
-  `:34-38`), so a handler that wants it must take the wider read interface.
+  (`IRepository.cs:333`).
 
 ### IReadRepository<TEntity, TIdentifierType>
 
@@ -2344,7 +2375,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the full read surface over an entity, combining [`IEntityReader<TEntity, TIdentifierType>`](#ientityreadertentity-tidentifiertype) (by-id lookups) and [`IEntityQuerier<TEntity, TIdentifierType>`](#ientityqueriertentity-tidentifiertype) (collections, projections, specifications, grouped aggregates, and keyset pages), and adding four `IQueryable<TEntity>` properties for handlers that need raw LINQ plus one `QueryFor` method that hands back a specification's scoped, unordered, unpaged base query (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:332-364`).
 - **Depends on**: [`IEntityReader<TEntity, TIdentifierType>`](#ientityreadertentity-tidentifiertype) and [`IEntityQuerier<TEntity, TIdentifierType>`](#ientityqueriertentity-tidentifiertype), both declared in the same file and both listed as base interfaces (`IRepository.cs:333`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) as the `TEntity` constraint (`IRepository.cs:334`); [`ISpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#ispecificationtentity-tidentifiertype) as the `QueryFor` parameter (`IRepository.cs:363`). Externals: BCL `IQueryable<T>` only. No EF Core type appears anywhere in the declaration, which is what keeps this interface legal in the Application layer.
-- **Concept, the composition point of the ISP ladder, and controlled `IQueryable` exposure.** `[Rubric §1, SOLID]` assesses whether clients depend only on the members they use. `IRepository.cs` defines a ladder of ever-wider interfaces so a handler declares exactly the surface it needs: [`IEntityReader`](#ientityreadertentity-tidentifiertype) (five members, `IRepository.cs:21`), [`IEntityQuerier`](#ientityqueriertentity-tidentifiertype) (fifteen members, `IRepository.cs:80`), this type (both of those plus four properties and one method, twenty-five members in total, `IRepository.cs:332`), [`IWriteRepository`](#iwriterepositorytentity-tidentifiertype) (`IRepository.cs:385`), and [`IRepository`](#irepositorytentity-tidentifiertype) (read plus write, `IRepository.cs:501`). The doc comment records a migration stance rather than a ban (`IRepository.cs:324-329`): existing code should continue using this interface, and new handlers can depend on the focused sub-interfaces for better ISP compliance.
+- **Concept, the composition point of the ISP ladder, and controlled `IQueryable` exposure.** `[Rubric §1, SOLID]` assesses whether clients depend only on the members they use. `IRepository.cs` defines a ladder of ever-wider interfaces so a handler declares exactly the surface it needs: [`IEntityReader`](#ientityreadertentity-tidentifiertype) (five members, `IRepository.cs:21`), [`IEntityQuerier`](#ientityqueriertentity-tidentifiertype) (fifteen members, `IRepository.cs:80`), this type (both of those plus four properties and one method, twenty-five members in total, `IRepository.cs:332`), [`IWriteRepository`](#iwriterepositorytentity-tidentifiertype) (`IRepository.cs:385`), and [`IRepository`](#irepositorytentity-tidentifiertype) (read plus write, `IRepository.cs:508`). The doc comment records a migration stance rather than a ban (`IRepository.cs:324-329`): existing code should continue using this interface, and new handlers can depend on the focused sub-interfaces for better ISP compliance.
 
   `[Rubric §12, Performance & Scalability]` assesses whether expensive query behavior is a deliberate choice. The four properties turn EF's tracking mode and query-splitting mode into a named decision at the call site: asking for `TableNoTrackingSplitQuery` is visible in review, where a plain `DbSet` would silently track every row and emit one cartesian join.
 - **Walkthrough**: this interface's own body is four get-only `IQueryable<TEntity>` properties and one method.
@@ -2355,42 +2386,41 @@ survives a module being pulled out into its own service.
   - `QueryFor(ISpecification<TEntity, TIdentifierType> specification)` (`IRepository.cs:363`): returns the base queryable a specification scopes, for a caller that composes its own ordering and paging on top. The remarks (`IRepository.cs:353-360`) fix the contract: it applies the criteria, the soft-delete scope (`WithSoftDeleted` drops the named soft-delete filter only, so the tenant filter stays in force), the includes and tracking, and deliberately does NOT apply the specification's ordering or Skip/Take, because paging inside the returned query would make any count or page composed on top of it describe the wrong set; `ListAsync(specification)` stays the call that applies the whole shape. [`EFReadRepository`](#efreadrepositorytentity-tidentifiertype) implements it by picking a tracked or untracked base (dropping only the soft-delete filter when asked, `EFReadRepository.cs:573-582`), running [`SpecificationEvaluator`](#specificationevaluator) with `applyShape: false`, and then applying a [`QuerySpecification`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)'s include paths (`EFReadRepository.cs:585-596`); the profiling decorator passes it straight through (`EFReadRepositoryDecorator.cs:164`).
   - The twenty inherited members come from the two base interfaces and are walked through on their own sections: five point-lookup members on [`IEntityReader`](#ientityreadertentity-tidentifiertype), fifteen set-returning members on [`IEntityQuerier`](#ientityqueriertentity-tidentifiertype).
 - **Why it's built this way**: the framework needed one interface a query handler can take when it genuinely uses the whole read surface, without forcing every handler to take it. Keeping the composition free of new methods means the two halves stay independently declarable and independently mockable, and it gives the profiling decorator one surface to wrap. Naming the four queryables separately, rather than exposing a `DbSet`, is what makes tracking and split-query opt-in rather than accidental. The ladder itself is [ADR-055](https://ivanball.github.io/docs/adr/055-repository-and-specification-contract.html).
-- **Where it's used**: obtained through [`IUnitOfWork.GetReadRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:29`), which is the sanctioned way to get one; implemented by [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) (`EFReadRepository.cs:21-25`) and wrapped in [`EFReadRepositoryDecorator<TEntity, TIdentifierType>`](#efreadrepositorydecoratortentity-tidentifiertype) (`EFReadRepositoryDecorator.cs:17`) by [`RepositoryFactory`](#repositoryfactory) only when MiniProfiler is enabled (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:55-63`). [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype) derives its `Repository` property from the unit of work at construction (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:91`), and its list and specification by-id reads take their base query from `QueryFor` (through a tracked view of the specification when the request asks for tracking and the specification did not), so the request's own sort and page apply on top (`EntityQueryService.cs:368-372`, `EntityQueryService.cs:727-737`). It is also the receiver of the `GetByIdOrFailAsync` extension on [`ReadRepositoryExtensions`](#readrepositoryextensions), which turns a miss into a [`Result`](group-01-result-error-handling.md#result) failure carrying `Error.NotFound` and is implemented over `GetAllAsync` rather than `GetByIdAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ReadRepositoryExtensions.cs:12`, `:27`, `:34-44`), so a handler that wants that convenience must take this wider interface rather than [`IEntityReader`](#ientityreadertentity-tidentifiertype).
-- **Caveats / not-in-source**: a mutation path must not compose its query off `TableNoTracking` and then expect the save to persist, because one no-tracking source makes the whole composed query untracked. That constraint is not stated in this file; it follows from EF's tracking semantics.
+- **Where it's used**: obtained through [`IUnitOfWork.GetReadRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:29`), which is the sanctioned way to get one; implemented by [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) (`EFReadRepository.cs:21-25`) and wrapped in [`EFReadRepositoryDecorator<TEntity, TIdentifierType>`](#efreadrepositorydecoratortentity-tidentifiertype) (`EFReadRepositoryDecorator.cs:17`) by [`RepositoryFactory`](#repositoryfactory) only when MiniProfiler is enabled (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:55-63`). [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype) derives its `Repository` property from the unit of work at construction (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:91`), and its list and specification by-id reads take their base query from `QueryFor` (through a tracked view of the specification when the request asks for tracking and the specification did not), so the request's own sort and page apply on top (`EntityQueryService.cs:368-372`, `EntityQueryService.cs:727-737`).- **Caveats / not-in-source**: a mutation path must not compose its query off `TableNoTracking` and then expect the save to persist, because one no-tracking source makes the whole composed query untracked. That constraint is not stated in this file; it follows from EF's tracking semantics.
 
 ### IWriteRepository<TEntity, TIdentifierType>
 
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:385` · Level 5 · interface
 
-- **What it is**: the write half of the repository abstraction, over an aggregate root: `AddAsync`, `AddRangeAsync`, two `SetOriginalRowVersion` overloads, `TouchConcurrencyToken`, `ExecuteDeleteAsync`, and `ExecuteUpdateAsync` (`IRepository.cs:385-488`). Seven members, and not one of them saves. There is no update-marking member either: a change to an aggregate the scope already tracks is picked up by the change tracker when the unit of work saves.
-- **Depends on**: [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TEntity` constraint (`IRepository.cs:386`), [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) for the child-concurrency overload (written by its qualified `Domain.Interfaces.IRowVersioned` name, `IRepository.cs:423`), and [`IUpdatePropertySetter<TEntity>`](#iupdatepropertysettertentity) for the set-based update builder (`IRepository.cs:486`). Externals: `System.Linq.Expressions` (`IRepository.cs:1`).
+- **What it is**: the write half of the repository abstraction, over an aggregate root: `AddAsync`, `AddRangeAsync`, two `SetOriginalRowVersion` overloads, `TouchConcurrencyToken`, `ExecuteDeleteAsync`, and `ExecuteUpdateAsync` (`IRepository.cs:385-495`). Seven members, and not one of them saves. There is no update-marking member either: a change to an aggregate the scope already tracks is picked up by the change tracker when the unit of work saves.
+- **Depends on**: [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TEntity` constraint (`IRepository.cs:386`), [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) for the child-concurrency overload (written by its qualified `Domain.Interfaces.IRowVersioned` name, `IRepository.cs:423`), and [`IUpdatePropertySetter<TEntity>`](#iupdatepropertysettertentity) for the set-based update builder (`IRepository.cs:493`). Externals: `System.Linq.Expressions` (`IRepository.cs:1`).
 - **Concept introduced, writes enter through the aggregate root, and the repository never flushes.** `[Rubric §4, DDD]` assesses whether the aggregate boundary is an enforced rule rather than a naming convention. The constraint here is the narrower `AuditableAggregateRootEntity<TIdentifierType>`, not the `AuditableBaseEntity<TIdentifierType>` the read side accepts, and the doc comment says exactly why (`IRepository.cs:369-376`): a write enters the aggregate through its root so that the root's invariants are enforced and its domain events are collected, and a repository over a child entity would let a caller persist a change the root never saw. Reading a child directly stays harmless and stays supported through [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype). The rule is enforced by the compiler, not by review: asking for a write repository over a child entity does not compile.
 
   `[Rubric §8, Data Architecture]` assesses whether persistence is deliberate: one save boundary, one concurrency story. This interface has no `Save` and no `SaveChangesAsync`. The doc comment states the division (`IRepository.cs:377-381`): the repository stages changes and never flushes them, because persisting is the unit of work's job, so every repository touched in a scope is written as one unit under one audit stamp. A handler that mutates through a repository and then forgets [`IUnitOfWork.SaveChangesAsync`](#iunitofwork) has written nothing.
 - **Concept introduced, optimistic-concurrency wiring and change-tracking-bypass writes.** Five members carry the weight.
-  - `SetOriginalRowVersion(TEntity entity, byte[] rowVersion)` (`IRepository.cs:412`): plants the client's last-observed `RowVersion` as the tracked entity's *original* concurrency token, so the next save emits its `WHERE RowVersion = @original` and raises `DbUpdateConcurrencyException` when the row moved since the client read it (`IRepository.cs:405-409`). The token only ever arrives through `If-Match`, so `[SupportsIfMatch]` answers that exception as `412 Precondition Failed`, and the doc comment itself names that status and the attribute (`IRepository.cs:407-408`; the child overload's comment likewise promises "the same stale-token 412 protection", `IRepository.cs:417`) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs:179-189`, [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). The implementation sets `OriginalValue` on the tracked entry's `RowVersion` property and rejects a null token outright (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:49-58`).
-  - `SetOriginalRowVersion(Domain.Interfaces.IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs:423`): the same protection for a tracked **child** of the aggregate, for example a `ProductVariant` under a `Product`. The doc comment explains why a second overload exists at all (`IRepository.cs:414-420`): the repository's `TEntity` is the root, so the typed overload cannot reach children, and this one accepts any [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) entity instead ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). It reaches the entry through an `(object)` cast (`EFRepository.cs:60-69`).
-  - `TouchConcurrencyToken(TEntity entity)` (`IRepository.cs:446`): forces the aggregate ROOT to take part in the next save when a conditional write left it untouched, so the precondition the caller sent is actually evaluated (SEC-Common-77). The remarks explain the gap it closes (`IRepository.cs:430-445`): `SetOriginalRowVersion` only stamps the tracked entry's ORIGINAL value, it does not make the entry dirty, so an applier that changes only child rows leaves the root `Unchanged`, EF emits no root `UPDATE`, no `WHERE RowVersion = @token` reaches the database, and the stale-token check silently does not fire, letting two administrators editing different children of the same aggregate from the same ETag both get `200` while the second silently discards the first's edit. Touching the root restores the `412` [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html) promises. It is declared with a default no-op body (`IRepository.cs:446-449`) so an existing implementer stays source- and binary-compatible; a repository that does not override it keeps the pre-hardening behaviour rather than failing to compile. `EFRepository<TEntity, TIdentifierType>` overrides it.
-  - `ExecuteDeleteAsync(Expression<Func<TEntity, bool>> where, CancellationToken)` (`IRepository.cs:459-461`): a set-based delete run directly in the database, one statement, no change tracker. The doc comment warns in capitals that it does **not** trigger domain events, audit stamps, or soft delete, and is for maintenance scenarios only (`IRepository.cs:451-458`). The implementation is a one-liner over the `DbSet` (`EFRepository.cs:92-98`).
-  - `ExecuteUpdateAsync(where, Action<IUpdatePropertySetter<TEntity>> setProperties, CancellationToken)` (`IRepository.cs:484-487`): a set-based `UPDATE ... SET ... WHERE ...` as one atomic statement. `[Rubric §12, Performance & Scalability]` applies alongside §8 here, and the long doc comment (`IRepository.cs:463-483`) is the teaching text for contention-proof conditional updates: guard the update inside `where` (the worked example is a stock decrement guarded by `AvailableQuantity >= @qty`), and then zero rows affected means the guard did not hold, so two racing callers can never both win and no rowversion retry loop is needed, because the database itself arbitrates. It also draws the exact boundaries: domain events are bypassed, global query filters (soft delete) DO apply to `where`, audit fields are NOT bypassed, and the statement runs on the ambient transaction when one is active, so a decrement rolls back with its caller. The audit guarantee is not something the database does; it is compensation code in the implementation, which stamps `LastModifiedOn` from the injected `TimeProvider` and `LastModifiedBy` from `ICurrentUserService` unless the caller assigned them explicitly, rejects an empty setter list, and, on an engine with an application-stamped row version (PostgreSQL, SQLite, `RowVersionStrategy.ClientStamped`), re-stamps `RowVersion` with a fresh GUID unless the caller set it, so a client still holding the pre-update token gets a concurrency conflict instead of passing its `If-Match` check (SQL Server's `rowversion` moves by itself; `IRepository.cs:473-475`, `EFRepository.cs:130`, `:139-147`) (`EFRepository.cs:109-132`, with the two optional constructor dependencies at `EFRepository.cs:26-30`).
+  - `SetOriginalRowVersion(TEntity entity, byte[] rowVersion)` (`IRepository.cs:412`): plants the client's last-observed `RowVersion` as the tracked entity's *original* concurrency token, so the next save emits its `WHERE RowVersion = @original` and raises `DbUpdateConcurrencyException` when the row moved since the client read it (`IRepository.cs:405-409`). The token only ever arrives through `If-Match`, so `[SupportsIfMatch]` answers that exception as `412 Precondition Failed`, and the doc comment itself names that status and the attribute (`IRepository.cs:407-408`; the child overload's comment likewise promises "the same stale-token 412 protection", `IRepository.cs:417`) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs:179-189`, [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). The implementation sets `OriginalValue` on the tracked entry's `RowVersion` property and rejects a null token outright (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:50-59`).
+  - `SetOriginalRowVersion(Domain.Interfaces.IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs:423`): the same protection for a tracked **child** of the aggregate, for example a `ProductVariant` under a `Product`. The doc comment explains why a second overload exists at all (`IRepository.cs:414-420`): the repository's `TEntity` is the root, so the typed overload cannot reach children, and this one accepts any [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) entity instead ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)). It reaches the entry through an `(object)` cast (`EFRepository.cs:61-70`).
+  - `TouchConcurrencyToken(TEntity entity)` (`IRepository.cs:446`): forces the aggregate ROOT to take part in the next save when a conditional write left it untouched, so the precondition the caller sent is actually evaluated (SEC-Common-77). The remarks explain the gap it closes (`IRepository.cs:430-445`): `SetOriginalRowVersion` only stamps the tracked entry's ORIGINAL value, it does not make the entry dirty, so an applier that changes only child rows leaves the root `Unchanged`, EF emits no root `UPDATE`, no `WHERE RowVersion = @token` reaches the database, and the stale-token check silently does not fire, letting two administrators editing different children of the same aggregate from the same ETag both get `200` while the second silently discards the first's edit. Touching the root restores the `412` [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html) promises. It has no default body, so every implementer must provide it: a repository or test double that silently skipped the touch would lose the `412` instead of failing to compile, and an in-memory double with no concurrency token implements it as a no-op (`IRepository.cs:441-443`, `:446`). `EFRepository<TEntity, TIdentifierType>` implements it by marking `LastModifiedOn` modified on an `Unchanged` root only, so the audit interceptor fills in the value and EF appends the `RowVersion` predicate; a root that is already modified, deleted, or detached is left alone (`EFRepository.cs:72-90`).
+  - `ExecuteDeleteAsync(Expression<Func<TEntity, bool>> where, CancellationToken)` (`IRepository.cs:464-466`): a set-based delete run directly in the database, one statement, no change tracker. The doc comment warns in capitals that it does **not** trigger domain events, audit stamps, or soft delete, and writes no field-level audit trail (no [`AuditTrailEntry`](#audittrailentry) rows for an `IAuditedEntity`, because the trail is produced only by the save pipeline), and that it is for maintenance scenarios only (`IRepository.cs:448-453`). There is deliberately no guard against an auditable or audited entity, unlike the retention helper [`BatchedDelete`](#batcheddelete), which refuses one: erasing derived rows the caller is about to rewrite (a recomputed score, say) is a legitimate use, so the caller owns that decision and must not point it at user data that carries an audit, restore, or erasure obligation (`IRepository.cs:454-459`). The implementation is a one-liner over the `DbSet` (`EFRepository.cs:93-99`).
+  - `ExecuteUpdateAsync(where, Action<IUpdatePropertySetter<TEntity>> setProperties, CancellationToken)` (`IRepository.cs:491-494`): a set-based `UPDATE ... SET ... WHERE ...` as one atomic statement. `[Rubric §12, Performance & Scalability]` applies alongside §8 here, and the long doc comment (`IRepository.cs:468-490`) is the teaching text for contention-proof conditional updates: guard the update inside `where` (the worked example is a stock decrement guarded by `AvailableQuantity >= @qty`), and then zero rows affected means the guard did not hold, so two racing callers can never both win and no rowversion retry loop is needed, because the database itself arbitrates. It also draws the exact boundaries: domain events and the field-level audit trail (no [`AuditTrailEntry`](#audittrailentry) rows for an `IAuditedEntity`) are bypassed (`IRepository.cs:476-478`), global query filters (soft delete) DO apply to `where`, audit stamp fields are NOT bypassed, and the statement runs on the ambient transaction when one is active, so a decrement rolls back with its caller. The audit guarantee is not something the database does; it is compensation code in the implementation, which stamps `LastModifiedOn` from the injected `TimeProvider` and `LastModifiedBy` from `ICurrentUserService` (the default sentinel when there is no current user) unless the caller assigned them explicitly, rejects an empty setter list, and, on an engine with an application-stamped row version (PostgreSQL, SQLite, `RowVersionStrategy.ClientStamped`), re-stamps `RowVersion` with a fresh GUID unless the caller set it, so a client still holding the pre-update token gets a concurrency conflict instead of passing its `If-Match` check (SQL Server's `rowversion` moves by itself; `IRepository.cs:479-482`, `EFRepository.cs:131`, `:136-150`) (`EFRepository.cs:102-134`, with the `TimeProvider` and the optional `ICurrentUserService` constructor parameters at `EFRepository.cs:27-31`).
 - **Walkthrough**: the seven members in teaching order.
-  - `AddAsync(TEntity entity, CancellationToken)` (`IRepository.cs:393-395`) and `AddRangeAsync(IEnumerable<TEntity> entities, CancellationToken)` (`IRepository.cs:401-403`): single and batch inserts, staged on the change tracker (`EFRepository.cs:35-46`). They are the only staging members; modifying an existing aggregate needs no repository call at all.
-  - The two `SetOriginalRowVersion` overloads (`IRepository.cs:412`, `:407`), `TouchConcurrencyToken` (`IRepository.cs:446`), and the two database-side operations (`IRepository.cs:459`, `:468`) described above.
+  - `AddAsync(TEntity entity, CancellationToken)` (`IRepository.cs:393-395`) and `AddRangeAsync(IEnumerable<TEntity> entities, CancellationToken)` (`IRepository.cs:401-403`): single and batch inserts, staged on the change tracker (`EFRepository.cs:36-47`). They are the only staging members; modifying an existing aggregate needs no repository call at all.
+  - The two `SetOriginalRowVersion` overloads (`IRepository.cs:412`, `:423`), `TouchConcurrencyToken` (`IRepository.cs:446`), and the two database-side operations (`IRepository.cs:464`, `:491`) described above.
 - **Why it's built this way**: keeping writes in a focused interface means a query handler cannot accidentally acquire mutation methods, and the concurrency and set-based escape hatches are declared where a reader meets their warnings rather than buried in a concrete class. Constraining `TEntity` to the aggregate root mirrors the constraint on `IUnitOfWork.GetRepository` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:20`), which is how a handler is meant to obtain one, so the two agree by construction. Leaving `Save` off the interface entirely is what makes the single save boundary of [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) enforceable: with several physical databases in one host, "save" cannot mean "save this repository".
-- **Where it's used**: command handlers that mutate aggregates, always through [`IUnitOfWork.GetRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`IUnitOfWork.cs:19`); folded into [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`IRepository.cs:501`); implemented by [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) (`EFRepository.cs:26-32`), which derives from [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) and adds only the write surface, and is wrapped in [`EFRepositoryDecorator<TEntity, TIdentifierType>`](#efrepositorydecoratortentity-tidentifiertype) when MiniProfiler is on (`RepositoryFactory.cs:31-41`). Both apps exercise the specialized members: in MMCA.Store, `ChangeVariantPriceHandler` calls the **child-typed** `SetOriginalRowVersion` so a race on one product variant conflicts even when the product row itself is untouched (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/ChangeVariantPrice/ChangeVariantPriceHandler.cs:48`, with the same pattern in `ChangeVariantSkuHandler.cs:72`); in MMCA.ADC, `SessionScoringRunner` uses `ExecuteDeleteAsync` to clear a session's previous AI scores before re-adding them (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:164`, `:170`).
+- **Where it's used**: command handlers that mutate aggregates, always through [`IUnitOfWork.GetRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`IUnitOfWork.cs:19`); folded into [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`IRepository.cs:508`); implemented by [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) (`EFRepository.cs:27-33`), which derives from [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) and adds only the write surface, and is wrapped in [`EFRepositoryDecorator<TEntity, TIdentifierType>`](#efrepositorydecoratortentity-tidentifiertype) when MiniProfiler is on (`RepositoryFactory.cs:31-41`). Both apps exercise the specialized members: in MMCA.Store, `ChangeVariantPriceHandler` calls the **child-typed** `SetOriginalRowVersion` so a race on one product variant conflicts even when the product row itself is untouched (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/ChangeVariantPrice/ChangeVariantPriceHandler.cs:48`, with the same pattern in `ChangeVariantSkuHandler.cs:72`); in MMCA.ADC, `SessionScoringRunner` uses `ExecuteDeleteAsync` to clear a session's previous AI scores before re-adding them (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:164`, `:170`).
 - **Caveats / not-in-source**: `ExecuteDeleteAsync` and `ExecuteUpdateAsync` bypass the domain-event capture that [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) performs on save, so anything downstream that reacts to an event will not observe those writes. The interface says so in its doc comments; nothing in the type system stops it, so it stays a review rule rather than a compiler rule.
 
 ### IRepository<TEntity, TIdentifierType>
 
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:501` · Level 6 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:508` · Level 6 · interface
 
-- **What it is**: the combined read-write repository over an aggregate root, extending both [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype), so a command handler that reads an aggregate and then mutates it takes a single dependency (`IRepository.cs:501`).
-- **Depends on**: [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype), both named as bases on `IRepository.cs:501`, and [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TEntity` constraint (`IRepository.cs:502`).
-- **Concept, the top of the ISP ladder, and where the aggregate-root constraint wins.** `[Rubric §1, SOLID]` and `[Rubric §4, DDD]`. The interface is purely compositional: it declares no members of its own, only two base interfaces and two constraints (`IRepository.cs:501-503`). What matters is which constraint survives the composition. The read side accepts any [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`IRepository.cs:334`) and the write side only aggregate roots (`IRepository.cs:386`), so the combination inherits the narrower bound, and the doc comment states the consequence for the reader (`IRepository.cs:493-497`): a handler that only reads, and reads a child entity, depends on [`IReadRepository`](#ireadrepositorytentity-tidentifiertype) instead, which still accepts any auditable entity.
-- **Walkthrough**: no members. The declaration is a semicolon-terminated interface with two bases and two generic constraints (`IRepository.cs:501-503`), the C# shorthand for an empty body. Everything a caller can do through it is walked through on the two base sections, and beneath them on [`IEntityReader`](#ientityreadertentity-tidentifiertype) and [`IEntityQuerier`](#ientityqueriertentity-tidentifiertype).
+- **What it is**: the combined read-write repository over an aggregate root, extending both [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype), so a command handler that reads an aggregate and then mutates it takes a single dependency (`IRepository.cs:508`).
+- **Depends on**: [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype), both named as bases on `IRepository.cs:508`, and [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TEntity` constraint (`IRepository.cs:509`).
+- **Concept, the top of the ISP ladder, and where the aggregate-root constraint wins.** `[Rubric §1, SOLID]` and `[Rubric §4, DDD]`. The interface is purely compositional: it declares no members of its own, only two base interfaces and two constraints (`IRepository.cs:508-510`). What matters is which constraint survives the composition. The read side accepts any [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`IRepository.cs:334`) and the write side only aggregate roots (`IRepository.cs:386`), so the combination inherits the narrower bound, and the doc comment states the consequence for the reader (`IRepository.cs:500-504`): a handler that only reads, and reads a child entity, depends on [`IReadRepository`](#ireadrepositorytentity-tidentifiertype) instead, which still accepts any auditable entity.
+- **Walkthrough**: no members. The declaration is a semicolon-terminated interface with two bases and two generic constraints (`IRepository.cs:508-510`), the C# shorthand for an empty body. Everything a caller can do through it is walked through on the two base sections, and beneath them on [`IEntityReader`](#ientityreadertentity-tidentifiertype) and [`IEntityQuerier`](#ientityqueriertentity-tidentifiertype).
 - **Why it's built this way**: keeping the combined interface empty means the read and write surfaces each stay independently usable and independently mockable, while a handler that genuinely needs both still takes one constructor parameter. Composition rather than a fresh member list is also what keeps the ladder honest: there is exactly one definition of "read" and one of "write" in the codebase, and the widest rung is a deliberate choice a reviewer can see at the constructor rather than a default.
-- **Where it's used**: obtained through [`IUnitOfWork.GetRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`IUnitOfWork.cs:19-21`), which is the sanctioned way to get one; implemented by [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) (`EFRepository.cs:26-32`) and produced, optionally wrapped for profiling, by [`RepositoryFactory`](#repositoryfactory) (`RepositoryFactory.cs:26-42`). [`UnitOfWork`](#unitofwork) caches the instance per closed generic interface type, so `typeof(IRepository<Order, int>)` is the cache key for a whole scope (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:52`, `:43`).
-- **Caveats / not-in-source**: `AddInfrastructure` does register the open generic `IRepository<,>` against `EFRepository<,>` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:130`), which makes constructor-injecting `IRepository<,>` look supported. It is not the intended path: `EFRepository<TEntity, TIdentifierType>` takes a bare `DbContext` constructor parameter (`EFRepository.cs:26-27`) and that registration file adds no `DbContext` service, so a direct injection sidesteps both the data-source resolution and the per-scope repository cache that `GetRepository` performs (`UnitOfWork.cs:52-60`). Ask the unit of work.
+- **Where it's used**: obtained through [`IUnitOfWork.GetRepository<TEntity, TIdentifierType>()`](#iunitofwork) (`IUnitOfWork.cs:19-21`), which is the sanctioned way to get one; implemented by [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) (`EFRepository.cs:27-33`) and produced, optionally wrapped for profiling, by [`RepositoryFactory`](#repositoryfactory) (`RepositoryFactory.cs:26-42`). [`UnitOfWork`](#unitofwork) caches the instance per closed generic interface type, so `typeof(IRepository<Order, int>)` is the cache key for a whole scope (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:52`, `:43`).
+- **Caveats / not-in-source**: `AddInfrastructure` does register the open generic `IRepository<,>` against `EFRepository<,>` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:130`), which makes constructor-injecting `IRepository<,>` look supported. It is not the intended path: `EFRepository<TEntity, TIdentifierType>` takes a bare `DbContext` constructor parameter (`EFRepository.cs:27-28`) and that registration file adds no `DbContext` service, so a direct injection sidesteps both the data-source resolution and the per-scope repository cache that `GetRepository` performs (`UnitOfWork.cs:52-60`). Ask the unit of work.
 
 ### IUnitOfWork
 
@@ -2410,11 +2440,11 @@ survives a module being pulled out into its own service.
   - `GetReadRepository<TEntity, TIdentifierType>()` (`IUnitOfWork.cs:29-31`): the read-only repository, constrained only to [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`IUnitOfWork.cs:30`), so child entities are readable even though they are not independently writable. Same resolution path, different factory method (`UnitOfWork.cs:72-80`).
   - `SaveChangesAsync(CancellationToken cancellationToken = default)` (`IUnitOfWork.cs:36`): persists everything and returns the number of state entries written (`IUnitOfWork.cs:35`). The implementation is a straight delegation (`UnitOfWork.cs:84-85`) to [`DbContextFactory`](#dbcontextfactory), which saves **every** cached context, not just one: it snapshots the contexts and loops in bounded passes (three, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:64`) so a context materialized by a domain event handler mid-save is still saved (`DbContextFactory.cs:285-299`), then throws if any tracked change is left behind rather than losing it silently (`DbContextFactory.cs:307-318`).
   - `RequestExplicitKeyInsert()` (`IUnitOfWork.cs:45`): a one-shot flag saying the next save may insert rows that carry explicit values for store-generated keys, for example rows imported from an external system with their source ids intact (`IUnitOfWork.cs:38-44`). The contract is engine-neutral: on an engine that refuses such a value unless it is switched on per table, the save pipeline does that around those inserts, and on every other engine the save runs unchanged (`IUnitOfWork.cs:41-42`). The implementation sets a boolean (`UnitOfWork.cs:88`, `DbContextFactory.cs:324`); the next `SaveChangesAsync` reads and immediately clears it (`DbContextFactory.cs:275-276`, which is what "automatically cleared after the save completes" means) and, for a context whose engine exposes an [`IExplicitKeyInsertDialect`](#iexplicitkeyinsertdialect) through `IDataSourceEngine.ExplicitKeyInsert` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:119`), routes the save through `SaveWithExplicitKeyInsertAsync` (`DbContextFactory.cs:295-297`). Only [`SQLServerDataSourceEngine`](#sqlserverdatasourceengine) supplies a dialect (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:49`, the `SET IDENTITY_INSERT ON/OFF` toggle per `DbContextFactory.cs:266-269`); the SQLite, PostgreSQL and Cosmos engines return `null`, so their save is the plain one. With a dialect, the save asks it for the affected entries grouped by table as [`ExplicitKeyInsertGroup`](#explicitkeyinsertgroup) values (`DbContextFactory.cs:337`), pins one open connection for the whole save because the toggle is session state (`DbContextFactory.cs:351-361`, closed again at `:364-368`), and saves each group in its own round with the toggle on, because SQL Server allows only one table per session to have it on (`DbContextFactory.cs:326-331`, `SaveExplicitKeyGroupsAsync` at `:377`).
-  - `ExecuteInTransactionAsync<TResult>(Func<CancellationToken, Task<TResult>> operation, CancellationToken cancellationToken = default)` (`IUnitOfWork.cs:63-65`): the interface's only transaction-control member; the manual `Save()`, `BeginTransaction()`, `CommitTransaction()`, and `RollbackTransaction()` members it used to sit alongside are gone from the interface. Its doc comment (`IUnitOfWork.cs:47-59`) states the reason: the operation runs wrapped by the active execution strategy, so a retrying strategy such as `SqlServerRetryingExecutionStrategy` can retry the whole transaction as one retriable unit, committing on success and rolling back before an exception propagates. The same comment carries the save rule (`IUnitOfWork.cs:53-58`): the commit does **not** save the operation's work, so the operation must save before it returns; the one exception is an internal-command row scheduled after the last save, which is saved just before the commit, and any other change still tracked at that point throws `InvalidOperationException` and rolls the unit back rather than being silently discarded. The implementation adds six behaviors worth knowing (`DbContextFactory.cs:577-622`, with the attempt runner at `:589-647`): a nested call joins the ambient transaction instead of opening a second one (`DbContextFactory.cs:588-589`); a returned failed [`Result`](group-01-result-error-handling.md#result) rolls back exactly like an exception (`DbContextFactory.cs:641-648`); before committing, `FlushEnrolledCommandsBeforeCommitAsync` (`DbContextFactory.cs:651`, `:659-685`) saves the unit when every pending entry is an added [`InternalCommandMessage`](#internalcommandmessage) and otherwise throws the unsaved-changes exception (`DbContextFactory.cs:724-738`); each retry starts from a reset change tracker, so entities a failed attempt added are not inserted twice (`DbContextFactory.cs:606-607`, `ResetForRetry` at `:814-821`); deferred in-process domain events are flushed only after a successful commit (`DbContextFactory.cs:662-669`); and a failure of the **commit itself** is never retried, surfacing as [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception) thrown outside the strategy instead (`DbContextFactory.cs:614-619`).
+  - `ExecuteInTransactionAsync<TResult>(Func<CancellationToken, Task<TResult>> operation, CancellationToken cancellationToken = default)` (`IUnitOfWork.cs:63-65`): the interface's only transaction-control member; the manual `Save()`, `BeginTransaction()`, `CommitTransaction()`, and `RollbackTransaction()` members it used to sit alongside are gone from the interface. Its doc comment (`IUnitOfWork.cs:47-59`) states the reason: the operation runs wrapped by the active execution strategy, so a retrying strategy such as `SqlServerRetryingExecutionStrategy` can retry the whole transaction as one retriable unit, committing on success and rolling back before an exception propagates. The same comment carries the save rule (`IUnitOfWork.cs:53-58`): the commit does **not** save the operation's work, so the operation must save before it returns; the one exception is an internal-command row scheduled after the last save, which is saved just before the commit, and any other change still tracked at that point throws `InvalidOperationException` and rolls the unit back rather than being silently discarded. The implementation adds six behaviors worth knowing (`DbContextFactory.cs:579-624`, with the attempt runner at `:589-647`): a nested call joins the ambient transaction instead of opening a second one (`DbContextFactory.cs:590-591`); a returned failed [`Result`](group-01-result-error-handling.md#result) rolls back exactly like an exception (`DbContextFactory.cs:643-650`); before committing, `FlushEnrolledCommandsBeforeCommitAsync` (`DbContextFactory.cs:653`, `:659-685`) saves the unit when every pending entry is an added [`InternalCommandMessage`](#internalcommandmessage) and otherwise throws the unsaved-changes exception (`DbContextFactory.cs:726-740`); each retry starts from a reset change tracker, so entities a failed attempt added are not inserted twice (`DbContextFactory.cs:608-609`, `ResetForRetry` at `:814-821`); deferred in-process domain events are flushed only after a successful commit (`DbContextFactory.cs:664-671`); and a failure of the **commit itself** is never retried, surfacing as [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception) thrown outside the strategy instead (`DbContextFactory.cs:616-621`).
   - The two base interfaces (`IUnitOfWork.cs:10`) matter at scope teardown: [`UnitOfWork`](#unitofwork) forwards both disposal paths to the context factory (`UnitOfWork.cs:96-122`), so the async path awaits `_dbContextFactory.DisposeAsync()` (`UnitOfWork.cs:106`) rather than blocking.
 - **Why it's built this way**: under [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) a single host may own several physical databases, so "save" cannot mean "call SaveChanges on the one context". Splitting the responsibility keeps that manageable: [`IDbContextFactory`](#idbcontextfactory) owns multi-source routing, saving, transactions and disposal, while `IUnitOfWork` is the narrow per-scope facade the Application layer is allowed to see, adding only repository resolution and caching on top (`UnitOfWork.cs:13`, `:23`). Exposing `ExecuteInTransactionAsync` as the interface's only transaction-control member, rather than the manual `BeginTransaction`/`CommitTransaction`/`RollbackTransaction`/`Save` set it replaced, is what makes the [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html) pipeline's transaction rules enforceable in one place: business failures roll back and post-commit event dispatch is deferred. Keeping the interface in Application rather than Infrastructure is the [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html) and Clean Architecture pairing, since a handler returns a `Result` and never sees an EF type on the way there.
-- **Where it's used**: injected into command handlers across the framework and both apps. In MMCA.Common: [`TransactionalCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#transactionalcommanddecoratortcommand-tresult) takes it in its primary constructor (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:24`) and calls `ExecuteInTransactionAsync` for any command marked [`ITransactional`](group-05-cqrs-pipeline.md#itransactional) (`TransactionalCommandDecorator.cs:33`); [`DeleteEntityHandler<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentityhandlertentity-tidentifiertype) takes it and resolves its write repository from it (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:37`, `:70`); [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype) both holds it and derives its read repository from it (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:34`, `:43`, `:87`). In MMCA.ADC, [`RefreshFromSessionizeHandler`](group-18-conference-application.md#refreshfromsessionizehandler) is the live consumer of the explicit-key insert path, calling `RequestExplicitKeyInsert()` immediately before the save because Sessionize imports preserve external ids into tables with store-generated keys (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs:205-206`). The single implementation is [`UnitOfWork`](#unitofwork) (`UnitOfWork.cs:13`), which is `internal sealed`, so consumers only ever see this interface.
-- **Caveats / not-in-source**: `ExecuteInTransactionAsync` is not a distributed transaction: with several physical sources each gets its own transaction and commits are sequential and best effort, so a commit failure on the second source leaves the first already committed. The doc comment names that limitation and records that the thrown [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception) names each source's outcome (committed, ambiguous, or rolled back) so the partial state is observable rather than inferred, and that the caller's replay is what reconciles it (`DbContextFactory.cs:565-575`). A witness row that would let a replay learn what landed is deliberately not built, since a single transactional source needs none (`DbContextFactory.cs:571-574`); the outbox delivers whatever the commit did make durable (`DbContextFactory.cs:562-563`).
+- **Where it's used**: injected into command handlers across the framework and both apps. In MMCA.Common: [`TransactionalCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#transactionalcommanddecoratortcommand-tresult) takes it in its primary constructor (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:24`) and calls `ExecuteInTransactionAsync` for any command marked [`ITransactional`](group-05-cqrs-pipeline.md#itransactional) (`TransactionalCommandDecorator.cs:33`); [`DeleteEntityHandler<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentityhandlertentity-tidentifiertype) takes it and resolves its write repository from it (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:37`, `:70`); [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype) both holds it and derives its read repository from it (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:34`, `:43`, `:87`). In MMCA.ADC, [`RefreshFromSessionizeHandler`](group-18-conference-application.md#refreshfromsessionizehandler) is the live consumer of the explicit-key insert path, calling `RequestExplicitKeyInsert()` immediately before the save because Sessionize imports preserve external ids into tables with store-generated keys (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs:213-214`). The single implementation is [`UnitOfWork`](#unitofwork) (`UnitOfWork.cs:13`), which is `internal sealed`, so consumers only ever see this interface.
+- **Caveats / not-in-source**: `ExecuteInTransactionAsync` is not a distributed transaction: with several physical sources each gets its own transaction and commits are sequential and best effort, so a commit failure on the second source leaves the first already committed. The doc comment names that limitation and records that the thrown [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception) names each source's outcome (committed, ambiguous, or rolled back) so the partial state is observable rather than inferred, and that the caller's replay is what reconciles it (`DbContextFactory.cs:567-577`). A witness row that would let a replay learn what landed is deliberately not built, since a single transactional source needs none (`DbContextFactory.cs:573-576`); the outbox delivers whatever the commit did make durable (`DbContextFactory.cs:564-565`).
 
 ### BlobNames
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Storage` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/BlobNames.cs:10` · Level 0 · class (public static)
@@ -2664,7 +2694,7 @@ survives a module being pulled out into its own service.
   on its cleanup side
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/DeleteSessionAssetBlob/DeleteSessionAssetBlobInternalCommandHandler.cs:20`).
   [`NullFileStorageService`](group-14-module-system-composition.md#nullfilestorageservice) is the default registration
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:420`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:433`);
   [`AzureBlobFileStorageService`](group-28-common-cloud-provider-adapters.md#azureblobfilestorageservice) replaces it when configured
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:71`).
 
@@ -2692,9 +2722,9 @@ survives a module being pulled out into its own service.
   extension without the provider (or the context) taking a compile-time dependency on any specific
   module. The provider merges these with the name-scanned set and de-duplicates.
 - **Where it's used**: written through the `AddEntityConfigurationAssembly(Assembly)` extension
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:432-442`), which calls
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:445-455`), which calls
   `services.Configure<EntityConfigurationOptions>` with a contains-check so an assembly is added at
-  most once (`DependencyInjection.cs:434-440`); `AddNotificationInfrastructure(IConfiguration)`
+  most once (`DependencyInjection.cs:447-453`); `AddNotificationInfrastructure(IConfiguration)`
   (`DependencyInjection.Notifications.cs:29-34`) is the one in-framework caller. It is read by
   [`DefaultEntityConfigurationAssemblyProvider`](#defaultentityconfigurationassemblyprovider).
 
@@ -2748,7 +2778,7 @@ survives a module being pulled out into its own service.
   the command timeout; the Sqlite and Cosmos contexts do not read that property. `EnableSensitiveDataLogging` is read by
   [`SensitiveDataLoggingGate`](#sensitivedatalogginggate), which
   [`ApplicationDbContext`](#applicationdbcontext) calls from `ConfigureSensitiveDataLogging`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:376-384`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:594-602`)
   so the guarantee applies on the shared base rather than per engine.
 
 ### ProfilingHelper
@@ -2783,7 +2813,7 @@ survives a module being pulled out into its own service.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepositoryDecorator.cs:33-111`,
   covering `GetAllAsync` through `CountAsync`).
   [`ApplicationDbContext`](#applicationdbcontext) opens its own MiniProfiler step directly rather
-  than through this helper (`ApplicationDbContext.cs:201`). Behavior is pinned by
+  than through this helper (`ApplicationDbContext.cs:208`). Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/ProfilingHelperTests.cs`.
 
 ### DefaultEntityConfigurationAssemblyProvider
@@ -2818,7 +2848,7 @@ survives a module being pulled out into its own service.
   [`IEntityConfigurationAssemblyProvider`](#ientityconfigurationassemblyprovider) via `TryAddSingleton`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:61`) and resolved by
   [`ApplicationDbContext`](#applicationdbcontext), which iterates its assemblies inside
-  `ApplyConfigurationsForEntitiesInContext` (`ApplicationDbContext.cs:855,874`). Covered by
+  `ApplyConfigurationsForEntitiesInContext` (`ApplicationDbContext.cs:1073,1092`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/DefaultEntityConfigurationAssemblyProviderTests.cs`.
 
 ### EfCoreConcurrencyConflictDetector
@@ -2981,14 +3011,14 @@ survives a module being pulled out into its own service.
   left to right as "did the host ask, AND is it Development".
 - **Where it's used**: called from [`ApplicationDbContext`](#applicationdbcontext)'s
   `ConfigureSensitiveDataLogging`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:378-380`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:596-598`),
   which calls `optionsBuilder.EnableSensitiveDataLogging()` only when the gate returns `true`
-  (`ApplicationDbContext.cs:382`); the method sits on the shared base rather than in each engine's
+  (`ApplicationDbContext.cs:600`); the method sits on the shared base rather than in each engine's
   context class so the guarantee holds identically for every engine. Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SensitiveDataLoggingGateTests.cs`.
 
 ### SqlServerUniqueConstraintViolationDetector
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:32` · Level 1 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:37` · Level 1 · class (sealed)
 
 - **What it is**: the shipped implementation of
   [`IUniqueConstraintViolationDetector`](#iuniqueconstraintviolationdetector). Given the exception a
@@ -2996,8 +3026,10 @@ survives a module being pulled out into its own service.
   constraint, so a handler whose pre-check lost a race against a concurrent insert can return the same
   conflict result the pre-check would have produced.
 - **Depends on**: [`IUniqueConstraintViolationDetector`](#iuniqueconstraintviolationdetector) (the
-  Application-layer contract it implements) and `Microsoft.Data.SqlClient` (`SqlException`). Nothing
-  else: it holds no state and takes no constructor dependencies.
+  Application-layer contract it implements) and three provider exception types: `SqlException` from
+  `Microsoft.Data.SqlClient`, `SqliteException` from `Microsoft.Data.Sqlite`, and the provider-neutral
+  `DbException` from `System.Data.Common` (`SqlServerUniqueConstraintViolationDetector.cs:1-3`).
+  Nothing else: it holds no state and takes no constructor dependencies.
 - **Concept introduced, classifying a provider error without leaking the provider.** `[Rubric §3,
   Clean Architecture]` (assesses whether provider vocabulary stays in Infrastructure): the Application
   layer references `MMCA.Common.Domain` and no data provider at all, so neither `SqlException` nor the
@@ -3009,31 +3041,49 @@ survives a module being pulled out into its own service.
   Resilience & Business Continuity]` also applies: the pattern turns a lost insert race into a
   deterministic conflict answer rather than an unhandled 500, and a miss is safe rather than silent,
   because an unclassified exception simply keeps propagating.
-- **Walkthrough**: one method, `IsUniqueConstraintViolation(Exception exception)`
-  (`SqlServerUniqueConstraintViolationDetector.cs:47-73`).
-  - **Chain walk** (`:49`): a `for` loop over `current = exception` then `current.InnerException`. EF
+- **Walkthrough**: one public method, `IsUniqueConstraintViolation(Exception exception)`
+  (`SqlServerUniqueConstraintViolationDetector.cs:61-86`), and one private helper,
+  `IsUniqueViolationByCode(Exception exception)` (`:93-99`).
+  - **Chain walk** (`:63`): a `for` loop over `current = exception` then `current.InnerException`. EF
     surfaces a rejected insert as a `DbUpdateException` wrapping the provider exception, so testing
-    only the outermost exception would never match.
-  - **Number check** (`:51-55`): the link classifies when it is a `SqlException` whose `Number` is
-    2601 (duplicate key rejected by a unique INDEX, `:35`) or 2627 (duplicate key violating a PRIMARY
-    KEY or UNIQUE constraint, `:38`). Every other SQL Server error (a foreign-key failure, a deadlock
-    victim, a timeout) is deliberately not a unique violation by number and must keep propagating
-    (`:13-17`).
-  - **Message fallback** (`:57-69`): a link still classifies when its message contains
-    `duplicate key` (`:41`, the wording SQL Server and PostgreSQL share) or `UNIQUE constraint failed`
-    (`:44`, SQLite), both matched `OrdinalIgnoreCase`. It runs on every link, a `SqlException` whose
-    number did not match included, which the class doc and the inline comment both state
-    (`:17-18`, `:57-59`). The comment is explicit that this is a fallback only, for a wrapper that
-    captured the provider failure as text (a retry decorator re-throwing its own type, another
-    engine's provider, a test double), and that the error numbers themselves are never matched as
-    text: they do not appear in the message, so searching for them would match nothing real while
-    happily matching an unrelated exception that quoted those digits.
-  - **Default** (`:72`): `false` once the chain is exhausted.
-- **Why it's built this way**: `sealed` and stateless by construction (`:27-30`), which is what lets
-  the container register it as a singleton. It is also the **default registration for hosts running
-  another engine**, not just for SQL Server: the number check never matches there and the message
-  fallback carries them, and a dedicated implementation can replace it whenever an engine deserves its
-  own number check (`:21-25`).
+    only the outermost exception would never match (`:13-14`).
+  - **Code check** (`:65-68`, the helper at `:93-99`): each link is first asked for the provider's own
+    code, never its wording, through a type `switch` whose first matching arm decides:
+    - a `SqlException` classifies when its `Number` is 2601 (duplicate key rejected by a unique INDEX,
+      `:40`) or 2627 (duplicate key violating a PRIMARY KEY or UNIQUE constraint, `:43`) (`:95`);
+    - a `SqliteException` classifies when its `SqliteExtendedErrorCode` is 2067
+      (`SQLITE_CONSTRAINT_UNIQUE`, `:49`) or 1555 (`SQLITE_CONSTRAINT_PRIMARYKEY`, `:52`) (`:96`);
+    - any other `DbException` classifies when its `SqlState` is `23505` (`:46`, PostgreSQL's
+      unique_violation), compared `Ordinal` (`:97`). That is how Npgsql's `PostgresException` is
+      recognised without the detector naming an Npgsql type, and the class doc notes the SQLSTATE is
+      reported whatever the server's `lc_messages` locale (`:23-27`);
+    - anything else is `false` (`:98`).
+
+    Because the arms are tried in order, a `SqlException` or `SqliteException` (both of which are
+    `DbException`s) is judged by its own code only and never falls through to the SQLSTATE arm. Every
+    other SQL Server error (a foreign-key failure, a deadlock victim, a timeout) is deliberately not a
+    unique violation by number and must keep propagating, because treating it as a collision would
+    either loop or hide a real fault (`:16-19`).
+  - **Message fallback** (`:70-82`): a link the code check did not classify still classifies when its
+    message contains `duplicate key` (`:55`, the wording SQL Server and an English-locale PostgreSQL
+    share) or `UNIQUE constraint failed` (`:58`, SQLite), both matched `OrdinalIgnoreCase` (`:78-79`).
+    It runs on every link, a provider exception whose code did not match included, which the class doc
+    and the inline comment both state (`:19-20`, `:70-72`). The comment is explicit that this is a
+    fallback only, for a wrapper that captured the provider failure as text (a retry decorator
+    re-throwing its own type, another engine's provider, a test double), and that the error numbers
+    themselves are never matched as text: they do not appear in the message, so searching for them
+    would match nothing real while happily matching an unrelated exception that quoted those digits
+    (`:72-77`). The class doc places the fallback after the other engines' codes, for a link that
+    carries no code (`:28-30`).
+  - **Default** (`:85`): `false` once the chain is exhausted.
+- **Why it's built this way**: `sealed` and stateless by construction (`:33-34`), which is what lets
+  the container register it as a singleton. Despite the name it is also the **default registration for
+  hosts running another engine** (`:23`), which is why the PostgreSQL and SQLite codes are checked
+  before any text: a host on a non-English PostgreSQL locale still gets a deterministic answer from
+  SQLSTATE `23505` rather than depending on the English wording. Matching PostgreSQL through
+  `DbException.SqlState` rather than a provider type keeps that arm provider neutral. Because the
+  registration is a `TryAddSingleton` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:123`),
+  a host that registers its own detector first keeps it.
 - **Where it's used**: registered as the singleton
   [`IUniqueConstraintViolationDetector`](#iuniqueconstraintviolationdetector) via `TryAddSingleton`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:123`), which the module
@@ -3041,23 +3091,33 @@ survives a module being pulled out into its own service.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:28-31`).
   [`DbSeeder`](#dbseeder) also constructs it directly as the fallback when the unit of work is not
   itself a detector
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:93-95`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:98`).
+  Inside the framework, [`EFPermissionGrantStore`](#efpermissiongrantstore) takes the contract as a
+  constructor dependency
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPermissionGrantStore.cs:41`),
+  and its tests pass this class in directly
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/EFPermissionGrantStoreTests.cs:65`).
   The consumers are the handlers whose uniqueness pre-check can lose a race:
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:27`,
-  `.../Questions/UseCases/Create/CreateQuestionHandler.cs:24`,
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:30`,
+  `.../Questions/UseCases/Create/CreateQuestionHandler.cs:25`,
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/UseCases/Create/CreateBookmarkHandler.cs:22`,
   `.../CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs:22`,
   `.../LivePolls/UseCases/CastVote/CastVoteHandler.cs:26`,
   `.../SessionQuestions/UseCases/ToggleUpvote/ToggleUpvoteHandler.cs:23`,
-  `.../Points/Services/PointsAwarder.cs:33` and
+  `.../Points/Services/PointsAwarder.cs:39` and
   `.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs:36`.
   Behavior is pinned by
-  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SqlServerUniqueConstraintViolationDetectorTests.cs`
-  and the registration by `DependencyInjectionInfrastructureTests.cs:150-156`.
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SqlServerUniqueConstraintViolationDetectorTests.cs`,
+  including a PostgreSQL `23505` with a localized message (`:112`), another SQLSTATE that must not
+  classify (`:124`), a real SQLite constraint failure asserting the 2067 or 1555 extended code
+  (`:136-145`), and a SQLite NOT NULL failure that must not classify (`:158`); the registration is
+  pinned by `DependencyInjectionInfrastructureTests.cs:150-157`.
 - **Caveats / not-in-source**: because the message fallback runs on every link, any exception whose
   message happens to contain `duplicate key` classifies as a collision. That is the deliberate trade
   the comment describes; whether a real provider emits that wording for a non-unique failure is Not
-  determinable from source.
+  determinable from source. The opening line of the inline comment still frames the fallback as being
+  for "a link in the chain that is not a SqlException" (`:70-71`), which predates the SQLite and
+  SQLSTATE arms; the code itself runs the fallback after all three.
 
 ### SoftDeleteFilterSql
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SoftDeleteFilterSql.cs:18` · Level 11 · class (internal static)
@@ -3130,8 +3190,8 @@ survives a module being pulled out into its own service.
   [`PushNotificationConfiguration`](#pushnotificationconfiguration) for its `DedupKey IS NOT NULL`
   filter (`PushNotificationConfiguration.cs:83`) and by
   [`ApplicationDbContext`](#applicationdbcontext) through a private wrapper
-  (`ApplicationDbContext.cs:643-644`) for the outbox and internal-command partial-index predicates
-  (`ApplicationDbContext.cs:687-688,806-807`).
+  (`ApplicationDbContext.cs:861-862`) for the outbox and internal-command partial-index predicates
+  (`ApplicationDbContext.cs:905-906,1024-1025`).
 - **Caveats / not-in-source**: a fifth engine would need its own
   [`IDataSourceEngine`](#idatasourceengine) implementation to answer `BuildSoftDeleteFilter` and
   `QuoteColumn`; how `DataSourceEngines.For` (`DataSourceEngines.cs:40`) treats an unmapped value is
@@ -3153,7 +3213,7 @@ survives a module being pulled out into its own service.
   never silently mis-executed on Cosmos): the class itself carries no engine check. The engine gate
   lives at registration: `AddRawSqlQueryExecutor` resolves the framework default engine and registers
   the executor only when `DataSourceEngines.For(defaultEngine).Capabilities.IsRelational`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:485-498`). A
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:498-511`). A
   Cosmos-default host therefore has no `IRawSqlQueryExecutor` at all, so a service that injects it
   fails when the container validates rather than on its first statement
   (`EFRawSqlQueryExecutor.cs:19-25`).
@@ -3178,7 +3238,7 @@ survives a module being pulled out into its own service.
   parameterization guarantee: interpolated values become SQL parameters through EF's own handling,
   not string-concatenated SQL ([ADR-125](https://ivanball.github.io/docs/adr/125-parameterized-sql-only.html)).
 - **Where it's used**: registered as the scoped `IRawSqlQueryExecutor` via `TryAddScoped`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:496`), the helper being invoked from the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:509`), the helper being invoked from the
   infrastructure registration at `DependencyInjection.cs:118`. Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/EFRawSqlQueryExecutorTests.cs`,
   and named by `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs`.
@@ -3296,7 +3356,7 @@ survives a module being pulled out into its own service.
   - `ChangedBy`, `ChangedOn`, `CorrelationId`, `TenantId` (`AuditTrailEntry.cs:85,88,96,104`): the
     provenance block. `ChangedBy` is null for a save that carried no identity (a background service, a
     seeder), `CorrelationId` is the ambient trace id, and `TenantId` comes from
-    `ApplicationDbContext.CurrentTenantId` at capture (`ApplicationDbContext.cs:143`).
+    `ApplicationDbContext.CurrentTenantId` at capture (`ApplicationDbContext.cs:150`).
   - **Row shape** (`AuditTrailEntry.cs:17-23`): a `Modified` save produces one row per property that
     actually changed, so a trail reads as a field-level history; an `Added` or `Deleted` save produces
     a single summary row with a null `PropertyName`, because the interesting fact there is the
@@ -3317,11 +3377,11 @@ survives a module being pulled out into its own service.
   mapping only happens when `AuditTrail:Enabled` is true: the contributor's `AppliesTo` returns that
   flag (`AuditTrailModelContributor.cs:23`), and `ApplicationDbContext.OnConfiguring` keeps only the
   contributors that apply to its source
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:332-336`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:550-554`),
   so a host that never opted in builds exactly the base model (`ApplicationDbContext.cs:75-80`).
 
 ### CaptureContext
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:775` · Level 0 · record struct (private readonly, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:874` · Level 0 · record struct (private readonly, nested)
 
 - **What it is**: a four-field value carrying the provenance every trail row of one save shares:
   the acting user, the capture instant, the trace id, and the tenant.
@@ -3335,13 +3395,13 @@ survives a module being pulled out into its own service.
   identical `ChangedOn`, which is what lets a reader group a save back together.
 - **Walkthrough**: the positional members are `ChangedBy` (nullable user id), `ChangedOn` (UTC
   instant), `CorrelationId` (nullable trace id) and `TenantId` (nullable), declared at
-  `AuditTrailSaveChangesInterceptor.cs:775-779`. It is constructed exactly once per capture, in
-  `CaptureChanges` (`AuditTrailSaveChangesInterceptor.cs:222-226`), where the trace id and tenant are
+  `AuditTrailSaveChangesInterceptor.cs:874-878`. It is constructed exactly once per capture, in
+  `CaptureChanges` (`AuditTrailSaveChangesInterceptor.cs:230-234`), where the trace id and tenant are
   already truncated to their column widths through [`ColumnWidth.Truncate`](#columnwidth)
   (`MaxCorrelationIdLength` 64 and `MaxTenantIdLength` 64,
-  `AuditTrailSaveChangesInterceptor.cs:99,102`). It is then passed by value into `CaptureEntry` and
+  `AuditTrailSaveChangesInterceptor.cs:101,104`). It is then passed by value into `CaptureEntry` and
   `CaptureModifiedProperties`, which copy its fields straight onto each new
-  [`AuditTrailEntry`](#audittrailentry) (`AuditTrailSaveChangesInterceptor.cs:301-304,359-362`).
+  [`AuditTrailEntry`](#audittrailentry) (`AuditTrailSaveChangesInterceptor.cs:309-312,367-370`).
 - **Why it's built this way**: `readonly record struct` means no allocation and no defensive copying
   concerns for a value that exists only for the duration of one `SavingChanges` call; `private`
   keeps it invisible outside the interceptor. Positional syntax gives it structural equality and a
@@ -3369,7 +3429,7 @@ survives a module being pulled out into its own service.
   (`AuditTrailModelContributor.cs:23`); [`ApplicationDbContext`](#applicationdbcontext) resolves the
   registered contributors once in `OnConfiguring`, keeps those that apply, and caches them in a field
   (`ApplicationDbContext.cs:83`, `:332-336`) that the model builder runs to map the optional tables
-  (`ApplicationDbContext.cs:457-463`), so a host that leaves it false has exactly
+  (`ApplicationDbContext.cs:675-681`), so a host that leaves it false has exactly
   the model it had before the trail existed and its migrations never see an `AuditTrailEntries`
   table (`AuditTrailSettings.cs:10-15`). That is what makes an opt-in feature genuinely free for a
   host that does not want it: a mapped-but-empty table would still have to be migrated. The trail is
@@ -3383,7 +3443,7 @@ survives a module being pulled out into its own service.
 - **Walkthrough**: one static field and three `init` properties.
   - `SectionName = "AuditTrail"` (`AuditTrailSettings.cs:19`), the binding key.
   - `Enabled` (`AuditTrailSettings.cs:26`), defaulting to `false`. Read by
-    [`ApplicationDbContext`](#applicationdbcontext) for the model gate (`AuditTrailModelContributor.cs:23`, `ApplicationDbContext.cs:332-336`)
+    [`ApplicationDbContext`](#applicationdbcontext) for the model gate (`AuditTrailModelContributor.cs:23`, `ApplicationDbContext.cs:550-554`)
     and re-checked by the cleanup job before it does any work (`AuditTrailCleanupJob.cs:65-68`).
   - `RetentionDays` (`AuditTrailSettings.cs:38`), `[Range(1, 3650)]` (`:37`), default `90`.
     [`AuditTrailCleanupJob`](#audittrailcleanupjob) turns it into a cutoff instant
@@ -3411,12 +3471,48 @@ survives a module being pulled out into its own service.
   with the table on or off (`DesignTimeDbContextHelper.cs:178-179`). The recording itself is
   [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor), registered as a singleton
   at `DependencyInjection.Jobs.cs:121` and resolved by the context with `GetService` so its absence reads
-  as "not registered" (`ApplicationDbContext.cs:324`). Covered by
+  as "not registered" (`ApplicationDbContext.cs:541`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailModelGateTests.cs`
   and `AddAuditTrailTests.cs`.
 
+### KeyFix
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:888` · Level 1 · record (private sealed, nested)
+
+- **What it is**: a two-field pairing of a staged trail row with the key the insert has just assigned
+  to the entity it describes: one unit of work for the store-generated-key fix-up.
+- **Depends on**: [`AuditTrailEntry`](#audittrailentry) and `string`; nothing else. It is nested
+  inside and private to [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor).
+- **Concept introduced, resolve first, then write in batches.** `[Rubric §12, Performance &
+  Scalability]` (assesses whether per-item database work on a hot path is set-based): a
+  [`PendingEntityKey`](#pendingentitykey) holds a live EF entry whose key is readable only after the
+  insert; a `KeyFix` is the same row once that key has been read and compared, so the step that writes
+  it works on plain values and never touches the tracker. Only a row whose key actually changed
+  becomes a `KeyFix`, so no statement rewrites a row to the value it already holds.
+- **Walkthrough**: the positional members are `Row` (the tracked trail row whose `EntityKey` is
+  rewritten) and `Key` (the resolved key), declared at `AuditTrailSaveChangesInterceptor.cs:888`
+  (parameter docs `:885-887`). Instances are built only by `TakeKeyFixes` (`:618-630`), which takes the
+  context's pending list off the `ConditionalWeakTable`, builds each key with `BuildEntityKey`, and
+  drops any pair whose key is ordinally equal to the one captured (`:627-629`). The resulting array is
+  chunked by `KeyFixUpBatchSize` (`:552,572`), each chunk is turned into one `CASE` update by
+  `BuildKeyFixUp` (`:644-666`, which reads `Row.Id` and `Key` from every element), and the whole array
+  is finally handed to `CompleteKeyFixUp` (`:676-684`), which syncs each tracked row to its `Key` and
+  only then clears the capture marker.
+- **Why it's built this way**: separating "which key did the insert assign" (needs the live entry)
+  from "write it" (needs only values) is what lets the write be one parameterized, set-based statement
+  per batch. A `record` gives a readable two-name shape for pure bookkeeping, and `private sealed`
+  keeps it invisible. Repeating an element is harmless, which is what `BuildKeyFixUp` relies on when it
+  pads a batch to the next power of two with copies of its last `KeyFix`: a duplicate `WHEN` arm and a
+  duplicate `IN` value change nothing (remarks `:639-641`).
+- **Where it's used**: only inside
+  [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor). The batching it feeds is
+  pinned by
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailKeyFixUpTests.cs`
+  (`Save_OfSeveralIdentityKeyedRows_RewritesEveryKeyInOneStatement` at `:121`,
+  `Save_OfMoreRowsThanOneBatch_SplitsTheRewriteIntoBatches` at `:139` and
+  `Save_AfterTheFixUp_LeavesTheTrailRowsClean_SoALaterSaveIssuesNoUpdate` at `:155`).
+
 ### PendingEntityKey
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:784` · Level 1 · record (private sealed, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:883` · Level 1 · record (private sealed, nested)
 
 - **What it is**: a two-field pairing of a staged trail row with the entity entry whose primary key
   the database has not assigned yet. It exists only between `SavingChanges` and `SavedChanges`.
@@ -3427,18 +3523,18 @@ survives a module being pulled out into its own service.
   whether key strategy and its consequences are handled deliberately): the trail is captured
   **before** the save, which is exactly what makes it transactional, but an entity whose key is an
   identity column has no key at that moment. EF holds a temporary sentinel value that would make the
-  row unfindable by key (`AuditTrailSaveChangesInterceptor.cs:307-310`). Remembering the pair, then
+  row unfindable by key (`AuditTrailSaveChangesInterceptor.cs:315-318`). Remembering the pair, then
   rewriting the one column after the insert, is the price of capturing early; the alternative
   (capturing after the save) would put the trail outside the transaction and lose the guarantee the
   whole design exists for.
 - **Walkthrough**: the positional members are `Row` (the tracked trail row whose `EntityKey` must be
   rewritten) and `Entry` (the audited entry whose key the database assigns), declared at
-  `AuditTrailSaveChangesInterceptor.cs:784`. Instances are produced by `CaptureEntry` only when the
+  `AuditTrailSaveChangesInterceptor.cs:883`. Instances are produced by `CaptureEntry` only when the
   entry is `Added` **and** `HasTemporaryKey(entry)` returns true
-  (`AuditTrailSaveChangesInterceptor.cs:311-313`, with the temporary-key test walking every primary
+  (`AuditTrailSaveChangesInterceptor.cs:319-321`, with the temporary-key test walking every primary
   key property at `:449-466`). They are accumulated into a list and parked in a
   `ConditionalWeakTable<DbContext, List<PendingEntityKey>>` keyed by the context
-  (`AuditTrailSaveChangesInterceptor.cs:111,246-249`), then drained in `ResolveGeneratedKeysAsync` or
+  (`AuditTrailSaveChangesInterceptor.cs:119,254-257`), then drained in `ResolveGeneratedKeysAsync` or
   `ResolveGeneratedKeys` (`:368-396,402-429`).
 - **Why it's built this way**: a `record` gives value semantics and a readable two-name shape for
   something that is pure bookkeeping; `private sealed` keeps it invisible. Holding the list in a
@@ -3449,14 +3545,14 @@ survives a module being pulled out into its own service.
   [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor).
 
 ### AuditTrailSaveChangesInterceptor
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:81` · Level 8 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.AuditTrail` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:83` · Level 8 · class (sealed)
 
 - **What it is**: the EF Core save interceptor that records a field-level change history for every
   entity marked [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity), writing
   [`AuditTrailEntry`](#audittrailentry) rows into the **same transaction** as the change they
   describe.
 - **Depends on**: [`AuditTrailEntry`](#audittrailentry),
-  [`CaptureContext`](#capturecontext), [`PendingEntityKey`](#pendingentitykey),
+  [`CaptureContext`](#capturecontext), [`PendingEntityKey`](#pendingentitykey), [`KeyFix`](#keyfix),
   [`ApplicationDbContext`](#applicationdbcontext), [`ColumnWidth`](#columnwidth) (the shared
   truncate-to-column-width helper), [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity),
   [`PiiAttribute`](group-02-domain-building-blocks.md#piiattribute),
@@ -3469,158 +3565,186 @@ survives a module being pulled out into its own service.
   [`OutboxMessage`](group-04-events-outbox.md#outboxmessage),
   [`InboxMessage`](group-04-events-outbox.md#inboxmessage),
   [`ScheduledJobEntry`](group-14-module-system-composition.md#scheduledjobentry), and the BCL
-  `TimeProvider`, `Activity`, `ConditionalWeakTable` and `ConcurrentDictionary`.
+  `TimeProvider`, `Activity`, `ConditionalWeakTable` and `ConcurrentDictionary`, plus
+  `System.Linq.Expressions`, `StrongBox<T>` and `BitOperations` for the batched key fix-up.
 - **Concept introduced, the transactional change trail.** `[Rubric §6, CQRS & Event-Driven]` (the
   same interceptor-pipeline mechanic the outbox uses, applied to a different payload), `[Rubric §8,
   Data Architecture]`, `[Rubric §13, Observability & Operability]` (each row carries the ambient trace
   id, so a change ties back to the request or job that made it) and `[Rubric §30, Compliance, Privacy
   & Data Governance]` (personal data and credentials are redacted at capture, never at read,
-  `AuditTrailSaveChangesInterceptor.cs:42-61`). The class comment states
-  the guiding rule (`AuditTrailSaveChangesInterceptor.cs:23-28`): a trail that can be committed
+  `AuditTrailSaveChangesInterceptor.cs:44-63`). The class comment states
+  the guiding rule (`AuditTrailSaveChangesInterceptor.cs:25-30`): a trail that can be committed
   without its data, or the other way round, is worse than no trail. Four mechanics are worth learning
   here as a set.
-  - **Opt in twice over** (`AuditTrailSaveChangesInterceptor.cs:37-41`): the host must call
+  - **Opt in twice over** (`AuditTrailSaveChangesInterceptor.cs:39-43`): the host must call
     `AddAuditTrail` (the context resolves this interceptor with `GetService`, so its absence is a
-    silent no-op, `ApplicationDbContext.cs:321-326`) **and** set `AuditTrail:Enabled` so the table is
+    silent no-op, `ApplicationDbContext.cs:538-543`) **and** set `AuditTrail:Enabled` so the table is
     mapped. Then the entity must carry the marker. Nothing about the feature is on by default.
-  - **Position in the pipeline** (`AuditTrailSaveChangesInterceptor.cs:30-36`): registered last, after
+  - **Position in the pipeline** (`AuditTrailSaveChangesInterceptor.cs:32-38`): registered last, after
     [`AuditSaveChangesInterceptor`](#auditsavechangesinterceptor), the optional
     [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor) and
     [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor)
-    (`ApplicationDbContext.cs:302-326`), so the values it diffs are final: the audit stamps are
+    (`ApplicationDbContext.cs:519-543`), so the values it diffs are final: the audit stamps are
     already written when it runs.
   - **Correlation is the trace id, not the scoped correlation context**
-    (`AuditTrailSaveChangesInterceptor.cs:62-73`): this interceptor is a singleton and the only
+    (`AuditTrailSaveChangesInterceptor.cs:64-75`): this interceptor is a singleton and the only
     service provider a context carries is the root one, so a scoped
     [`ICorrelationContext`](group-12-api-hosting-mapping.md#icorrelationcontext) is not reachable from
     here and capturing one would be a lifetime bug. The trace id is ambient and is the same value
     [`CorrelationIdMiddleware`](group-12-api-hosting-mapping.md#correlationidmiddleware) falls back to
     when a request carries no `X-Correlation-ID` header. A caller-supplied header value is therefore
     NOT recorded today.
-  - **Tenant is read off the context** (`AuditTrailSaveChangesInterceptor.cs:74-78`), through the live
-    accessor the scoped context factory assigns (`ApplicationDbContext.cs:143`), so it does reach the
+  - **Tenant is read off the context** (`AuditTrailSaveChangesInterceptor.cs:76-80`), through the live
+    accessor the scoped context factory assigns (`ApplicationDbContext.cs:150`), so it does reach the
     interceptor where a scoped service would not.
 - **Walkthrough**:
-  - **Constants** (`AuditTrailSaveChangesInterceptor.cs:83-105`): the three operation names, the four
+  - **Constants** (`AuditTrailSaveChangesInterceptor.cs:85-113`): the three operation names, the four
     column widths (`MaxEntityTypeLength` 256, `MaxKeyLength` 128, `MaxCorrelationIdLength` 64,
-    `MaxTenantIdLength` 64) and the `|` composite-key separator. They match the model mapping in
+    `MaxTenantIdLength` 64), the `|` composite-key separator, and `KeyFixUpBatchSize` 256 (`:113`), the
+    most trail rows one key fix-up statement rewrites: each row costs two parameters in the `CASE` and
+    one in the `IN` list, so a full batch stays well under SQL Server's 2100-parameter cap
+    (`:108-112`). The column widths match the model mapping in
     `AuditTrailModelContributor.Configure` exactly (`AuditTrailModelContributor.cs:31-36`).
-  - **Static state** (`AuditTrailSaveChangesInterceptor.cs:107-152`): two `ConditionalWeakTable`s keyed
+  - **Static state** (`AuditTrailSaveChangesInterceptor.cs:115-160`): two `ConditionalWeakTable`s keyed
     by context (pending key fix-ups, and a marker for "a capture staged rows but the save has not
     finished"), a `ConcurrentDictionary` caching the PII verdict per (declaring type, property name),
-    a second `ConcurrentDictionary` (`CredentialCache`, `:132`) caching each CLR type's credential
+    a second `ConcurrentDictionary` (`CredentialCache`, `:140`) caching each CLR type's credential
     property names, the `CredentialInterfaces` array naming the two interfaces whose members carry
-    credential material, `IAuthUser` and `ITwoFactorUserState` (`:138`), and a `HashSet<Type>` of the
+    credential material, `IAuthUser` and `ITwoFactorUserState` (`:146`), and a `HashSet<Type>` of the
     framework's own bookkeeping entities. That last set is guarded **by
     CLR type**, not by the absence of the marker, which is what keeps the trail from recording its own
     rows in an unbounded feedback loop and keeps the outbox, inbox and job tables out of a history
-    nobody asked for (`AuditTrailSaveChangesInterceptor.cs:140-152`). `IsFrameworkEntity(Type)`
-    (`:204`) is the `internal` window onto that set, which is both how `ShouldAudit` consults it and
+    nobody asked for (`AuditTrailSaveChangesInterceptor.cs:148-160`). `IsFrameworkEntity(Type)`
+    (`:212`) is the `internal` window onto that set, which is both how `ShouldAudit` consults it and
     how a test can assert the exclusion list directly.
-  - **The four overrides** (`AuditTrailSaveChangesInterceptor.cs:154-196`): `SavingChangesAsync` and
+  - **The four overrides** (`AuditTrailSaveChangesInterceptor.cs:162-204`): `SavingChangesAsync` and
     `SavingChanges` both call `CaptureChanges`; `SavedChangesAsync` and `SavedChanges` both run the
     key fix-up. Each pattern-matches `eventData.Context is ApplicationDbContext` first, so a foreign
     context passes straight through.
-  - **`CaptureChanges`** (`AuditTrailSaveChangesInterceptor.cs:210-252`): the first statement is the
+  - **`CaptureChanges`** (`AuditTrailSaveChangesInterceptor.cs:218-260`): the first statement is the
     cheap double gate, `context.Model.FindEntityType(typeof(AuditTrailEntry)) is null`
-    (`:215-218`), which covers both a host that never opted in and Cosmos (which skips relational
+    (`:220-226`), which covers both a host that never opted in and Cosmos (which skips relational
     tables), because `Set<AuditTrailEntry>()` would throw for both. Then it discards an abandoned
     capture, builds one [`CaptureContext`](#capturecontext), snapshots
-    `ChangeTracker.Entries().Where(ShouldAudit).ToArray()` (`:230`, materialized before adding,
+    `ChangeTracker.Entries().Where(ShouldAudit).ToArray()` (`:238`, materialized before adding,
     because enumerating the tracker lazily while adding to it would throw), and captures each entry.
-  - **`ShouldAudit` and `IsBeingWritten`** (`AuditTrailSaveChangesInterceptor.cs:259-271`): the entity
+  - **`ShouldAudit` and `IsBeingWritten`** (`AuditTrailSaveChangesInterceptor.cs:267-279`): the entity
     carries the marker, is not a framework bookkeeping type, and the save actually writes its row.
     `IsBeingWritten` is true for `Added`, `Modified` and `Deleted`, and also for an `Unchanged` owner
-    whose owned value object changed (it asks `OwnedDependents.HaveChanges(entry)`, `:268`), because EF
+    whose owned value object changed (it asks `OwnedDependents.HaveChanges(entry)`, `:276`), because EF
     tracks an owned edit on the owned entry and leaves the owner itself `Unchanged`.
-  - **`CaptureEntry`** (`AuditTrailSaveChangesInterceptor.cs:281-314`): a `Modified` or `Unchanged`
-    entry (`:289`) delegates to the per-property diff and then to the owned-value diff; an `Added` or
+  - **`CaptureEntry`** (`AuditTrailSaveChangesInterceptor.cs:289-322`): a `Modified` or `Unchanged`
+    entry (`:297`) delegates to the per-property diff and then to the owned-value diff; an `Added` or
     `Deleted` entry writes one summary row and then, only when the insert's key is still temporary,
-    returns a [`PendingEntityKey`](#pendingentitykey).
-  - **`CaptureModifiedProperties`** (`AuditTrailSaveChangesInterceptor.cs:323-365`): one row per
+    returns a [`PendingEntityKey`](#pendingentitykey), whose key is rewritten after the insert always
+    inside the save's transaction (comment at `:315-318`).
+  - **`CaptureModifiedProperties`** (`AuditTrailSaveChangesInterceptor.cs:331-373`): one row per
     property that is `IsModified` **and** whose value actually differs. A property EF flagged as
     modified but whose value is unchanged (the whole-entity `Update` idiom) writes nothing
-    (`:344-347`). A concurrency token is skipped outright (`:337`): on PostgreSQL and SQLite the audit
+    (`:352-355`). A concurrency token is skipped outright (`:345`): on PostgreSQL and SQLite the audit
     interceptor writes a fresh `RowVersion` on every update, so it would otherwise add a bookkeeping row
     to every change. `PiiRedactor.HasPii(entry.Metadata.ClrType)` is checked once per entity so a type
-    with no personal data skips the per-property attribute lookup entirely (`:332`), and the entity's
-    credential names are resolved once beside it (`:333`). A redacted property records
-    `PiiRedactor.RedactedToken` on both sides (`:349,356-357`); what counts as redacted is
+    with no personal data skips the per-property attribute lookup entirely (`:340`), and the entity's
+    credential names are resolved once beside it (`:341`). A redacted property records
+    `PiiRedactor.RedactedToken` on both sides (`:357,364-365`); what counts as redacted is
     `IsRedacted`, described under Helpers.
-  - **`CaptureOwnedChanges` and `CaptureOwnedReference`** (`AuditTrailSaveChangesInterceptor.cs:378-400`,
-    `:410-450`): one row per changed column of each owned value object the owner carries (an `OwnsOne`
-    address, an `OwnsMoney` amount), named `Navigation.Property` (`:440`) and recorded under the owner's
+  - **`CaptureOwnedChanges` and `CaptureOwnedReference`** (`AuditTrailSaveChangesInterceptor.cs:386-408`,
+    `:410-458`): one row per changed column of each owned value object the owner carries (an `OwnsOne`
+    address, an `OwnsMoney` amount), named `Navigation.Property` (`:448`) and recorded under the owner's
     type and key. It walks `entry.References`, keeps owned targets in state `Added` or `Modified`
-    (`:387-388`), and diffs each value column with the same `ValuesEqual`, PII and `FormatValue` rules as
+    (`:395-396`), and diffs each value column with the same `ValuesEqual`, PII and `FormatValue` rules as
     the plain path. A replaced instance arrives as a new `Added` owned entry beside the `Deleted` one it
-    replaces, so `FindReplacedOwnedEntry` (`:463-482`) matches on owned entity type and shared key and the
-    previous value is read from that `Deleted` entry. `IsOwnedValueColumn` (`:456-457`) excludes the shadow
+    replaces, so `FindReplacedOwnedEntry` (`:467-490`) matches on owned entity type and shared key and the
+    previous value is read from that `Deleted` entry. `IsOwnedValueColumn` (`:464-465`) excludes the shadow
     key, the foreign key to the owner and concurrency tokens. **A `[Pii]` navigation redacts the whole
     owned value**: `CaptureOwnedChanges` passes `IsPiiMember(reference.Metadata.PropertyInfo)` for the
-    owner's navigation (`:393`), and when it is true every value column of that owned entry records the
-    redaction token (`navigationIsPii || IsRedacted(...)`, `:434`, remarks at `:405-409`), whether or
+    owner's navigation (`:401`), and when it is true every value column of that owned entry records the
+    redaction token (`navigationIsPii || IsRedacted(...)`, `:442`, remarks at `:413-417`), whether or
     not the owned type marks its own members (an `[Pii] Address` on a customer). Clearing an optional
-    owned reference to `null` leaves no owned entry and is not recorded (the remarks at `:374-377`).
-  - **`DiscardAbandonedCapture`** (`AuditTrailSaveChangesInterceptor.cs:502-523`): the retry-safety
+    owned reference to `null` leaves no owned entry and is not recorded (the remarks at `:383-384`).
+  - **`DiscardAbandonedCapture`** (`AuditTrailSaveChangesInterceptor.cs:510-531`): the retry-safety
     mechanic. An execution strategy that retries a failed save re-runs `SavingChanges` against a
     tracker that still holds the previous attempt's `Added` rows, so without this one transient SQL
     fault writes the trail twice. It only fires when the marker is present (a completed save leaves
     none `Added`), because discarding unconditionally would also throw away trail rows a caller added
     deliberately.
   - **`ResolveGeneratedKeysAsync` and `ResolveGeneratedKeys`**
-    (`AuditTrailSaveChangesInterceptor.cs:532-560,566-593`): rebuild the key now that the insert has
-    assigned one, skip rows whose key did not change, and rewrite the one column with a set-based
-    `ExecuteUpdate` statement per row whose key changed (each row gets its own key value, unlike
-    [`OutboxFinalizer`](group-04-events-outbox.md#outboxfinalizer), which stamps all its ids in one
-    set-based statement). Like that finalizer it bypasses the change tracker and the interceptor
-    pipeline and joins the ambient transaction when one is open. Because `ExecuteUpdate` bypasses the
-    tracker, `SyncTrackedKey` (`:602-608`, summary at `:595-601`) then assigns the resolved key to the
-    tracked instance and writes the same value into its snapshot, so that CLR assignment is not detected
-    as a change and a later save on the same context does not re-issue the update. The ordering there is
-    load-bearing: writing `OriginalValue` (`:606`) must precede clearing `IsModified` (`:607`), because
-    clearing the flag reverts the current value to the original.
-  - **Helpers**: `AddRow` (`:489-494`, mutation is `Add` only, because the save runs with automatic
-    change detection off), `HasTemporaryKey` (`:614-631`), `BuildEntityKey` (`:638-650`, a keyless
-    entity yields an empty string rather than throwing), `IsRedacted` (`:659-662`, see below),
-    `IsPiiProperty` (`:669`, now a one-line delegation to `IsPiiMember`) and `IsPiiMember`
-    (`:676-689`, shared by a mapped column and by the owner's navigation to an owned type; a member with
+    (`AuditTrailSaveChangesInterceptor.cs:548-562,568-581`): the key fix-up, set-based (summary
+    `:533-542`). `TakeKeyFixes` (`:618-630`) takes the context's pending list, pairs each row with the
+    key the insert assigned as a [`KeyFix`](#keyfix) and drops any whose key did not change. The fixes
+    are chunked by `KeyFixUpBatchSize` and each chunk becomes ONE `ExecuteUpdate` restricted to the
+    chunk's ids whose value is `CASE WHEN Id = @id1 THEN @key1 ... ELSE EntityKey END` (`:552-559`), so a
+    bulk insert of N audited identity-keyed rows costs N / 256 statements rather than N.
+    `BuildKeyFixUp` (`:644-666`) builds that expression: it pads the chunk to the next power of two by
+    repeating its last row (`:646-651`), which bounds the distinct statement shapes, and so the compiled
+    queries in EF's cache, to a handful, and every id and key passes through `AsSqlParameter`
+    (`:669-670`, a field read off a `StrongBox<T>`) so it reaches SQL as a parameter, never a literal,
+    and the statement text is reused (remarks `:636-643`). Like
+    [`OutboxFinalizer`](group-04-events-outbox.md#outboxfinalizer) it bypasses the change tracker and
+    the interceptor pipeline. It always runs inside the save's transaction: the caller's when one is
+    open, otherwise the one [`ApplicationDbContext`](#applicationdbcontext) opens for exactly this case,
+    so a trail row and its key commit together. `HasPendingGeneratedKeys` (`:591-597`) is the
+    `internal` question the context asks before a save with no transaction of its own, and its answer
+    mirrors what `CaptureChanges` will remember as pending (`ApplicationDbContext.cs:286-292`, consulted
+    at `:235` and `:271`). The context then saves inside a transaction opened within the execution
+    strategy, with acceptance deferred until the commit, and never retries the commit itself (a commit
+    failure surfaces as
+    [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception),
+    `ApplicationDbContext.cs:294-315`). `CompleteKeyFixUp` (`:676-684`) runs `SyncTrackedKey` per fix
+    and only afterwards removes the capture marker, so a fix-up that throws leaves the marker and the
+    next capture discards the staged rows rather than writing them twice (remarks `:543-547`). For a
+    failure past `SavedChanges` (the commit of that opened transaction, or anything after the fix-up),
+    `MarkCaptureAbandoned` (`:599-612`) re-arms the marker whenever `Added` trail rows remain, and the
+    context calls it from every failed attempt (`ApplicationDbContext.cs:469-473`). Because
+    `ExecuteUpdate` bypasses the tracker, `SyncTrackedKey` (`:692-707`, summary at `:685-691`) assigns
+    the resolved key to the tracked instance. A row still `Added` (the deferred-acceptance save) stops
+    there (`:697-702`), because accepting it after the commit snapshots that value; otherwise it writes
+    the same value into the snapshot, so the CLR assignment is not detected as a change and a later save
+    on the same context does not re-issue the update. The ordering there is load-bearing: writing
+    `OriginalValue` (`:705`) must precede clearing `IsModified` (`:706`), because clearing the flag
+    reverts the current value to the original.
+  - **Helpers**: `AddRow` (`:492-502`, mutation is `Add` only, because the save runs with automatic
+    change detection off), `HasTemporaryKey` (`:709-730`), `BuildEntityKey` (`:732-749`, a keyless
+    entity yields an empty string rather than throwing), `IsRedacted` (`:758-761`, see below),
+    `IsPiiProperty` (`:768`, now a one-line delegation to `IsPiiMember`) and `IsPiiMember`
+    (`:775-788`, shared by a mapped column and by the owner's navigation to an owned type; a member with
     no `PropertyInfo`, a shadow property or a field-only navigation, can never be personal data; the
     verdict uses the static
-    `Attribute.IsDefined(propertyInfo, typeof(PiiAttribute), inherit: true)` at `:687`, because the
+    `Attribute.IsDefined(propertyInfo, typeof(PiiAttribute), inherit: true)` at `:786`, because the
     `PropertyInfo.IsDefined` instance method ignores `inherit` for properties, and only the static form
     walks an override back to its base declaration, matching how `PiiRedactor` decides, comment at
-    `:685-686`), `CredentialPropertyNames` (`:697-724`), `IsAuditedState` and `IsAuditedStateGetter`
-    (`:731-736`), `FormatValue` (`:744-749`,
+    `:784-785`), `CredentialPropertyNames` (`:796-823`), `IsAuditedState` and `IsAuditedStateGetter`
+    (`:830-835`), `FormatValue` (`:843-848`,
     `CultureInfo.InvariantCulture` on purpose, so a trail read years later or on a differently
     localized replica shows the value that was written; a `byte[]` such as a hash or salt renders as
-    hexadecimal via `Convert.ToHexString` at `:747`, because the invariant `Convert.ToString` would record
-    its type name on both sides and lose the change) and `ValuesEqual` (`:755-768`, byte arrays
+    hexadecimal via `Convert.ToHexString` at `:846`, because the invariant `Convert.ToString` would record
+    its type name on both sides and lose the change) and `ValuesEqual` (`:854-867`, byte arrays
     such as row versions are compared by content, since reference equality would report every save as
     a change).
-  - **`IsRedacted` and `CredentialPropertyNames`** (`:659-662`, `:697-724`): redaction is wider than the
+  - **`IsRedacted` and `CredentialPropertyNames`** (`:758-761`, `:796-823`): redaction is wider than the
     `[Pii]` marker. A changed property records the redaction token when any of three tests holds: it is
     personal data (`typeHasPii && IsPiiProperty`), its name is in the type's credential set, or its
-    value converter is an `EncryptedStringConverter` (`:662`). The last needs no marker, because the
+    value converter is an `EncryptedStringConverter` (`:761`). The last needs no marker, because the
     change tracker hands the interceptor the model-side (decrypted) value of a column stored through
     that converter, so recording it would put in clear text exactly what the column encrypts (summary
-    `:652-658`). The credential set, computed once per CLR type and cached in `CredentialCache`
-    (`:132`), is, for each of the `CredentialInterfaces` the type implements (`:703`), the members
+    `:751-757`). The credential set, computed once per CLR type and cached in `CredentialCache`
+    (`:140`), is, for each of the `CredentialInterfaces` the type implements (`:802`), the members
     implementing it (resolved through `GetInterfaceMap`, so an inherited implementation is found,
-    `:705-710`; an explicit implementation is a private, differently named property EF does not map,
-    so the interface member's own names are added too, `:712-716`), plus every property carrying
-    `SensitiveAttribute` (`:719-721`). One member is deliberately left out: `IsAuditedState`
-    (`:731-732`) exempts `ITwoFactorUserState.IsTwoFactorEnabled`, filtered from the interface map by
-    its getter (`IsAuditedStateGetter`, `:735-736`, used at `:708`) and from the name list at `:715`,
+    `:804-809`; an explicit implementation is a private, differently named property EF does not map,
+    so the interface member's own names are added too, `:811-815`), plus every property carrying
+    `SensitiveAttribute` (`:818-820`). One member is deliberately left out: `IsAuditedState`
+    (`:830-831`) exempts `ITwoFactorUserState.IsTwoFactorEnabled`, filtered from the interface map by
+    its getter (`IsAuditedStateGetter`, `:834-835`, used at `:807`) and from the name list at `:814`,
     because whether the second factor is on is state, not secret material, and is exactly what an
-    administrator reviewing an account's history needs to see change (summary `:726-730`). So the
+    administrator reviewing an account's history needs to see change (summary `:825-829`). So the
     password hash and salt and the two-factor secret and recovery-code hashes are redacted while the
     on/off flag stays readable. An empty set is the cheap common case. The same gate applies to owned
-    columns (`CaptureOwnedReference` calls the same `IsRedacted`, `:434`).
+    columns (`CaptureOwnedReference` calls the same `IsRedacted`, `:442`).
   - **Column-width truncation** is not a private method on this type: every call
     site (the correlation id and tenant id in `CaptureChanges`, the entity type in
-    `CaptureEntry`, the property name in `CaptureModifiedProperties` at `:355`, the
-    owned column name in `CaptureOwnedReference` at `:440`, and the
-    composite key in `BuildEntityKey` at `:649`) goes through the shared
+    `CaptureEntry`, the property name in `CaptureModifiedProperties` at `:363`, the
+    owned column name in `CaptureOwnedReference` at `:448`, and the
+    composite key in `BuildEntityKey` at `:748`) goes through the shared
     [`ColumnWidth.Truncate`](#columnwidth) helper.
 - **Why it's built this way**:
   [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html) chose the interceptor over a
@@ -3635,14 +3759,16 @@ survives a module being pulled out into its own service.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:120-122`, singleton
   for the same reason as the other two save interceptors: stateless, with per-save state in a
   `ConditionalWeakTable` keyed by context), added to the EF pipeline in
-  `ApplicationDbContext.OnConfiguring` (`ApplicationDbContext.cs:321-326`), and registered in the
+  `ApplicationDbContext.OnConfiguring` (`ApplicationDbContext.cs:538-543`), and registered in the
   design-time pipeline too so `dotnet ef` matches runtime
   ([`DesignTimeDbContextHelper`](#designtimedbcontexthelper),
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:178-180`).
   Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs`,
-  `AuditTrailModelGateTests.cs` and `AuditTrailOwnedAndTwoFactorRedactionTests.cs` (the `[Pii]`
-  navigation and two-factor credential redaction). Hosts opting in today include MMCA.Helpdesk
+  `AuditTrailModelGateTests.cs`, `AuditTrailOwnedAndTwoFactorRedactionTests.cs` (the `[Pii]`
+  navigation and two-factor credential redaction) and `AuditTrailKeyFixUpTests.cs` (the transaction
+  the context opens for the fix-up, rollback and retry of a failed attempt, and the batched rewrite).
+  Hosts opting in today include MMCA.Helpdesk
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:78`), all three MMCA.Store services
   (`Identity.Service/Program.cs:188`, `Sales.Service/Program.cs:206`,
   `Catalog.Service/Program.cs:210`) and all three MMCA.ADC services
@@ -3650,7 +3776,7 @@ survives a module being pulled out into its own service.
   `Conference.Service/Program.cs:296`).
 - **Caveats / not-in-source**: a caller-supplied `X-Correlation-ID` is not recorded; honoring it would
   need a live accessor on the context assigned by the scoped factory, the shape multi-tenancy
-  introduced for `TenantId` (`AuditTrailSaveChangesInterceptor.cs:70-72`). Whether that will be done
+  introduced for `TenantId` (`AuditTrailSaveChangesInterceptor.cs:72-74`). Whether that will be done
   is Not determinable from source.
 
 ### AuditTrailModelContributor
@@ -3676,11 +3802,11 @@ survives a module being pulled out into its own service.
   the source it is handed and returns `settings.Value.Enabled` (`AuditTrailModelContributor.cs:23`).
   The context does the rest: it collects contributors only for a relational engine (Cosmos never runs
   the base `OnModelCreating`), filters them through `AppliesTo` against its own physical source, and
-  orders them by phase (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:329-336`).
+  orders them by phase (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:547-554`).
 - **Walkthrough**: three members.
   - `Phase` (`AuditTrailModelContributor.cs:20`): `ModelContributorPhase.AfterEntityPasses`, so the
     mapping runs after the soft-delete filter and concurrency-token passes
-    (`ApplicationDbContext.cs:446-448`). That is correct for this entity, which is deliberately not an
+    (`ApplicationDbContext.cs:664-666`). That is correct for this entity, which is deliberately not an
     `IAuditableEntity` and must not pick up either.
   - `AppliesTo(PhysicalDataSource)` (`AuditTrailModelContributor.cs:23`): the `AuditTrail:Enabled`
     flag, nothing else.
@@ -3792,7 +3918,7 @@ survives a module being pulled out into its own service.
   constructor, `AuditTrailWriter.cs:36-40`), plus [`DataSourceKey`](#datasourcekey),
   [`AuditTrailEntry`](#audittrailentry), [`ColumnWidth`](#columnwidth) and the column-width constants of
   [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor)
-  (`AuditTrailSaveChangesInterceptor.cs:93,96,99,102`, all `internal const`).
+  (`AuditTrailSaveChangesInterceptor.cs:95,98,101,104`, all `internal const`).
 - **Concept introduced, the explicit counterpart to an automatic trail.** `[Rubric §30, Compliance,
   Privacy & Data Governance]` (assesses whether access to personal data leaves a record, not only
   changes to it). The interceptor sees only what a save writes, so an event that writes nothing (a
@@ -3820,7 +3946,7 @@ survives a module being pulled out into its own service.
     `TimeProvider`, `CorrelationId` from the ambient `Activity.Current` trace id, and `TenantId` from
     `context.CurrentTenantId` (`:84-90`).
   - **The save** (`AuditTrailWriter.cs:93`): `SaveChangesAsync(actorId, ct)`, the user-stamping
-    overload (`ApplicationDbContext.cs:199-205`). The remarks spell out the consequence
+    overload (`ApplicationDbContext.cs:206-212`). The remarks spell out the consequence
     (`AuditTrailWriter.cs:26-29`): the context is the scope's shared one, so anything else pending on
     it is flushed by the same save, and inside an open transaction the row commits or rolls back with
     it.
@@ -3900,13 +4026,13 @@ survives a module being pulled out into its own service.
     [`BatchedDelete.DeleteAsync`](#batcheddelete) helper (`:119-130`) with the retention predicate
     `ChangedOn < cutoff`, `ChangedOn` as the ordering column, and a report callback.
   - **The batching** lives in that helper, not in this class
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:37-58`):
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:39-60`):
     it reads up to `BatchSize` (1000, `BatchedDelete.cs:18`) ids, then deletes those ids, because every
     relational engine translates an `IN` list while a limited `DELETE` is not universally supported
     (`BatchedDelete.cs:8-14`). Cancellation is observed between batches, and the report callback is
     called exactly once with the total actually removed, from a `finally`, so a sweep that throws or is
-    cancelled mid-batch still reports what it destroyed (`BatchedDelete.cs:30-33,54-57`). The helper
-    also refuses an `IAuditableEntity` row type outright (`BatchedDelete.cs:84-88`), which the trail
+    cancelled mid-batch still reports what it destroyed (`BatchedDelete.cs:32-35,56-59`). The helper
+    also refuses an `IAuditableEntity` row type outright (`BatchedDelete.cs:86-90`), which the trail
     entry is not. The outbox, inbox, internal-command and refresh-session sweeps call the same helper.
   - **Logging** (`AuditTrailCleanupJob.cs:133-134`): a source-generated `LoggerMessage` emitted from
     the report callback only when a sweep actually removed rows (`:125-128`), so a quiet night logs
@@ -3927,12 +4053,12 @@ survives a module being pulled out into its own service.
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailCleanupJobTests.cs`.
 
 ### SignInChainRow
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:360` · Level 0 · class (internal sealed, nested in `EFRefreshSessionStore`)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:382` · Level 0 · class (internal sealed, nested in `EFRefreshSessionStore`)
 
 - **What it is**: the scalar row the sign-in history's first query projects into: one sign-in and
   the span of instants its sessions cover. It is nested inside
   [`EFRefreshSessionStore`](#efrefreshsessionstore) and documented as one row of `SignInChainsQuery`
-  (`EFRefreshSessionStore.cs:359-370`).
+  (`EFRefreshSessionStore.cs:381-392`).
 - **Depends on**: nothing beyond BCL `Guid` and `DateTime`.
 - **Concept introduced, project to a named scalar type so the grouping stays in the database.**
   `[Rubric §12, Performance and Scalability]` assesses whether a read is bounded by the page it returns
@@ -3943,7 +4069,7 @@ survives a module being pulled out into its own service.
   A named class with `init` setters, rather than an anonymous type, is what lets that query be its own
   `internal static IQueryable<SignInChainRow>` method.
 - **Walkthrough**
-  - `SignInId` (`EFRefreshSessionStore.cs:363`) is `Guid?` only because the column is nullable; the
+  - `SignInId` (`EFRefreshSessionStore.cs:385`) is `Guid?` only because the column is nullable; the
     query filters `SignInId != null` (`:163`), so it is never null here, as the member doc says
     (`:362`).
   - `StartedAt` (`:366`) is the `CreatedAt` of the sign-in's earliest retained session,
@@ -3988,7 +4114,7 @@ survives a module being pulled out into its own service.
   (`:57`, `:59-62`); the base class is what turns a thrown exception there into "log and keep looping"
   rather than a host crash.
 - **Why it's built this way**: registering it through `TryAddEnumerable` rather than `AddHostedService`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:199-202`) is what keeps
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:208-211`) is what keeps
   two modules calling `AddStoredPermissionGrants` from starting two refresh loops in one process, the
   same idempotent-registration discipline
   [`RefreshSessionCleanupService`](#refreshsessioncleanupservice) and
@@ -3997,7 +4123,7 @@ survives a module being pulled out into its own service.
   a stored-grant feature that takes the host down on a transient database fault would be worse than
   the fallback it exists to layer over.
 - **Where it's used**: registered as a singleton `IHostedService` by `AddStoredPermissionGrants`
-  (`DependencyInjection.Auth.cs:201-202`), started and stopped by the generic host alongside every other
+  (`DependencyInjection.Auth.cs:210-211`), started and stopped by the generic host alongside every other
   `BackgroundService`. Its only collaborator is [`PermissionGrantCache`](#permissiongrantcache) through
   `IPermissionGrantCache.RefreshAsync`.
 
@@ -4044,7 +4170,7 @@ survives a module being pulled out into its own service.
   from `Configure` (`PasskeyCredentialModelBuilderExtensions.cs:83-84`), which
   [`ApplicationDbContext`](#applicationdbcontext) runs from `OnModelCreating` in its
   `AfterEntityPasses` pass
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:446-448`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:664-666`)
   only on a source where `AppliesTo` holds: `Passkeys:Enabled` AND this instance's physical source
   name equals `Passkeys:DataSourceName` (`PasskeyCredentialModelBuilderExtensions.cs:78-80`).
   Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/Passkeys/PasskeyModelGateTests.cs`.
@@ -4091,7 +4217,7 @@ survives a module being pulled out into its own service.
   from `Configure` (`PermissionGrantModelBuilderExtensions.cs:94-95`) on the one source whose name
   matches `Authentication:PermissionGrants:DataSourceName` (`:90-91`); the contributor exists in a
   host only when `AddStoredPermissionGrants` registers it, and that registration is the opt-in
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:183-185`). Covered by
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:190-192`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/PermissionGrantModelBuilderExtensionsTests.cs`
   and `.../Persistence/DbContexts/PermissionGrantModelGateTests.cs`, and consumed by
   [`EFPermissionGrantStore`](#efpermissiongrantstore) through the `DbSet<PermissionGrant>` the mapping
@@ -4140,7 +4266,7 @@ survives a module being pulled out into its own service.
 - **Where it's used**: called by [`ViewAsGrantModelContributor`](#viewasgrantmodelcontributor) from
   `Configure` (`ViewAsGrantModelBuilderExtensions.cs:85-86`), which
   [`ApplicationDbContext`](#applicationdbcontext) runs from `OnModelCreating` in its
-  `AfterEntityPasses` pass (`ApplicationDbContext.cs:446-448`) only where `AppliesTo` holds:
+  `AfterEntityPasses` pass (`ApplicationDbContext.cs:664-666`) only where `AppliesTo` holds:
   `ViewAs:Enabled` AND `ViewAs:HostsGrantStore` AND this instance's physical source name equals
   `ViewAs:DataSourceName` (`ViewAsGrantModelBuilderExtensions.cs:79-82`). Read and written through [`EFViewAsGrantStore`](#efviewasgrantstore). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/ViewAs/ViewAsGrantModelGateTests.cs`.
@@ -4194,10 +4320,10 @@ survives a module being pulled out into its own service.
 - **Why it's built this way**: one instance answering both the read interface and the invalidator
   interface, rather than two collaborating types, is what guarantees an edit and the reads that follow
   it cannot end up looking at two different snapshots (the DI registration comment states this
-  directly, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:189-190`).
+  directly, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:196-197`).
 - **Where it's used**: registered as a singleton for all three roles (concrete type, and the two
   interfaces resolved from the same instance) by `AddStoredPermissionGrants`
-  (`DependencyInjection.Auth.cs:191-195`). Refreshed on an interval by
+  (`DependencyInjection.Auth.cs:198-202`). Refreshed on an interval by
   [`PermissionGrantRefreshService`](#permissiongrantrefreshservice) and read by `LayeredPermissionRegistry`
   and the stored-grant administration surface.
 
@@ -4205,23 +4331,24 @@ survives a module being pulled out into its own service.
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:23` · Level 5 · class (public static)
 
-- **What it is**: the single place the `RefreshSessions` table is mapped. One extension method, `ApplyRefreshSessionConfiguration(this ModelBuilder, string? schema = "dbo")`, configures the [`RefreshSession`](group-08-auth.md#refreshsession) entity: table, key, column widths and the three indexes the auth flows read through (`RefreshSessionModelBuilderExtensions.cs:23-108`).
+- **What it is**: the single place the `RefreshSessions` table is mapped. One extension method, `ApplyRefreshSessionConfiguration(this ModelBuilder, string? schema = "dbo")`, configures the [`RefreshSession`](group-08-auth.md#refreshsession) entity: table, key, column widths, the three indexes the auth flows read through and the two the retention sweep reads through (`RefreshSessionModelBuilderExtensions.cs:23-127`).
 - **Depends on**: [`RefreshSession`](group-08-auth.md#refreshsession) from `MMCA.Common.Domain.Auth` (including its length constants) and EF Core's `ModelBuilder`.
-- **Concept introduced, the opt-in framework table.** `[Rubric §8, Data Architecture]` assesses whether each database holds exactly the data it owns, and `[Rubric §11, Security]` assesses whether credential storage is designed rather than incidental. The framework owns two kinds of table. The outbox is cross-cutting: every relational source needs one, so it is configured on [`ApplicationDbContext`](#applicationdbcontext) unconditionally and every module's database gets it. Refresh sessions are the other kind: they are Identity-module data, exactly one database owns them, and mapping them everywhere would put an empty `RefreshSessions` table in every other module's migrations. The class doc draws that contrast explicitly and names who calls the method: `ApplicationDbContext`, only for the context whose source is `RefreshSessions:DataSourceName` and only while `RefreshSessions:Enabled` is true, or a host's own context class from its `OnModelCreating` (`RefreshSessionModelBuilderExtensions.cs:13-21`). Keeping the mapping in a callable extension method rather than inlining it in a context is what makes "one database, chosen by configuration" expressible at all. [`PasskeyCredentialModelBuilderExtensions`](#passkeycredentialmodelbuilderextensions) and [`ViewAsGrantModelBuilderExtensions`](#viewasgrantmodelbuilderextensions) repeat the shape.
+- **Concept introduced, the opt-in framework table.** `[Rubric §8, Data Architecture]` assesses whether each database holds exactly the data it owns, and `[Rubric §11, Security]` assesses whether credential storage is designed rather than incidental. The framework owns two kinds of table. The outbox is cross-cutting: every relational source needs one, so it is configured on [`ApplicationDbContext`](#applicationdbcontext) unconditionally and every module's database gets it. Refresh sessions are the other kind: they are Identity-module data, exactly one database owns them, and mapping them everywhere would put an empty `RefreshSessions` table in every other module's migrations. The class doc draws that contrast explicitly and names who calls the method: [`RefreshSessionModelContributor`](#refreshsessionmodelcontributor), only for the context whose source is `RefreshSessions:DataSourceName` and only while `RefreshSessions:Enabled` is true, or a host's own context class from its `OnModelCreating` (`RefreshSessionModelBuilderExtensions.cs:13-21`). Keeping the mapping in a callable extension method rather than inlining it in a context is what makes "one database, chosen by configuration" expressible at all. [`PasskeyCredentialModelBuilderExtensions`](#passkeycredentialmodelbuilderextensions) and [`ViewAsGrantModelBuilderExtensions`](#viewasgrantmodelbuilderextensions) repeat the shape.
 - **Walkthrough**
-  - Four public constants name the objects so tests and callers do not restate strings: `TableName = "RefreshSessions"` (`RefreshSessionModelBuilderExtensions.cs:26`), `TokenHashIndexName` (`:24`), `UserIndexName` (`:27`) and `SignInIndexName = "IX_RefreshSessions_UserId_SignInId"` (`:30`).
-  - The method null-guards (`RefreshSessionModelBuilderExtensions.cs:46`), maps the table with the caller's schema defaulting to `dbo` (`:45`), and keys on `Id` (`:46`).
-  - `TokenHash` is `IsRequired`, `HasMaxLength(RefreshSession.TokenHashLength)`, `IsUnicode(false)`, `IsFixedLength()` (`RefreshSessionModelBuilderExtensions.cs:55-59`). The constant is 64 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:49`), the length of a SHA-256 digest rendered as hex. The comment at `:48-49` gives the reason for the three facets: the value is always a 64-character hex digest, so a Unicode or variable-width column would double the index it has to fit in for nothing.
-  - `ReplacedByTokenHash` gets the same three facets minus `IsRequired` (`RefreshSessionModelBuilderExtensions.cs:61-64`), because it is null until the session is rotated.
-  - `ReasonRevoked`, `IpAddress` and `UserAgent` take their lengths from the domain constants (64, 45 and 512 at `RefreshSession.cs:58`, `:52`, `:55`), the first two non-Unicode (`RefreshSessionModelBuilderExtensions.cs:66-68`). 45 is the length of a full IPv6 text form; `UserAgent` stays Unicode because a user-agent string is arbitrary client text.
-  - Seven device columns, the metadata a native client reports for its session, all bounded by `RefreshSession.DeviceFieldMaxLength` (256, `RefreshSession.cs:64`) (`RefreshSessionModelBuilderExtensions.cs:73-79`). The machine identifiers (`DeviceId`, `DevicePlatform`, `DeviceFormFactor`, `DeviceType`) are non-Unicode; `DeviceName`, `DeviceModel` and `DeviceManufacturer` are free text, so Unicode (comment at `:65-67`).
-  - The unique index over `TokenHash` (`RefreshSessionModelBuilderExtensions.cs:85-87`) is the validation path: every refresh presents a token and must be answered by exactly one row. The comment at `:76-79` gives two reasons for the uniqueness, and both are security reasons rather than performance ones: a hash collision across users would let one account's token validate against another's session, and a double-insert of the same token becomes a database error instead of an ambiguity the reuse check has to resolve.
-  - The composite index on `(UserId, RevokedAt)` (`RefreshSessionModelBuilderExtensions.cs:91-92`) serves the family question, "every live session for this user", which is asked on the per-user session cap, on reuse detection and on sign-out-everywhere. Without it each of those scans the table (`:84-85`).
-  - `SignInId` is mapped as a plain nullable `Guid` (`RefreshSessionModelBuilderExtensions.cs:101`) and the `(UserId, SignInId, CreatedAt)` index named `SignInIndexName` (`:97-98`) serves the sign-in history. The comment at `:89-95` explains the column order: `CreatedAt` trails so the history's MIN and MAX per sign-in and the lookup of each sign-in's newest row are answered from the index alone, never by visiting every row of a long rotation chain. The `Guid` is left to each engine's own mapping and the index declares no filter or INCLUDE list, so one configuration serves every relational engine; rows written before the column existed hold null.
-  - The builder is returned for chaining (`RefreshSessionModelBuilderExtensions.cs:106`).
-- **Why it's built this way**: hashing the token rather than storing it, and rotating per device, is [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html), which supersedes the single-plaintext-column storage model of [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html) while keeping its rotation and reuse-detection policy. The column shapes here are what make that model cheap: a fixed-width non-Unicode digest keeps the unique index narrow, and the three indexes are exactly the three questions [`EFRefreshSessionStore`](#efrefreshsessionstore) asks (this token, this user's live family, this user's sign-ins). Nothing here is soft-deletable and nothing is audit-stamped, which is deliberate and is why the table needs its own mapping method rather than riding the module entity-configuration mechanism.
-- **Where it's used**: called by [`RefreshSessionModelContributor`](#refreshsessionmodelcontributor) from `Configure` (`RefreshSessionModelBuilderExtensions.cs:132-133`), which [`ApplicationDbContext`](#applicationdbcontext) runs from `OnModelCreating` in its `AfterEntityPasses` pass (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:446-448`) behind the contributor's two-part `AppliesTo`: `RefreshSessions:Enabled` is true **and** this context's physical source name equals `RefreshSessions:DataSourceName` (`RefreshSessionModelBuilderExtensions.cs:127-129`). At design time the same gate is fed by [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)`.EnableRefreshSessions`. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionModelBuilderExtensionsTests.cs` and, for the gate itself, `.../Persistence/DbContexts/RefreshSessionModelGateTests.cs`.
-- **Caveats / not-in-source**: the class doc is current, but the method's own summary still says "Call it from the Identity database's context (after `base.OnModelCreating(modelBuilder)`)" (`RefreshSessionModelBuilderExtensions.cs:37-40`), which describes the hand-called arrangement only. The framework calls it through `RefreshSessionModelContributor` behind the gate, and the contributor's doc explains why (`RefreshSessionModelBuilderExtensions.cs:110-119`): ADR-006 leaves consumers no context class to override ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)), and the session entity is not an `AuditableBaseEntity`, so the module entity-configuration mechanism never reaches it. Calling it by hand remains supported for a host that does have its own context class.
+  - Six public constants name the objects so tests and callers do not restate strings: `TableName = "RefreshSessions"` (`RefreshSessionModelBuilderExtensions.cs:26`), `TokenHashIndexName` (`:29`), `UserIndexName` (`:32`), `ExpiresAtIndexName = "IX_RefreshSessions_ExpiresAt"` (`:35`), `RevokedAtIndexName = "IX_RefreshSessions_RevokedAt"` (`:38`) and `SignInIndexName = "IX_RefreshSessions_UserId_SignInId"` (`:41`).
+  - The method null-guards (`RefreshSessionModelBuilderExtensions.cs:52`), maps the table with the caller's schema defaulting to `dbo` (`:50`, `:56`), and keys on `Id` (`:57`).
+  - `TokenHash` is `IsRequired`, `HasMaxLength(RefreshSession.TokenHashLength)`, `IsUnicode(false)`, `IsFixedLength()` (`RefreshSessionModelBuilderExtensions.cs:61-65`). The constant is 64 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:49`), the length of a SHA-256 digest rendered as hex. The comment at `:59-60` gives the reason for the three facets: the value is always a 64-character hex digest, so a Unicode or variable-width column would double the index it has to fit in for nothing.
+  - `ReplacedByTokenHash` gets the same three facets minus `IsRequired` (`RefreshSessionModelBuilderExtensions.cs:67-70`), because it is null until the session is rotated.
+  - `ReasonRevoked`, `IpAddress` and `UserAgent` take their lengths from the domain constants (64, 45 and 512 at `RefreshSession.cs:58`, `:52`, `:55`), the first two non-Unicode (`RefreshSessionModelBuilderExtensions.cs:72-74`). 45 is the length of a full IPv6 text form; `UserAgent` stays Unicode because a user-agent string is arbitrary client text.
+  - Seven device columns, the metadata a native client reports for its session, all bounded by `RefreshSession.DeviceFieldMaxLength` (256, `RefreshSession.cs:64`) (`RefreshSessionModelBuilderExtensions.cs:79-85`). The machine identifiers (`DeviceId`, `DevicePlatform`, `DeviceFormFactor`, `DeviceType`) are non-Unicode; `DeviceName`, `DeviceModel` and `DeviceManufacturer` are free text, so Unicode (comment at `:76-78`).
+  - The unique index over `TokenHash` (`RefreshSessionModelBuilderExtensions.cs:91-93`) is the validation path: every refresh presents a token and must be answered by exactly one row. The comment at `:87-90` gives two reasons for the uniqueness, and both are security reasons rather than performance ones: a hash collision across users would let one account's token validate against another's session, and a double-insert of the same token becomes a database error instead of an ambiguity the reuse check has to resolve.
+  - The composite index on `(UserId, RevokedAt)` (`RefreshSessionModelBuilderExtensions.cs:97-98`) serves the family question, "every live session for this user", which is asked on the per-user session cap, on reuse detection and on sign-out-everywhere. Without it each of those scans the table (`:95-96`).
+  - `SignInId` is mapped as a plain nullable `Guid` (`RefreshSessionModelBuilderExtensions.cs:107`) and the `(UserId, SignInId, CreatedAt)` index named `SignInIndexName` (`:108-109`) serves the sign-in history. The comment at `:100-106` explains the column order: `CreatedAt` trails so the history's MIN and MAX per sign-in and the lookup of each sign-in's newest row are answered from the index alone, never by visiting every row of a long rotation chain. The `Guid` is left to each engine's own mapping and the index declares no filter or INCLUDE list, so one configuration serves every relational engine; rows written before the column existed hold null.
+  - Two single-column indexes serve the retention path of [`RefreshSessionCleanupService`](#refreshsessioncleanupservice): `ExpiresAt` named `ExpiresAtIndexName` (`RefreshSessionModelBuilderExtensions.cs:118-119`) and `RevokedAt` named `RevokedAtIndexName` (`:121-122`). The comment at `:111-117` gives the reason: a row is past retention when it was revoked before the cutoff, or never revoked and expired before it, and neither index above leads with either column, so without these the six-hourly sweep would re-scan the whole table for every batch on every replica (the outbox and audit-trail sweeps have their own retention index for the same reason). One plain index per leg, with no filter or INCLUDE list, keeps one configuration valid on every relational engine and lets each `OR` branch of the sweep's predicate seek its own index.
+  - The builder is returned for chaining (`RefreshSessionModelBuilderExtensions.cs:125`).
+- **Why it's built this way**: hashing the token rather than storing it, and rotating per device, is [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html), which supersedes the single-plaintext-column storage model of [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html) while keeping its rotation and reuse-detection policy. The column shapes here are what make that model cheap: a fixed-width non-Unicode digest keeps the unique index narrow, and the three indexes are exactly the three questions [`EFRefreshSessionStore`](#efrefreshsessionstore) asks (this token, this user's live family, this user's sign-ins), and the two retention indexes are the two legs of the one question the sweep asks (which rows died before the cutoff). Nothing here is soft-deletable and nothing is audit-stamped, which is deliberate and is why the table needs its own mapping method rather than riding the module entity-configuration mechanism.
+- **Where it's used**: called by [`RefreshSessionModelContributor`](#refreshsessionmodelcontributor) from `Configure` (`RefreshSessionModelBuilderExtensions.cs:151-152`), which [`ApplicationDbContext`](#applicationdbcontext) runs from `OnModelCreating` in its `AfterEntityPasses` pass (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:664-666`) behind the contributor's two-part `AppliesTo`: `RefreshSessions:Enabled` is true **and** this context's physical source name equals `RefreshSessions:DataSourceName` (`RefreshSessionModelBuilderExtensions.cs:146-148`). At design time the same gate is fed by [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)`.EnableRefreshSessions`. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionModelBuilderExtensionsTests.cs` and, for the gate itself, `.../Persistence/DbContexts/RefreshSessionModelGateTests.cs`.
+- **Caveats / not-in-source**: the class doc is current, but the method's own summary still says "Call it from the Identity database's context (after `base.OnModelCreating(modelBuilder)`)" (`RefreshSessionModelBuilderExtensions.cs:43-46`), which describes the hand-called arrangement only. The framework calls it through `RefreshSessionModelContributor` behind the gate, and the contributor's doc explains why (`RefreshSessionModelBuilderExtensions.cs:129-138`): ADR-006 leaves consumers no context class to override ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)), and the session entity is not an `AuditableBaseEntity`, so the module entity-configuration mechanism never reaches it. Calling it by hand remains supported for a host that does have its own context class.
 
 ### PasskeyCredentialModelContributor
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:72` · Level 9 · class (internal sealed)
@@ -4241,16 +4368,16 @@ survives a module being pulled out into its own service.
   context has to know the table exists. [`ApplicationDbContext`](#applicationdbcontext) resolves every
   registered contributor in `OnConfiguring`, keeps only those whose `AppliesTo` accepts this context's
   physical source, relational engines only, ordered by `Phase` (stable, so a phase keeps registration
-  order) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:329-336`).
+  order) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:547-554`).
   `OnModelCreating` runs them in two passes, `BeforeEntityPasses` and `AfterEntityPasses`
-  (`ApplicationDbContext.cs:431`, `:448`). Because the applying set changes the model, its type names
-  join the model cache key as `ModelContributorKey` (`ApplicationDbContext.cs:107-108`, doc at `:92-106`),
+  (`ApplicationDbContext.cs:649`, `:448`). Because the applying set changes the model, its type names
+  join the model cache key as `ModelContributorKey` (`ApplicationDbContext.cs:114-115`, doc at `:92-106`),
   so two contexts on one source with different contributor sets never share a cached model. The general
   contract and the other framework contributors are taught at [`IModelContributor`](#imodelcontributor).
 - **Walkthrough**
   - `Phase` answers `AfterEntityPasses` (`PasskeyCredentialModelBuilderExtensions.cs:75`): the passkey
     row is framework bookkeeping, not an auditable entity, so it is mapped after the soft-delete filter,
-    tenant filter and concurrency passes and none of them touches it (`ApplicationDbContext.cs:446-448`).
+    tenant filter and concurrency passes and none of them touches it (`ApplicationDbContext.cs:664-666`).
   - `AppliesTo` (`:78-80`) holds only while `Passkeys:Enabled` is true AND the source's
     `Key.Name` equals `Passkeys:DataSourceName` under ordinal comparison.
   - `Configure` (`:83-84`) ignores the engine and calls `ApplyPasskeyCredentialConfiguration()`
@@ -4261,9 +4388,9 @@ survives a module being pulled out into its own service.
   makes passkeys opt-in, hence the `Enabled` leg. The contributor is registered in Infrastructure
   rather than in `AddPasskeys` because the opt-in passkeys package references the application layer
   only; with no `AddPasskeys` call the settings read as their disabled defaults, so no model changes
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:219-221`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:231-233`).
 - **Where it's used**: registered with `TryAddEnumerable` as a singleton `IModelContributor` on every
-  host (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:222-223`); added at
+  host (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:234-235`); added at
   design time when [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)`.EnablePasskeys` is set
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:204`).
   Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/Passkeys/PasskeyModelGateTests.cs`,
@@ -4287,13 +4414,13 @@ survives a module being pulled out into its own service.
   `ApplyPermissionGrantConfiguration()`.
 - **Why it's built this way**: unlike the other three auth contributors, this one is not registered on
   every host. Only `AddStoredPermissionGrants` registers it, and the comment there says so: "its
-  registration IS the opt-in" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:183-185`).
+  registration IS the opt-in" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:190-192`).
   A host that never calls it never sees the table, so a settings flag would be redundant.
   [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) makes stored
   grants opt-in; [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)
   is the extension point.
 - **Where it's used**: registered with `TryAddEnumerable` by `AddStoredPermissionGrants`
-  (`DependencyInjection.Auth.cs:184-185`); added at design time behind
+  (`DependencyInjection.Auth.cs:191-192`); added at design time behind
   `DesignTimeDbContextOptions.EnableStoredPermissionGrants`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:198`).
   Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/PermissionGrantModelGateTests.cs`,
@@ -4301,11 +4428,11 @@ survives a module being pulled out into its own service.
   and `.../Persistence/DataSources/ModelCacheKeyGateTests.cs`.
 
 ### RefreshSessionModelContributor
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:121` · Level 9 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:140` · Level 9 · class (internal sealed)
 
 - **What it is**: the [`IModelContributor`](#imodelcontributor) for the `RefreshSessions` table; it
   calls [`RefreshSessionModelBuilderExtensions`](#refreshsessionmodelbuilderextensions)`.ApplyRefreshSessionConfiguration`
-  (`RefreshSessionModelBuilderExtensions.cs:121-134`).
+  (`RefreshSessionModelBuilderExtensions.cs:140-153`).
 - **Depends on**: `IOptions<`[`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings)`>`
   as its primary-constructor parameter (`:121`), plus the contributor types listed at
   [`PasskeyCredentialModelContributor`](#passkeycredentialmodelcontributor).
@@ -4316,11 +4443,11 @@ survives a module being pulled out into its own service.
 - **Why it's built this way**: refresh sessions are Identity-module data owned by exactly one database
   ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)), so the
   contributor is registered everywhere but inert until enabled, and then only on the named source
-  (registration comment at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:181-183`).
+  (registration comment at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:193-195`).
   [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)
   is the extension point.
 - **Where it's used**: registered with `TryAddEnumerable` beside the `RefreshSessionSettings` binding
-  (`DependencyInjection.cs:184-185`); added at design time behind
+  (`DependencyInjection.cs:196-197`); added at design time behind
   [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)`.EnableRefreshSessions`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:196`).
   Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/RefreshSessionModelGateTests.cs`,
@@ -4342,13 +4469,13 @@ survives a module being pulled out into its own service.
   `ApplyViewAsGrantConfiguration()`.
 - **Why it's built this way**: `HostsGrantStore` lets a multi-service host enable view-as on every
   service while only the Identity service carries the table (registration comment at
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:200-204`). The same two
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:212-216`). The same two
   settings are [`EFViewAsGrantStore`](#efviewasgrantstore)'s `Enabled` check, which is what keeps the
   store from ever querying a table this contributor declined to map.
   [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html) makes view-as
   opt-in; [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)
   is the extension point.
-- **Where it's used**: registered with `TryAddEnumerable` on every host (`DependencyInjection.cs:211-212`);
+- **Where it's used**: registered with `TryAddEnumerable` on every host (`DependencyInjection.cs:223-224`);
   added at design time behind `DesignTimeDbContextOptions.EnableViewAsGrants`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:200`).
   Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/ViewAs/ViewAsGrantModelGateTests.cs`,
@@ -4356,13 +4483,13 @@ survives a module being pulled out into its own service.
   and `.../Persistence/DataSources/ModelCacheKeyGateTests.cs`.
 
 ### EFPasskeyCredentialStore
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPasskeyCredentialStore.cs:28` · Level 10 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPasskeyCredentialStore.cs:28` · Level 13 · class (internal sealed)
 
 - **What it is**: the EF Core implementation of
   [`IPasskeyCredentialStore`](group-08-auth.md#ipasskeycredentialstore), the persistence side of
   passkey sign-in. It lists, finds, adds, updates and removes
   [`PasskeyCredential`](group-08-auth.md#passkeycredential) rows in the database that maps the
-  `PasskeyCredentials` table (`EFPasskeyCredentialStore.cs:28-91`).
+  `PasskeyCredentials` table (`EFPasskeyCredentialStore.cs:28-86`).
 - **Depends on**: [`IDbContextFactory`](#idbcontextfactory) (context access and saving),
   [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) and
   [`IDataSourceResolver`](#idatasourceresolver) (source resolution) and
@@ -4389,10 +4516,13 @@ survives a module being pulled out into its own service.
     which track it, so the change is already known to the context (comment at `:69-70`). That is why
     those two reads are tracked; a caller that passed an untracked instance would save nothing.
   - `RemoveAsync` (`:75-81`) removes the tracked row and saves, a hard delete.
-  - `ResolveDataSourceKey` (`:85-90`) is the two-leg routing shape of
-    [`EFRefreshSessionStore`](#efrefreshsessionstore): the entity registry first, otherwise the
-    resolver's engine for `Default` plus the configured `Passkeys:DataSourceName`, used verbatim
-    (comment at `:83-84`, naming `EFViewAsGrantStore` as the precedent).
+  - `ResolveDataSourceKey` (`:84-85`) delegates to
+    [`FrameworkTableTargets`](#frameworktabletargets)`.ResolveHome<PasskeyCredential>` with the
+    configured `Passkeys:DataSourceName` (comment at `:83`): the entity registry first, otherwise the
+    resolver's engine for `Default` plus that name, used verbatim
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:105-113`).
+    It is the one resolution every store and sweep over an opt-in framework table shares, so a sweep
+    can never visit a different database than its store reads (`FrameworkTableTargets.cs:84-92`).
 - **Why it's built this way**: [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)
   keeps passkeys opt-in, so the registration costs nothing until a host calls `AddPasskeys`. A passkey
   row is framework bookkeeping, not an aggregate, so removing one deletes it outright rather than
@@ -4401,7 +4531,7 @@ survives a module being pulled out into its own service.
   soft-delete fitness base names this type for that reason
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:61`).
 - **Where it's used**: registered as the scoped `IPasskeyCredentialStore` on every host
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:217`, comment at
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:229`, comment at
   `:214-216`). The consumer is [`PasskeyService`](group-08-auth.md#passkeyservice)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs:36`). Also named by
   `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs`.
@@ -4410,7 +4540,7 @@ survives a module being pulled out into its own service.
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFPermissionGrantStore.cs:35` · Level 13 · class (internal sealed)
 
 - **What it is**: the EF Core implementation of `IPermissionGrantStore`, the persistence side of
-  stored permission grants (`EFPermissionGrantStore.cs:35-213`). It lists, grants and revokes rows in
+  stored permission grants (`EFPermissionGrantStore.cs:35-207`). It lists, grants and revokes rows in
   the `PermissionGrants` table.
 - **Depends on**: `IDbContextFactory` (context access and saving),
   [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) and
@@ -4464,13 +4594,15 @@ survives a module being pulled out into its own service.
     none is stored (`:196-201`); `CanonicalRoleAsync` takes the first, which is the spelling a grant
     writes. Reads and revokes use all of them (`Role IN (...)`, remarks `:176-181`), so a table that
     already holds two casings of one role (written before that rule) is not kept apart.
-  - `ResolveDataSourceKey` (`:207-212`) is the same two-leg routing shape as
-    [`EFRefreshSessionStore`](#efrefreshsessionstore)'s: the entity registry first (so a consumer
-    entity configuration for `PermissionGrant` routes it like any other entity), otherwise a key built
-    from the resolver's engine for `Default` plus the configured `DataSourceName`. Only the engine
-    goes through the resolver; the configured name is used verbatim, so a host that configures no SQL
-    Server connection string gets the engine it does configure rather than a context over an empty
-    connection string (comment at `:204-206`).
+  - `ResolveDataSourceKey` (`:205-206`, comment at `:204`) delegates to
+    [`FrameworkTableTargets`](#frameworktabletargets)`.ResolveHome<PermissionGrant>`, the resolution
+    [`EFRefreshSessionStore`](#efrefreshsessionstore) and the other opt-in framework stores share: the
+    entity registry first (so a consumer entity configuration for `PermissionGrant` routes it like any
+    other entity), otherwise a key built from the resolver's engine for `Default` plus the configured
+    `DataSourceName`. Only the engine goes through the resolver; the configured name is used verbatim,
+    so a host that configures no SQL Server connection string gets the engine it does configure rather
+    than a context over an empty connection string
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:94-96`).
 - **Why it's built this way**: the store is intentionally the thinnest possible layer over the model
   [`PermissionGrantModelBuilderExtensions`](#permissiongrantmodelbuilderextensions) maps: every method
   is a direct translation of one `IPermissionGrantStore` operation into one query or one set-based
@@ -4478,7 +4610,7 @@ survives a module being pulled out into its own service.
   [`PermissionGrantCache`](#permissiongrantcache) is the layer that owns performance and this one owns
   correctness against the database.
 - **Where it's used**: registered as the scoped `IPermissionGrantStore` by `AddStoredPermissionGrants`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:187`). Listed as a
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:194`). Listed as a
   sanctioned soft-delete exception alongside the other framework bookkeeping stores in both
   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs` and
   `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs`,
@@ -4488,15 +4620,15 @@ survives a module being pulled out into its own service.
 
 ### EFRefreshSessionStore
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:34` · Level 10 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:34` · Level 13 · class (internal sealed)
 
-- **What it is**: the EF Core implementation of [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore), the persistence side of multi-device refresh tokens. It reads and writes [`RefreshSession`](group-08-auth.md#refreshsession) rows in whichever physical database holds them, and it owns the one operation the auth flow cannot express as a plain tracked mutation: the rotation claim (`EFRefreshSessionStore.cs:34-371`).
+- **What it is**: the EF Core implementation of [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore), the persistence side of multi-device refresh tokens. It reads and writes [`RefreshSession`](group-08-auth.md#refreshsession) rows in whichever physical database holds them, and it owns the one operation the auth flow cannot express as a plain tracked mutation: the rotation claim (`EFRefreshSessionStore.cs:34-393`).
 - **Depends on**: [`IDbContextFactory`](#idbcontextfactory) (context access, saving and transactions), [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) and [`IDataSourceResolver`](#idatasourceresolver) (source resolution), [`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings) via `IOptions<T>`, [`RefreshSession`](group-08-auth.md#refreshsession), [`RefreshSessionSignIn`](group-08-auth.md#refreshsessionsignin), the nested [`SignInChainRow`](#signinchainrow), and the `UserIdentifierType` alias. All four dependencies are primary-constructor parameters (`EFRefreshSessionStore.cs:34-38`).
-- **Concept introduced, letting the database arbitrate a race instead of the process.** `[Rubric §11, Security]` assesses whether credential handling is correct under concurrency, and `[Rubric §12, Performance and Scalability]` assesses whether the concurrency strategy holds with more than one instance running. Refresh-token rotation is a check-then-act: read the presented session, confirm it is live, revoke it, insert the successor. Two concurrent refreshes of the *same* token each read their own copy with `RevokedAt` null, and both would happily save, which is two valid successors from one token. The row deliberately carries no concurrency token, so the fix is to make the revocation itself the arbitration: a conditional `UPDATE ... WHERE Id = @id AND RevokedAt IS NULL`. Exactly one caller affects one row and wins; the loser affects zero rows and writes nothing. The remarks state this in full (`EFRefreshSessionStore.cs:288-295`; the successor and claim share one transaction, `:296-302`).
+- **Concept introduced, letting the database arbitrate a race instead of the process.** `[Rubric §11, Security]` assesses whether credential handling is correct under concurrency, and `[Rubric §12, Performance and Scalability]` assesses whether the concurrency strategy holds with more than one instance running. Refresh-token rotation is a check-then-act: read the presented session, confirm it is live, revoke it, insert the successor. Two concurrent refreshes of the *same* token each read their own copy with `RevokedAt` null, and both would happily save, which is two valid successors from one token. The row deliberately carries no concurrency token, so the fix is to make the revocation itself the arbitration: a conditional `UPDATE ... WHERE Id = @id AND RevokedAt IS NULL`. Exactly one caller affects one row and wins; the loser affects zero rows and writes nothing. The remarks state this in full (`EFRefreshSessionStore.cs:317-322`; the successor and claim share one transaction, `:325-329`).
 - **Walkthrough**
   - `Context` (`EFRefreshSessionStore.cs:40`) resolves the context per access through the factory keyed on `ResolveDataSourceKey()`, and `Sessions` (`:42`) is the `DbSet<RefreshSession>` over it.
-  - `ResolveDataSourceKey` (`EFRefreshSessionStore.cs:352-357`) is the routing decision, and it has two legs. First the entity registry, so a consumer that ships a real entity configuration for [`RefreshSession`](group-08-auth.md#refreshsession) routes it like any other entity. Otherwise a key built from the resolver's engine for `Default` plus the configured `DataSourceName`. The comment at `:349-351` is precise about the split: the configured NAME is used verbatim, and only the ENGINE goes through the resolver, so a host that configures no SQL Server connection string gets the engine it does configure rather than a context over an empty connection string.
-  - `AddAsync` (`EFRefreshSessionStore.cs:45-49`) stages the insert; it does not save. `SaveChangesAsync` (`:283-284`) delegates to the factory, which is what lets a login and its session insert commit in the same unit of work.
+  - `ResolveDataSourceKey` (`EFRefreshSessionStore.cs:378-379`, comment at `:377`) is the routing decision, and it delegates to [`FrameworkTableTargets`](#frameworktabletargets)`.ResolveHome<RefreshSession>`, the one resolution every store and sweep over an opt-in framework table shares (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:84-92`). It has two legs. First the entity registry, so a consumer that ships a real entity configuration for [`RefreshSession`](group-08-auth.md#refreshsession) routes it like any other entity. Otherwise a key built from the resolver's engine for `Default` plus the configured `DataSourceName` (`FrameworkTableTargets.cs:109-113`). The remarks there are precise about the split (`FrameworkTableTargets.cs:94-96`): the configured NAME is used verbatim, and only the ENGINE goes through the resolver, so a host that configures no SQL Server connection string gets the engine it does configure rather than a context over an empty connection string.
+  - `AddAsync` (`EFRefreshSessionStore.cs:45-49`) stages the insert; it does not save. `SaveChangesAsync` (`:311-312`) delegates to the factory, which is what lets a login and its session insert commit in the same unit of work.
   - `FindByTokenHashAsync` (`EFRefreshSessionStore.cs:52-58`) is the validation lookup, backed by the unique `TokenHash` index. It and the other single-row reads return the `FirstOrDefaultAsync` task directly, since there is nothing to do after an await.
   - `GetUnrevokedByUserAsync` (`EFRefreshSessionStore.cs:65-73`) is the family query, ordered by `CreatedAt` then `Id`. The tie-break is not cosmetic: the per-user cap evicts "the oldest", and two sessions opened in the same clock tick would otherwise evict in an arbitrary order (`:61-64`).
   - `GetAllByUserAsync` (`EFRefreshSessionStore.cs:77-85`) returns every session of a user, revoked or not, in the same `CreatedAt` then `Id` order, and is tracked: erasure revokes and anonymizes the returned rows in place (`:76`).
@@ -4506,22 +4638,24 @@ survives a module being pulled out into its own service.
     - runs `LegacySignInsQuery` (`:204-214`) for rows written before `SignInId` existed: `SignInId` null and not revoked as rotated, newest first, limited (`:135-137`). Each such row counts as its own sign-in, keyed by its own `Id`, because a rotated legacy row is represented by its successor;
     - merges both lists, orders by start then id descending and takes `maxSignIns` (`:139-146`).
     The `(UserId, SignInId, CreatedAt)` index from [`RefreshSessionModelBuilderExtensions`](#refreshsessionmodelbuilderextensions) covers the first two statements, and the legacy predicate leads with the same `(UserId, SignInId IS NULL)` prefix (`:198`).
-  - `GetUserIdsWithLiveSessionsAsync` (`EFRefreshSessionStore.cs:221-229`) is a scalar projection of the distinct `UserId`s with an unrevoked, unexpired session (`RevokedAt == null && ExpiresAt > now`, `RefreshSession.IsActiveAt` spelled out so it translates to SQL, remarks `:217-220`). It tracks nothing, because no caller revokes through these rows.
-  - `CountLiveSessionsByUserAsync` (`EFRefreshSessionStore.cs:236-255`) answers live-session counts per user in one grouped query over a `Contains` of the distinct requested ids, so a duplicate id cannot double a count; an empty request returns an empty dictionary without touching the database (`:244-247`, remarks `:232-235`).
-  - `FindByIdAsync` (`EFRefreshSessionStore.cs:263-268`) filters on both `Id` and `UserId`. The remarks make the security argument (`:258-262`): the id arrives from a client, so putting the user in the predicate is what makes another account's session **unreadable** rather than merely rejected after being read.
-  - `FindByIdUntrackedAsync` (`EFRefreshSessionStore.cs:277-280`) is a no-tracking entity read via `AsNoTracking()`, filtering on `Id` alone. It exists to see past the tracked copy (which the identity map would otherwise hand back unchanged) to the row the database holds after a concurrent rotation, so a rotation loser can re-read the winner's result. Nothing revokes through the instance it returns (remarks at `:271-276`). The caller is [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:544`).
-  - `TryRotateAsync` (`EFRefreshSessionStore.cs:304-347`) is the claim. The tracked entry for the presented session is captured *before* the transaction opens so this context is one of the contexts the factory enlists rather than a late arrival (`:313-315`). Inside `ExecuteInTransactionAsync` (`:317`) it issues the conditional `ExecuteUpdateAsync` setting `RevokedAt`, `ReasonRevoked = RefreshSession.ReasonRotated` and `ReplacedByTokenHash`, and treats "one row affected" as the claim (`:320-328`). Losing returns `false` and writes nothing (`:330-333`).
-  - Having won, it mirrors the claim onto the tracked instance with `presented.Revoke(...)` and then copies current values over original values (`EFRefreshSessionStore.cs:338-339`). That second line is easy to miss and load-bearing: without it, the next `SaveChanges` would re-issue the same `UPDATE` as a tracked modification (`:335-337`). Then the successor is added and saved inside the same transaction (`:341-342`).
-  - Sharing one transaction between the claim and the successor insert is what stops a loser observing a half-finished rotation: its `UPDATE` blocks on the winner's row lock, re-evaluates the predicate after the winner commits, and the family revocation it then performs sees the committed successor. A nested call joins the ambient transaction, so an `ITransactional` caller is unaffected (`EFRefreshSessionStore.cs:296-302`).
-- **Why it's built this way**: every read that returns `RefreshSession` entities for a caller to act on is tracked on purpose, and the class doc says why (`EFRefreshSessionStore.cs:24-31`): the caller revokes by mutating the instances this returns, so a no-tracking query would take those revocations and silently drop them at save time. That is the opposite of the usual read-path default in this codebase and worth remembering. The class doc names the two entity exceptions, `FindByIdUntrackedAsync` (a read-only re-read for the rotation loser) and `GetRecentSignInsAsync` (a read-only history page) (`:27-29`); the two scalar projections return no entities, so nothing is tracked there either (`:29-31`). Resolving the database through the registry first and the setting second means a single-database host needs no configuration at all (`RefreshSessions:DataSourceName` defaults to `Default` at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:52`) while a multi-database host names the Identity source once. Pointing it at a database that does not map the table fails loudly on the first query rather than reading the wrong rows (`EFRefreshSessionStore.cs:21-22`). The policy is [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html), building on [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html); the claim's transaction follows [ADR-107](https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html).
-- **Where it's used**: registered as the scoped [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179`), scoped deliberately, like the unit of work it shares a `DbContext` with, so a login and its session insert commit together (`:173-174`). [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer) drives issue and rotation through it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:56`), [`SignInHistory`](group-08-auth.md#signinhistory) reads the sign-in history (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), and [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice) serves the session administration surface (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:18`). [`DeleteUserHandlerBase<TUser, TCommand>`](group-14-module-system-composition.md#deleteuserhandlerbasetuser-tcommand) revokes and anonymizes a deleted user's sessions through [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) over the same store (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:177-178`). [`RefreshSessionCleanupService`](#refreshsessioncleanupservice) copies its routing exactly.
+  - `LiveSessionUserIds(now)` (`EFRefreshSessionStore.cs:254-257`) is the shared live predicate, `RevokedAt == null && ExpiresAt > now` projected to `UserId`: `RefreshSession.IsActiveAt` spelled out so it translates to SQL (comment at `:253`). Two members build on it.
+  - `GetUserIdsWithLiveSessionsAsync(now, limit)` (`EFRefreshSessionStore.cs:222-235`) is a bounded scalar projection: it rejects a non-positive `limit` (`:227`), then takes the distinct ids, orders them and cuts at `limit`, so a bounded read is deterministic (remarks `:217-221`). It tracks nothing, because no caller revokes through these rows.
+  - `QueryUserIdsWithLiveSessions(userEntityType, now)` (`EFRefreshSessionStore.cs:243-251`) returns the same predicate as an unexecuted `IQueryable` for a caller to compose, but only when the registry routes the user entity to the same source as the sessions; otherwise it answers `null`. An entity the registry does not know is treated as living elsewhere, so the caller takes the bounded fallback rather than a query EF would refuse to run across two context instances (remarks `:238-242`). [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice) tries the composed query first and falls back to the bounded list (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:95`, `:105`).
+  - `CountLiveSessionsByUserAsync` (`EFRefreshSessionStore.cs:264-283`) answers live-session counts per user in one grouped query over a `Contains` of the distinct requested ids, so a duplicate id cannot double a count; an empty request returns an empty dictionary without touching the database (`:272-275`, remarks `:260-263`).
+  - `FindByIdAsync` (`EFRefreshSessionStore.cs:291-296`) filters on both `Id` and `UserId`. The remarks make the security argument (`:286-290`): the id arrives from a client, so putting the user in the predicate is what makes another account's session **unreadable** rather than merely rejected after being read.
+  - `FindByIdUntrackedAsync` (`EFRefreshSessionStore.cs:305-308`) is a no-tracking entity read via `AsNoTracking()`, filtering on `Id` alone. It exists to see past the tracked copy (which the identity map would otherwise hand back unchanged) to the row the database holds after a concurrent rotation, so a rotation loser can re-read the winner's result. Nothing revokes through the instance it returns (remarks at `:299-304`). The caller is [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:569`).
+  - `TryRotateAsync` (`EFRefreshSessionStore.cs:332-375`) is the claim. The tracked entry for the presented session is captured *before* the transaction opens so this context is one of the contexts the factory enlists rather than a late arrival (`:343`, comment at `:341-342`). Inside `ExecuteInTransactionAsync` (`:345`) it issues the conditional `ExecuteUpdateAsync` setting `RevokedAt`, `ReasonRevoked = RefreshSession.ReasonRotated` and `ReplacedByTokenHash`, and treats "one row affected" as the claim (`:348-356`). Losing returns `false` and writes nothing (`:358-361`).
+  - Having won, it mirrors the claim onto the tracked instance with `presented.Revoke(...)` and then copies current values over original values (`EFRefreshSessionStore.cs:366-367`). That second line is easy to miss and load-bearing: without it, the next `SaveChanges` would re-issue the same `UPDATE` as a tracked modification (`:363-365`). Then the successor is added and saved inside the same transaction (`:369-370`).
+  - Sharing one transaction between the claim and the successor insert is what stops a loser observing a half-finished rotation: its `UPDATE` blocks on the winner's row lock, re-evaluates the predicate after the winner commits, and the family revocation it then performs sees the committed successor. A nested call joins the ambient transaction, so an `ITransactional` caller is unaffected (`EFRefreshSessionStore.cs:325-329`).
+- **Why it's built this way**: every read that returns `RefreshSession` entities for a caller to act on is tracked on purpose, and the class doc says why (`EFRefreshSessionStore.cs:25-31`): the caller revokes by mutating the instances this returns, so a no-tracking query would take those revocations and silently drop them at save time. That is the opposite of the usual read-path default in this codebase and worth remembering. The class doc names the two entity exceptions, `FindByIdUntrackedAsync` (a read-only re-read for the rotation loser) and `GetRecentSignInsAsync` (a read-only history page) (`:27-29`); the two scalar projections return no entities, so nothing is tracked there either (`:29-31`). Resolving the database through the registry first and the setting second means a single-database host needs no configuration at all (`RefreshSessions:DataSourceName` defaults to `Default` at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:52`) while a multi-database host names the Identity source once. Pointing it at a database that does not map the table fails loudly on the first query rather than reading the wrong rows (`EFRefreshSessionStore.cs:21-22`). The policy is [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html), building on [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html); the claim's transaction follows [ADR-107](https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html).
+- **Where it's used**: registered as the scoped [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191`), scoped deliberately, like the unit of work it shares a `DbContext` with, so a login and its session insert commit together (`:185-186`). [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer) drives issue and rotation through it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:56`), [`SignInHistory`](group-08-auth.md#signinhistory) reads the sign-in history (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), and [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice) serves the session administration surface (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:20`). [`DeleteUserHandlerBase<TUser, TCommand>`](group-14-module-system-composition.md#deleteuserhandlerbasetuser-tcommand) revokes and anonymizes a deleted user's sessions through [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) over the same store (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:176-177`). [`RefreshSessionCleanupService`](#refreshsessioncleanupservice) routes through the same `FrameworkTableTargets.ResolveHome<RefreshSession>` call, so the two can never disagree on the database.
 
 ### EFViewAsGrantStore
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFViewAsGrantStore.cs:32` · Level 10 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFViewAsGrantStore.cs:32` · Level 13 · class (internal sealed)
 
 - **What it is**: the EF Core implementation of [`IViewAsGrantStore`](group-08-auth.md#iviewasgrantstore),
   the persistence side of read-only view-as support access. It writes, finds, ends, lists, purges and
-  erases [`ViewAsGrant`](group-08-auth.md#viewasgrant) rows (`EFViewAsGrantStore.cs:32-180`).
+  erases [`ViewAsGrant`](group-08-auth.md#viewasgrant) rows (`EFViewAsGrantStore.cs:32-175`).
 - **Depends on**: [`IDbContextFactory`](#idbcontextfactory),
   [`IEntityDataSourceRegistry`](#ientitydatasourceregistry),
   [`IDataSourceResolver`](#idatasourceresolver) and
@@ -4563,9 +4697,11 @@ survives a module being pulled out into its own service.
     `ForgetDisplayOf` and returns how many rows changed (`:161`). It does not save: the comment at
     `:154-155` says the erasure's own unit-of-work save persists the blanking, so it commits or rolls
     back with the rest of the erasure.
-  - `ResolveDataSourceKey` (`:174-179`) is the two-leg routing shape, the registry first and then the
-    resolver's engine plus `ViewAs:DataSourceName` used verbatim (comment at `:172-173`, naming
-    [`EFPermissionGrantStore`](#efpermissiongrantstore) as the precedent).
+  - `ResolveDataSourceKey` (`:173-174`, comment at `:172`) delegates to
+    [`FrameworkTableTargets`](#frameworktabletargets)`.ResolveHome<ViewAsGrant>`, the resolution it
+    shares with [`EFPermissionGrantStore`](#efpermissiongrantstore) and the other opt-in framework
+    stores: the registry first, then the resolver's engine plus `ViewAs:DataSourceName` used verbatim
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:105-113`).
 - **Why it's built this way**: [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)
   makes view-as opt-in and read-only, so the store has to be harmless on a host that never enabled it.
   Retention deletes rows outright because a grant is framework bookkeeping, not an aggregate
@@ -4575,7 +4711,7 @@ survives a module being pulled out into its own service.
   soft-delete fitness base names this type
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:55`).
 - **Where it's used**: registered as the scoped `IViewAsGrantStore` on every host
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:209`, comment at
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:221`, comment at
   `:200-204`). Consumed by [`ViewAsService`](group-08-auth.md#viewasservice)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:43`) and by
   [`ViewAsGrantsAdminControllerBase`](group-12-api-hosting-mapping.md#viewasgrantsadmincontrollerbase)
@@ -4584,39 +4720,42 @@ survives a module being pulled out into its own service.
 
 ### RefreshSessionCleanupService
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:48` · Level 10 · class (public sealed partial, `PeriodicBackgroundService`)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53` · Level 13 · class (public sealed partial, `PeriodicBackgroundService`)
 
-- **What it is**: the retention sweep for the `RefreshSessions` table. On an interval it hard-deletes every session that stopped being usable more than `RetentionDays` ago (`RefreshSessionCleanupService.cs:48-162`).
-- **Depends on**: `IServiceScopeFactory`, `ILogger<RefreshSessionCleanupService>`, `IOptions<`[`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings)`>` and `TimeProvider`, all primary-constructor parameters passed straight to the
+- **What it is**: the retention sweep for the `RefreshSessions` table. On an interval it hard-deletes every session that stopped being usable more than `RetentionDays` ago (`RefreshSessionCleanupService.cs:53-172`).
+- **Depends on**: `IServiceScopeFactory`, `ILogger<RefreshSessionCleanupService>`, `IOptions<`[`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings)`>`, `TimeProvider` and an optional [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) `cycleLock` (default `null`), all primary-constructor parameters, the clock and logger passed straight to the
   [`PeriodicBackgroundService`](group-14-module-system-composition.md#periodicbackgroundservice) base
-  (`RefreshSessionCleanupService.cs:48-53`); inside a sweep it resolves [`IEntityDataSourceRegistry`](#ientitydatasourceregistry), [`IDataSourceResolver`](#idatasourceresolver) and [`IDbContextFactory`](#idbcontextfactory) from the scope (`:109-112`), and deletes through [`BatchedDelete`](#batcheddelete).
-- **Concept introduced, hard delete inside a soft-delete framework.** `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether personal data has a bounded lifetime, and `[Rubric §8, Data Architecture]` assesses whether operational tables have a retention story. Everything modelled as an aggregate here is soft-deleted ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)), so a hard `DELETE` is conspicuous and the class doc justifies it (`RefreshSessionCleanupService.cs:18-22`): a session is framework bookkeeping, not an aggregate. The row has no soft-delete flag and no audit stamps, and its content is a credential digest plus the IP, user-agent and device metadata of the device that signed in. Keeping it past its usefulness is a growing table **and** a growing set of records describing a data subject's devices, so the sweep removes the row rather than flagging it.
+  (`RefreshSessionCleanupService.cs:53-59`); inside a sweep it resolves [`IEntityDataSourceRegistry`](#ientitydatasourceregistry), [`IDataSourceResolver`](#idatasourceresolver) and [`IDbContextFactory`](#idbcontextfactory) from the scope (`:122-125`), routes through [`FrameworkTableTargets`](#frameworktabletargets), and deletes through [`BatchedDelete`](#batcheddelete).
+- **Concept introduced, hard delete inside a soft-delete framework.** `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether personal data has a bounded lifetime, and `[Rubric §8, Data Architecture]` assesses whether operational tables have a retention story. Everything modelled as an aggregate here is soft-deleted ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)), so a hard `DELETE` is conspicuous and the class doc justifies it (`RefreshSessionCleanupService.cs:19-23`): a session is framework bookkeeping, not an aggregate. The row has no soft-delete flag and no audit stamps, and its content is a credential digest plus the IP, user-agent and device metadata of the device that signed in. Keeping it past its usefulness is a growing table **and** a growing set of records describing a data subject's devices, so the sweep removes the row rather than flagging it.
 - **Walkthrough**
   - `_settings` is captured once; `_timeProvider` re-captures the same constructor parameter into a
     field rather than reusing it directly, because the base constructor already consumes it and doing
-    so would be `CS9107` (`RefreshSessionCleanupService.cs:55-59`).
+    so would be `CS9107` (`RefreshSessionCleanupService.cs:61-65`).
   - The loop mechanics, the wait-then-sweep cycle and the catch-log-continue behavior live once in
     [`PeriodicBackgroundService`](group-14-module-system-composition.md#periodicbackgroundservice);
-    this type supplies five overrides. `Interval` returns `CleanupIntervalHours` as hours (`:62`).
-    `StartupDelay` returns `Interval` itself (`:64-68`), so the first sweep waits one full interval,
+    this type supplies six overrides. `CycleLock` returns the injected `cycleLock` (`:72`): the purge
+    is idempotent, so when the host registers a lock (`AddInfrastructure` always does) it runs on one
+    replica per interval rather than once per replica, and a `null` lock sweeps on every replica
+    (remarks `:68-71`, parameter doc `:49-52`). `Interval` returns `CleanupIntervalHours` as hours (`:75`).
+    `StartupDelay` returns `Interval` itself (`:81`, doc `:77-80`), so the first sweep waits one full interval,
     unlike [`PermissionGrantRefreshService`](#permissiongrantrefreshservice), which primes
-    immediately. `IsEnabled` (`:70-91`) replaces the two early-exit checks a hand-rolled loop would
-    need: `RefreshSessions:Enabled` false logs and returns `false` (`:77-81`, the comment at `:75-76`
+    immediately. `IsEnabled` (`:84-104`) replaces the two early-exit checks a hand-rolled loop would
+    need: `RefreshSessions:Enabled` false logs and returns `false` (`:90-94`, the comment at `:88-89`
     notes registration is already gated on the flag and this is for a host that registers the service
-    by hand), and `RetentionDays <= 0` logs and returns `false` too (`:83-87`), the documented way to
+    by hand), and `RetentionDays <= 0` logs and returns `false` too (`:96-100`), the documented way to
     keep sessions forever; the base class skips the cycle entirely when this getter answers `false`.
-    `ExecuteCycleAsync` delegates to `PurgeAsync` (`:94`), and `LogCycleFailure` routes an uncaught
-    exception from a cycle to the source-generated `LogCleanupError` message (`:97`), so one bad sweep
+    `ExecuteCycleAsync` delegates to `PurgeAsync` (`:107`), and `LogCycleFailure` routes an uncaught
+    exception from a cycle to the source-generated `LogCleanupError` message (`:110`), so one bad sweep
     is logged and the loop carries on rather than ending the service.
-  - `PurgeAsync` (`RefreshSessionCleanupService.cs:105-134`) computes the cutoff from the injected clock (`:107`), opens a scope and resolves the registry, resolver and context factory from it (`:109-112`).
-  - Before deleting anything it checks `context.Model.FindEntityType(typeof(RefreshSession))` and, on a miss, logs a warning naming the configured data source and returns (`RefreshSessionCleanupService.cs:118-122`). The comment at `:115-117` gives the operator-experience reason: a source can be reachable and still not map the table, and saying so once per sweep beats a translation error the operator has to decode.
-  - The delete runs through `BatchedDelete.DeleteAsync<RefreshSession, Guid>` over a two-armed predicate (`RefreshSessionCleanupService.cs:127-133`, predicate `:129-130`): revoked before the cutoff, **or** not revoked and expired before the cutoff. The method doc calls this "died" (`:99-104`), and both arms matter. A live session is never a candidate however old it is, and a session revoked minutes ago survives even if it expired long before, because that recent revocation is exactly what reuse detection reads. The sweep orders by `Id` (`:131`) because the predicate's columns have no index to serve an ordering (`:124`). `BatchedDelete` reads ids and deletes by id in batches of `BatchSize = 1000` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:18`), so a large backlog is many short statements rather than one long lock footprint.
-  - The per-sweep count is logged unconditionally, zero included: `LogPurged` is passed as the report callback (`RefreshSessionCleanupService.cs:132`), which `BatchedDelete` calls exactly once with the total actually removed, even when a batch throws or the sweep is cancelled (`BatchedDelete.cs:30-32`, `:54-57`). The comment at `:125-126` gives the reason: a "only when it deleted something" log cannot tell an operator that retention is running at all. `[Rubric §13, Observability and Operability]` assesses precisely that distinction.
-  - `ResolveDataSourceKey` (`RefreshSessionCleanupService.cs:141-146`) duplicates [`EFRefreshSessionStore`](#efrefreshsessionstore)'s resolution exactly, and its doc says why (`:136-140`): the sweep must never visit a different database than the store reads.
-  - The five log messages are source-generated `[LoggerMessage]` partials (`RefreshSessionCleanupService.cs:148-161`), which is why the class is `partial`.
-- **Why it's built this way**: retention bounds reuse detection, and the class doc is explicit about the trade (`RefreshSessionCleanupService.cs:24-32`). BR-206 catches a replayed refresh token by finding its revoked row and revoking the whole family; a rotation chain older than the window is gone, so a replay of a token that old reads as an unknown token and fails alone instead of signalling reuse. The default window of 30 days (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:72`, constrained to 0 through 3650 at `:71`) is far past the default refresh-token lifetime, so every token still capable of being replayed still has its row, and a host that shortens `RefreshSessions:RetentionDays` below `Jwt:RefreshTokenExpirationDays` is choosing to lose that signal. Unlike the outbox, sessions live in exactly one physical source, which is why the sweep resolves one database rather than iterating them (`:33-39`). The sweep is the retention half of the 2026-08-27 revision of [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
-- **Where it's used**: registered as a hosted service only when `RefreshSessions:Enabled` is true, read straight off configuration at registration time (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:229-233`). The comment there gives the reason for the conditional (`:225-228`): registering it unconditionally would start a sweep in every service of a modular host, all but one of which has no `RefreshSessions` table to sweep. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionCleanupServiceTests.cs`, which exercises both disabled paths (`:49`, `:68`), the retention predicate (`:105`, `:126`), the zero-count log (`:157`), the unmapped-table warning (`:171`), the registration gate (`:184`, `:196`) and the source resolution (`:210`, `:224`).
-- **Caveats / not-in-source**: the default interval is 6 hours (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:80`, constrained to 1 through 168 at `:79`), and because the loop waits one full interval before its first sweep, a host that restarts more often than the configured interval never sweeps. Nothing in the service compensates for that.
+  - `PurgeAsync` (`RefreshSessionCleanupService.cs:118-148`) computes the cutoff from the injected clock (`:120`), opens a scope and resolves the registry, resolver and context factory from it (`:122-125`).
+  - Before deleting anything it checks `context.Model.FindEntityType(typeof(RefreshSession))` and, on a miss, logs a warning naming the configured data source and returns (`RefreshSessionCleanupService.cs:131-135`). The comment at `:128-130` gives the operator-experience reason: a source can be reachable and still not map the table, and saying so once per sweep beats a translation error the operator has to decode.
+  - The delete runs through `BatchedDelete.DeleteAsync<RefreshSession, Guid>` over a two-armed predicate (`RefreshSessionCleanupService.cs:141-147`, predicate `:143-144`): revoked before the cutoff, **or** not revoked and expired before the cutoff. The method doc calls this "died" (`:112-117`), and both arms matter. A live session is never a candidate however old it is, and a session revoked minutes ago survives even if it expired long before, because that recent revocation is exactly what reuse detection reads. Each leg of the predicate has its own index, `RevokedAtIndexName` and `ExpiresAtIndexName` from [`RefreshSessionModelBuilderExtensions`](#refreshsessionmodelbuilderextensions), so a batch seeks the dead rows instead of scanning the table; the sweep orders by `Id` (`:145`) for a stable batch boundary (comment at `:137-139`). `BatchedDelete` reads ids and deletes by id in batches of `BatchSize = 1000` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:18`), so a large backlog is many short statements rather than one long lock footprint.
+  - The per-sweep count is logged unconditionally, zero included: `LogPurged` is passed as the report callback (`RefreshSessionCleanupService.cs:146`), which `BatchedDelete` calls exactly once with the total actually removed, even when a batch throws or the sweep is cancelled (`BatchedDelete.cs:32-34`, `:54-57`). The comment at `RefreshSessionCleanupService.cs:139-140` gives the reason: a "only when it deleted something" log cannot tell an operator that retention is running at all. `[Rubric §13, Observability and Operability]` assesses precisely that distinction.
+  - `ResolveDataSourceKey` (`RefreshSessionCleanupService.cs:155-156`) calls [`FrameworkTableTargets`](#frameworktabletargets)`.ResolveHome<RefreshSession>`, the same call [`EFRefreshSessionStore`](#efrefreshsessionstore) makes, and its doc says why (`:150-154`): the sweep must never visit a different database than the store reads.
+  - The five log messages are source-generated `[LoggerMessage]` partials (`RefreshSessionCleanupService.cs:158-171`), which is why the class is `partial`.
+- **Why it's built this way**: retention bounds reuse detection, and the class doc is explicit about the trade (`RefreshSessionCleanupService.cs:26-32`). BR-206 catches a replayed refresh token by finding its revoked row and revoking the whole family; a rotation chain older than the window is gone, so a replay of a token that old reads as an unknown token and fails alone instead of signalling reuse. The default window of 30 days (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:72`, constrained to 0 through 3650 at `:71`) is far past the default refresh-token lifetime, so every token still capable of being replayed still has its row, and a host that shortens `RefreshSessions:RetentionDays` below `Jwt:RefreshTokenExpirationDays` is choosing to lose that signal. Unlike the outbox, sessions live in exactly one physical source, which is why the sweep resolves one database rather than iterating them (`:35-39`). The sweep is the retention half of the 2026-08-27 revision of [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
+- **Where it's used**: registered as a hosted service only when `RefreshSessions:Enabled` is true, read straight off configuration at registration time (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:241-245`). The comment there gives the reason for the conditional (`:237-240`): registering it unconditionally would start a sweep in every service of a modular host, all but one of which has no `RefreshSessions` table to sweep. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionCleanupServiceTests.cs`, which exercises both disabled paths (`:49`, `:68`), the retention predicate (`:105`, `:126`), the zero-count log (`:157`), the unmapped-table warning (`:171`), the registration gate (`:184`, `:196`) and the source resolution (`:210`, `:224`).
+- **Caveats / not-in-source**: the default interval is 6 hours (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:80`, constrained to 1 through 168 at `:79`), and because the loop waits one full interval before its first sweep, a host that restarts more often than the configured interval never sweeps. Nothing in the service compensates for that. The one-replica-per-interval behavior depends on an `IDistributedLock` being registered (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:115` registers one with `TryAddSingleton`); in a container without one, `cycleLock` stays `null` and every replica sweeps, which the idempotent purge tolerates.
 
 ### ColumnWidth
 
@@ -4628,19 +4767,31 @@ survives a module being pulled out into its own service.
 - **Walkthrough**
   - **`Truncate`** (`ColumnWidth.cs:10-11`): a single expression-bodied method; no allocation happens when the value already fits.
 - **Why it's built this way**: the callers (an audit interceptor and internal command processing) run outside a validated domain type, so nothing upstream already guarantees the string fits its column; `ColumnWidth.Truncate` is the one place that guarantee is enforced before the row is written.
-- **Where it's used**: `AuditTrailSaveChangesInterceptor` truncates a correlation ID, tenant ID, entity type name, property name, and joined key string through it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:225-226,286,355,649`); `ScheduledJobRunner` and `InternalCommandProcessor` call it for the same reason at their own persistence boundaries.
+- **Where it's used**: `AuditTrailSaveChangesInterceptor` truncates a correlation ID, tenant ID, entity type name, property name, and joined key string through it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:233-234,294,363,748`); `ScheduledJobRunner` and `InternalCommandProcessor` call it for the same reason at their own persistence boundaries.
 
 ### StronglyTypedIdValueComparer<TSelf>
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:80` · Level 0 · class (public sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:57` · Level 0 · class (public sealed)
 
-- **What it is**: the EF Core `ValueComparer<TSelf>` paired with [`StronglyTypedIdValueConverter<TSelf, TValue>`](#stronglytypedidvalueconvertertself-tvalue) whenever a host opts a strongly typed identifier into persistence, so EF's change tracker compares two identifier instances by their wrapped value instead of by reference (`StronglyTypedIdValueConverter.cs:80-93`).
+- **What it is**: the EF Core `ValueComparer<TSelf>` paired with [`StronglyTypedIdValueConverter<TSelf, TValue>`](#stronglytypedidvalueconvertertself-tvalue) whenever a host opts a strongly typed identifier into persistence, so EF's change tracker compares two identifier instances by their wrapped value instead of by reference (`StronglyTypedIdValueConverter.cs:57-70`).
 - **Depends on**: `TSelf`'s own `Equals`/`GetHashCode` via `EqualityComparer<TSelf>.Default` (`:33`); EF Core's `ValueComparer<T>` from `Microsoft.EntityFrameworkCore.ChangeTracking` (NuGet, `:1`).
 - **Concept introduced, telling EF how to compare a wrapper type for change detection.** `ValueComparer<T>` takes three delegates: an equality check, a hash function, and a snapshot function. Because `TSelf` here is constrained to `struct` (`:26`) and identifier wrappers are readonly record structs by convention, value equality is already correct and cheap, so the comparer forwards straight to `EqualityComparer<TSelf>.Default` for both equality and hashing, and returns the identifier itself as its own snapshot (`identifier => identifier`, `:35`). Without an explicit comparer EF Core would fall back to its own default, which for a non-primitive CLR property type would not know how to unbox and compare the wrapped value the way `StronglyTypedIdValueConverter` expects on the provider side. `[Rubric §8, Data Architecture]` covers this: a strongly typed identifier is only transparent to EF's change tracking because the comparer is registered alongside the converter, not instead of it.
 - **Walkthrough**
   - **Constructor** (`:31-37`): passes three lambdas to the `ValueComparer<TSelf>` base: `(left, right) => EqualityComparer<TSelf>.Default.Equals(left, right)` for equality, `identifier => identifier.GetHashCode()` for hashing, and `identifier => identifier` for the snapshot, since a value-type identifier needs no deep copy to snapshot safely.
 - **Why it's built this way**: [`StronglyTypedIdModelConfiguration.Apply`](#stronglytypedidmodelconfiguration) always registers this comparer together with the converter through `HaveConversion(converterType, comparerType)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:38-45`), so a consumer adopting a strongly typed identifier (ADR-115) never has to write or register this class directly.
 - **Where it's used**: [`StronglyTypedIdModelConfiguration.Apply`](#stronglytypedidmodelconfiguration) constructs it via `typeof(StronglyTypedIdValueComparer<>).MakeGenericType(identifierType)` for every identifier a host declares (`StronglyTypedIdModelConfiguration.cs:40-41`); its round trip is pinned by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/StronglyTypedIdPersistenceTests.cs`.
+
+### UnknownStoredValue
+
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/UnknownStoredValue.cs:17` · Level 0 · class (internal static)
+
+- **What it is**: an internal static helper with one generic method, `Throw<T>(object storedValue)`, that is the single read-leg failure for every value converter that rebuilds a closed set (a smart-enumeration member, a currency) from a stored column (`UnknownStoredValue.cs:3-8`, `:17-29`).
+- **Depends on**: only the BCL `InvalidOperationException` and `typeof(T).Name` (`UnknownStoredValue.cs:25-28`).
+- **Concept introduced, failing loudly at the read instead of materializing a `null`.** A converter's read leg is an expression tree, and an expression tree cannot hold a `throw` expression (remarks `UnknownStoredValue.cs:10-11`). A read leg that looks a stored value up in a closed set therefore has two choices: hand back the lookup result's nullable `Value` (a row holding a value no member declares then materializes a `null` that surfaces later as a `NullReferenceException` far from the read, or as a silently wrong aggregate, `:5-7`), or call an ordinary method that throws. `Throw<T>` is that method. It is typed to return `T` although it never returns (`:22`, `:24`), so a read leg can place it on the right of a `??`: `FromValue(value).Value ?? UnknownStoredValue.Throw<TEnumeration>(value)`. Only a value written outside EF reaches it (a manual script, a data fix, a member removed after rows were written); every value the write leg produces round-trips (`:11-13`). `[Rubric §8, Data Architecture]` covers this: a stored value outside the closed set is treated as a data defect, reported at the point of read with the offending value named.
+- **Walkthrough**
+  - **`Throw<T>`** (`UnknownStoredValue.cs:24-28`): expression-bodied, it always throws `InvalidOperationException` with the message `The stored value '{storedValue}' does not match any {typeof(T).Name}.`, followed by the two ways such a value arises and the remedy: "fix the row or restore the member".
+- **Why it's built this way**: one helper keeps the verdict and the wording identical across every converter, and the remarks note that it matches the JSON converters, which also throw on an unknown value (`UnknownStoredValue.cs:13-14`). It is `internal` because only the framework's own converters and mappings call it.
+- **Where it's used**: the read legs of [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:47`) and [`EnumerationNameValueConverter<TEnumeration>`](#enumerationnamevalueconvertertenumeration) (`EnumerationValueConverter.cs:88`), and the `Money.Currency` code mapping in [`EntityTypeBuilderExtensions`](#entitytypebuilderextensions), where a non-empty stored code that `Currency.FromCode` does not recognize throws through it while an empty code still maps to the no-currency sentinel (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:84-89`). The converter tests assert the message names the value and the type (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:59-68`, `:70-81` through a real SQLite read, `:107-115` for the name converter). `[104-smart-enums-as-opt-in-capability.md]` records smart enumerations as an opt-in capability.
 
 ### UtcDateTimeConverter
 
@@ -4656,25 +4807,11 @@ survives a module being pulled out into its own service.
 - **Why it's built this way**: PostgreSQL's `timestamp with time zone` column type requires the .NET value to carry `DateTimeKind.Utc` (or Npgsql rejects it) once `EnableLegacyTimestampBehavior` is off; wrapping every `DateTime` property in this converter keeps that requirement satisfied without touching call sites in entity configurations.
 - **Where it's used**: `PostgreSQLDbContext` applies it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:1`); `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/PostgreSQLDbContextModelTests.cs` pins its round trip across five assertions. `[113-postgresql-as-a-first-class-engine.md]` records PostgreSQL's adoption as a first-class engine.
 
-### NullableStronglyTypedIdValueConverter<TSelf, TValue>
-
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:56` · Level 3 · class (public sealed)
-
-- **What it is**: the optional-property counterpart of [`StronglyTypedIdValueConverter<TSelf, TValue>`](#stronglytypedidvalueconvertertself-tvalue), a `ValueConverter<TSelf?, TValue?>` for an entity property typed as a nullable strongly typed identifier (`StronglyTypedIdValueConverter.cs:56-71`).
-- **Depends on**: [`IStronglyTypedId<TSelf, TValue>`](group-08-auth.md#istronglytypedidtself-tvalue) (the constraint on `TSelf`, `:57-58`) and its static `From` factory (`:107`); EF Core's `ValueConverter<TModel, TProvider>` (NuGet).
-- **Concept reinforced, keeping "absent" absent through a static-abstract interface member.** The null pass-through pattern is the same one taught at [`NullableEmailValueConverter`](#nullableemailvalueconverter): both legs short-circuit through private static helpers rather than inline conditional expressions (`Unwrap`/`Wrap`, `:105-107`). The reason is specific to this converter and worth naming: `TSelf.From(value)` is a call to a **static abstract interface member**, and a static abstract member cannot be invoked inside the expression tree an inline lambda argument to the base constructor would otherwise need; routing both legs through ordinary static methods sidesteps that restriction (the sibling class doc states this for the non-nullable converter at `:22-23`). `[Rubric §8, Data Architecture]` covers nullability as a modeled fact: a `TSelf?` property whose value is absent stays a `NULL` column rather than a default-valued wrapper.
-- **Walkthrough**
-  - **Constructor** (`:100-103`): `base(id => Unwrap(id), value => Wrap(value))`.
-  - **`Unwrap`** (`:105`): `identifier?.Value`, the null-conditional access to the wrapped primitive, itself a `ValueType`, `IEquatable<TValue>`-constrained provider value.
-  - **`Wrap`** (`:107`): `value is null ? null : TSelf.From(value.Value)`, calling the static-abstract factory only when a value is present.
-- **Why it's built this way**: EF resolves a converter against the declared CLR property type, so a nullable identifier property needs its own converter distinct from the non-nullable one; [`StronglyTypedIdModelConfiguration.Apply`](#stronglytypedidmodelconfiguration) currently wires only the non-nullable [`StronglyTypedIdValueConverter<TSelf, TValue>`](#stronglytypedidvalueconvertertself-tvalue) for every registered identifier (`StronglyTypedIdModelConfiguration.cs:38-45`), so a host adopting a nullable strongly typed identifier property would need to register this converter itself.
-- **Where it's used**: its unit tests exercise the round trip (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/StronglyTypedIdPersistenceTests.cs`); no production entity configuration in MMCA.Common, MMCA.ADC, or MMCA.Store maps a property through it today. `[115-strongly-typed-identifiers-opt-in.md]` documents the opt-in identifier feature this converter belongs to.
-
 ### StronglyTypedIdValueConverter<TSelf, TValue>
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:28` · Level 3 · class (public sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33` · Level 3 · class (public sealed)
 
-- **What it is**: the EF Core `ValueConverter<TSelf, TValue>` that stores a strongly typed identifier as the primitive it wraps and rebuilds the wrapper on read, so adopting the wrapper leaves the backing column (an `int`, `bigint`, `uniqueidentifier`, or `nvarchar`) unchanged (`StronglyTypedIdValueConverter.cs:28-30`, class doc `:7-11`).
+- **What it is**: the EF Core `ValueConverter<TSelf, TValue>` that stores a strongly typed identifier as the primitive it wraps and rebuilds the wrapper on read, so adopting the wrapper leaves the backing column (an `int`, `bigint`, `uniqueidentifier`, or `nvarchar`) unchanged (`StronglyTypedIdValueConverter.cs:33-35`, class doc `:7-11`).
 - **Depends on**: [`IStronglyTypedId<TSelf, TValue>`](group-08-auth.md#istronglytypedidtself-tvalue) (the constraint on `TSelf`, `:29-30`) and its static `From` factory (`:142`); EF Core's `ValueConverter<TModel, TProvider>` (NuGet, `:2`).
 - **Concept introduced, a pre-convention identifier mapping that never becomes a migration.** A host does not apply this converter property by property: `services.AddStronglyTypedIds(typeof(OrderId).Assembly)` registers every declared identifier as a pre-convention type mapping on `ApplicationDbContext.ConfigureConventions` (class doc `:13-19`), which [`StronglyTypedIdModelConfiguration.Apply`](#stronglytypedidmodelconfiguration) implements by constructing this converter generically per identifier type (`StronglyTypedIdModelConfiguration.cs:38-45`) and pairing it with [`StronglyTypedIdValueComparer<TSelf>`](#stronglytypedidvaluecomparertself). Pre-convention is the load-bearing detail (class doc `:14-19`): the provider CLR type is known before EF picks a value-generation strategy, so a wrapped `int` key still maps to a SQL Server IDENTITY column and a wrapped `Guid` key still takes its client-side generator. `[Rubric §4, Domain-Driven Design]` assesses whether identifiers carry domain meaning rather than being bare primitives; wrapping is the recorded opt-in alternative to the identifier-type aliases (ADR-115, see `MMCA.Common/CLAUDE.md`, Entity Model), on the same footing smart enumerations sit on. `[Rubric §8, Data Architecture]` covers the storage-shape guarantee: nothing in the schema changes when a consumer adopts the wrapper.
 - **Walkthrough**
@@ -4687,48 +4824,36 @@ survives a module being pulled out into its own service.
 
 ### EnumerationNameValueConverter<TEnumeration>
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:71` · Level 4 · class (public sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:77` · Level 4 · class (public sealed)
 
-- **What it is**: the text-column sibling of [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration), a `ValueConverter<TEnumeration, string>` that stores a smart-enumeration member as its `Name` and rebuilds the member from that name on read (`EnumerationValueConverter.cs:71-83`).
-- **Depends on**: [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) (the generic constraint, `EnumerationValueConverter.cs:72`), its `Name` property (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs:101`) and its static `FromName` factory (`Enumeration.cs:142`); [`Result<T>`](group-01-result-error-handling.md#result) indirectly, because `FromName` returns one; EF Core's `ValueConverter<TModel, TProvider>` (NuGet, `EnumerationValueConverter.cs:1`).
-- **Concept reinforced, choosing the provider type to match the column that already exists.** The `HasConversion`-over-`OwnsOne` mechanism is the one taught at [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration); what changes is which existing column shape it preserves. A CLR enum mapped with `HasConversion<string>()` already stores member names as text, so swapping that enum for a smart enumeration through the `int` converter would be a column type change plus a data rewrite. Storing `Name` instead keeps the same text column and the same stored values, which the class doc states as its reason for existing (`EnumerationValueConverter.cs:47-53`). `[Rubric §4, Domain-Driven Design]` assesses whether the domain models concepts as behavior-carrying types; this converter removes the migration cost for the case where the old enum was persisted by name. `[Rubric §8, Data Architecture]` covers the storage-shape guarantee: neither the column type nor any stored value changes.
+- **What it is**: the text-column sibling of [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration), a `ValueConverter<TEnumeration, string>` that stores a smart-enumeration member as its `Name` and rebuilds the member from that name on read (class doc `EnumerationValueConverter.cs:52-58`, class `:77-91`).
+- **Depends on**: [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) (the generic constraint, `EnumerationValueConverter.cs:78`), its `Name` property (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs:101`) and its static `FromName` factory (`Enumeration.cs:142`); [`Result<T>`](group-01-result-error-handling.md#result) indirectly, because `FromName` returns one; EF Core's `ValueConverter<TModel, TProvider>` (NuGet, `EnumerationValueConverter.cs:1`).
+- **Concept reinforced, choosing the provider type to match the column that already exists.** The `HasConversion`-over-`OwnsOne` mechanism is the one taught at [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration); what changes is which existing column shape it preserves. A CLR enum mapped with `HasConversion<string>()` already stores member names as text, so swapping that enum for a smart enumeration through the `int` converter would be a column type change plus a data rewrite. Storing `Name` instead keeps the same text column and the same stored values, which the class doc states as its reason for existing (`EnumerationValueConverter.cs:52-58`). `[Rubric §4, Domain-Driven Design]` assesses whether the domain models concepts as behavior-carrying types; this converter removes the migration cost for the case where the old enum was persisted by name. `[Rubric §8, Data Architecture]` covers the storage-shape guarantee: neither the column type nor any stored value changes.
 - **Walkthrough**
-  - **Type parameters and constraint** (`EnumerationValueConverter.cs:71-72`): `ValueConverter<TEnumeration, string>` with `where TEnumeration : Enumeration<TEnumeration>`.
-  - **Constructor, write leg** (`EnumerationValueConverter.cs:79`): `member => member.Name`, the member's canonical declared name.
-  - **Constructor, read leg** (`EnumerationValueConverter.cs:80`): `text => Enumeration<TEnumeration>.FromName(text).Value!`. `FromName` looks the text up in a name dictionary built with `StringComparer.OrdinalIgnoreCase` (`Enumeration.cs:88`), treats a `null` name as the empty string (`Enumeration.cs:144`), and otherwise returns an invariant failure coded `Enumeration.UnknownName` (`Enumeration.cs:147-151`). The null-forgiving `.Value!` then materializes `null` for a row whose text no member declares, the same trust-the-column contract as the `int` sibling (class doc `EnumerationValueConverter.cs:63-68`).
-  - **Facets stay at the call site** (`EnumerationValueConverter.cs:55-61`): the documented usage chains `.HasMaxLength(32)` and `.IsRequired()` next to `HasConversion`. There is no nullable name-converter counterpart in the file.
+  - **Type parameters and constraint** (`EnumerationValueConverter.cs:77-78`): `ValueConverter<TEnumeration, string>` with `where TEnumeration : Enumeration<TEnumeration>`.
+  - **Constructor, write leg** (`EnumerationValueConverter.cs:85`): `member => member.Name`, the member's canonical declared name.
+  - **Constructor, read leg** (`EnumerationValueConverter.cs:86-88`): `text => string.IsNullOrEmpty(text) ? null! : Enumeration<TEnumeration>.FromName(text).Value ?? UnknownStoredValue.Throw<TEnumeration>(text)`. Empty or `null` text short-circuits to a `null` member. Otherwise `FromName` looks the text up in a name dictionary built with `StringComparer.OrdinalIgnoreCase` (`Enumeration.cs:88`) and returns either the member or an invariant failure coded `Enumeration.UnknownName` (`Enumeration.cs:147-151`); on failure the `??` hands the text to [`UnknownStoredValue.Throw<T>`](#unknownstoredvalue), which throws `InvalidOperationException` naming the value and the enumeration type.
+  - **The read-leg contract** (class doc `EnumerationValueConverter.cs:68-73`): the same as the `int` sibling's, with one carve-out. A NON-EMPTY name no member declares throws at the read; empty text, which no member declares and the write leg never writes, still materializes a `null` member, because only a non-empty unknown value is a verdict about the data.
+  - **Facets stay at the call site** (`EnumerationValueConverter.cs:60-66`): the documented usage chains `.HasMaxLength(32)` and `.IsRequired()` next to `HasConversion`. There is no nullable name-converter counterpart in the file.
 - **Why it's built this way**: a stored enum name is a legitimate existing schema, and rewriting it to integers only to adopt a richer domain type would be a migration with no domain benefit. Matching case-insensitively on read also tolerates stored text whose casing differs from the declared name, while the write leg always emits the canonical name.
-- **Where it's used**: MMCA.Helpdesk's `TicketConfiguration` maps `Ticket.Status` (the `TicketLifecycle` smart enumeration) through it with `HasMaxLength(32)`, with an inline comment recording that the column keeps the text it held when the property was the wire enum (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketConfiguration.cs:42-47`); `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Persistence/TicketStatusColumnTests.cs:41-45` pins that choice. No entity configuration in MMCA.ADC or MMCA.Store uses it. Its unit tests pin the written name (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:94-101`), the case-insensitive read (`:104-111`), unknown and `null` text materializing `null` (`:116-131`), the round trip of every member (`:134-148`), the `string` provider type (`:151-157`), and a SQLite round trip (`:160`). `[104-smart-enums-as-opt-in-capability.md]` records smart enumerations as an opt-in capability.
+- **Where it's used**: MMCA.Helpdesk's `TicketConfiguration` maps `Ticket.Status` (the `TicketLifecycle` smart enumeration) through it with `HasMaxLength(32)`, with an inline comment recording that the column keeps the text it held when the property was the wire enum (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketConfiguration.cs:42-47`); `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Persistence/TicketStatusColumnTests.cs:41-45` pins that choice. No entity configuration in MMCA.ADC or MMCA.Store uses it. Its unit tests pin the written name (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:85-93`), the case-insensitive read (`:95-103`), an unknown non-empty name throwing with the value in the message (`:107-115`), `null` and empty text materializing `null` (`:119-127`), the round trip of every member (`:129-144`), the `string` provider type (`:146-153`), and a SQLite round trip (`:155`). `[104-smart-enums-as-opt-in-capability.md]` records smart enumerations as an opt-in capability.
 
 ### EnumerationValueConverter<TEnumeration>
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:33` · Level 4 · class (public sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:38` · Level 4 · class (public sealed)
 
-- **What it is**: the shipped EF Core `ValueConverter<TEnumeration, int>` that stores a smart-enumeration member as its integer `Value` and rebuilds the member when a row is read back (`EnumerationValueConverter.cs:33`). It is the packaged replacement for the two lambdas every entity configuration would otherwise hand-roll to map an [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) property.
-- **Depends on**: [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) (the generic constraint, `EnumerationValueConverter.cs:34`), its `Value` property (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs:105`) and its static `FromValue` factory (`Enumeration.cs:121`); [`Result<T>`](group-01-result-error-handling.md#result) indirectly, because `FromValue` returns one; EF Core's `ValueConverter<TModel, TProvider>` from `Microsoft.EntityFrameworkCore.Storage.ValueConversion` (NuGet, `EnumerationValueConverter.cs:1`).
-- **Concept introduced, mapping a smart enumeration onto the column a CLR enum already used.** A smart enumeration is a class, not a language `enum`, so the naive EF answer is `OwnsOne`: the member becomes an owned entity type with its own columns, which turns "replace the `enum` property with a richer type" into a schema change and a migration. `HasConversion` takes the other route. It keeps a single flat column and supplies a pair of expression trees: a **write leg** that turns the model value into the provider value, and a **read leg** that turns the provider value back. Because this converter's provider type is `int` (`EnumerationValueConverter.cs:33`), the backing column stays exactly the plain integer column a CLR enum was already persisted into, so adopting the smart enumeration in the domain changes nothing in the database. The class doc states this as the reason for the choice (`EnumerationValueConverter.cs:6-11`). `[Rubric §4, Domain-Driven Design]` assesses whether the domain models concepts as behavior-carrying types rather than primitives or bare enums; a framework-shipped converter removes the storage-cost argument against doing so. `[Rubric §8, Data Architecture]` assesses how deliberately the storage shape is chosen; the flat `int` column keeps indexes, existing rows, and prior migrations untouched.
+- **What it is**: the shipped EF Core `ValueConverter<TEnumeration, int>` that stores a smart-enumeration member as its integer `Value` and rebuilds the member when a row is read back (`EnumerationValueConverter.cs:38`). It is the packaged replacement for the two lambdas every entity configuration would otherwise hand-roll to map an [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) property.
+- **Depends on**: [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) (the generic constraint, `EnumerationValueConverter.cs:39`), its `Value` property (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Enumeration.cs:105`) and its static `FromValue` factory (`Enumeration.cs:121`); [`Result<T>`](group-01-result-error-handling.md#result) indirectly, because `FromValue` returns one; EF Core's `ValueConverter<TModel, TProvider>` from `Microsoft.EntityFrameworkCore.Storage.ValueConversion` (NuGet, `EnumerationValueConverter.cs:1`).
+- **Concept introduced, mapping a smart enumeration onto the column a CLR enum already used.** A smart enumeration is a class, not a language `enum`, so the naive EF answer is `OwnsOne`: the member becomes an owned entity type with its own columns, which turns "replace the `enum` property with a richer type" into a schema change and a migration. `HasConversion` takes the other route. It keeps a single flat column and supplies a pair of expression trees: a **write leg** that turns the model value into the provider value, and a **read leg** that turns the provider value back. Because this converter's provider type is `int` (`EnumerationValueConverter.cs:38`), the backing column stays exactly the plain integer column a CLR enum was already persisted into, so adopting the smart enumeration in the domain changes nothing in the database. The class doc states this as the reason for the choice (`EnumerationValueConverter.cs:6-11`). `[Rubric §4, Domain-Driven Design]` assesses whether the domain models concepts as behavior-carrying types rather than primitives or bare enums; a framework-shipped converter removes the storage-cost argument against doing so. `[Rubric §8, Data Architecture]` assesses how deliberately the storage shape is chosen; the flat `int` column keeps indexes, existing rows, and prior migrations untouched.
 - **Walkthrough**
-  - **Type parameters and constraint** (`EnumerationValueConverter.cs:33-34`): `ValueConverter<TEnumeration, int>` with `where TEnumeration : Enumeration<TEnumeration>`, the curiously-recurring constraint that makes `FromValue` resolve to the concrete member type rather than to the base.
-  - **Constructor, write leg** (`EnumerationValueConverter.cs:41`): `member => member.Value`, the member's declared stable integer (`Enumeration.cs:105`). No validation happens here: a member reference is valid by construction, since the only members that exist are the ones the type declares.
-  - **Constructor, read leg** (`EnumerationValueConverter.cs:42`): `value => Enumeration<TEnumeration>.FromValue(value).Value!`. `FromValue` looks the value up in the type's interned member dictionary and returns a success result (`Enumeration.cs:123-124`) or an invariant failure coded `Enumeration.UnknownValue` (`Enumeration.cs:126-130`). Because [`Result<T>.Value`](group-01-result-error-handling.md#result) is declared nullable and simply returns `null` on failure rather than throwing (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:194-195`), the null-forgiving `!` means a row carrying a value no member declares materializes a `null` reference for that property instead of failing materialization.
-  - **The read-leg contract, spelled out** (`EnumerationValueConverter.cs:23-30`): the read leg trusts the column. Every value the write leg can produce round-trips, because the write leg can only persist an already-declared member; the contract can only be broken by a value written outside EF (a manual script, a data fix, or a member deleted from the enumeration after rows were written).
-  - **What it deliberately does not do** (`EnumerationValueConverter.cs:19-21`): requiredness, default value, and precision stay at the call site, because they differ per entity. The documented usage chains `.IsRequired()` next to the `HasConversion` call (`EnumerationValueConverter.cs:13-18`).
+  - **Type parameters and constraint** (`EnumerationValueConverter.cs:38-39`): `ValueConverter<TEnumeration, int>` with `where TEnumeration : Enumeration<TEnumeration>`, the curiously-recurring constraint that makes `FromValue` resolve to the concrete member type rather than to the base.
+  - **Constructor, write leg** (`EnumerationValueConverter.cs:46`): `member => member.Value`, the member's declared stable integer (`Enumeration.cs:105`). No validation happens here: a member reference is valid by construction, since the only members that exist are the ones the type declares.
+  - **Constructor, read leg** (`EnumerationValueConverter.cs:47`): `value => Enumeration<TEnumeration>.FromValue(value).Value ?? UnknownStoredValue.Throw<TEnumeration>(value)`. `FromValue` looks the value up in the type's interned member dictionary and returns a success result (`Enumeration.cs:123-124`) or an invariant failure coded `Enumeration.UnknownValue` (`Enumeration.cs:126-130`). [`Result<T>.Value`](group-01-result-error-handling.md#result) is declared nullable and returns `null` on failure rather than throwing (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:194-195`), so the `??` routes exactly the unknown-value case to [`UnknownStoredValue.Throw<T>`](#unknownstoredvalue), which throws `InvalidOperationException` naming the value and the enumeration type. A `throw` cannot appear inside the expression tree itself, which is why the failure lives in a helper method.
+  - **The read-leg contract, spelled out** (`EnumerationValueConverter.cs:27-34`): a stored value no member declares THROWS, the same verdict the JSON converter gives. Every value the write leg can produce round-trips, because the write leg can only persist an already-declared member; only a value written outside EF (a manual script, a data fix, or a member deleted from the enumeration after rows were written) fails, and it fails at the read instead of as a `null` member far from it.
+  - **What it deliberately does not do** (`EnumerationValueConverter.cs:19-20`): requiredness, default value, and precision stay at the call site, because they differ per entity. The documented usage chains `.IsRequired()` next to the `HasConversion` call (`EnumerationValueConverter.cs:13-18`).
+  - **One converter for required and optional properties** (`EnumerationValueConverter.cs:20-25`): EF never passes a `null` to a converter that does not convert nulls, so a NULL column stays a `null` member and the reverse, with no nullable twin class. An optional property maps through the non-generic overload, `.HasConversion((ValueConverter)new EnumerationValueConverter<Priority>()).IsRequired(false)`, because the generic overload compares the converter's non-nullable model type with the property's nullable one.
 - **Why it's built this way**: the domain wants a type that can carry names, ordering, and behavior; the database wants the same integer column it already has. `HasConversion` satisfies both, and shipping the converter from the framework means every consumer gets the same interning behavior on read rather than a per-configuration lambda that might allocate a fresh instance.
-- **Where it's used**: no entity configuration in MMCA.Common, MMCA.ADC, or MMCA.Store maps a property through it today; the only callers are its unit tests, which pin the round trip (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:18-27`), the column types (`EnumerationValueConverterTests.cs:30-36`), and the fact that the read leg resolves the interned singleton for every declared member rather than a copy (`EnumerationValueConverterTests.cs:39-46`, asserted with `BeSameAs`). It is shipped ahead of demand, like the phone-number pair below.
-
-### NullableEnumerationValueConverter<TEnumeration>
-
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Conversions` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:100` · Level 4 · class (public sealed)
-
-- **What it is**: the optional-property counterpart of [`EnumerationValueConverter<TEnumeration>`](#enumerationvalueconvertertenumeration), a `ValueConverter<TEnumeration?, int?>` for an entity property whose enumeration member may be absent (`EnumerationValueConverter.cs:100`).
-- **Depends on**: the same [`Enumeration<TEnumeration>`](group-02-domain-building-blocks.md#enumerationtenumeration) constraint and `FromValue` factory (`EnumerationValueConverter.cs:101`, `:71`); EF Core's `ValueConverter<TModel, TProvider>`.
-- **Concept reinforced, keeping "absent" absent, with a sharper edge than the string converters.** Both legs short-circuit on `null` (`EnumerationValueConverter.cs:108-109`), so "no member selected" stays a NULL column value. The failure mode this prevents is specific to integer-valued enumerations and worth naming: without the guards, an absent member would be written as the default `int` and read back as whichever member happens to declare the value zero. The doc says exactly that (`EnumerationValueConverter.cs:87-89`), and the test asserting it carries the same reasoning in its message (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:77-78`). `[Rubric §8, Data Architecture]` covers nullability as a modeled fact rather than an accident.
-- **Walkthrough**
-  - **Write leg** (`EnumerationValueConverter.cs:108`): `member => member == null ? null : member.Value`.
-  - **Read leg** (`EnumerationValueConverter.cs:109`): `value => value == null ? null : Enumeration<TEnumeration>.FromValue(value.Value).Value`. Note the plain `.Value` here rather than the null-forgiving `.Value!` of the non-nullable sibling: the model type is already nullable, so an unknown stored value simply yields `null`.
-  - **Usage shape** (`EnumerationValueConverter.cs:90-97`): the documented pattern pairs it with `.IsRequired(false)`.
-- **Why it's built this way**: EF resolves a converter against the declared CLR property type, so one class cannot serve both `TEnumeration` and `TEnumeration?`. Shipping the pair keeps the nullable choice explicit at the configuration instead of hidden in a per-entity lambda.
-- **Where it's used**: like its sibling, only its unit tests today (`EnumerationValueConverterTests.cs:59-69` for the value round trip, `:70-78` for the null pass-through, `:80-87` for the `int?` provider type). The tests declare a private `Priority` enumeration with members valued 1, 2 and 3 (`EnumerationValueConverterTests.cs:215-219`).
+- **Where it's used**: no entity configuration in MMCA.Common, MMCA.ADC, or MMCA.Store maps a property through it today; the only callers are its unit tests, which pin the round trip (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EnumerationValueConverterTests.cs:18-27`), the column types (`EnumerationValueConverterTests.cs:30-36`), and the fact that the read leg resolves the interned singleton for every declared member rather than a copy (`EnumerationValueConverterTests.cs:39-46`, asserted with `BeSameAs`), an unknown value throwing with the value named in the message (`EnumerationValueConverterTests.cs:59-68`, and through a real SQLite read at `:70-81`), and an optional property keeping NULL as NULL on both legs while a present member round-trips (`EnumerationValueConverterTests.cs:177-198`). It is shipped ahead of demand.
 
 ### EmailValueConverter
 
@@ -5114,7 +5239,7 @@ survives a module being pulled out into its own service.
   `TryGetDataSourceKey` is the non-throwing probe used where a miss is legitimate, for example when
   [`ApplicationDbContext`](#applicationdbcontext) decides whether an entity belongs in the model it is
   currently building
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:880-882`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:1098-1100`).
 - **Why it's built this way**: database-per-service
   ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)) needs every entity to
   resolve to exactly one physical source; deriving that map from configuration classes instead of from
@@ -5132,11 +5257,11 @@ survives a module being pulled out into its own service.
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:69`), the
   [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:51`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:59`),
   the [`AuditTrailCleanupJob`](#audittrailcleanupjob)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:49`),
   both model-building passes of [`ApplicationDbContext`](#applicationdbcontext)
-  (`ApplicationDbContext.cs:395`, `ApplicationDbContext.cs:864`), and the startup
+  (`ApplicationDbContext.cs:613`, `ApplicationDbContext.cs:1082`), and the startup
   database-initialization path
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:70`).
 
@@ -5214,13 +5339,13 @@ survives a module being pulled out into its own service.
   context, because the tenant is what routes the scoped factory to that tenant's connection string.
   Every sweep now gets that branch for free through
   [`TenantDataSourceTargets.CreateTenantScope`](#tenantdatasourcetargets)
-  (`OutboxCleanupService.cs:99`, `AuditTrailCleanupJob.cs:94`).
+  (`OutboxCleanupService.cs:128`, `AuditTrailCleanupJob.cs:94`).
 - **Where it's used**: produced by
   [`TenantDataSourceTargets.Expand`](#tenantdatasourcetargets) (via `ExpandRelational`) and consumed as
   the loop variable of every host-owned sweep: [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor)
-  (`OutboxProcessor.cs:175`, iterated at `OutboxProcessor.cs:185`),
+  (`OutboxProcessor.cs:163`, iterated at `OutboxProcessor.cs:173`),
   [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice)
-  (`OutboxCleanupService.cs:212-213`), [`AuditTrailCleanupJob`](#audittrailcleanupjob)
+  (`OutboxCleanupService.cs:251-252`), [`AuditTrailCleanupJob`](#audittrailcleanupjob)
   (`AuditTrailCleanupJob.cs:75`, and as a parameter at `AuditTrailCleanupJob.cs:84` and
   `AuditTrailCleanupJob.cs:105`), and the startup initializer
   (`DatabaseInitializationExtensions.cs:211-212`).
@@ -5287,7 +5412,7 @@ survives a module being pulled out into its own service.
     target with an empty connection string, so that misconfiguration fails loudly at startup instead of
     being skipped, while an optional SQLite source a host leaves unconfigured stays silently absent. One
     rule, shared by the context factory's `GetMigrationTargets`
-    (`DbContextFactory.cs:842-848`) and the startup pending-migrations check
+    (`DbContextFactory.cs:844-850`) and the startup pending-migrations check
     (`DatabaseInitializationExtensions.cs:373`).
 - **Where it's used**: produced by [`DataSourceResolver`](#datasourceresolver) through
   `BuildPhysicalSource` (`DataSourceResolver.cs:462-472`) for both the Default source
@@ -5364,9 +5489,9 @@ survives a module being pulled out into its own service.
   database ([`EfInboxStore`](group-04-events-outbox.md#efinboxstore)
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:35`,
   [`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus)
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:51`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:54`,
   [`BrokerEventBus`](group-04-events-outbox.md#brokereventbus)
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:34`), into
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:35`), into
   [`AuditTrailReader`](#audittrailreader)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailReader.cs:36`)
   and [`ScheduledJobRunner`](group-14-module-system-composition.md#scheduledjobrunner)
@@ -5447,7 +5572,7 @@ survives a module being pulled out into its own service.
     `FrameworkDefaultEngine` again when nothing is configured (`DataSourceResolver.cs:147-150`).
     Registration code reads it to decide which services the default engine can back, raw SQL being
     registered only where that engine is relational (`DataSourceResolver.cs:131-136`,
-    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:492-497`). It shares
+    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:505-510`). It shares
     `ConfiguredEngines` (`DataSourceResolver.cs:173-179`) and `PickSubstituteEngine`
     (`DataSourceResolver.cs:185-189`) with the constructor, so the two paths cannot disagree.
     `HasAnyConnectionString` (`DataSourceResolver.cs:195-200`) is what decides "configured", and it
@@ -5513,7 +5638,7 @@ survives a module being pulled out into its own service.
   ([ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)).
 - **Where it's used**: registered as the singleton [`IDataSourceResolver`](#idatasourceresolver)
   (`DependencyInjection.cs:93`), with its static `ResolveFrameworkDefaultEngine` read during
-  registration (`DependencyInjection.cs:492`) and its static `ResolveConfiguredEngines` read by the
+  registration (`DependencyInjection.cs:505`) and its static `ResolveConfiguredEngines` read by the
   startup configuration summary (`StartupConfigurationSummaryService.cs:61`); consumed by
   [`EntityDataSourceRegistry`](#entitydatasourceregistry), the context factories, and
   [`DesignTimeDbContextHelper`](#designtimedbcontexthelper), which constructs its own instance for
@@ -5613,7 +5738,7 @@ survives a module being pulled out into its own service.
   (`EntityDataSourceRegistry.cs:155-157`): those entities land in the Default model but are not routable
   through the unit of work, which is the same fallback
   [`ApplicationDbContext`](#applicationdbcontext) applies when filtering configurations into a model
-  (`ApplicationDbContext.cs:863-878`).
+  (`ApplicationDbContext.cs:1081-1096`).
 - **Where it's used**: registered as the singleton
   [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) (`DependencyInjection.cs:94`) and rebuilt by
   hand for design-time commands (`DesignTimeDbContextHelper.cs:152`,
@@ -5622,8 +5747,8 @@ survives a module being pulled out into its own service.
   (`NavigationPopulatorStartupValidator.cs:116`); consumed by
   [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention),
   [`DataSourceService`](#datasourceservice), [`DbContextFactory`](#dbcontextfactory), both
-  [`ApplicationDbContext`](#applicationdbcontext) model passes (`ApplicationDbContext.cs:395`,
-  `ApplicationDbContext.cs:864`), and the outbox, audit-trail and migrations enumerations. Its behavior
+  [`ApplicationDbContext`](#applicationdbcontext) model passes (`ApplicationDbContext.cs:613`,
+  `ApplicationDbContext.cs:1082`), and the outbox, audit-trail and migrations enumerations. Its behavior
   is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/EntityDataSourceRegistryTests.cs:15`,
   covering the agreeing and conflicting duplicate cases (`EntityDataSourceRegistryTests.cs:94`,
@@ -5707,14 +5832,14 @@ survives a module being pulled out into its own service.
   which filters the expansion down to `t.TenantId is not null` because the shared sources were already
   initialized in the pass above it (`DatabaseInitializationExtensions.cs:211-212`). `CreateTenantScope`
   is the per-target scope call of the startup initializer (`DatabaseInitializationExtensions.cs:214`),
-  [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) (`OutboxProcessor.cs:212`, and per row
-  at `OutboxProcessor.cs:581`), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice)
-  (`OutboxCleanupService.cs:99`), `OutboxAdministration` (`OutboxAdministration.cs:351`),
-  [`InternalCommandProcessor`](#internalcommandprocessor) (`InternalCommandProcessor.cs:164`),
+  [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) (`OutboxProcessor.cs:200`, and per row
+  at `OutboxProcessor.cs:683`), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice)
+  (`OutboxCleanupService.cs:128`), `OutboxAdministration` (`OutboxAdministration.cs:380`),
+  [`InternalCommandProcessor`](#internalcommandprocessor) (`InternalCommandProcessor.cs:147`),
   [`InternalCommandCleanupService`](#internalcommandcleanupservice)
-  (`InternalCommandCleanupService.cs:105`),
+  (`InternalCommandCleanupService.cs:118`),
   [`InternalCommandAdministration`](#internalcommandadministration)
-  (`InternalCommandAdministration.cs:265`) and [`AuditTrailCleanupJob`](#audittrailcleanupjob)
+  (`InternalCommandAdministration.cs:270`) and [`AuditTrailCleanupJob`](#audittrailcleanupjob)
   (`AuditTrailCleanupJob.cs:94`). Two of the sweeps are pinned against the same expansion in tests
   (`TenantDataSourceTargetTests.cs:100`, `TenantDataSourceTargetTests.cs:116`).
 - **Caveats / not-in-source**: the expansion is driven purely by declared configuration. A tenant whose
@@ -5724,7 +5849,7 @@ survives a module being pulled out into its own service.
   here.
 
 ### FrameworkTableTargets
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DataSources` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:32` · Level 15 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DataSources` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:32` · Level 12 · class (sealed)
 
 - **What it is**: a singleton that answers one question for every sweep over the framework's own
   relational tables (`OutboxMessages`, `InternalCommands`, the audit trail): which physical databases,
@@ -5732,6 +5857,9 @@ survives a module being pulled out into its own service.
   Three public members, `Relational()` (`FrameworkTableTargets.cs:43-44`),
   `Relational(DataSource, string)` (`FrameworkTableTargets.cs:54-64`) and `Named(DataSource, string,
   string?)` (`FrameworkTableTargets.cs:75-82`), all returning `IReadOnlyList<TenantDataSourceTarget>`.
+  A fourth member, the `internal static` `ResolveHome<TEntity>` (`FrameworkTableTargets.cs:105-113`),
+  answers the narrower question for an opt-in framework table with a configured home: the ONE
+  [`DataSourceKey`](#datasourcekey) that holds it.
 - **Depends on**: three primary-constructor parameters (`FrameworkTableTargets.cs:32-35`):
   [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) for the physical sources in use,
   [`IDataSourceResolver`](#idatasourceresolver) to resolve the caller's configured home source, and an
@@ -5748,7 +5876,7 @@ survives a module being pulled out into its own service.
   operator surfaces and the audit-trail sweep all ask the same question, so the answer is derived here
   once rather than from the registry, the resolver and the tenancy settings inside each of them.
 - **Walkthrough**
-  - `RelationalSourcesInUse` (`FrameworkTableTargets.cs:84-86`, private) is the base set: every
+  - `RelationalSourcesInUse` (`FrameworkTableTargets.cs:115-117`, private) is the base set: every
     physical source the registry reports in use, filtered to engines whose capabilities declare them
     relational. Cosmos sources drop out because they host none of these tables
     (`FrameworkTableTargets.cs:21-22`).
@@ -5766,6 +5894,18 @@ survives a module being pulled out into its own service.
     `TenantDataSourceTarget.ToString()`, the display form the operator surfaces report
     (`FrameworkTableTargets.cs:79-81`). A null name keeps every target; a name matching nothing returns
     an empty list.
+  - `ResolveHome<TEntity>(registry, resolver, configuredDataSourceName)`
+    (`FrameworkTableTargets.cs:105-113`) takes its collaborators as arguments rather than from the
+    instance, so a store can call it without the singleton. It returns the source the registry maps
+    `TEntity` to when an entity configuration registered it (`FrameworkTableTargets.cs:109-110`);
+    otherwise it builds a key from the configured name, used verbatim, on the engine the resolver
+    answers for the default logical source (`FrameworkTableTargets.cs:111-113`). The remarks
+    (`FrameworkTableTargets.cs:93-99`) give the reason only the engine goes through the resolver: a host
+    with no SQL Server connection string gets the engine it does configure rather than a context over an
+    empty connection string. It covers refresh sessions, permission grants, passkeys, view-as grants,
+    feature-flag overrides, machine clients and webhook subscriptions (`FrameworkTableTargets.cs:85-87`);
+    tables with no configured home (the notification tables) deliberately do not use it, since a guessed
+    name could aim a sweep at a database the table does not live in (`FrameworkTableTargets.cs:96-98`).
 - **Why it's built this way**: every caller recomputes the list per call, which the remarks call cheap
   and tolerant of module assemblies that finish loading after startup (`FrameworkTableTargets.cs:21-22`),
   so the class holds no cached state and is safe as a singleton
@@ -5775,21 +5915,41 @@ survives a module being pulled out into its own service.
   descriptor rather than naming Cosmos keeps the rule correct for any engine registered in
   `DataSourceEngines`
   ([ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)).
+  `ResolveHome` exists so a store and the sweep over the same table cannot disagree: both call the one
+  method, so a sweep never visits a different database than its store reads
+  (`FrameworkTableTargets.cs:90-91`).
 - **Where it's used**: injected into [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor)
-  (`OutboxProcessor.cs:66`, called at `OutboxProcessor.cs:173`),
+  (`OutboxProcessor.cs:66`, called at `OutboxProcessor.cs:161`),
   [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice)
-  (`OutboxCleanupService.cs:48`, called at `OutboxCleanupService.cs:208`),
+  (`OutboxCleanupService.cs:55`, called at `OutboxCleanupService.cs:245`),
   [`InternalCommandProcessor`](#internalcommandprocessor) (`InternalCommandProcessor.cs:49`, called at
-  `InternalCommandProcessor.cs:115`), [`InternalCommandCleanupService`](#internalcommandcleanupservice)
-  (`InternalCommandCleanupService.cs:44`, called at `InternalCommandCleanupService.cs:169`), and
+  `InternalCommandProcessor.cs:109`), [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor)
+  (`InternalCommandLaneProcessor.cs:56`, called at `InternalCommandLaneProcessor.cs:234`; the webhook
+  delivery lane hands it the singleton at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs:78`),
+  [`InternalCommandCleanupService`](#internalcommandcleanupservice)
+  (`InternalCommandCleanupService.cs:49`, called at `InternalCommandCleanupService.cs:182`), and
   [`AuditTrailCleanupJob`](#audittrailcleanupjob) (`AuditTrailCleanupJob.cs:47`, which uses the
   home-less `Relational()` at `AuditTrailCleanupJob.cs:72`). The two operator surfaces use `Named`:
-  `OutboxAdministration` (`OutboxAdministration.cs:40`, called at `OutboxAdministration.cs:337`) and
+  `OutboxAdministration` (`OutboxAdministration.cs:42`, called at `OutboxAdministration.cs:366`) and
   [`InternalCommandAdministration`](#internalcommandadministration)
-  (`InternalCommandAdministration.cs:38`, called at `InternalCommandAdministration.cs:251`). All paths
-  are under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/`. Tests construct it in
+  (`InternalCommandAdministration.cs:38`, called at `InternalCommandAdministration.cs:256`).
+  `ResolveHome` is called statically by [`EFRefreshSessionStore`](#efrefreshsessionstore)
+  (`EFRefreshSessionStore.cs:379`) and its sweep
+  [`RefreshSessionCleanupService`](#refreshsessioncleanupservice)
+  (`RefreshSessionCleanupService.cs:156`), [`EFPermissionGrantStore`](#efpermissiongrantstore)
+  (`EFPermissionGrantStore.cs:206`), [`EFPasskeyCredentialStore`](#efpasskeycredentialstore)
+  (`EFPasskeyCredentialStore.cs:85`), [`EFViewAsGrantStore`](#efviewasgrantstore)
+  (`EFViewAsGrantStore.cs:174`), [`EFMachineClientStore`](#efmachineclientstore)
+  (`EFMachineClientStore.cs:89`),
+  [`EFFeatureFlagOverrideStore`](group-12-api-hosting-mapping.md#effeatureflagoverridestore)
+  (`EFFeatureFlagOverrideStore.cs:141`) and
+  [`EFWebhookSubscriptionStore`](group-04-events-outbox.md#efwebhooksubscriptionstore)
+  (`EFWebhookSubscriptionStore.cs:107`). All paths except the webhook lane's are under
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/`. Tests construct it in
   `TenantDataSourceTargetTests.cs`, `OutboxProcessorTests.cs`, `OutboxProcessorExecuteAsyncTests.cs`,
-  `OutboxCleanupServiceTests.cs` and `AuditTrailCleanupJobTests.cs`.
+  `OutboxCleanupServiceTests.cs` and `AuditTrailCleanupJobTests.cs`, among others under
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/`; `ResolveHome` is pinned by
+  `DataSourceResolverTests.cs:636` and `DataSourceResolverTests.cs:645`.
 
 ### ExplicitKeyInsertGroup
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DataSources.Engines` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/ExplicitKeyInsertGroup.cs:12` · Level 0 · record (internal sealed)
@@ -5861,7 +6021,7 @@ survives a module being pulled out into its own service.
   relational engines need the application to write the token; naming the strategy keeps that split in
   one place instead of an engine comparison in two files.
 - **Where it's used**: mapping in [`ApplicationDbContext`](#applicationdbcontext)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:616`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:834`)
   and stamping in [`AuditSaveChangesInterceptor`](#auditsavechangesinterceptor)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs:67`).
 
@@ -5890,7 +6050,7 @@ survives a module being pulled out into its own service.
   - `NullsSortFirstAscending` (`:27`): keyset pagination depends on it (`:20`).
   - `RowVersion` (`:28`): a [`RowVersionStrategy`](#rowversionstrategy).
 - **Why it's built this way**: a fitness test forbids concrete engine branching outside the engine
-  strategies (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:19,76`),
+  strategies (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:19,69`),
   so a capability value is the sanctioned way to differ
   ([ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)).
 - **Where it's used**: exposed as [`IDataSourceEngine`](#idatasourceengine)`.Capabilities`
@@ -5903,7 +6063,7 @@ survives a module being pulled out into its own service.
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:66`),
   by [`DataSourceService`](#datasourceservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs:32`)
   and by [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:143,259`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:144,274`).
   `ConnectionStringRequired` is read by [`PhysicalDataSource`](#physicaldatasource)
   (`PhysicalDataSource.cs:59`), and `NullsSortFirstAscending` by
   [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype), which defaults to
@@ -5942,7 +6102,7 @@ survives a module being pulled out into its own service.
   is set through [`IUnitOfWork`](#iunitofwork)`.RequestExplicitKeyInsert`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:88`); the one
   first-party caller is ADC's Sessionize refresh
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs:205`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs:213`).
 
 ### CosmosDataSourceEngine
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DataSources.Engines` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:17` · Level 8 · class (internal sealed)
@@ -6016,8 +6176,8 @@ survives a module being pulled out into its own service.
   [`SoftDeleteFilterSql`](#softdeletefiltersql)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SoftDeleteFilterSql.cs:36,71`),
   [`FrameworkTableTargets`](#frameworktabletargets)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:58,86`),
-  and infrastructure registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:494`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:58,117`),
+  and infrastructure registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:507`).
 
 ### IDataSourceEngine
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DataSources.Engines` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:18` · Level 11 · interface (internal)
@@ -6040,7 +6200,7 @@ survives a module being pulled out into its own service.
   `[Rubric §34, Architecture Governance & Documentation]` (assesses whether architectural rules are
   enforced, not just written down): `DataSourceBranchingFitnessTests` fails the build on concrete engine
   branching outside the engine strategies, with the remedy "route engine-specific behavior through
-  IDataSourceEngine (ADR-130)" (`DataSourceBranchingFitnessTests.cs:19,76`). The interface groups its
+  IDataSourceEngine (ADR-130)" (`DataSourceBranchingFitnessTests.cs:19,69`). The interface groups its
   members in three bands: DESCRIPTIVE facts, `Capabilities` (plain values) and BEHAVIOUR hooks, the few
   places where the engine has to act rather than answer (`IDataSourceEngine.cs:13-15`).
 - **Walkthrough**:
@@ -6163,7 +6323,7 @@ survives a module being pulled out into its own service.
   [`DbContextFactory`](#dbcontextfactory) (`DbContextFactory.cs:295-297,337`).
 
 ### DetectChangesScope
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:289` · Level 0 · struct (private readonly, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:506` · Level 0 · struct (private readonly, nested)
 
 - **What it is**: a two-field disposable struct nested inside
   [`ApplicationDbContext`](#applicationdbcontext) whose only job is to put EF's
@@ -6176,27 +6336,27 @@ survives a module being pulled out into its own service.
   EF's `ChangeTracker.Entries<T>()` runs a full `DetectChanges` pass on every call and memoizes
   nothing. Interceptors scan the tracker during `SavingChanges` and EF then detects once more on its
   own before building the save, so a single save paid three `O(tracked entities x properties)`
-  snapshot comparisons where one suffices (`ApplicationDbContext.cs:262-269`). Turning detection off
+  snapshot comparisons where one suffices (`ApplicationDbContext.cs:479-486`). Turning detection off
   for the duration of the save is the optimization; a `using`-scoped struct is what makes turning it
   back on unforgettable, including on the exception path.
 - **Walkthrough**: the primary constructor `DetectChangesScope(ChangeTracker changeTracker, bool
-  previousSetting)` (`ApplicationDbContext.cs:289`) captures the tracker and the flag value that was in
-  force before suppression. `Dispose()` (`ApplicationDbContext.cs:291`) is a single expression-bodied
+  previousSetting)` (`ApplicationDbContext.cs:506`) captures the tracker and the flag value that was in
+  force before suppression. `Dispose()` (`ApplicationDbContext.cs:508`) is a single expression-bodied
   assignment that writes `previousSetting` back onto `changeTracker.AutoDetectChangesEnabled`. It is
-  created only by `DetectChangesOnce()` (`ApplicationDbContext.cs:279-287`), which reads the current
+  created only by `DetectChangesOnce()` (`ApplicationDbContext.cs:496-504`), which reads the current
   setting (`:235`), calls `ChangeTracker.DetectChanges()` once when detection was on (`:236-237`),
   sets the flag to `false` (`:239`), and hands back the scope (`:240`).
 - **Why it's built this way**: `readonly struct` means no heap allocation on a path that runs on every
   save, and `private` keeps the mechanism invisible to callers. Restoring the *previous* value rather
   than hardcoding `true` is the load-bearing detail: a caller that had deliberately disabled
   auto-detect keeps its choice and never gets an unexpected detection pass on the way out
-  (`ApplicationDbContext.cs:274-276`). Suppressing the remaining passes is safe because everything the
+  (`ApplicationDbContext.cs:491-493`). Suppressing the remaining passes is safe because everything the
   interceptors do afterwards bypasses detection anyway: the audit interceptor writes through
   `entry.Property(...).CurrentValue` (`AuditSaveChangesInterceptor.cs:80-83`) and the domain-event
   interceptor adds outbox rows through `Add`, both of which take effect on the entry immediately.
 - **Where it's used**: both save overrides that EF funnels through, `SaveChangesAsync(bool,
-  CancellationToken)` (`ApplicationDbContext.cs:219-225`) and `SaveChanges(bool)`
-  (`ApplicationDbContext.cs:252-256`), open one with `using var detection = DetectChangesOnce()`. The
+  CancellationToken)` (`ApplicationDbContext.cs:229-239`) and `SaveChanges(bool)`
+  (`ApplicationDbContext.cs:267-275`), open one with `using var detection = DetectChangesOnce()`. The
   behavior is pinned by `SaveChangeDetectionTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/SaveChangeDetectionTests.cs:31`,
   `:47`, `:64`, `:78`, `:90`), which asserts detection runs exactly once, that an untracked property
@@ -6206,12 +6366,12 @@ survives a module being pulled out into its own service.
   ([`AuditSaveChangesInterceptor`](#auditsavechangesinterceptor) at
   `AuditSaveChangesInterceptor.cs:69` and
   [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) at
-  `DomainEventSaveChangesInterceptor.cs:247`), which are the two that are always registered. Two
+  `DomainEventSaveChangesInterceptor.cs:262`), which are the two that are always registered. Two
   optional interceptors enumerate the tracker as well when a host opts into them
   ([`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor) at
-  `TenantSaveChangesInterceptor.cs:74` and
+  `TenantSaveChangesInterceptor.cs:86` and
   [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor) at
-  `AuditTrailSaveChangesInterceptor.cs:230`), so the suppression saves strictly more than the comment
+  `AuditTrailSaveChangesInterceptor.cs:238`), so the suppression saves strictly more than the comment
   claims; the comment is narrower than the code, not wrong about the mechanism.
 
 ### ModelBuilderExtensions
@@ -6252,7 +6412,7 @@ survives a module being pulled out into its own service.
   configurations depend on services without a parameterless-ctor constraint.
 - **Where it's used**: called from
   [`ApplicationDbContext.ApplyConfigurationsForEntitiesInContext`](#applicationdbcontext)
-  (`ApplicationDbContext.cs:876-882`), which passes the engine's configuration interface (for example
+  (`ApplicationDbContext.cs:1094-1100`), which passes the engine's configuration interface (for example
   [`IEntityTypeConfigurationSQLServer<TEntity, TIdentifierType>`](#ientitytypeconfigurationsqlservertentity-tidentifiertype))
   and a filter that matches each entity's registry-resolved [`DataSourceKey`](#datasourcekey).
 
@@ -6307,14 +6467,14 @@ survives a module being pulled out into its own service.
   [`NpgsqlDataSources`](#npgsqldatasources)`.Create`; the
   [`PostgreSqlBrokerTransport`](group-14-module-system-composition.md#postgresqlbrokertransport) runs
   the bus on the same shared data source when one is registered
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:31-33`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:34-36`).
   Pinned by `NpgsqlDataSourceConfiguratorTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/NpgsqlDataSourceConfiguratorTests.cs`),
   `AwsRdsIamAuthenticationTests` and `CloudSqlIamAuthenticationTests`.
 - **Caveats / not-in-source**: the broker's startup migration runs on the same shared data source, so
   a broker database on IAM authentication needs no separate migration setting
-  (`PostgreSqlBrokerTransport.cs:31-33`); `MessageBus:PostgreSql:MigrateOnStartup=false` only turns the
-  startup schema creation off (`PostgreSqlBrokerTransport.cs:25-28`).
+  (`PostgreSqlBrokerTransport.cs:34-36`); `MessageBus:PostgreSql:MigrateOnStartup=false` only turns the
+  startup schema creation off (`PostgreSqlBrokerTransport.cs:27-29`).
 
 ### ModelContributorPhase
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ModelContributorPhase.cs:8` · Level 0 · enum
@@ -6342,7 +6502,7 @@ survives a module being pulled out into its own service.
   - **`AfterEntityPasses`** (`:18-23`): runs after the entity passes and after the framework's own
     outbox, inbox and internal-command tables. The phase taken by the job store
     (`ScheduledJobModelContributor.cs:22`), the change trail (`AuditTrailModelContributor.cs:20`),
-    refresh sessions (`RefreshSessionModelBuilderExtensions.cs:124`), permission grants
+    refresh sessions (`RefreshSessionModelBuilderExtensions.cs:143`), permission grants
     (`PermissionGrantModelBuilderExtensions.cs:87`), view-as grants
     (`ViewAsGrantModelBuilderExtensions.cs:76`) and passkeys
     (`PasskeyCredentialModelBuilderExtensions.cs:75`).
@@ -6352,10 +6512,10 @@ survives a module being pulled out into its own service.
   each contributor, and an explicit enum keeps it a declared choice rather than an accident of
   registration order. Contributors that
   share a phase still run in registration order, because `OnConfiguring` sorts with the stable
-  `OrderBy` (`ApplicationDbContext.cs:329-336`).
+  `OrderBy` (`ApplicationDbContext.cs:547-554`).
 - **Where it's used**: read by `ApplicationDbContext.OnConfiguring`, which orders the applying
-  contributors by phase (`ApplicationDbContext.cs:335`), and by the private `ApplyModelContributors`,
-  which `OnModelCreating` calls once per phase (`ApplicationDbContext.cs:431`, `:448`, `:457-464`).
+  contributors by phase (`ApplicationDbContext.cs:553`), and by the private `ApplyModelContributors`,
+  which `OnModelCreating` calls once per phase (`ApplicationDbContext.cs:649`, `:448`, `:457-464`).
 
 ### NpgsqlDataSources
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/NpgsqlDataSources.cs:19` · Level 1 · class (internal static)
@@ -6393,7 +6553,7 @@ survives a module being pulled out into its own service.
   `Resolve` is called by [`PostgreSQLDbContext`](#postgresqldbcontext)`.OnConfiguring`
   (`PostgreSQLDbContext.cs:63`) and by
   [`PostgreSqlBrokerTransport`](group-14-module-system-composition.md#postgresqlbrokertransport)
-  (`PostgreSqlBrokerTransport.cs:105`). The readiness check performs the same keyed lookup independently
+  (`PostgreSqlBrokerTransport.cs:119`). The readiness check performs the same keyed lookup independently
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/PostgreSqlHealthCheck.cs:105-108`).
 
 ### ApplicationDbContext
@@ -6425,6 +6585,7 @@ survives a module being pulled out into its own service.
   [`OutboxMessage`](group-04-events-outbox.md#outboxmessage),
   [`InboxMessage`](group-04-events-outbox.md#inboxmessage),
   [`InternalCommandMessage`](#internalcommandmessage),
+  [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception),
   [`PersistenceSettings`](#persistencesettings) via `IOptions<>`, the optional
   `StronglyTypedIdRegistry`, MiniProfiler and EF Core.
 - **Concept introduced, DbContext as Unit of Work + Change Tracker.** `[Rubric §8, Data Architecture]`
@@ -6439,12 +6600,12 @@ survives a module being pulled out into its own service.
 - **Concept introduced, named global query filters.** `[Rubric §11, Security]` and `[Rubric §30,
   Compliance, Privacy & Data Governance]` (both assess whether isolation of other parties' data is
   structural rather than per-query discipline): this class declares two filters by name, `SoftDelete`
-  (`ApplicationDbContext.cs:494`) and `Tenant` (`:497`). EF composes named filters with AND, so a
+  (`ApplicationDbContext.cs:712`) and `Tenant` (`:715`). EF composes named filters with AND, so a
   tenant-owned soft-deletable entity is filtered on both without either filter knowing about the other,
   and a caller asking to see deleted rows drops exactly `SoftDelete` and leaves `Tenant` in force
-  (`:489-493`, `:512-515`). Isolation therefore cannot be forgotten at a call site, and the tenant
+  (`:707-711`, `:730-733`). Isolation therefore cannot be forgotten at a call site, and the tenant
   filter fails closed: a scope with no resolved tenant reads no tenant-owned rows unless it was
-  explicitly declared an all-tenants scope (`:528-536`).
+  explicitly declared an all-tenants scope (`:746-754`).
 - **Walkthrough**:
   - **Primary constructor** (`ApplicationDbContext.cs:44-49`): takes `DbContextOptions`, an
     `IServiceProvider`, an
@@ -6452,7 +6613,7 @@ survives a module being pulled out into its own service.
     [`PhysicalDataSource`](#physicaldatasource) this instance targets, delegating to
     `DbContext(options)`.
   - **`DataSourceKey`** (`:52`): exposes the `(engine, database name)` pair this context serves;
-    **`PhysicalSource`** (`:121`) exposes the resolved connection info to subclasses as `internal`.
+    **`PhysicalSource`** (`:128`) exposes the resolved connection info to subclasses as `internal`.
   - **`Engine`** (`:59`): `internal`, `DataSourceEngines.For(physicalDataSource.Key.Engine)`, the
     [`IDataSourceEngine`](#idatasourceengine) this context targets. Its doc comment (`:54-58`) names
     both halves of what it answers: what the engine can do (whether it hosts the framework's
@@ -6460,7 +6621,7 @@ survives a module being pulled out into its own service.
     are shaped. Every engine branch in this class reads `Engine.Capabilities` rather than comparing a
     `DataSource` value, and the same property is what
     [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) tests
-    (`Engine.Capabilities.IsRelational`, `DomainEventSaveChangesInterceptor.cs:146`, `:259`) and what
+    (`Engine.Capabilities.IsRelational`, `DomainEventSaveChangesInterceptor.cs:147`, `:277`) and what
     [`DbContextFactory`](#dbcontextfactory) reads for transactions and explicit-key inserts.
   - **`EngineAnnotation`** (`:65`): the `internal const` model annotation name `"MMCA:Engine"`, which
     carries the engine of the model being built while entity configurations are applied (see
@@ -6475,80 +6636,117 @@ survives a module being pulled out into its own service.
     store, the change trail, refresh sessions) arrives this way, registered by its feature's own `AddX`
     call with its gate in the contributor's `AppliesTo`; a host that registers none, or whose
     contributors all decline this source, builds exactly the base model.
-  - **`ModelContributorKey`** (`:107`) and **`StronglyTypedIdModelKey`** (`:118`): the two `internal`
+  - **`_auditTrailRegistered`** (`:90`): a private flag `OnConfiguring` sets when the host registered
+    the change trail's interceptor (`AddAuditTrail`, `:544`). It gates the key fix-up transaction
+    described under the save overrides below: without the interceptor nothing is ever pending.
+  - **`ModelContributorKey`** (`:114`) and **`StronglyTypedIdModelKey`** (`:125`): the two `internal`
     values [`DataSourceModelCacheKeyFactory`](#datasourcemodelcachekeyfactory) adds to the model cache
     key. `ModelContributorKey` is the applying contributors' assembly-qualified type names joined in
     application order (empty when none applies), memoized in the property's `field`. Its remarks
-    (`:92-106`) record why types, never instance state, are enough: a contributor's `Configure` is
+    (`:99-113`) record why types, never instance state, are enough: a contributor's `Configure` is
     required to depend only on its type and the engine, so every model difference a host's settings
     make shows up as a type joining or leaving the list, and a new optional table needs nothing here.
     `StronglyTypedIdModelKey` is the host's declared wrapper types as one string of assembly-qualified
     names, or empty when no `StronglyTypedIdRegistry` is registered, because `ConfigureConventions` maps
     every declared wrapper and so the declared set changes the model. It is keyed on content, never on
     the registry instance, and memoized per registry in the static `ConditionalWeakTable`
-    `StronglyTypedIdModelKeys` (`:90`), so the cached key is collected with the provider that owns the
+    `StronglyTypedIdModelKeys` (`:97`), so the cached key is collected with the provider that owns the
     registry.
-  - **`TenantIdAccessor`** (`:136`) and **`CurrentTenantId`** (`:143`): an `internal Func<string?>?`
+  - **`TenantIdAccessor`** (`:143`) and **`CurrentTenantId`** (`:150`): an `internal Func<string?>?`
     assigned by the scoped [`DbContextFactory`](#dbcontextfactory) at context creation
-    (`DbContextFactory.cs:152`), and the public property that invokes it. The remarks (`:129-135`)
+    (`DbContextFactory.cs:152`), and the public property that invokes it. The remarks (`:136-142`)
     explain why it is an accessor and not a copied value: a context can be created before the request's
     tenant is resolved, and a copy taken at that moment would pin the context to the wrong answer for
     its whole life. `null` reads as "no tenant", which under the `Tenant` filter hides every
     tenant-owned row unless the scope is an all-tenants scope.
-  - **`AllTenantsAccessor`** (`:152`) and **`IsAllTenantsScope`** (`:159`): the same accessor shape
+  - **`AllTenantsAccessor`** (`:159`) and **`IsAllTenantsScope`** (`:166`): the same accessor shape
     for the other half of the tenant filter. `AllTenantsAccessor` is an `internal Func<bool>?` wired by
     the factory beside the tenant accessor (`DbContextFactory.cs:153`, reading
     [`ITenantContext`](group-05-cqrs-pipeline.md#itenantcontext)`.IsAllTenants`), and
     `IsAllTenantsScope` invokes it, reading `false` when it is `null`, so a context created outside a
     scope is never an all-tenants scope. Seeing every tenant's rows takes an explicit
-    `ITenantContext.SetAllTenants` on the scope (`:145-151`).
-  - **`OutboxOriginAccessor`** (`:176`) and **`CurrentOutboxOrigin`** (`:182`): the same
+    `ITenantContext.SetAllTenants` on the scope (`:152-158`).
+  - **`OutboxOriginAccessor`** (`:183`) and **`CurrentOutboxOrigin`** (`:189`): the same
     accessor shape, one step wider. `OutboxOriginAccessor` is an `internal Func<Outbox.OutboxOrigin>?`
     assigned by the scoped [`DbContextFactory`](#dbcontextfactory) alongside the tenant accessors
     (`DbContextFactory.cs:157`) and read once per save by
     [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) when it writes outbox
-    rows. The remarks (`:167-175`) name the reason it is an accessor rather than an injected service: a
+    rows. The remarks (`:174-182`) name the reason it is an accessor rather than an injected service: a
     context is built by the singleton `PhysicalDbContextFactory` and carries only the root provider,
     and the interceptor that needs the ambient values is itself a singleton, so neither can reach a
     scoped service directly; the scoped factory is the one component that sits in both worlds. `null`
     (a context created outside a scope, design time or a directly-constructed test context) reads as
     "nothing captured", and `CurrentOutboxOrigin` falls back to `default` in that case.
-  - **`CurrentSaveUserId`** (`:189`): `internal` audit user id with a private setter, written by the
+  - **`CurrentSaveUserId`** (`:196`): `internal` audit user id with a private setter, written by the
     save overloads and read by [`AuditSaveChangesInterceptor`](#auditsavechangesinterceptor); `null`
     marks a system operation and the interceptor resolves it to `default`.
-  - **`SaveChangesAsync(userId, ct)`** (`:199`): the mutation entry point. Opens a MiniProfiler step,
+  - **`SaveChangesAsync(userId, ct)`** (`:206`): the mutation entry point. Opens a MiniProfiler step,
     sets `CurrentSaveUserId`, calls `base.SaveChangesAsync`, and clears the id again in a
     `finally` so a later plain `base.SaveChangesAsync` on the same instance (an internal
     outbox write, for example) cannot silently reuse the previous caller's identity for its stamps.
-  - **`SaveChanges(userId)`** (`:235`): the synchronous counterpart with the same set/reset
+  - **`SaveChanges(userId)`** (`:249`): the synchronous counterpart with the same set/reset
     discipline. Its doc comment records the behavioral difference: the sync path cannot
     dispatch events in-process, so captured events are delivered by the outbox processor instead.
-  - **Change-detection overrides** (`:219`, `:252`): both EF save overloads wrap the base call
-    in `using var detection = DetectChangesOnce()` (`:279`), the optimization taught under
-    [`DetectChangesScope`](#detectchangesscope).
-  - **`OnConfiguring`** (`:295-362`): resolves the two always-present interceptors from DI (`:302-303`)
+  - **Save overrides** (`:229`, `:267`): both EF save overloads open
+    `using var detection = DetectChangesOnce()` (`:496`), the optimization taught under
+    [`DetectChangesScope`](#detectchangesscope). Each then asks `NeedsKeyFixUpTransaction` and, when it
+    answers yes, routes the save through `SaveWithKeyFixUpTransactionAsync` (`:235-236`) or its
+    synchronous twin (`:271-272`); otherwise it calls the base save unchanged. The remarks
+    (`:223-228`, `:263-266`) name the purpose: when the change trail is on and the save inserts an
+    audited row whose key the database assigns, the trail row's key fix-up commits with the data it
+    describes.
+  - **`NeedsKeyFixUpTransaction`** (`:286-292`): private; true only when `_auditTrailRegistered` is
+    set, the engine is relational, no transaction is open (`Database.CurrentTransaction` and the
+    ambient `System.Transactions.Transaction.Current` are both null), `AutoTransactionBehavior` is not
+    `Never`, and [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor)`.HasPendingGeneratedKeys`
+    reports an audited insert that really has a temporary key
+    (`AuditTrailSaveChangesInterceptor.cs:591`). Its doc comment (`:277-285`) gives the reason: the
+    fix-up is one statement AFTER the insert, so it needs a transaction to be atomic with it; an
+    already-open one (an `ITransactional` command, an explicit transaction, or an ambient
+    `TransactionScope`) is simply joined, and every other save keeps EF's own implicit transaction at
+    no extra cost.
+  - **`SaveWithKeyFixUpTransactionAsync`** (`:315-352`) and **`SaveWithKeyFixUpTransaction`**
+    (`:355-389`): open the transaction INSIDE `Database.CreateExecutionStrategy()` (a retrying
+    strategy, SQL Server's included, refuses a user-initiated transaction opened outside it), save with
+    `acceptAllChangesOnSuccess: false`, commit, and only then call `ChangeTracker.AcceptAllChanges()`
+    when the caller asked for it (`:347-348`), so a transient failure of the insert or the fix-up rolls
+    the attempt back and the strategy re-runs it against changes still pending (`:295-299`). The
+    commit itself is never retried: `TryCommitAsync` and `TryCommit` (`:395-411`, `:414-429`) turn any
+    commit failure into a [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception)
+    that is carried out of the strategy and thrown after it (`:344-345`), because a commit's outcome is
+    unknowable and re-running a possibly-durable insert duplicates it (`:303-307`). Every failure path
+    calls `AbandonKeyFixUpAttempt` (`:469-473`), which drops the deferred in-process dispatch
+    (`DomainEventSaveChangesInterceptor.DropDeferred`) and re-arms the trail's discard of its staged rows
+    (`AuditTrailSaveChangesInterceptor.MarkCaptureAbandoned`, `AuditTrailSaveChangesInterceptor.cs:606`),
+    so a retry, or the caller's next save, writes each trail row once (`:310-312`).
+    `DisposeBestEffortAsync` and `DisposeBestEffort` (`:436-463`) swallow a failed rollback so the
+    strategy judges retriability on the save's own error. After a successful commit the async path
+    flushes the deferred domain-event dispatch (`DomainEventSaveChangesInterceptor.FlushDeferredAsync`,
+    `:350`); the sync path dispatches nothing in-process, so it has nothing to flush (`:386-388`).
+  - **`OnConfiguring`** (`:512-580`): resolves the two always-present interceptors from DI (`:519-520`)
     and adds them, inserting [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor)
-    **between** them when it is registered (`:310-317`). Registration order is execution order, and the
-    comment (`:305-309`) states why the tenant interceptor belongs in the middle: after the audit stamps
+    **between** them when it is registered (`:527-534`). Registration order is execution order, and the
+    comment (`:522-526`) states why the tenant interceptor belongs in the middle: after the audit stamps
     (it must not run against half-stamped entries) and before the domain-event interceptor serializes
     outbox rows, so those rows describe an entity whose tenant is already final.
     [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor) is appended last when
-    present (`:324-327`), because it diffs the final values. Both optional interceptors are fetched with
+    present (`:541-545`), because it diffs the final values, and its presence sets
+    `_auditTrailRegistered` (`:544`). Both optional interceptors are fetched with
     `GetService`, not `GetRequiredService`: a host that never opted in, a design-time context, or a
     directly constructed test context must still build. The method then resolves `_modelContributors`
-    (`:329-336`): on a relational engine only, every registered `IModelContributor` whose `AppliesTo`
+    (`:547-554`): on a relational engine only, every registered `IModelContributor` whose `AppliesTo`
     accepts this physical source, ordered by `Phase` with the stable `OrderBy` so contributors sharing a
     phase keep registration order; on Cosmos DB the list is empty, because Cosmos never runs the base
-    `OnModelCreating` and a contributor must not split its cache key either (`:329-331`). It resolves
-    `StronglyTypedIdModelKey` (`:338-343`), calls
-    [`ConfigureSensitiveDataLogging`](#applicationdbcontext) (`:345`), downgrades EF's
-    `RelationalEventId.MigrationsNotFound` to a log entry (`:352`; the comment at `:347-351` records
+    `OnModelCreating` and a contributor must not split its cache key either (`:547-549`). It resolves
+    `StronglyTypedIdModelKey` (`:556-561`), calls
+    [`ConfigureSensitiveDataLogging`](#applicationdbcontext) (`:563`), downgrades EF's
+    `RelationalEventId.MigrationsNotFound` to a log entry (`:570`; the comment at `:565-569` records
     that EF Core 11 raises it as an error inside `MigrateAsync` where EF Core 10 only logged it, so a
     source whose migrations assembly holds no migrations yet migrates alike on both framework lines),
     and replaces EF's `IModelCacheKeyFactory` with
-    [`DataSourceModelCacheKeyFactory`](#datasourcemodelcachekeyfactory) (`:359`) so each database and
+    [`DataSourceModelCacheKeyFactory`](#datasourcemodelcachekeyfactory) (`:577`) so each database and
     each contributor combination gets its own model.
-  - **`ConfigureSensitiveDataLogging`** (`:376-384`): a private helper called from `OnConfiguring`. It
+  - **`ConfigureSensitiveDataLogging`** (`:594-602`): a private helper called from `OnConfiguring`. It
     calls `optionsBuilder.EnableSensitiveDataLogging()` only when
     [`SensitiveDataLoggingGate`](#sensitivedatalogginggate)`.IsEnabled` says both
     [`PersistenceSettings`](group-07-persistence-ef-core.md#persistencesettings) asked for it and
@@ -6556,126 +6754,126 @@ survives a module being pulled out into its own service.
     directly-constructed context (which registers neither) reads as "off". Living on the shared base
     rather than in each engine's context class is what keeps the guarantee from holding for SQL Server
     while a fourth engine quietly leaks it.
-  - **`ConfigureConventions`** (`:387-419`): adds the model-finalization conventions in a fixed order.
-    [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) (`:396`) strips FK
+  - **`ConfigureConventions`** (`:605-637`): adds the model-finalization conventions in a fixed order.
+    [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) (`:614`) strips FK
     constraints and navigations between entities in different physical databases (a structural no-op
     in the collapsed-monolith case);
-    [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) (`:402`) makes unique indexes
+    [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) (`:620`) makes unique indexes
     on soft-deletable entities exclude deleted rows, so a soft-deleted row does not block re-creating
     the "same" record (a hand-authored index filter is kept and extended: the soft-delete clause is
-    appended with AND unless the filter already constrains `IsDeleted`, `:398-401`);
-    [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) (`:409`) runs last of the
+    appended with AND unless the filter already constrains `IsDeleted`, `:616-619`);
+    [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) (`:627`) runs last of the
     three finalizing conventions, deliberately, so it never stamps a relationship the cross-source
     convention has already removed, and records on every foreign key whether its delete behavior was
     chosen or inherited, inverting EF's own cascade default for a required relationship nobody
-    configured (`:404-408`); and, opt-in, `StronglyTypedIdModelConfiguration.Apply` (`:416-418`) runs
+    configured (`:622-626`); and, opt-in, `StronglyTypedIdModelConfiguration.Apply` (`:634-636`) runs
     only when a `StronglyTypedIdRegistry` is registered (`AddStronglyTypedIds`, ADR-115), mapping every
     declared wrapper type to the primitive it wraps on every engine because this runs on the one base
     context; absent the service it is a no-op and the primitive identifier aliases stay the identifier
     model.
-  - **`Set<TEntity>()`** (`:421-423`): a public override that forwards straight to
+  - **`Set<TEntity>()`** (`:639-641`): a public override that forwards straight to
     `base.Set<TEntity>()` and adds no behavior of its own.
-  - **`OnModelCreating`** (`:426-449`): runs the `BeforeEntityPasses` contributors first (`:431`), the
+  - **`OnModelCreating`** (`:644-667`): runs the `BeforeEntityPasses` contributors first (`:649`), the
     auditable optional tables (a stored feature-flag override, a machine client, a webhook
     subscription), so the soft-delete filter and concurrency token applied next see them. It then
-    applies soft-delete filters, tenant filters and concurrency tokens (`:433-435`), configures the
-    outbox (passed `physicalDataSource.Key.Engine`, `:438`), the inbox (`:441`) and the internal-command
-    job queue (`:444`, one table per relational source like the outbox), and, last, runs the
-    `AfterEntityPasses` contributors (`:448`): the job store, the change trail, refresh sessions,
+    applies soft-delete filters, tenant filters and concurrency tokens (`:651-653`), configures the
+    outbox (passed `physicalDataSource.Key.Engine`, `:656`), the inbox (`:659`) and the internal-command
+    job queue (`:662`, one table per relational source like the outbox), and, last, runs the
+    `AfterEntityPasses` contributors (`:666`): the job store, the change trail, refresh sessions,
     permission grants, view-as grants and passkeys, which no entity pass may touch. The base context
     names no optional table itself.
-  - **`ApplyModelContributors`** (`:457-464`): private; walks `_modelContributors` and calls
+  - **`ApplyModelContributors`** (`:675-682`): private; walks `_modelContributors` and calls
     `Configure(modelBuilder, physicalDataSource.Key.Engine)` on each whose `Phase` matches, in the
     order `OnConfiguring` resolved them.
-  - **`ApplySoftDeleteFilters`** (`:473-487`): `protected static`; iterates every non-owned
+  - **`ApplySoftDeleteFilters`** (`:691-705`): `protected static`; iterates every non-owned
     `IAuditableEntity` type and builds an expression-tree
-    `HasQueryFilter("SoftDelete", e => e.IsDeleted == false)` (`:479-485`). Expression trees are
+    `HasQueryFilter("SoftDelete", e => e.IsDeleted == false)` (`:697-703`). Expression trees are
     required because the CLR type is only known at runtime; owned types are excluded because they
     inherit the parent filter. `[Rubric §5, Vertical Slice]` (a global filter removes per-query
     `Where(!IsDeleted)` boilerplate from every slice).
-  - **`ApplyTenantFilters`** (`:539-599`): `protected` (instance, because the filter body reads this
+  - **`ApplyTenantFilters`** (`:757-817`): `protected` (instance, because the filter body reads this
     context). For every non-owned [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity)
-    it configures the discriminator column as required, capped at `TenantIdMaxLength` of 64 (`:503`)
-    and non-Unicode (`:556-559`), indexes it only when `Engine.Capabilities.IsRelational` (`:568-578`,
+    it configures the discriminator column as required, capped at `TenantIdMaxLength` of 64 (`:721`)
+    and non-Unicode (`:774-777`), indexes it only when `Engine.Capabilities.IsRelational` (`:786-796`,
     so every engine but Cosmos), and builds
     `HasQueryFilter("Tenant", e => IsAllTenantsScope || EF.Property<string>(e, "TenantId") ==
-    CurrentTenantId)` (`:591-597`). Four mechanisms are worth internalizing here. The filter embeds
-    **this context** as a constant typed as `ApplicationDbContext` (`:546-548`), which EF rewrites to
+    CurrentTenantId)` (`:809-815`). Four mechanisms are worth internalizing here. The filter embeds
+    **this context** as a constant typed as `ApplicationDbContext` (`:764-766`), which EF rewrites to
     the executing context at query compile time and lifts `CurrentTenantId` and `IsAllTenantsScope`
     into SQL parameters, so two scopes on two tenants, and a system scope beside them, share one
-    compiled model and still read the rows each is entitled to (`:520-527`). A `null` tenant sees
+    compiled model and still read the rows each is entitled to (`:738-745`). A `null` tenant sees
     nothing: a required `TenantId` never equals null, so a scope that resolved no tenant reads no
     tenant-owned rows, and an unauthenticated request that simply carried no tenant can never widen
-    itself to every tenant's data (`:528-536`). It reads the column through `EF.Property` rather than a
-    CLR member access (`:582-589`), which works for an explicitly implemented interface member and for
+    itself to every tenant's data (`:746-754`). It reads the column through `EF.Property` rather than a
+    CLR member access (`:800-807`), which works for an explicitly implemented interface member and for
     a shadow property alike. And the supporting index follows the filter **composition**: an entity
     that is also an `IAuditableEntity` gets `(TenantId, IsDeleted)` because every read of it carries
     `TenantId = @tenant AND IsDeleted = 0`, while a tenant-only entity keeps the single-column index
-    (`:561-578`).
-  - **`ConfigureConcurrencyTokens`** (`:613-633`): `protected` (instance, because it reads this
+    (`:779-796`).
+  - **`ConfigureConcurrencyTokens`** (`:831-851`): `protected` (instance, because it reads this
     context's `Engine`). When `Engine.Capabilities.RowVersion` is
-    [`RowVersionStrategy`](#rowversionstrategy)`.StoreGenerated` (`:616`, SQL Server's `rowversion`) it
+    [`RowVersionStrategy`](#rowversionstrategy)`.StoreGenerated` (`:834`, SQL Server's `rowversion`) it
     applies `IsRowVersion()`; on the other relational engines, PostgreSQL and SQLite, it applies
-    `IsConcurrencyToken()` (`:624-631`), to the `RowVersion` property of every non-owned auditable
-    entity. The doc comment (`:601-612`) names who manages the value on those engines:
+    `IsConcurrencyToken()` (`:842-849`), to the `RowVersion` property of every non-owned auditable
+    entity. The doc comment (`:819-830`) names who manages the value on those engines:
     [`AuditSaveChangesInterceptor`](#auditsavechangesinterceptor) writes a fresh value on every insert
     and update (it checks `RowVersionStrategy.ClientStamped`, `AuditSaveChangesInterceptor.cs:67`), so
     the `UPDATE`'s `WHERE` clause actually detects a concurrent writer. EF then includes the token in
     `UPDATE`/`DELETE` `WHERE` clauses and throws `DbUpdateConcurrencyException` on conflicts.
     `[Rubric §8, Data Architecture]`.
-  - **`QuoteColumn`** and **`IncludeColumns`** (`:635-671`): two private static helpers the filtered
+  - **`QuoteColumn`** and **`IncludeColumns`** (`:853-889`): two private static helpers the filtered
     outbox and internal-command indexes below route through, each a one-line delegation to the engine.
-    `QuoteColumn(DataSource engine, string column)` (`:643-644`) forwards to
-    [`SoftDeleteFilterSql`](#softdeletefiltersql)`.QuoteColumn`, and its doc comment (`:635-638`)
+    `QuoteColumn(DataSource engine, string column)` (`:861-862`) forwards to
+    [`SoftDeleteFilterSql`](#softdeletefiltersql)`.QuoteColumn`, and its doc comment (`:853-856`)
     states the result: brackets on SQL Server, SQL-standard double quotes on PostgreSQL and SQLite.
-    `IncludeColumns` (`:667-671`) forwards to `DataSourceEngines.For(engine).IncludeColumns`, which
+    `IncludeColumns` (`:885-889`) forwards to `DataSourceEngines.For(engine).IncludeColumns`, which
     picks the provider's own `IncludeProperties` overload (the SQL Server and PostgreSQL extensions
     share one signature and are ambiguous unqualified once both are referenced). Its remarks
-    (`:656-666`) record two deliberate choices: every engine other than PostgreSQL keeps the SQL Server
+    (`:874-884`) record two deliberate choices: every engine other than PostgreSQL keeps the SQL Server
     annotation, SQLite included because its provider ignores it, and the helper is the non-generic
     overload taking property names rather than a selector, so one helper serves every entity type.
-  - **`ConfigureOutbox`** (`:684`, taking `DataSource engine`, which per its doc comment `:679-683`
+  - **`ConfigureOutbox`** (`:902`, taking `DataSource engine`, which per its doc comment `:897-901`
     shapes only the three partial-index predicates and the included-column annotation): maps
     `OutboxMessages` in `dbo` with length/unicode constraints, including the explicit dead-letter state
-    (`DeadLetteredOn` and a short `DeadLetterReason`, `:700-701`), the request's W3C trace flags as a
-    nullable `TraceFlags` column (`:706`, expand-only, so a row written before it existed reads as not
-    sampled), the captured ambient-context columns (tenant, roles, correlation id, `:714-716`), and
-    `UserPermissions` (`:721`), which is deliberately left unbounded (`nvarchar(max)` on SQL Server)
+    (`DeadLetteredOn` and a short `DeadLetterReason`, `:918-919`), the request's W3C trace flags as a
+    nullable `TraceFlags` column (`:924`, expand-only, so a row written before it existed reads as not
+    sampled), the captured ambient-context columns (tenant, roles, correlation id, `:932-934`), and
+    `UserPermissions` (`:939`), which is deliberately left unbounded (`nvarchar(max)` on SQL Server)
     because a truncated permission list would deny deferred work the inline request was allowed to run.
     Every captured column is nullable, so adding it is expand-only and older rows read back as "nothing
-    captured" (`:709-713`). `ConfigureInternalCommands` maps the same columns the same way (`:817`,
-    `:819`) so the two hops carry identical values. The method also adds three purpose-built filtered
+    captured" (`:927-931`). `ConfigureInternalCommands` maps the same columns the same way (`:1035`,
+    `:1037`) so the two hops carry identical values. The method also adds three purpose-built filtered
     indexes, built through `QuoteColumn`/`IncludeColumns` so the same method body produces valid filter
-    and include syntax on every relational engine. `IX_OutboxMessages_Pending` (`:726-732`) covers the
+    and include syntax on every relational engine. `IX_OutboxMessages_Pending` (`:944-950`) covers the
     poll path over `(ProcessedOn, OccurredOn)` filtered to the processed column being null and includes
     `DeadLetteredOn` and `LockedUntil` so the processor's extra predicates do not force a key lookup per
-    candidate row; `IX_OutboxMessages_Processed` (`:737-739`) covers the retention sweep over rows the
-    pending index deliberately excludes; and `IX_OutboxMessages_Ordering` (`:746-751`) over
+    candidate row; `IX_OutboxMessages_Processed` (`:955-957`) covers the retention sweep over rows the
+    pending index deliberately excludes; and `IX_OutboxMessages_Ordering` (`:964-969`) over
     `(OrderingKey, OccurredOn)`, filtered to keyed pending rows, answers the claim predicate's "is there
     an earlier unprocessed row with this key?" question with a seek instead of a scan per candidate row.
     `[Rubric §12, Performance & Scalability]`.
-  - **`ConfigureInbox`** (`:759-786`): maps `InboxMessages` in `dbo` with a required `Consumer` column
+  - **`ConfigureInbox`** (`:977-1004`): maps `InboxMessages` in `dbo` with a required `Consumer` column
     capped at `InboxConsumerNameAttribute.MaxLength` and defaulted to `''` in the database
-    (`:769-773`), so a backfilled row reads as "every handler of this message already ran"; a unique
-    `IX_InboxMessages_MessageId_Consumer` over `(MessageId, Consumer)` (`:778-780`, the consumer-side
+    (`:987-991`), so a backfilled row reads as "every handler of this message already ran"; a unique
+    `IX_InboxMessages_MessageId_Consumer` over `(MessageId, Consumer)` (`:996-998`, the consumer-side
     idempotency key, one row per message and handler); and an `IX_InboxMessages_ProcessedOn` index
-    (`:784-785`) so the age-based purge has something to seek.
-  - **`ConfigureInternalCommands`** (`:803-846`): maps
+    (`:1002-1003`) so the age-based purge has something to seek.
+  - **`ConfigureInternalCommands`** (`:1021-1064`): maps
     [`InternalCommandMessage`](#internalcommandmessage) to `InternalCommands` in `dbo` in every
     relational source, ungated, so flipping `InternalCommands:Enabled` is never a migration
-    (`:788-795`). Its three filtered indexes are `IX_InternalCommands_Pending` (`:827-833`, including
-    `Attempts` and `ClaimedUntil`), `IX_InternalCommands_Processed` (`:838-840`) and
-    `IX_InternalCommands_DeadLettered` (`:843-845`).
-  - **`ApplyConfigurationsForEntitiesInContext`** (`:855-889`): the discovery method subclasses call
+    (`:1006-1013`). Its three filtered indexes are `IX_InternalCommands_Pending` (`:1045-1051`, including
+    `Attempts` and `ClaimedUntil`), `IX_InternalCommands_Processed` (`:1056-1058`) and
+    `IX_InternalCommands_DeadLettered` (`:1061-1063`).
+  - **`ApplyConfigurationsForEntitiesInContext`** (`:1073-1107`): the discovery method subclasses call
     from their `OnModelCreating`. It asks the engine for its configuration interface
-    (`DataSourceEngines.For(dataSource).EntityConfigurationInterface`, `:857`) rather than switching on
-    the `DataSource` value, resolves [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) (`:864`),
+    (`DataSourceEngines.For(dataSource).EntityConfigurationInterface`, `:1075`) rather than switching on
+    the `DataSource` value, resolves [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) (`:1082`),
     then for each assembly from the provider calls
     [`ModelBuilderExtensions.ApplyAllConfigurations`](#modelbuilderextensions) with a filter that keeps
     only entities whose registry-resolved key equals this `DataSourceKey`, or, for unregistered
-    entities, only when this context is the engine's `Default` source (`:880-882`). The whole pass runs
+    entities, only when this context is the engine's `Default` source (`:1098-1100`). The whole pass runs
     inside a `try`/`finally` that sets `EngineAnnotation` to this context's engine on the model first
-    (`:871`) and removes it afterwards (`:887`). The comment (`:866-870`) gives the reason: a
+    (`:1089`) and removes it afterwards (`:1105`). The comment (`:1084-1088`) gives the reason: a
     configuration declared for one engine can be applied to another engine's model when the host
     substitutes an unconfigured engine, so it cannot trust its own attribute for SQL text and reads the
     effective engine from the annotation instead; removing it keeps the finished model and every
@@ -6705,7 +6903,7 @@ survives a module being pulled out into its own service.
   engine-specific branch reads the engine object behind `Engine` rather than comparing `DataSource`
   values inline
   ([ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)), so a fact
-  about an engine is stated once, on that engine. The comment above the registry lookup (`:859-863`)
+  about an engine is stated once, on that engine. The comment above the registry lookup (`:1077-1081`)
   records one more deliberate fallback: an entity configured without the attributed base
   classes lands in the `Default` model but is not routable through the unit of work.
 - **Where it's used**: inherited by the four concrete contexts below; created per source by
@@ -6762,23 +6960,23 @@ survives a module being pulled out into its own service.
   contributor list it reads is final (`:19-20`). The contributor key is the applying contributors'
   type names, never their state, and the identifier key is the declared types' names, never the
   registry instance, so two registries that declare the same types share one model
-  (`ApplicationDbContext.cs:107`, `:118`).
+  (`ApplicationDbContext.cs:114`, `:118`).
 - **Why it's built this way**: the fix is minimal and lives entirely in Infrastructure through EF's
   supported extension point; no EF internals are subverted. Note what is deliberately **absent** from
   the key: the tenant. One compiled model serves every tenant, and the tenant value enters as a SQL
   parameter through the `Tenant` query filter instead (see
   [`ApplicationDbContext.ApplyTenantFilters`](#applicationdbcontext) and its remarks at
-  `ApplicationDbContext.cs:520-527`), which is what keeps a multi-tenant host from building one model
+  `ApplicationDbContext.cs:738-745`), which is what keeps a multi-tenant host from building one model
   per tenant. The applying contributors, by contrast, must be present: each one adds a table, and a
   contributor missing from the key lets the first-built model decide for every later context that
   differs only in it. Because the key carries contributor types rather than a fixed list of gates, a
   new optional table under
   [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)
   needs no change here ([`ApplicationDbContext.ModelContributorKey`](#applicationdbcontext),
-  `ApplicationDbContext.cs:92-106`).
+  `ApplicationDbContext.cs:99-113`).
 - **Where it's used**: registered in [`ApplicationDbContext.OnConfiguring`](#applicationdbcontext) via
   `optionsBuilder.ReplaceService<IModelCacheKeyFactory, DataSourceModelCacheKeyFactory>()`
-  (`ApplicationDbContext.cs:359`), so every engine context inherits it. The key's coverage is pinned by
+  (`ApplicationDbContext.cs:577`), so every engine context inherits it. The key's coverage is pinned by
   `ModelCacheKeyGateTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/ModelCacheKeyGateTests.cs:142`,
   `:155`, `:170`, `:181`, `:190`), whose `EveryFrameworkContributor_IsCoveredByTheKeyTheory` (`:170`)
@@ -6835,15 +7033,15 @@ survives a module being pulled out into its own service.
   contributor type; a `Configure` that read a setting could hand a second, differently configured host
   in the same process the first host's cached model. The rule is EF's own `OnModelCreating` contract,
   restated for the extension point. Contributors are relational-only (`:35-38`): Cosmos DB never runs
-  the base model pipeline, so `OnConfiguring` resolves none there (`ApplicationDbContext.cs:332-336`).
+  the base model pipeline, so `OnConfiguring` resolves none there (`ApplicationDbContext.cs:550-554`).
   The decision is recorded in
   [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html).
 - **Where it's used**: resolved by `ApplicationDbContext.OnConfiguring`
-  (`ApplicationDbContext.cs:332-336`) and run by its private `ApplyModelContributors`
-  (`ApplicationDbContext.cs:457-464`). Registered by the feature calls:
-  `DependencyInjection.Auth.cs:185` (permission grants), `DependencyInjection.FeatureFlags.cs:73`
+  (`ApplicationDbContext.cs:550-554`) and run by its private `ApplyModelContributors`
+  (`ApplicationDbContext.cs:675-682`). Registered by the feature calls:
+  `DependencyInjection.Auth.cs:192` (permission grants), `DependencyInjection.FeatureFlags.cs:73`
   (feature-flag overrides), `DependencyInjection.Jobs.cs:52` (job store) and `:125` (change trail),
-  `DependencyInjection.MachineClients.cs:50` (machine clients), and `DependencyInjection.cs:185`,
+  `DependencyInjection.MachineClients.cs:50` (machine clients), and `DependencyInjection.cs:197`,
   `:212`, `:223` (refresh sessions, view-as grants, passkeys), all under
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/`. Idempotent registration is pinned by
   `DependencyInjectionModelContributorTests`
@@ -6886,10 +7084,10 @@ survives a module being pulled out into its own service.
   - **No outbox override**: the class overrides nothing to opt out of the outbox. Cosmos is
     non-relational on its engine object, and
     [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) tests
-    `Engine.Capabilities.IsRelational` (`DomainEventSaveChangesInterceptor.cs:146`, `:259`), so domain
+    `Engine.Capabilities.IsRelational` (`DomainEventSaveChangesInterceptor.cs:147`, `:259`), so domain
     events from a Cosmos context are dispatched in-process only. The same capability makes the base
     `OnConfiguring` resolve no [`IModelContributor`](#imodelcontributor) for a Cosmos context
-    (`ApplicationDbContext.cs:332-336`).
+    (`ApplicationDbContext.cs:550-554`).
   - **`OnModelCreating`** (`CosmosDbContext.cs:119-147`): applies the Cosmos configurations (`:121`), then
     `Ignore<OutboxMessage>()` (`:124`) and, for the same relational-only reason,
     `Ignore<InternalCommandMessage>()` (`:127`), then removes every index from every entity type
@@ -6905,7 +7103,7 @@ survives a module being pulled out into its own service.
   both SQL Server and Cosmos. Calling the two filter helpers directly rather than through the base is
   what keeps soft delete and tenancy in force on an engine that cannot run the rest of the base
   pipeline (the tenant helper skips its index on a non-relational engine,
-  `ApplicationDbContext.cs:568-578`).
+  `ApplicationDbContext.cs:786-796`).
 - **Where it's used**: instantiated per Cosmos source by
   [`CosmosDataSourceEngine`](#cosmosdatasourceengine)`.CreateDbContext`
   (`CosmosDataSourceEngine.cs:78-82`), which [`PhysicalDbContextFactory`](#physicaldbcontextfactory)
@@ -7240,41 +7438,6 @@ survives a module being pulled out into its own service.
   an EF predicate on that column), so encrypting it with this converter would silently break that lookup
   rather than fail loudly.
 
-### IDbSeeder
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/IDbSeeder.cs:7` · Level 0 · interface
-
-- **What it is**: the one-method contract for an Infrastructure-layer seeder, `Task
-  SeedAsync(CancellationToken)` (`IDbSeeder.cs:13`). Implementations populate a module's tables with
-  initial reference data at startup (`IDbSeeder.cs:3-5`).
-- **Depends on**: nothing but the BCL `Task` and `CancellationToken`.
-- **Concept introduced, two seeding contracts at two layers.** `[Rubric §3, Clean Architecture]`
-  (assesses whether each concern sits in the layer that owns it, with dependencies pointing inward):
-  the framework has two seeding interfaces and they are not competitors.
-  [`IModuleSeeder`](group-14-module-system-composition.md#imoduleseeder) lives in Application, takes an
-  `IServiceProvider`, and is the unit [`ModuleLoader`](group-14-module-system-composition.md#moduleloader)
-  knows about; `IDbSeeder` lives in Infrastructure, takes nothing, and is the unit that actually writes
-  rows. The apps compose them: the module seeder reads configuration, resolves what it needs, and calls
-  the database seeder (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:33-36`).
-  That keeps the configuration gate in the layer that can see `IConfiguration` and the row writing in
-  the layer that can see the unit of work.
-- **Walkthrough**: a single member. There is no `IsEnabled`, no ordering property, and no result type:
-  a seeder either runs to completion or throws, and ordering comes from the caller.
-- **Why it's built this way**: keeping the Infrastructure contract this thin is what lets the same
-  seeder be invoked from a module seeder, from a test, or by hand, without dragging a service provider
-  along.
-- **Where it's used**: implemented once in the framework, by the abstract [`DbSeeder`](#dbseeder)
-  (`DbSeeder.cs:11`); every concrete seeder in the apps derives from that class rather than from this
-  interface directly.
-- **Caveats / not-in-source**: nothing registers `IDbSeeder` in DI and nothing resolves it. Concrete
-  seeders are constructed with `new` inside their module's
-  [`IModuleSeeder`](group-14-module-system-composition.md#imoduleseeder) (for example
-  `IdentityModuleSeeder.cs:35-36`), which
-  [`ModuleLoader`](group-14-module-system-composition.md#moduleloader) runs through `SeedAllAsync` at
-  startup, after schema initialization
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:139`).
-  There is no reflection-based discovery of `IDbSeeder` and no hosted service that drains a list of
-  them.
-
 ### SeedAccount
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/SeedAccount.cs:18` · Level 0 · record (sealed)
 
@@ -7310,7 +7473,7 @@ survives a module being pulled out into its own service.
   deployed environment. Both apps' lists contain deliberately weak passwords.
 
 ### TransactionCommitAmbiguousException
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Factory` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs:22` · Level 0 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Factory` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs:28` · Level 0 · class (sealed)
 
 - **What it is**: the exception [`DbContextFactory.ExecuteInTransactionAsync`](#dbcontextfactory)
   throws when the **commit phase** fails, meaning the transaction may or may not have become durable
@@ -7327,10 +7490,10 @@ survives a module being pulled out into its own service.
   connections) as transient, and EF decides retriability by walking an exception's **whole** inner
   chain, so any wrapper carrying the transient error would still be retried, re-running every write of
   an operation whose commit may already be durable, including its outbox rows
-  (`TransactionCommitAmbiguousException.cs:8-14`, `DbContextFactory.cs:614-617`). That is why the
+  (`TransactionCommitAmbiguousException.cs:8-14`, `DbContextFactory.cs:616-619`). That is why the
   commit failure is returned rather than thrown from `RunTransactionalAttemptAsync` and `TryCommit`
-  (`DbContextFactory.cs:627-631`, `:572-574`, `:617-620`) and only converted into this exception
-  **past** the strategy (`DbContextFactory.cs:618-619`). Second, semantically: "it failed" and "nobody
+  (`DbContextFactory.cs:629-633`, `:572-574`, `:617-620`) and only converted into this exception
+  **past** the strategy (`DbContextFactory.cs:620-621`). Second, semantically: "it failed" and "nobody
   can say whether it failed" call for different recovery, so the type itself is the signal.
 - **Concept introduced, naming the partial outcome.** `[Rubric §13, Observability & Operability]`
   (assesses whether an operator can tell what actually happened from what the system reports): commits
@@ -7338,13 +7501,13 @@ survives a module being pulled out into its own service.
   earlier sources durable. Rather than leave that inferable only from timing, the exception carries
   three lists that partition every source the failed commit touched.
 - **Walkthrough**:
-  - **`DefaultMessage`** (`TransactionCommitAmbiguousException.cs:24-26`): states both halves, the
+  - **`DefaultMessage`** (`TransactionCommitAmbiguousException.cs:30-32`): states both halves, the
     unknown durability and the deliberate non-retry.
   - **Five constructors** (`:29-69`): the parameterless, `(string)` and `(string, Exception)` standard
     set; `(Exception innerException)` (`:45-46`), which pairs the provider's failure with the default
     message; and the four-argument diagnostic one (`:57-69`), which additionally takes the committed,
     ambiguous and rolled-back sources and composes them into the message. That last one is the one
-    [`DbContextFactory`](#dbcontextfactory) actually constructs (`DbContextFactory.cs:780`); it
+    [`DbContextFactory`](#dbcontextfactory) actually constructs (`DbContextFactory.cs:782`); it
     null-coalesces both lists to empty (`:63`, `:66-68`) so a caller passing `null` gets an empty group
     rather than a second exception.
   - **`CommittedSources`** (`:76`), **`AmbiguousSource`** (`:85`), **`RolledBackSources`** (`:93`): the
@@ -7360,17 +7523,17 @@ survives a module being pulled out into its own service.
     default message unchanged (`:115-117`), so a single-source failure reads as one clause rather than
     three.
 - **Why it's built this way, and what a caller does about it**: the exception's own doc comment assigns
-  recovery to the caller (`TransactionCommitAmbiguousException.cs:15-20`). An API request marked
+  recovery to the caller (`TransactionCommitAmbiguousException.cs:15-26`). An API request marked
   [`[Idempotent]`](group-12-api-hosting-mapping.md#idempotentattribute) replays safely; whatever the
   transaction wrote to the outbox is delivered by the
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) if the commit did land
   ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)); and the deferred
   in-process dispatch is dropped, so no handler acts on state that may not exist
-  (`DbContextFactory.cs:796-819`). The source comment records that a witness row (a marker written
+  (`DbContextFactory.cs:798-821`). The source comment records that a witness row (a marker written
   inside each source's transaction that a replay could read) would close the multi-source gap entirely,
   and that it is deliberately not built, because the single transactional source every host runs today
-  needs none (`DbContextFactory.cs:565-575`).
-- **Where it's used**: thrown at `DbContextFactory.cs:619`, constructed at `:646`; pinned by
+  needs none (`DbContextFactory.cs:567-577`).
+- **Where it's used**: thrown at `DbContextFactory.cs:621`, constructed at `:646`; pinned by
   `DbContextFactoryCommitAmbiguityTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs:73`,
   `:105`, `:129`, `:149`, `:168`), which drives a context whose execution strategy retries on **any**
@@ -7413,14 +7576,14 @@ survives a module being pulled out into its own service.
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/Factory/ExplicitKeyInsertRoundOrderTests.cs`.
 
 ### DbSeeder
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11` · Level 1 · class (abstract)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11` · Level 8 · class (abstract)
 
-- **What it is**: the abstract base every concrete database seeder derives from. It implements
-  [`IDbSeeder`](#idbseeder) by re-declaring `SeedAsync` as abstract (`DbSeeder.cs:14`) and adds two
-  pieces of shared machinery: a converter from an `int` seed id to whatever identifier type the
-  module uses, and a save that tolerates a concurrent replica seeding the same rows
-  (`DbSeeder.cs:6-10`).
-- **Depends on**: [`IDbSeeder`](#idbseeder), [`IUnitOfWork`](#iunitofwork),
+- **What it is**: the abstract base every concrete database seeder derives from. It implements no
+  interface (`DbSeeder.cs:11`): it declares the seeding contract itself, a single abstract
+  `Task SeedAsync(CancellationToken)` (`DbSeeder.cs:18`), and adds two pieces of shared machinery: a
+  converter from an `int` seed id to whatever identifier type the module uses, and a save that
+  tolerates a concurrent replica seeding the same rows (`DbSeeder.cs:6-10`).
+- **Depends on**: [`IUnitOfWork`](#iunitofwork),
   [`IUniqueConstraintViolationDetector`](#iuniqueconstraintviolationdetector) and
   [`SqlServerUniqueConstraintViolationDetector`](#sqlserveruniqueconstraintviolationdetector) for the
   lost-race check, EF Core's `DbUpdateException`, `ChangeTracker` and `EntityState`, plus the BCL
@@ -7433,31 +7596,34 @@ survives a module being pulled out into its own service.
   the bridge, so a seeder can write `GetId<SpeakerIdentifierType>(3)` and stay correct whichever alias
   the module picked.
 - **Walkthrough**:
-  - **`SeedAsync`** (`DbSeeder.cs:14`): abstract, `public`, no default behavior. The base deliberately
-    does not template the seeding flow itself; that is
+  - **`SeedAsync`** (`DbSeeder.cs:18`): abstract, `public`, no default behavior, documented on the
+    class itself (`:13-17`) since there is no interface member to inherit from. It is the seeder's
+    whole contract: no `IsEnabled`, no ordering property, no result type, so a seeder either runs to
+    completion or throws, and ordering comes from the caller. The base deliberately does not template
+    the seeding flow itself; that is
     [`IdentityModuleDbSeederBase<TUser>`](#identitymoduledbseederbasetuser)'s job for the one flow that
     repeated across apps.
-  - **`GetId<TIdentifier>(int id)`** (`DbSeeder.cs:24-43`): `protected static`, constrained to
+  - **`GetId<TIdentifier>(int id)`** (`DbSeeder.cs:28-47`): `protected static`, constrained to
     `notnull`. For `Guid` it writes the int's four bytes into the start of a zeroed 16-byte
-    `stackalloc` span and constructs a `Guid` from it (`:27-35`), which is deterministic: the same seed
+    `stackalloc` span and constructs a `Guid` from it (`:31-39`), which is deterministic: the same seed
     integer always produces the same `Guid`, so re-running a seeder against an existing database
-    matches the rows it wrote last time. For `int` it is a boxed pass-through (`:37-40`). Anything else
-    throws `NotSupportedException` naming the type (`:42`).
-  - **`SaveToleratingConcurrentSeedAsync(IUnitOfWork, CancellationToken)`** (`DbSeeder.cs:72-90`):
-    `protected static`, returning `Task<bool>`. It null-guards the unit of work (`:76`), calls
-    `SaveChangesAsync` and returns `true` (`:80-81`). A save that fails with a unique or primary-key
-    violation (`catch ... when (IsUniqueConstraintViolation(unitOfWork, exception))`, `:83`) is read
-    as a lost insert race: the failed save is discarded and the method returns `false` (`:87-88`), so
+    matches the rows it wrote last time. For `int` it is a boxed pass-through (`:41-44`). Anything else
+    throws `NotSupportedException` naming the type (`:46`).
+  - **`SaveToleratingConcurrentSeedAsync(IUnitOfWork, CancellationToken)`** (`DbSeeder.cs:76-94`):
+    `protected static`, returning `Task<bool>`. It null-guards the unit of work (`:80`), calls
+    `SaveChangesAsync` and returns `true` (`:84-85`). A save that fails with a unique or primary-key
+    violation (`catch ... when (IsUniqueConstraintViolation(unitOfWork, exception))`, `:87`) is read
+    as a lost insert race: the failed save is discarded and the method returns `false` (`:91-92`), so
     the caller can log the skip and carry on. Any other failure propagates.
-  - **`IsUniqueConstraintViolation`** (`:92-95`): classifies the exception with the unit of work's own
+  - **`IsUniqueConstraintViolation`** (`:97-99`): classifies the exception with the unit of work's own
     `IUniqueConstraintViolationDetector` when it implements one (the host's engine-aware choice), else a
     `SqlServerUniqueConstraintViolationDetector` built on demand, because this runs only on a failed
-    save (`:92`).
-  - **`DiscardFailedSave`** (`:103-126`): walks the exception chain to the first `DbUpdateException`
-    (`:105-110`) and, for each distinct context in its `Entries`, detaches every `Added`, `Modified` or
-    `Deleted` entry (`:112-121`). A failed save rolls back as a whole, so everything still pending
+    save (`:96`).
+  - **`DiscardFailedSave`** (`:107-130`): walks the exception chain to the first `DbUpdateException`
+    (`:109-114`) and, for each distinct context in its `Entries`, detaches every `Added`, `Modified` or
+    `Deleted` entry (`:116-126`). A failed save rolls back as a whole, so everything still pending
     there belongs to it; left tracked, the scoped context would replay the same rejected insert on the
-    next save and fail again (`:97-102`).
+    next save and fail again (`:101-106`).
 - **Why it's built this way**: `protected static` keeps both helpers out of the public surface (a seeder
   is not a general-purpose id converter or save API) while still allowing every derived seeder to use
   them without an instance. Determinism, not uniqueness, is the property that matters for `GetId`:
@@ -7468,17 +7634,25 @@ survives a module being pulled out into its own service.
   replicas starting together on a database that lacks a row both pass the existence check and both
   insert, and the slower save is rejected by the unique index or primary key. That rejection is not a
   fault, because the winner wrote the very rows this run meant to write, which is why the tolerant save
-  lives here once for every seeder rather than in one subclass (`DbSeeder.cs:49-64`).
+  lives here once for every seeder rather than in one subclass (`DbSeeder.cs:53-68`).
 - **Where it's used**: the base of every module seeder in both apps, for example ADC's
   [`ConferenceModuleDbSeeder`](group-19-conference-infrastructure.md#conferencemoduledbseeder)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs:39`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs:43`),
   Store's `CatalogModuleDbSeeder`
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs:15`)
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs:22`)
   and `SalesModuleDbSeeder`
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/DbContexts/Seeding/SalesModuleDbSeeder.cs:27`),
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/DbContexts/Seeding/SalesModuleDbSeeder.cs:28`),
   and the framework's own [`IdentityModuleDbSeederBase<TUser>`](#identitymoduledbseederbasetuser)
   (`IdentityModuleDbSeederBase.cs:54-57`), which saves each account through
-  `SaveToleratingConcurrentSeedAsync` (`IdentityModuleDbSeederBase.cs:131`). Pinned by `DbSeederTests`
+  `SaveToleratingConcurrentSeedAsync` (`IdentityModuleDbSeederBase.cs:131`). A concrete seeder is
+  constructed with `new` inside its module's
+  [`IModuleSeeder`](group-14-module-system-composition.md#imoduleseeder), which reads configuration,
+  resolves the unit of work, and calls `SeedAsync`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:33-36`);
+  [`ModuleLoader`](group-14-module-system-composition.md#moduleloader) runs those through `SeedAllAsync`
+  at startup. That keeps the configuration gate in the Application-layer contract that can see
+  `IConfiguration` and the row writing in this Infrastructure base that can see the unit of work.
+  Pinned by `DbSeederTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/Seeding/DbSeederTests.cs:9`,
   `:15`, `:23`, `:33`, `:42`, `:51`), which assert the int pass-through, `Guid` determinism, distinctness
   across different ints, the unsupported-type throw, and that `SeedAsync` can be implemented, and by the
@@ -7501,8 +7675,8 @@ survives a module being pulled out into its own service.
   touched (`IDbContextFactory.cs:5-10`). It is deliberately **not** EF Core's
   `IDbContextFactory<TContext>`: the two names collide, which is why consumers that need both add a
   `using IDbContextFactory = ...DbContexts.Factory.IDbContextFactory;` alias
-  (`InProcessEventBus.cs:10`, `BrokerEventBus.cs:8`, `EfInboxStore.cs:8`) or fully qualify it
-  (`OutboxProcessor.cs:214`).
+  (`InProcessEventBus.cs:11`, `BrokerEventBus.cs:9`, `EfInboxStore.cs:8`) or fully qualify it
+  (`OutboxProcessor.cs:202`).
 - **Depends on**: [`ApplicationDbContext`](#applicationdbcontext), [`DataSourceKey`](#datasourcekey),
   and the BCL `IDisposable` plus `IAsyncDisposable` it extends (`IDbContextFactory.cs:10`).
 - **Concept introduced, addressing a context by physical source rather than by type.** `[Rubric §8,
@@ -7543,16 +7717,16 @@ survives a module being pulled out into its own service.
   (which databases, which transactions, which migrations) has a home that Infrastructure can implement
   and tests can mock, without leaking EF Core upward.
 - **Where it's used**: registered scoped as [`DbContextFactory`](#dbcontextfactory)
-  (`DependencyInjection.cs:110`, through `TryAddScoped`). [`UnitOfWork`](#unitofwork) delegates its
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:110`, through `TryAddScoped`). [`UnitOfWork`](#unitofwork) delegates its
   whole save and transaction surface to it (`UnitOfWork.cs:85-94`), the startup path resolves it to
   create, migrate, or verify databases
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:74`,
   `:242`, and per tenant at `:144`), and the background and messaging paths resolve it per scope to
   reach a specific source ([`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) at
-  `OutboxProcessor.cs:214`, `OutboxCleanupService.cs:101`, `OutboxAdministration.cs:353`,
-  `EfInboxStore.cs:34`, `InProcessEventBus.cs:49`, `BrokerEventBus.cs:32`, `ScheduledJobRunner.cs:225`,
+  `OutboxProcessor.cs:202`, `OutboxCleanupService.cs:130`, `OutboxAdministration.cs:382`,
+  `EfInboxStore.cs:34`, `InProcessEventBus.cs:52`, `BrokerEventBus.cs:33`, `ScheduledJobRunner.cs:231`,
   `AuditTrailReader.cs:35`, `AuditTrailCleanupJob.cs:46`, `EFRefreshSessionStore.cs:35`, and
-  `RefreshSessionCleanupService.cs:112`).
+  `RefreshSessionCleanupService.cs:125`).
 
 ### IPhysicalDbContextFactory
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.DbContexts.Factory` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/IPhysicalDbContextFactory.cs:15` · Level 12 · interface
@@ -7587,7 +7761,7 @@ survives a module being pulled out into its own service.
   ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)) a routing decision in
   the scoped layer rather than a second factory.
 - **Where it's used**: registered singleton as [`PhysicalDbContextFactory`](#physicaldbcontextfactory)
-  (`DependencyInjection.cs:111`); injected into [`DbContextFactory`](#dbcontextfactory)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:111`); injected into [`DbContextFactory`](#dbcontextfactory)
   (`DbContextFactory.cs:50`), which calls both overloads at `:94-96`.
 
 ### PhysicalDbContextFactory
@@ -7635,7 +7809,7 @@ survives a module being pulled out into its own service.
   ([ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)). Taking the connection information as a parameter is what let
   [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) add a third, per-tenant
   axis without touching the switch.
-- **Where it's used**: registered singleton (`DependencyInjection.cs:111`);
+- **Where it's used**: registered singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:111`);
   [`DbContextFactory.GetDbContext`](#dbcontextfactory) calls one overload or the other on every cache
   miss (`DbContextFactory.cs:106-108`), which is the only first-party call site.
 
@@ -7760,8 +7934,8 @@ survives a module being pulled out into its own service.
   correlation id. It also calls four `internal static` members of
   [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor)
   (`BeginCaptureExclusion`, `EndCaptureExclusion`, `DropDeferred`, `FlushDeferredAsync`, at
-  `DbContextFactory.cs:413`, `:447`, `:890`, and `:667`) and the internal `EnrolledCommandWake`
-  (`Release` at `:507` and `:660`, `Drop` at `:891`).
+  `DbContextFactory.cs:413`, `:447`, `:892`, and `:669`) and the internal `EnrolledCommandWake`
+  (`Release` at `:507` and `:662`, `Drop` at `:893`).
 - **Concept introduced, coordinating one logical save across several physical databases.**
   `[Rubric §8, Data Architecture]` (transaction boundaries, unit-of-work scope, per-service isolation)
   and `[Rubric §12, Performance & Scalability]` (transactions handled once in a shared mechanism, never
@@ -7800,7 +7974,7 @@ survives a module being pulled out into its own service.
     `context.AllTenantsAccessor = () => tenantContext.IsAllTenants` (`:153`), which backs
     [`ApplicationDbContext`](#applicationdbcontext)`.IsAllTenantsScope`, the flag that lets a scope
     declared an all-tenants system scope read every tenant's rows instead of having the `Tenant` query
-    filter hide them (`ApplicationDbContext.cs:152-159`), and
+    filter hide them (`ApplicationDbContext.cs:159-166`), and
     `context.OutboxOriginAccessor = () => new OutboxOrigin(_currentUserService.UserId,
     AmbientOrigin.FlattenRoles(_currentUserService.Roles),
     AmbientOrigin.FlattenPermissions(_currentUserService.User), tenantContext.TenantId,
@@ -7830,13 +8004,13 @@ survives a module being pulled out into its own service.
   - **`GetSourcesInUse`** (`DbContextFactory.cs:260-261`): the union of every source backing a
     registered entity (from [`IEntityDataSourceRegistry`](#ientitydatasourceregistry)) and every source
     already materialized in this scope, which is what `EnsureCreatedAsync` (`:243-254`) and
-    `GetMigrationTargets` (`:842-855`) iterate. `EnsureCreatedAsync` skips sources with an empty
+    `GetMigrationTargets` (`:844-857`) iterate. `EnsureCreatedAsync` skips sources with an empty
     connection string (`:249-250`).
-  - **`GetMigrationTargets`** (`DbContextFactory.cs:842-855`): the shared filter behind `MigrateAsync`
-    (`:822-826`) and `HasPendingMigrationsAsync` (`:858-867`). It keeps a source only when its resolved
-    [`PhysicalDataSource`](#physicaldatasource)`.IsMigrationTarget` is true (`:848`): every SQL Server
+  - **`GetMigrationTargets`** (`DbContextFactory.cs:844-857`): the shared filter behind `MigrateAsync`
+    (`:824-828`) and `HasPendingMigrationsAsync` (`:860-869`). It keeps a source only when its resolved
+    [`PhysicalDataSource`](#physicaldatasource)`.IsMigrationTarget` is true (`:850`): every SQL Server
     source, plus a SQLite or PostgreSQL source with a configured migrations assembly. The doc comment
-    (`:828-840`) records the deliberate asymmetry that property carries: a migration target with no
+    (`:830-842`) records the deliberate asymmetry that property carries: a migration target with no
     connection string is skipped unless its engine requires one, so an optional SQLite source a test
     host leaves unconfigured stays silently absent, while a SQL Server source with no connection string
     still fails loudly at startup, because for SQL Server that is a misconfiguration rather than an
@@ -7883,55 +8057,61 @@ survives a module being pulled out into its own service.
     this is the first moment waking the processor finds them. Rollback additionally calls
     `DropDeferredWork` on every context (`:519-520`), which drops both the deferred in-process dispatch
     (`DomainEventSaveChangesInterceptor.DropDeferred`) and the owed processor wake
-    (`EnrolledCommandWake.Drop`, `:888-892`): the aggregate changes and their outbox rows just rolled
+    (`EnrolledCommandWake.Drop`, `:890-894`): the aggregate changes and their outbox rows just rolled
     back, so neither may run, and neither must survive into a retry.
-  - **`ExecuteInTransactionAsync<TResult>`** (`DbContextFactory.cs:577-622`): re-entrancy first, a
-    nested call simply runs the operation on the ambient transaction (`:588-589`), because an inner
-    commit would make the outer scope's earlier work durable ahead of its own decision (`:581-587`).
+  - **`ExecuteInTransactionAsync<TResult>`** (`DbContextFactory.cs:579-624`): re-entrancy first, a
+    nested call simply runs the operation on the ambient transaction (`:590-591`), because an inner
+    commit would make the outer scope's earlier work durable ahead of its own decision (`:583-589`).
     Otherwise it picks the execution strategy from the first transaction-capable context, materializing
-    the `Default` source through the resolver if none exists yet (`:597-598`, deliberately resolved
+    the `Default` source through the resolver if none exists yet (`:599-600`, deliberately resolved
     rather than taken literally so a host with no SQL Server connection does not open a connection
-    string that does not exist, `:591-596`), and runs the attempt under `strategy.ExecuteAsync`
-    (`:604-612`), calling `ResetForRetry` before every attempt after the first (`:606-607`). A commit
-    failure the attempt returned is thrown only after the strategy has finished (`:618-619`), because
-    the strategy judges retriability by walking an exception's whole inner chain (`:614-617`).
-  - **`RunTransactionalAttemptAsync`** (`DbContextFactory.cs:632-682`): one attempt, begin to commit.
-    A failed [`Result`](group-01-result-error-handling.md#result) rolls back and returns (`:641-648`),
+    string that does not exist, `:593-598`), and runs the attempt under `strategy.ExecuteAsync`
+    (`:606-614`), calling `ResetForRetry` before every attempt after the first (`:608-609`). A commit
+    failure the attempt returned is thrown only after the strategy has finished (`:620-621`), because
+    the strategy judges retriability by walking an exception's whole inner chain (`:616-619`).
+    The method's remarks then hand recovery to the caller with an explicit warning (`:557-566`):
+    verify before any resend, because an
+    [`[Idempotent]`](group-12-api-hosting-mapping.md#idempotentattribute) request does NOT replay
+    safely (its record is stored only for a 2xx), the API answers with the coded 500 of
+    `CommitOutcomeUnknown`, and the outbox delivers whatever the commit did make durable
+    (`:562-565`).
+  - **`RunTransactionalAttemptAsync`** (`DbContextFactory.cs:634-684`): one attempt, begin to commit.
+    A failed [`Result`](group-01-result-error-handling.md#result) rolls back and returns (`:643-650`),
     which is what makes
     [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html)'s Result-over-exceptions
     rule safe for partial persistence. On success it first runs `FlushEnrolledCommandsBeforeCommitAsync`
-    (`:651`), then commits through `TryCommit` (`:653-655`), and only then flushes the deferred dispatch
+    (`:653`), then commits through `TryCommit` (`:655-657`), and only then flushes the deferred dispatch
     on every context, snapshotting the dictionary first because a handler can still materialize a new
-    source (`:662-669`). Between the commit and that flush it releases the internal-command wake for
-    every context (`EnrolledCommandWake.Release`, `:660`), deliberately before the event flush so a
+    source (`:664-671`). Between the commit and that flush it releases the internal-command wake for
+    every context (`EnrolledCommandWake.Release`, `:662`), deliberately before the event flush so a
     throwing in-process handler cannot swallow it. Any exception, cancellation included, goes through
-    `RollbackBestEffort` and is rethrown (`:673-681`); that helper (`:689-703`) swallows a failing
+    `RollbackBestEffort` and is rethrown (`:675-682`); that helper (`:691-705`) swallows a failing
     rollback, clears the transaction flag and drops every context's deferred work by hand, so the
     rollback error never replaces the original exception the execution strategy must judge.
-  - **`FlushEnrolledCommandsBeforeCommitAsync`** (`DbContextFactory.cs:715-741`): applies the commit
+  - **`FlushEnrolledCommandsBeforeCommitAsync`** (`DbContextFactory.cs:717-743`): applies the commit
     rule to whatever the operation left tracked but unsaved. An internal command scheduled while the
     transaction is open is only enrolled on the context, so when every pending entry is an added
-    `InternalCommandMessage` the unit is saved here, inside the transaction (`:740`), and the row
+    `InternalCommandMessage` the unit is saved here, inside the transaction (`:742`), and the row
     commits with the rest. Any other unsaved change throws an `InvalidOperationException` naming the
-    source, entity type and state (`:724-738`), because committing would silently discard it while the
+    source, entity type and state (`:734-740`), because committing would silently discard it while the
     unit reports success.
-  - **`TryCommit`** (`DbContextFactory.cs:753-787`) and **`AbandonAfterCommitFailure`** (`:796-819`): a
-    commit failure is **returned, not thrown** (`:780`). `TryCommit` snapshots the enlisted contexts
-    first, because that order *is* the commit order (`:757-762`), then commits them one by one,
+  - **`TryCommit`** (`DbContextFactory.cs:755-789`) and **`AbandonAfterCommitFailure`** (`:798-821`): a
+    commit failure is **returned, not thrown** (`:782`). `TryCommit` snapshots the enlisted contexts
+    first, because that order *is* the commit order (`:759-764`), then commits them one by one,
     accumulating the successes; on a throw it names the failing source, treats everything past it in the
-    snapshot as rolled back (`:778`), and hands all three groups to
+    snapshot as rolled back (`:780`), and hands all three groups to
     [`TransactionCommitAmbiguousException`](#transactioncommitambiguousexception).
     `AbandonAfterCommitFailure` drops every deferred dispatch and owed wake (`DropDeferredWork`,
-    `:802`), rolls back whatever has not committed yet, and swallows secondary rollback failures so the
-    commit ambiguity stays the reported failure (`:807-817`).
-  - **`ResetForRetry`** (`DbContextFactory.cs:874-881`): before the strategy re-runs the operation it
-    drops deferred work (`DropDeferredWork`, `:878`: dispatch and the owed wake) and calls
-    `ChangeTracker.Clear()` on every context (`:879`), so entities the aborted attempt added are not
+    `:804`), rolls back whatever has not committed yet, and swallows secondary rollback failures so the
+    commit ambiguity stays the reported failure (`:809-819`).
+  - **`ResetForRetry`** (`DbContextFactory.cs:876-883`): before the strategy re-runs the operation it
+    drops deferred work (`DropDeferredWork`, `:880`: dispatch and the owed wake) and calls
+    `ChangeTracker.Clear()` on every context (`:881`), so entities the aborted attempt added are not
     inserted a second time (with a duplicate outbox row per event).
-  - **`SupportsTransactions`** (`DbContextFactory.cs:898-899`): `context.Engine.Capabilities.IsRelational`,
+  - **`SupportsTransactions`** (`DbContextFactory.cs:900-901`): `context.Engine.Capabilities.IsRelational`,
     so the Cosmos "no multi-document transactions" fact is read off the engine object rather than
-    a type test; **`HasActiveTransaction`** (`:901-902`) is `Database.CurrentTransaction is not null`.
-  - **Disposal** (`DbContextFactory.cs:904-934`): `Dispose` and `DisposeAsync` both dispose every
+    a type test; **`HasActiveTransaction`** (`:903-904`) is `Database.CurrentTransaction is not null`.
+  - **Disposal** (`DbContextFactory.cs:906-936`): `Dispose` and `DisposeAsync` both dispose every
     cached context, clear the dictionary, set `_disposed`, and suppress finalization.
 - **Why it's built this way**: [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)
   makes "one scope, several databases" the normal case, so somebody has to own the cross-context
@@ -7984,12 +8164,13 @@ survives a module being pulled out into its own service.
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/`).
 
 ### CrossTenantWriteException
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/CrossTenantWriteException.cs:24` · Level 0 · class (sealed, exception)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/CrossTenantWriteException.cs:25` · Level 0 · class (sealed, exception)
 
 - **What it is**: the single failure type of the write side of multi-tenancy. It is thrown when a
   save would insert, update or delete a row owned by a tenant other than the one the current scope
-  resolved, or would insert an untenanted row from a scope that resolved no tenant at all
-  (`CrossTenantWriteException.cs:5-9`).
+  resolved, would insert an untenanted row from a scope that resolved no tenant at all, or would
+  write a tenanted row from a scope that resolved no tenant and is not an all-tenants system scope
+  (`CrossTenantWriteException.cs:5-10`).
 - **Depends on**: the BCL only (`InvalidOperationException`, `string.Format` with
   `CultureInfo.InvariantCulture`). It is thrown exclusively by
   [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor); it does not reference it.
@@ -8001,83 +8182,93 @@ survives a module being pulled out into its own service.
   correct and harmless outcome. A save has no equivalent harmless outcome. By the time the
   interceptor sees the entry, the row is about to be written, and the only honest results are "the
   correct tenant" or "no write at all", so this type throws instead of filtering
-  (`CrossTenantWriteException.cs:11-18`). The message names the entity type and both tenants because
+  (`CrossTenantWriteException.cs:13-18`). The message names the entity type and both tenants because
   the realistic cause is a scope that was never given a tenant (a background job, a queued handler)
   rather than a genuine attempt to cross the boundary.
 - **Walkthrough**:
-  - **`DefaultMessage`** (`:26-27`): the parameterless-constructor text, "The save would write across
+  - **`DefaultMessage`** (`:27-28`): the parameterless-constructor text, "The save would write across
     the tenant boundary and was rejected."
-  - **The three public constructors** (`:30-31`, `:35-36`, `:41-42`): parameterless, message, and
+  - **The three public constructors** (`:31-32`, `:36-37`, `:42-43`): parameterless, message, and
     message-plus-inner. They exist so the type satisfies the standard exception shape the analyzers
     require, even though the framework itself never calls them.
-  - **The private constructor** (`:44-54`): the one the factories use. It takes the formatted message
+  - **The private constructor** (`:45-55`): the one the factories use. It takes the formatted message
     plus the three diagnostic values and assigns them to the properties.
-  - **`EntityType`, `CurrentTenantId`, `EntityTenantId`** (`:57`, `:62`, `:68`): all `string?`, all
+  - **`EntityType`, `CurrentTenantId`, `EntityTenantId`** (`:58`, `:63`, `:69`): all `string?`, all
     get-only. A catch site can branch on the data instead of parsing the message. `CurrentTenantId`
     is null exactly when the scope resolved no tenant; `EntityTenantId` is null when the entity
     carried none.
-  - **`ForMismatch(entityType, operation, currentTenantId, entityTenantId)`** (`:78-94`): builds the
+  - **`ForMismatch(entityType, operation, currentTenantId, entityTenantId)`** (`:79-95`): builds the
     "the entity belongs to tenant X but this scope resolved tenant Y" message. `operation` is the
     literal `insert`, `update` or `delete` passed by the interceptor, so one factory covers all three
     write shapes.
-  - **`ForUnresolvedTenant(entityType)`** (`:101-111`): builds the message for the other failure,
-    an untenanted insert from an untenanted scope, and names the two ways out in the message itself:
-    resolve a tenant for the scope via `ITenantContext.SetTenant`, or assign the tenant on the entity
-    before saving. Both tenant ids are passed as null.
-- **Why it's built this way**: it derives from `InvalidOperationException` (`:19-22`) so existing
+  - **`ForUnscopedWrite(entityType, operation, entityTenantId)`** (`:105-120`): builds the message
+    for a write of a tenanted row from a scope that resolved no tenant and was not declared an
+    all-tenants system scope. It names the two ways out: resolve the tenant for the scope via
+    `ITenantContext.SetTenant`, or declare a system operation with `ITenantContext.SetAllTenants()`.
+    `CurrentTenantId` is passed as null; `EntityTenantId` carries the tenant the row names. Like
+    `ForMismatch` it takes the operation, so it covers inserts, updates and deletes.
+  - **`ForUnresolvedTenant(entityType)`** (`:127-137`): builds the message for the remaining
+    failure, an untenanted insert from an untenanted scope, and names the two ways out in the message
+    itself: resolve a tenant for the scope via `ITenantContext.SetTenant`, or assign the tenant on the
+    entity before saving. Both tenant ids are passed as null.
+- **Why it's built this way**: it derives from `InvalidOperationException` (`:21-22`, `:25`) so existing
   handler and middleware catch sites treat it exactly as they treat the framework's other save-time
-  invariant failures, with no new catch clause anywhere. Both factories are `internal`, which keeps
+  invariant failures, with no new catch clause anywhere. All three factories are `internal`, which keeps
   the interceptor the only thing that can produce a populated instance while leaving the type public
   for consumers to catch. See
   [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) for the multi-tenancy
   model this enforces.
-- **Where it's used**: thrown at three call sites in
+- **Where it's used**: thrown at five call sites in
   [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor)
-  (`TenantSaveChangesInterceptor.cs:110` for the unresolved-tenant insert, `:123` for a mismatched
-  insert, `:150-151` for a mismatched update or delete); asserted by
+  (`TenantSaveChangesInterceptor.cs:126` for the unresolved-tenant insert, `:132` for a tenanted
+  insert from an unscoped scope, `:142` for a mismatched insert, `:166` for an unscoped update or
+  delete, `:180-181` for a mismatched update or delete); asserted by
   `TenantSaveChangesInterceptorTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/TenantSaveChangesInterceptorTests.cs:12`,
-  with the unresolved-tenant case at `:34`, the mismatched insert at `:59`, and the mismatched update
-  and delete at `:73` and `:90`).
+  with the unresolved-tenant case at `:34`, the unscoped insert, update and delete at `:60`, `:75`
+  and `:92`, the mismatched insert at `:122`, and the mismatched update and delete at `:136` and
+  `:153`). It also surfaces through the API's `GlobalExceptionHandler`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs`, 2
+  references).
 
 ### LocalLease
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:487` · Level 0 · record struct (private readonly, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:502` · Level 0 · record struct (private readonly, nested)
 
 - **What it is**: a two-field value, `Until` (a `DateTime`) and `Token` (a `Guid`), describing the lease
-  one save's in-process outbox rows are inserted under (`DomainEventSaveChangesInterceptor.cs:484-487`).
+  one save's in-process outbox rows are inserted under (`DomainEventSaveChangesInterceptor.cs:499-502`).
   `Until` is when the lease expires and pollers may take the rows; `Token` is what the release after
   a failed dispatch is guarded by.
 - **Depends on**: nothing beyond the BCL (`DateTime`, `Guid`). It is where
   [`CapturedState`](#capturedstate) gets its `LocalLeaseToken` from, and the argument
   [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) hands to
-  `CaptureEventsAndPersistToOutbox` (`:228`).
+  `CaptureEventsAndPersistToOutbox` (`:248`).
 - **Concept introduced, a lease is a deadline plus an identity.** `[Rubric §29, Resilience and
   Business Continuity]` assesses whether a replica that dies mid-work leaves recoverable state. A
   local event's outbox row is written, then dispatched in-process, then stamped processed. In a
   multi-replica host another replica's
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) could poll the row in the gap and
   deliver the event a second time. The lease closes that gap: the row is inserted already locked
-  until `Until` (`:310-311`), so every poller skips it while this process handles the event. The
+  until `Until` (`:343-344`), so every poller skips it while this process handles the event. The
   `Token` makes the later release safe, because it clears the lock only on rows still carrying this
   save's token
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxFinalizer.cs:79`),
   never a row a processor has since claimed under its own.
 - **Walkthrough**:
-  - **Creation** (`NewLocalLease`, `:315-316`): `Until` is the injected `TimeProvider` now plus
-    `_localLeaseSeconds` (`:66`), read once from `Outbox:LeaseSeconds`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:96`,
+  - **Creation** (`NewLocalLease`, `:348-349`): `Until` is the injected `TimeProvider` now plus
+    `_localLeaseSeconds` (`:71`), read once from `Outbox:LeaseSeconds`
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:100`,
     default 300); `Token` is a fresh `Guid.NewGuid()`.
-  - **Application** (`ApplyLocalLease`, `:305-312`): copies the pair onto `OutboxMessage.LockedUntil`
+  - **Application** (`ApplyLocalLease`, `:338-345`): copies the pair onto `OutboxMessage.LockedUntil`
     and `LockToken`. A null lease returns without touching the row.
-  - **Absence** (`:111`): the synchronous `SavingChanges` passes `localLease: null`, because that
+  - **Absence** (`:117`): the synchronous `SavingChanges` passes `localLease: null`, because that
     path never dispatches in-process, so its rows belong to the processor from the start.
 - **Why it's built this way**: a `readonly record struct` is a value that lives for one capture and
   is never stored on the singleton interceptor, which keeps the singleton free of per-save state.
   `private` keeps the lease an implementation detail; the only trace that outlives the capture is
   the `Token`, copied into `CapturedState`.
-- **Where it's used**: created per async save (`:98`), threaded through
-  `CaptureEventsAndPersistToOutbox` (`:228`, `:280`, `:300`), and deliberately not applied to
-  integration-event rows, which nothing in-process delivers (`:276-283`).
+- **Where it's used**: created per async save (`:104`), threaded through
+  `CaptureEventsAndPersistToOutbox` (`:248`, `:301`, `:320`), and deliberately not applied to
+  integration-event rows, which nothing in-process delivers (`:295-304`).
 
 ### EnrolledCommandWake
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/EnrolledCommandWake.cs:14` · Level 1 · class (internal, static)
@@ -8087,15 +8278,15 @@ survives a module being pulled out into its own service.
 - **Concept introduced, a commit-gated wake.** `[Rubric §6, CQRS and Event-Driven]` assesses whether deferred work is delivered reliably: signalling the processor before the commit would only buy a query against a row that is not visible yet, and never signalling would leave the row waiting for the fallback poll. The ledger sits between the two: `Defer` records the debt, `Release` pays it after commit, `Drop` cancels it on rollback.
 - **Walkthrough**: `Owed` (`EnrolledCommandWake.cs:16`) is a `ConditionalWeakTable<DbContext, IInternalCommandSignal>`, so an entry never keeps an abandoned context alive; `Defer(context, signal)` (`EnrolledCommandWake.cs:21-22`) is an `AddOrUpdate` keyed by the context that holds the enrolled row; `Release(committedContexts)` (`EnrolledCommandWake.cs:30-49`) collects the signal owed by each committed context, removes the entry, de-duplicates by signal instance, then calls `Signal()` once per distinct signal, so many rows or contexts produce one wake; `Drop(context)` (`EnrolledCommandWake.cs:53`) forgets the entry because the transaction did not commit.
 - **Why it's built this way**: keying by context ties the debt to the exact transaction that holds the row, and the weak table means the rollback and abandoned-context paths cannot leak. The doc comment on `Release` says to call it only after every commit succeeded (`EnrolledCommandWake.cs:24-28`).
-- **Where it's used**: `InternalCommandScheduler` calls `Defer` when it enrolls a row in an open transaction (`InternalCommandScheduler.cs:114`, see [`InternalCommandScheduler`](#internalcommandscheduler)); `DbContextFactory` calls `Release` after commits (`DbContextFactory.cs:507`, `DbContextFactory.cs:660`) and `Drop` on the rollback path (`DbContextFactory.cs:891`).
+- **Where it's used**: `InternalCommandScheduler` calls `Defer` when it enrolls a row in an open transaction (`InternalCommandScheduler.cs:114`, see [`InternalCommandScheduler`](#internalcommandscheduler)); `DbContextFactory` calls `Release` after commits (`DbContextFactory.cs:507`, `DbContextFactory.cs:662`) and `Drop` on the rollback path (`DbContextFactory.cs:893`).
 - **ADRs**: [ADR-107](https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html), [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
 
 ### AggregateCapture
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:467` · Level 2 · record (private sealed, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:482` · Level 2 · record (private sealed, nested)
 
 - **What it is**: a two-field pairing of one tracked aggregate root and the exact array of domain
   events snapshotted from it for the current save
-  (`DomainEventSaveChangesInterceptor.cs:464-469`).
+  (`DomainEventSaveChangesInterceptor.cs:479-484`).
 - **Depends on**: EF Core's `EntityEntry<IAggregateRoot>` and
   [`IDomainEvent`](group-04-events-outbox.md#idomainevent) via
   [`IAggregateRoot`](group-02-domain-building-blocks.md#iaggregateroot).
@@ -8105,7 +8296,7 @@ survives a module being pulled out into its own service.
   wholesale clear would wipe that new event before any later capture could see it, so it would never
   dispatch and never reach the outbox. Holding the exact snapshot lets the interceptor remove
   precisely what it captured and leave everything else in place
-  (`DomainEventSaveChangesInterceptor.cs:449-459`).
+  (`DomainEventSaveChangesInterceptor.cs:464-474`).
 - **Walkthrough**:
   - **`Entry`** (`:468`): the `EntityEntry<IAggregateRoot>`, not the bare entity. Keeping the entry
     means the record still has EF's view of the aggregate available if the flush path ever needs it,
@@ -8154,16 +8345,16 @@ survives a module being pulled out into its own service.
   Unchanged owner with owned changes to `Modified` before stamping
   (`AuditSaveChangesInterceptor.cs:73`), and
   [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor) treats such an entry as
-  auditable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:268`).
+  auditable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:276`).
 
 ### CapturedState
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:477` · Level 10 · record (private sealed, nested)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:492` · Level 10 · record (private sealed, nested)
 
 - **What it is**: the whole of what
   [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) learns before a save and
   needs again after it: which aggregates it captured, which events it will dispatch in process,
   which outbox rows back those events, whether any integration events are in the batch, and the
-  token the local rows were leased under (`DomainEventSaveChangesInterceptor.cs:471-482`).
+  token the local rows were leased under (`DomainEventSaveChangesInterceptor.cs:486-497`).
 - **Depends on**: [`AggregateCapture`](#aggregatecapture),
   [`IDomainEvent`](group-04-events-outbox.md#idomainevent),
   [`OutboxMessage`](group-04-events-outbox.md#outboxmessage); its lease token comes from
@@ -8203,7 +8394,7 @@ survives a module being pulled out into its own service.
   release needs.
 - **Where it's used**: created at the end of `CaptureEventsAndPersistToOutbox` (`:300-301`), read by
   `DispatchAndFinalizeAsync` (`:348`), carried across a commit boundary inside
-  [`DeferredDispatch`](#deferreddispatch) (`:358`), consumed by `FlushStateAsync` (`:369-399`) and
+  the post-commit closure handed to `DeferUntilCommit` (`:391`), consumed by `FlushStateAsync` (`:369-399`) and
   `ReleaseLocalLeaseAsync` (`:408-422`), and read on the synchronous path by `SavedChanges`
   (`:141-149`).
 
@@ -8213,7 +8404,7 @@ survives a module being pulled out into its own service.
 - **What it is**: the durable row of the internal-command queue: one `InternalCommands` table entry per
   scheduled deferred command, carrying its serialized payload, its execution state (attempts, lease,
   dead-letter instant), and the scheduling context to restore when it finally runs
-  (`InternalCommandMessage.cs:20-236`).
+  (`InternalCommandMessage.cs:20-241`).
 - **Depends on**: [`InternalCommandOrigin`](#internalcommandorigin) (the constructor argument to
   `FromCommand`), `IInternalCommand` and `InternalCommandNameResolver` (both resolve/store the command
   identity), `InternalCommandNameAttribute` (named in the doc comments as the alternate identity a
@@ -8273,7 +8464,10 @@ survives a module being pulled out into its own service.
   - **`ResolveCommandType()`** (`:218-235`, `private`): returns a cache hit from `CommandTypeCache`
     (`:220-223`); on a miss, `Type.GetType` is tried first and
     `InternalCommandNameResolver.FindTypeByDeclaredName` is the fallback, in that order on purpose
-    (`:225-228`), and only a non-null result is written back to the cache (`:229-232`).
+    (`:225-228`). A null result, or a type not assignable to `IInternalCommand`, returns `null`
+    without caching, exactly as `OutboxMessage` accepts only an event type, so a stored name naming
+    any other type is never materialized (`:230-236`); only a valid internal command type is written
+    back to the cache (`:238`).
   - **`IsCommandTypeCached(storedName)`** (`:209`, `internal static`): a test hook reporting whether a
     stored name currently has a cached resolution.
 - **Why it's built this way**: the serializer options are the `System.Text.Json` defaults on purpose
@@ -8284,7 +8478,7 @@ survives a module being pulled out into its own service.
   caught earlier still, at build time, by the architecture rule
   `ArchitectureRules.InternalCommandPayloadsHoldNoEntities`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.InternalCommandPayloads.cs:26`,
-  run by `EventConventionTestsBase.cs:34`). Rows written under the earlier cycle-ignoring options
+  run by `EventConventionTestsBase.cs:41`). Rows written under the earlier cycle-ignoring options
   carry no reference metadata, so they still read back (`:29-30`). The two-tier name resolution
   mirrors `OutboxMessage` deliberately (`:225-227`), so a reviewer who has read one already
   understands the other.
@@ -8356,7 +8550,7 @@ survives a module being pulled out into its own service.
     `timeProvider.GetUtcNow().UtcDateTime` (`:65`) so every row in one save carries the same instant,
     and resolves the user once as `context.CurrentSaveUserId ?? default` (`:66`). `CurrentSaveUserId`
     is the nullable user id the context was handed for this save
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:189`,
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:196`,
     set at `:197` and `:232`), so `default` is the sentinel for a system-originated write with no
     user behind it. It also decides once per save whether this engine needs a client-written row
     version: `context.Engine.Capabilities.RowVersion == RowVersionStrategy.ClientStamped` (`:67`),
@@ -8408,47 +8602,11 @@ survives a module being pulled out into its own service.
   row version on SQLite at `:76`). The class is registered as a singleton because it holds no
   per-save state at all (`DependencyInjection.cs:66`).
 - **Where it's used**: resolved from DI and attached in `ApplicationDbContext.OnConfiguring`
-  (`ApplicationDbContext.cs:302`, added at `:307` or `:311`). It is always **first** in the
+  (`ApplicationDbContext.cs:519`, added at `:307` or `:311`). It is always **first** in the
   interceptor chain, which is what lets
   [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor), the domain-event interceptor and
   the optional [`AuditTrailSaveChangesInterceptor`](#audittrailsavechangesinterceptor) assume the
-  audit stamps are already final when they run (`ApplicationDbContext.cs:305-309`, `:314-318`).
-
-### DeferredDispatch
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:490` · Level 11 · record (private sealed, nested)
-
-- **What it is**: one unit of post-commit work: a [`CapturedState`](#capturedstate) plus the
-  interceptor instance that captured it (`DomainEventSaveChangesInterceptor.cs:489-490`).
-- **Depends on**: [`DomainEventSaveChangesInterceptor`](#domaineventsavechangesinterceptor) and
-  [`CapturedState`](#capturedstate).
-- **Concept introduced, carrying the owner so a static entry point can flush.**
-  [`DbContextFactory`](#dbcontextfactory) is the type that knows when a transaction committed, so it
-  is the type that must trigger the deferred dispatch. It calls a **static** method,
-  `DomainEventSaveChangesInterceptor.FlushDeferredAsync` (`:165`), rather than resolving the
-  interceptor from DI: the factory therefore has no constructor dependency on the interceptor, which
-  keeps the persistence graph acyclic. But a flush needs the *instance* (the dispatcher and logger it
-  was constructed with), so each queued item carries its own owner and the static entry point simply
-  calls back through it: `dispatch.Owner.FlushStateAsync(...)` (`:173`).
-- **Walkthrough**:
-  - **`Owner`** (`:490`): the interceptor instance that produced the state. In a normal host this is
-    the one singleton, but the record does not assume that.
-  - **`State`** (`:490`): the captured state to flush.
-  - Instances live in a second weak table, `ConditionalWeakTable<DbContext, List<DeferredDispatch>>`
-    (`:85`), so a context can accumulate several deferrals when a transactional command saves more
-    than once (`:376`, via `DeferredTable.GetOrCreateValue(context).Add(...)`).
-- **Why it's built this way**: the ordering rule it implements is that in-process handlers must never
-  act on state that could still roll back. Email, cache writes and pushes issued from a handler are
-  not transactional, so dispatching them before the commit would leave real side effects behind an
-  aborted transaction, and an execution-strategy retry would repeat them once per attempt
-  (`:35-40`). See [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) and
-  the Transactional decorator of
-  [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
-- **Where it's used**: enqueued by `DispatchAndFinalizeAsync` when
-  `context.Database.CurrentTransaction is not null` (`:371-377`); drained by `FlushDeferredAsync`
-  after a successful commit
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:667`);
-  discarded wholesale by `DropDeferred` on every rollback path (`DbContextFactory.cs:890`, inside
-  `DropDeferredWork` at `:888-892`, which is called at `:520`, `:701`, `:802` and `:878`).
+  audit stamps are already final when they run (`ApplicationDbContext.cs:522-526`, `:314-318`).
 
 ### DomainEventSaveChangesInterceptor
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:59` · Level 8 · class (sealed, partial)
@@ -8461,7 +8619,8 @@ survives a module being pulled out into its own service.
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) to publish. On the async path the
   local rows are inserted under a short lease, so no replica's poller delivers an event a second
   time while this process is still handling it
-  (`DomainEventSaveChangesInterceptor.cs:14-42`).
+  (`DomainEventSaveChangesInterceptor.cs:14-42`). It also owns the one post-commit hook for
+  in-process delivery, `DeferUntilCommit`, which the event buses share.
 - **Depends on**: [`IDomainEventDispatcher`](group-04-events-outbox.md#idomaineventdispatcher),
   [`IOutboxSignal`](group-04-events-outbox.md#ioutboxsignal), `ILogger<T>`, a `TimeProvider` and two
   optional options objects, all through the primary constructor (`:59-65`): the
@@ -8478,7 +8637,7 @@ survives a module being pulled out into its own service.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:14`),
   the per-event dispatch loop and lease release this type shares with `InProcessEventBus`
   (`InProcessDispatch.cs:8-13`).
-  BCL: `ConditionalWeakTable`, `ReferenceEqualityComparer`.
+  BCL: `ConditionalWeakTable`, `ReferenceEqualityComparer`, `Func<CancellationToken, Task>`.
 - **Concept introduced, the dual-dispatch outbox (ADR-003) and its two failure modes.**
   `[Rubric §6, CQRS and Event-Driven]` assesses whether events are delivered reliably rather than
   optimistically, and `[Rubric §29, Resilience and Business Continuity]` assesses whether a crash at
@@ -8496,26 +8655,26 @@ survives a module being pulled out into its own service.
 - **Concept introduced, the local-row lease.** Between the commit and the processed stamp, a local
   event's row is unprocessed and visible to every replica's poller. In a multi-replica host that
   window could deliver the event twice. So the async `SavingChangesAsync` builds a
-  [`LocalLease`](#locallease) (now plus `Outbox:LeaseSeconds`, under a fresh token; `:103`,
-  `:333-334`) and `ApplyLocalLease` stamps it onto each local row (`:286`, `:323-330`). Three exits
+  [`LocalLease`](#locallease) (now plus `Outbox:LeaseSeconds`, under a fresh token; `:104`,
+  `:348-349`) and `ApplyLocalLease` stamps it onto each local row (`:301`, `:338-345`). Three exits
   follow. Success: the processed stamp ends the row's life. Failed dispatch: the lease on the
   undelivered rows is released under its token so the processor retries after the normal processing
-  delay, not after the full lease (`:415-422`). Crash: nothing releases it, and the rows are retried once the lease expires.
+  delay, not after the full lease (`:430-437`). Crash: nothing releases it, and the rows are retried once the lease expires.
   Integration-event rows are never leased, because nothing in-process delivers them. The synchronous
-  `SavingChanges` passes no lease (`:116`), because that path never dispatches in-process and its
-  rows belong to the processor at once (`:113-114`).
+  `SavingChanges` passes no lease (`:117`), because that path never dispatches in-process and its
+  rows belong to the processor at once (`:114-115`).
 - **Concept introduced, the outbox is a posture, not a constant.** The interceptor reads
   `IsOutboxEnabled` off the injected message-bus options once, into the `_outboxEnabled` field
-  (`:69`), and that field is passed into every capture (`:103`, `:116`). The resolved posture is the
+  (`:69`), and that field is passed into every capture (`:104`, `:117`). The resolved posture is the
   explicit `MessageBus:EnableOutbox` value when a host sets one, and otherwise "on for any transport
   other than in-process"
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:180`), so a
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:186`), so a
   monolith running the in-process bus writes no outbox rows at all and dispatches everything
   directly, while a host on a broker keeps the durable path. A host that resolves no options at all
   keeps the outbox (`:49-55`, `:69`). This is why the type has two behavioral axes rather than one:
   `context.Engine.Capabilities.IsRelational` (is this a relational engine, and so one with an outbox
   table) and `_outboxEnabled` (does this host want it), and both must be true to take the durable
-  branch (`:262`). The engine axis is read off the context's
+  branch (`:277`). The engine axis is read off the context's
   [`DataSourceEngineCapabilities`](#datasourceenginecapabilities): SQL Server, PostgreSQL and SQLite
   declare `IsRelational: true`, Cosmos declares `false`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:44`,
@@ -8523,7 +8682,7 @@ survives a module being pulled out into its own service.
 - **Concept introduced, unbacked events are isolated per event.** When the save took the
   non-durable branch, no outbox row backs any local event, so nothing will ever retry one. The flush
   detects that case by `LocalOutboxEntries.Count == 0` and dispatches through
-  `InProcessDispatch.DispatchUnbackedAsync` (`:397-401`). That method hands the dispatcher one event
+  `InProcessDispatch.DispatchUnbackedAsync` (`:412-416`). That method hands the dispatcher one event
   at a time and catches each failure, logging it at Error through the source-generated
   `LogUnbackedDispatchFailed`, which names the event type and states that the event is not retried
   (`InProcessDispatch.cs:90-109`, `:147-148`). One throwing handler therefore cannot take the later
@@ -8532,9 +8691,9 @@ survives a module being pulled out into its own service.
   for that same event, and a host whose handlers must all run, or run again, enables the outbox
   (`InProcessDispatch.cs:76-84`, restated in the constructor remarks at `:53-55`).
 - **Concept introduced, backed events are settled per event too.** When rows do back the local
-  events, the flush calls `InProcessDispatch.DispatchBackedAsync` (`:402-408`), which walks
+  events, the flush calls `InProcessDispatch.DispatchBackedAsync` (`:417-423`), which walks
   `LocalEvents` and `LocalOutboxEntries` side by side (built together in capture order, one entry per
-  event, `:404`) and returns two lists: the entries of the events that succeeded and of those that
+  event, `:419`) and returns two lists: the entries of the events that succeeded and of those that
   did not (`InProcessDispatch.cs:36-74`). Only the delivered rows are stamped processed; the others
   are handed back to the processor. Dispatching the whole set in one call would stop at the first
   throwing event with nothing marked processed, so the processor would re-run the handlers of every
@@ -8547,78 +8706,82 @@ survives a module being pulled out into its own service.
   (`InProcessDispatch.cs:63`).
 - **Walkthrough** (this is the densest type in the group; read it as capture, then route, then
   defer):
-  - **Fields and three static weak tables** (`:67`, `:69`, `:71`, `:78`, `:85`, `:93`). The
+  - **Fields and three static weak tables** (`:67`, `:69`, `:71`, `:78`, `:86`, `:94`). The
     fields are the clock, an injected `TimeProvider` with no default (`:63`, `:67`), so a test can
     drive the `ProcessedOn` stamp and the lease expiry directly, the resolved outbox posture, and
     the lease length in seconds (`:71`, taken from `OutboxSettings`, or its default when the host
     resolves no options). `StateTable` holds the [`CapturedState`](#capturedstate) between saving
-    and saved; `DeferredTable` holds the [`DeferredDispatch`](#deferreddispatch) list for a context
-    inside a transaction; `CaptureExclusionTable` holds the aggregate instances a save must skip.
+    and saved; `DeferredTable` holds, per context inside a transaction, a list of
+    `Func<CancellationToken, Task>` post-commit work items run in the order they were deferred, each
+    closing over whatever owns it (this interceptor's captured state, or a batch `InProcessEventBus`
+    published), so the factory can flush through a static entry point with no DI edge back to either
+    type (`:80-86`); `CaptureExclusionTable` holds the aggregate instances a save must skip.
     `ConditionalWeakTable` is chosen throughout so the interceptor can stay a singleton without ever
     keeping a context alive or needing cleanup code (`:73-77`).
-  - **`SavingChangesAsync` / `SavingChanges`** (`:96-106`, `:108-119`): both call
+  - **`SavingChangesAsync` / `SavingChanges`** (`:97-107`, `:110-120`): both call
     `CaptureEventsAndPersistToOutbox` for an `ApplicationDbContext`, then delegate to base. The
     async one passes `NewLocalLease()`, the sync one `localLease: null`. Capture is synchronous by
     necessity: the outbox rows must be in the change tracker before EF generates the SQL.
-  - **`CaptureEventsAndPersistToOutbox`** (`:233-307`), the heart of the type:
-    - It first calls `DiscardAbandonedCapture` (`:239`, defined at `:341-358`). A previous
+  - **`CaptureEventsAndPersistToOutbox`** (`:248-322`), the heart of the type:
+    - It first calls `DiscardAbandonedCapture` (`:254`, defined at `:356-373`). A previous
       `SavingChanges` that never reached `SavedChanges` (a failed save, then an
       execution-strategy retry) left its outbox rows tracked as `Added`. Re-capturing on top would write a second row
       per event and publish everything twice, so every `Added` `OutboxMessage` on the context is
       detached first. The comment justifies the blanket detach: this interceptor is the only writer
-      of outbox rows, and a completed save leaves none `Added` (`:348-351`).
-    - It reads the exclusion set (`:245`) and projects the tracked aggregate roots that have events
-      and are not excluded into `AggregateCapture` values (`:247-251`), taking a snapshot copy of
-      each event list, and returns early when nothing carried an event (`:253-254`).
-    - When `context.Engine.Capabilities.IsRelational` and `outboxEnabled` are both true (`:262`), it reads
-      `context.CurrentOutboxOrigin` **once** into a local (`:273`) rather than per event, then walks the
-      flattened event list filtered by `NeedsOutboxRow` (`:276-293`): every event that passes the filter gets `OutboxMessage.FromDomainEvent(domainEvent,
-      origin)`, then is sorted, then its row is added to the outbox set. `NeedsOutboxRow` (`:317-320`)
+      of outbox rows, and a completed save leaves none `Added` (`:363-366`).
+    - It reads the exclusion set (`:260`) and projects the tracked aggregate roots that have events
+      and are not excluded into `AggregateCapture` values (`:262-266`), taking a snapshot copy of
+      each event list, and returns early when nothing carried an event (`:268-269`).
+    - When `context.Engine.Capabilities.IsRelational` and `outboxEnabled` are both true (`:277`), it reads
+      `context.CurrentOutboxOrigin` **once** into a local (`:288`) rather than per event, then walks the
+      flattened event list filtered by `NeedsOutboxRow` (`:291-308`): every event that passes the filter gets `OutboxMessage.FromDomainEvent(domainEvent,
+      origin)`, then is sorted, then its row is added to the outbox set. `NeedsOutboxRow` (`:332-335`)
       keeps every `IIntegrationEvent`, and keeps a local event only when the injected dispatcher is the
       framework's `DomainEventDispatcher` and reports a handler for the event's exact type through
       `HasDomainEventHandlers`; any other dispatcher keeps every local event. A local event nothing in
-      this host handles therefore gets neither a row nor an in-process dispatch (`:24-26`, `:309-316`).
+      this host handles therefore gets neither a row nor an in-process dispatch (`:24-26`, `:324-331`).
       The comment states why a
-      single read is correct rather than a shortcut (`:268-272`): the interceptor is a singleton and the
+      single read is correct rather than a shortcut (`:283-287`): the interceptor is a singleton and the
       context only carries the root provider, so a scoped service is not reachable from inside this
       method at all; the live accessor `CurrentOutboxOrigin` already resolved the ambient scope once for
       this save, and every row of the save is one scope's work, so stamping every row with the same
       captured value is correct by construction, not an approximation. An `IIntegrationEvent` only flips
-      `hasIntegrationEvents`; anything else is leased through `ApplyLocalLease` (`:286`) and joins both
-      `locals` and `localOutboxEntries`. The `Add` call comes after that sorting step (`:292`),
+      `hasIntegrationEvents`; anything else is leased through `ApplyLocalLease` (`:301`) and joins both
+      `locals` and `localOutboxEntries`. The `Add` call comes after that sorting step (`:307`),
       preceded by a plain comment recording that EF's `DbSet.Add` is intentionally synchronous and
-      `AddAsync` is only for special value generators (`:291`); no analyzer suppression wraps it.
+      `AddAsync` is only for special value generators (`:306`); no analyzer suppression wraps it.
     - Otherwise, when the context has no outbox table (Cosmos being the example named in the
-      comment) or the host turned the outbox off, every event is treated as local (`:297-303`):
+      comment) or the host turned the outbox off, every event is treated as local (`:312-318`):
       nothing could carry it to a processor anyway, and for the in-process transport that is the
       whole delivery path rather than a degradation. No rows exist in that branch, so no lease does
       either, and `localOutboxEntries` stays empty, which is the signal the flush uses to pick the
       per-event dispatch.
     - Finally it stores the `CapturedState`, including the lease token, under the context
-      (`:305-306`).
-  - **`SavedChangesAsync`** (`:122-131`) calls `DispatchAndFinalizeAsync` (`:364-381`, a non-async method returning `Task`, so it returns
+      (`:320-321`).
+  - **`SavedChangesAsync`** (`:123-132`) calls `DispatchAndFinalizeAsync` (`:379-396`, a non-async method returning `Task`, so it returns
     `Task.CompletedTask` on its early exits and hands back `FlushStateAsync`'s task directly), which pulls
     the state, removes it from the table, and then forks. With an active transaction it clears the
     captured events **now** (so a second save in the same transaction cannot re-capture them) and
-    queues a `DeferredDispatch` (`:371-378`). Without one it flushes immediately (`:380`).
-  - **`FlushStateAsync`** (`:388-447`): starts from `delivered` = every local row and `undelivered`
-    empty (`:392-393`), then dispatches `LocalEvents` if any (`:395-409`), through
+    defers a closure over the captured state, `ct => FlushStateAsync(context, state, ct)`, through
+    `DeferUntilCommit` (`:386-393`). Without one it flushes immediately (`:395`).
+  - **`FlushStateAsync`** (`:403-462`): starts from `delivered` = every local row and `undelivered`
+    empty (`:407-408`), then dispatches `LocalEvents` if any (`:410-424`), through
     `InProcessDispatch.DispatchUnbackedAsync` when no local row backs them and through
     `InProcessDispatch.DispatchBackedAsync` otherwise, which replaces the two lists with its per-event
-    outcome (`:405-407`). It then removes the captured events (`:411`), stamps only the `delivered`
-    rows processed through `OutboxFinalizer.MarkProcessedAsync` (`:413`, a single set-based
+    outcome (`:420-422`). It then removes the captured events (`:426`), stamps only the `delivered`
+    rows processed through `OutboxFinalizer.MarkProcessedAsync` (`:428`, a single set-based
     `ExecuteUpdate` plus a tracker sync rather than a nested save, `OutboxFinalizer.cs:27-31`,
     `:39-42`, `:44-54`), and, when anything is undelivered, releases the lease on just those rows
-    through `InProcessDispatch.ReleaseLeaseAsync` and signals the outbox (`:415-422`); otherwise it
-    signals only when integration events are present (`:423-426`). The `catch` is a deliberate
+    through `InProcessDispatch.ReleaseLeaseAsync` and signals the outbox (`:430-437`); otherwise it
+    signals only when integration events are present (`:438-441`). The `catch` is a deliberate
     catch-all, wrapped in a targeted `CA1031` suppression whose justification is that in-process
-    dispatch must not fail the committed save (`:428-430`). The comment states it is reached only by
+    dispatch must not fail the committed save (`:443-445`). The comment states it is reached only by
     a cancellation or a failed finalize, because a handler failure is settled per event inside
-    `DispatchBackedAsync` (`:432-435`). Neither outcome was recorded, so it logs through the
-    source-generated `LogDispatchError` (`:436`, `:461-462`), releases the lease on every local row of
-    the save (`:437`; a row already stamped processed is unaffected and its handlers do not run
-    again), and signals the processor when the save wrote any row (`:439-440`); the `finally` removes the events again,
-    idempotently (`:442-446`). Because `DispatchUnbackedAsync` swallows each event's failure, an
+    `DispatchBackedAsync` (`:447-450`). Neither outcome was recorded, so it logs through the
+    source-generated `LogDispatchError` (`:451`, `:476-477`), releases the lease on every local row of
+    the save (`:452`; a row already stamped processed is unaffected and its handlers do not run
+    again), and signals the processor when the save wrote any row (`:454-455`); the `finally` removes the events again,
+    idempotently (`:457-461`). Because `DispatchUnbackedAsync` swallows each event's failure, an
     unbacked handler failure never reaches that `catch` either.
   - **`InProcessDispatch.ReleaseLeaseAsync`** (`InProcessDispatch.cs:123-142`), the release both
     branches call: returns at once when there is no lease token or no rows (`:129-130`). Otherwise it
@@ -8628,29 +8791,44 @@ survives a module being pulled out into its own service.
     `LogLeaseReleaseFailed` (`:140`, `:150-151`) and swallowed under a targeted `CA1031` suppression
     (`:136-138`, "the lease expires on its own"), so the rows simply wait out the lease and the save
     that already committed is never failed by the release.
-  - **`SavedChanges`, the synchronous path** (`:143-157`): it cannot await the dispatcher, so it does
+  - **`SavedChanges`, the synchronous path** (`:144-158`): it cannot await the dispatcher, so it does
     not try. For a host with the outbox on and a context whose engine is relational (the property
-    pattern `{ Engine.Capabilities.IsRelational: true }` at `:146`) it removes the state, clears
+    pattern `{ Engine.Capabilities.IsRelational: true }` at `:147`) it removes the state, clears
     the captured events (which is what stops a later async save from re-capturing and duplicating
-    them) and signals the processor when the save wrote any row (`:152-153`), leaving delivery entirely to the outbox. A context without
+    them) and signals the processor when the save wrote any row (`:153-154`), leaving delivery entirely to the outbox. A context without
     outbox support, and a host running with the outbox off, keep the legacy no-op, because with no
     rows written there is nothing for a processor to pick up and clearing the events here would lose
-    them outright (`:134-142`).
-  - **`RemoveCapturedEvents`** (`:455-459`): removes exactly the captured events via
+    them outright (`:135-143`).
+  - **`RemoveCapturedEvents`** (`:470-474`): removes exactly the captured events via
     `RemoveDomainEvents`, never a wholesale clear, for the reason
     [`AggregateCapture`](#aggregatecapture) exists.
-  - **`FlushDeferredAsync` / `DropDeferred`** (`:165-174`, `:182`): the two internal static entry
-    points [`DbContextFactory`](#dbcontextfactory) calls at commit and at rollback. A missed flush is
-    explicitly safe: the rows stay unprocessed and the outbox delivers them once their lease
-    expires (`:159-164`).
-  - **`BeginCaptureExclusion` / `EndCaptureExclusion`** (`:199-208`, `:215`): the narrow hook for
+  - **`FlushDeferredAsync` / `DropDeferred`** (`:166-175`, `:197`): the two internal static entry
+    points [`DbContextFactory`](#dbcontextfactory) calls at commit and at rollback. `FlushDeferredAsync`
+    removes the context's list and awaits each work item in the order it was deferred
+    (`:171-174`). A missed flush is explicitly safe: the rows stay unprocessed and the outbox
+    delivers them once their lease expires (`:160-165`). `DropDeferred` discards the list, because the
+    rows rolled back with the transaction and an execution-strategy retry must not flush the aborted
+    attempt's events (`:191-196`).
+  - **`DeferUntilCommit(context, work)`** (`:188-189`, `internal static`): appends a post-commit work
+    item to the context's `DeferredTable` list. The doc comment names it the one post-commit hook for
+    in-process delivery, shared by this interceptor and `InProcessEventBus`, so the two cannot
+    disagree on when a transactional unit's events reach their handlers, and requires the work not to
+    throw, because it runs after the commit where a failure can no longer roll anything back
+    (`:177-187`). The ordering rule it implements is that in-process handlers must never act on state
+    that could still roll back: email, cache writes and pushes issued from a handler are not
+    transactional, so dispatching them before the commit would leave real side effects behind an
+    aborted transaction, and an execution-strategy retry would repeat them once per attempt
+    (`:35-40`). Because the factory only ever calls the static `FlushDeferredAsync`, it has no
+    constructor dependency on this interceptor or on the buses, which keeps the persistence graph
+    acyclic.
+  - **`BeginCaptureExclusion` / `EndCaptureExclusion`** (`:214-223`, `:230`): the narrow hook for
     `IDENTITY_INSERT` batching. `DbContextFactory` splits a save into one round per identity table
     and temporarily marks the other tables' entries `Unchanged`
     (`DbContextFactory.cs:397-415`); those rows are not written this round, so capturing their events
     now would persist and clear an event ahead of the insert that justifies it. The exclusion set is
-    built with `ReferenceEqualityComparer.Instance` (`:207`) and cleared in a `finally`
+    built with `ReferenceEqualityComparer.Instance` (`:222`) and cleared in a `finally`
     (`DbContextFactory.cs:445-448`). The remarks explain why exclusion is by instance and not by
-    entity state (`:192-196`): skipping every `Unchanged` aggregate would also drop events raised on
+    entity state (`:207-211`): skipping every `Unchanged` aggregate would also drop events raised on
     an already-saved aggregate, which is how the identity module publishes its registration events.
 - **Why it's built this way**:
   [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) specifies
@@ -8661,14 +8839,17 @@ survives a module being pulled out into its own service.
   [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html)'s Transactional
   decorator honored at the persistence layer: business failures roll back, and a rolled-back save
   must deliver nothing. The type is `partial` for its one source-generated `[LoggerMessage]` method,
-  `LogDispatchError` (`:461-462`); the per-event and lease-release log lines live in
+  `LogDispatchError` (`:476-477`); the per-event and lease-release log lines live in
   `InProcessDispatch` and are written through this type's logger, so they keep its category
   (`InProcessDispatch.cs:12`). It is singleton-safe because every piece of per-save state lives in a weak table keyed
   by context.
 - **Where it's used**: registered as a singleton (`DependencyInjection.cs:67`), attached last of the
-  save-time trio in `ApplicationDbContext.OnConfiguring` (`ApplicationDbContext.cs:303`, `:312`,
-  `:316`) so it sees final audit stamps and final tenant values; driven at transaction boundaries by
-  [`DbContextFactory`](#dbcontextfactory). Pinned by `DomainEventSaveChangesInterceptorTests`
+  save-time trio in `ApplicationDbContext.OnConfiguring` (`ApplicationDbContext.cs:520`, `:529`,
+  `:533`) so it sees final audit stamps and final tenant values; driven at transaction boundaries by
+  [`DbContextFactory`](#dbcontextfactory). Its `DeferUntilCommit` hook is also called by the event
+  buses for publishes made inside an open transaction
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:121`, `:154`;
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:99`). Pinned by `DomainEventSaveChangesInterceptorTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/DomainEventSaveChangesInterceptorTests.cs:19`),
   `DomainEventSaveChangesInterceptorOutboxRoutingTests` (`.../DomainEventSaveChangesInterceptorOutboxRoutingTests.cs:28`),
   `DomainEventSaveChangesInterceptorOutboxDisabledTests` (`.../DomainEventSaveChangesInterceptorOutboxDisabledTests.cs:22`,
@@ -8682,80 +8863,107 @@ survives a module being pulled out into its own service.
   and `DomainEventCaptureExclusionTests` (`.../DomainEventCaptureExclusionTests.cs:28`).
 - **Caveats / not-in-source**: `DiscardAbandonedCapture` detaches *every* `Added` `OutboxMessage` on
   the context, which is correct only while this interceptor remains the sole writer of outbox rows.
-  That is true in the current source, and the comment states the assumption (`:348-351`), but it is
+  That is true in the current source, and the comment states the assumption (`:363-366`), but it is
   an invariant a future outbox writer would have to respect. Also, a crash between commit and the
   processed stamp is not repaired by this type at all: recovery is the lease expiring and a poller
   taking the rows, so the worst-case delay is `Outbox:LeaseSeconds` (default 300,
-  `OutboxSettings.cs:96`). With the outbox off there is no recovery at all: a failed unbacked event
-  is logged at Error and lost, by design.
+  `OutboxSettings.cs:100`). With the outbox off there is no recovery at all: a failed unbacked event
+  is logged at Error and lost, by design. A deferred work item that throws inside
+  `FlushDeferredAsync` stops the remaining items of that list; the contract on `DeferUntilCommit`
+  is that work must not throw (`:183-184`), which `FlushStateAsync` honors through its catch-all.
 
 ### TenantSaveChangesInterceptor
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:36` · Level 11 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Interceptors` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:44` · Level 8 · class (sealed)
 
 - **What it is**: the write side of multi-tenancy. It stamps
   [`ITenantEntity.TenantId`](group-02-domain-building-blocks.md#itenantentity) on inserts and refuses
-  any save that would touch another tenant's row (`TenantSaveChangesInterceptor.cs:9-13`).
-- **Depends on**: [`ApplicationDbContext`](#applicationdbcontext) (for `CurrentTenantId` and the
-  change tracker), [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity),
+  any save that would touch another tenant's row (`TenantSaveChangesInterceptor.cs:9-13`), or that
+  would write a tenanted row from a scope that resolved no tenant and was not declared an
+  all-tenants system scope (`:26-36`).
+- **Depends on**: [`ApplicationDbContext`](#applicationdbcontext) (for `CurrentTenantId`,
+  `IsAllTenantsScope` and the change tracker), [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity),
   [`CrossTenantWriteException`](#crosstenantwriteexception), and EF Core's `EntityEntry<T>`. It has
   no constructor at all: every member is static and the class is pure policy over the entries.
 - **Concept introduced, read isolation and write isolation are separate mechanisms.**
   `[Rubric §11, Security]` assesses whether a boundary holds without caller cooperation. Tenancy in
   this framework is enforced twice, independently. On reads it is a **named** EF query filter,
   `"Tenant"`, applied in `ApplicationDbContext.ApplyTenantFilters`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:539-599`),
-  which composes by AND with the `"SoftDelete"` filter (`ApplicationDbContext.cs:511-519`) and embeds
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:757-817`),
+  which composes by AND with the `"SoftDelete"` filter (`ApplicationDbContext.cs:729-737`) and embeds
   the executing context as a constant so one cached model serves every tenant
-  (`ApplicationDbContext.cs:520-527`, `:435-436`). On writes it is this interceptor. The
-  independence is the point and is called out in the remarks (`:29-34`): a caller who bypasses the
+  (`ApplicationDbContext.cs:738-745`, `:435-436`). On writes it is this interceptor. The
+  independence is the point and is called out in the remarks (`:37-42`): a caller who bypasses the
   read filter with EF's own parameterless `IgnoreQueryFilters()` can read across tenants, but still
   cannot write across them. `[Rubric §30, Compliance and Data Governance]` applies for the same
   reason: separation is a property of the engine here, not of reviewer vigilance.
+- **Concept introduced, no tenant is not the system scope.** A scope that resolved no tenant is
+  unrestricted only when it was declared an all-tenants system scope (`ITenantContext.SetAllTenants`,
+  read through `ApplicationDbContext.IsAllTenantsScope`, `ApplicationDbContext.cs:166`), which is the
+  same flag the read filter requires (`IsAllTenantsScope || TenantId == CurrentTenantId`,
+  `ApplicationDbContext.cs:748`). From that scope an entity that already carries a tenant is written
+  as-is, which is how a seeder or a background worker drains one tenant's work. A scope that merely
+  resolved nothing (a request on a host with `RequireTenant` off, a context created outside a scope)
+  reads no tenant-owned row, so it may not write one either: inserting a row that names a tenant,
+  and updating or deleting a row that carries one, are refused. An untenanted insert is refused in
+  both scopes, because nothing could supply the missing value (`:26-36`).
 - **Walkthrough**:
-  - **`SavingChangesAsync` / `SavingChanges`** (`:39-48`, `:51-59`): the same two-line shape as the
+  - **`SavingChangesAsync` / `SavingChanges`** (`:47-56`, `:59-67`): the same two-line shape as the
     audit interceptor, both routing to `ApplyTenant`.
-  - **`ApplyTenant`** (`:64-94`): reads `context.CurrentTenantId` **once** per save (`:68`), because
+  - **`ApplyTenant`** (`:72-106`): reads `context.CurrentTenantId` **once** per save (`:76`), because
     that property walks a live accessor into the scoped tenant context
-    (`ApplicationDbContext.cs:143`) and a save must be judged against a single value. It then
-    enumerates `ChangeTracker.Entries<ITenantEntity>()` filtered by `!entry.Metadata.IsOwned()`
-    (`:74-75`) and switches on state: `Added` to `StampOrVerifyInsert`, `Modified` and `Deleted` to
-    `VerifyExistingRow` with the operation name, everything else a no-op. Owned types are excluded on
-    both sides of the boundary for the same reason (`:70-73`): an owned value is only reachable
+    (`ApplicationDbContext.cs:150`) and a save must be judged against a single value. It then derives
+    `allTenantsScope` as `currentTenantId is null && context.IsAllTenantsScope` (`:78-80`): the flag
+    is consulted only when no tenant resolved, so a resolved tenant always wins, exactly as on the
+    read side. It enumerates `ChangeTracker.Entries<ITenantEntity>()` filtered by
+    `!entry.Metadata.IsOwned()` (`:86-87`) and switches on state: `Added` to `StampOrVerifyInsert`,
+    `Modified` and `Deleted` to `VerifyExistingRow` with the operation name, both receiving the
+    tenant and the all-tenants flag (`:89-104`), everything else a no-op. Owned types are excluded on
+    both sides of the boundary for the same reason (`:82-85`): an owned value is only reachable
     through its owner, so the owner's tenant already is the row's tenant and stamping the copy would
     only invite the two to disagree.
-  - **`StampOrVerifyInsert`** (`:101-124`): four outcomes, in order. No current tenant and no
-    declared tenant throws `CrossTenantWriteException.ForUnresolvedTenant` (`:107-110`), because
+  - **`StampOrVerifyInsert`** (`:114-143`): five outcomes, in order. No current tenant and no
+    declared tenant throws `CrossTenantWriteException.ForUnresolvedTenant` (`:125-126`), because
     silently writing a row no tenant can ever read is worse than failing the save. No current tenant
-    but an explicitly declared one is allowed through (`:112-113`): that is a seeder or a per-tenant
-    background job. A current tenant with no declared value gets the stamp (`:116-120`). A current
-    tenant that disagrees with the declared value throws `ForMismatch` (`:122-123`).
-  - **`VerifyExistingRow`** (`:131-153`): returns immediately when the scope resolved no tenant
-    (`:136-137`), which keeps the system context unrestricted exactly as it is on the read side. It
-    then checks **both** recorded values through `FirstForeignTenant` (`:143-146`): the property's
-    `OriginalValue` catches touching another tenant's row, and its `CurrentValue` catches reassigning
-    this row to another tenant within the same save.
-  - **`FirstForeignTenant`** (`:161-167`) and **`IsForeign`** (`:170-171`): the original is reported
+    but an explicitly declared one is allowed through only from an all-tenants scope (`:128-130`):
+    that is a seeder or a per-tenant background job. The same insert from a scope that is not
+    all-tenants throws `ForUnscopedWrite` (`:132`). A current tenant with no declared value gets the
+    stamp (`:135-139`). A current tenant that disagrees with the declared value throws `ForMismatch`
+    (`:141-142`).
+  - **`VerifyExistingRow`** (`:151-183`): returns immediately for an all-tenants scope (`:157-158`),
+    which keeps the declared system context unrestricted exactly as it is on the read side. When the
+    scope resolved no tenant and is not all-tenants, it asks `FirstTenanted` for the first recorded
+    tenant value and throws `ForUnscopedWrite` when the row carries one; an untenanted row passes
+    (`:162-169`). Otherwise it checks **both** recorded values through `FirstForeignTenant`
+    (`:171-176`): the property's `OriginalValue` catches touching another tenant's row, and its
+    `CurrentValue` catches reassigning this row to another tenant within the same save, and a
+    foreign value throws `ForMismatch` (`:178-182`).
+  - **`FirstForeignTenant`** (`:191-197`) and **`IsForeign`** (`:212-213`): the original is reported
     in preference to the current one, because "you touched another tenant's row" is a more useful
-    diagnosis than "you renamed its owner" (`:155-160`). `IsForeign` treats null and empty as absent,
+    diagnosis than "you renamed its owner" (`:185-190`). `IsForeign` treats null and empty as absent,
     and compares with `StringComparison.Ordinal`.
-  - **`EntityTypeName`** (`:174-175`): `ClrType.FullName ?? ClrType.Name`, used only for the failure
+  - **`FirstTenanted`** (`:203-209`): the first of the original and current values that is present,
+    original first, or null when the row carries no tenant on either side (`:199-202`).
+  - **`EntityTypeName`** (`:216-217`): `ClrType.FullName ?? ClrType.Name`, used only for the failure
     message.
 - **Why it's built this way**: **one concern per interceptor** and **registration order is execution
   order** (`:15-21`). This one sits deliberately between the audit and domain-event interceptors: the
   audit stamps are already written when it runs, and the outbox rows the domain-event interceptor
   adds afterwards describe an entity whose tenant is final. It is also **always registered and inert
-  by default** (`:22-28`, `DependencyInjection.cs:69-72`): it is a no-op for every entity that does
+  by default** (`:22-25`, `DependencyInjection.cs:69-72`): it is a no-op for every entity that does
   not carry `ITenantEntity`, which is every entity in a host that never adopted tenancy, so that host
   pays nothing while a host that does adopt tenancy can never accidentally leave the write guard off.
-  `OnConfiguring` resolves it with `GetService` rather than `GetRequiredService`
-  (`ApplicationDbContext.cs:310`) so a directly-constructed test or design-time context still builds.
+  Requiring an explicit all-tenants declaration rather than treating "no tenant" as "system" keeps a
+  scope that forgot to resolve a tenant from silently writing tenant-owned rows. `OnConfiguring`
+  resolves it with `GetService` rather than `GetRequiredService`
+  (`ApplicationDbContext.cs:527`) so a directly-constructed test or design-time context still builds.
   See [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html).
 - **Where it's used**: registered as a singleton in `AddInfrastructure`
   (`DependencyInjection.cs:72`) and attached second in the interceptor chain
-  (`ApplicationDbContext.cs:312`); exercised by `TenantSaveChangesInterceptorTests`
+  (`ApplicationDbContext.cs:529`); exercised by `TenantSaveChangesInterceptorTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/TenantSaveChangesInterceptorTests.cs:12`,
-  including the owned-value carve-out at `:149` and the still-builds-without-it case at `:164`)
-  and by the registration tests in
+  including the unscoped insert, update and delete cases at `:60`, `:75` and `:92`, the all-tenants
+  update at `:107`, the owned-value carve-out at `:212` and the still-builds-without-it case at
+  `:227`) and by the registration tests in
   `.../Persistence/Tenancy/AddMultiTenancyTests.cs:19`.
 - **Caveats / not-in-source**: whether any deployed host in this workspace actually opts into
   multi-tenancy is Not determinable from source, since the guard is registered unconditionally and
@@ -8861,7 +9069,7 @@ survives a module being pulled out into its own service.
 - **Why it's built this way**: `internal sealed partial` because it is the one implementation of
   `IInternalCommandScheduler` in the framework and callers depend on the interface, not the class; the
   no-op-on-open-transaction branch is the same ordering discipline
-  [`DeferredDispatch`](#deferreddispatch) enforces for domain events, applied here to a queued command
+  `DomainEventSaveChangesInterceptor.DeferUntilCommit` enforces for domain events, applied here to a queued command
   instead of an in-process dispatch. See
   [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
 - **Where it's used**: registered in DI (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs`,
@@ -8904,18 +9112,18 @@ survives a module being pulled out into its own service.
 - **What it is**: the operator-facing administration surface for the internal-commands queue: count pending work, list and paginate dead letters, requeue them, and purge completed rows, fanned out across every relational data source (and tenant) this host owns.
 - **Depends on**: `IServiceScopeFactory`, `IOptions<InternalCommandsSettings>` ([`InternalCommandsSettings`](#internalcommandssettings)), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), [`IInternalCommandSignal`](#iinternalcommandsignal), `TimeProvider`, [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory), [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext), `InternalCommandMessage`, [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget), `Error`/`Result` (Domain layer).
 - **Concept**: the same operator-lever shape as [`IOutboxAdministration`](group-07-persistence-ef-core.md#ioutboxadministration): count / list-dead-letters / requeue / purge, fanned out per owned data source. `[Rubric §8: Data Architecture]` (assesses how a system handles database-per-service and multi-tenant fan-out): every operation here resolves its own target set rather than assuming a single database. `[Rubric §13: Observability & Operability]`: requeue and purge are explicit, logged operator actions, not silent background behavior.
-- **Walkthrough**: the primary constructor (`InternalCommandAdministration.cs:34-40`) takes six required parameters, with target selection delegated to an injected `FrameworkTableTargets` rather than a registry, a resolver and optional tenancy options; `MaxPageSize` (`InternalCommandAdministration.cs:43`, `500`) bounds one page so an admin call cannot pull the whole table; `SkipError`/`TakeError`/`OlderThanError` (`InternalCommandAdministration.cs:45-52`) are pre-built `Error.Validation` instances; every operation returns `Error.NotFoundError` from `UnknownSourceError` (`InternalCommandAdministration.cs:240-243`) when the requested source name matches no owned target; `CountPendingAsync` (`InternalCommandAdministration.cs:58-78`) sums a `LongCountAsync` per target over rows whose `ProcessedOn` and `DeadLetteredOn` are both null (`InternalCommandAdministration.cs:71`): a row leaves the pending set only by being processed or by being stamped dead-lettered, never by its attempt count alone, so the count does not read `MaxAttempts`; `ListDeadLettersAsync` (`InternalCommandAdministration.cs:81-142`) paginates across the MERGED result of every target: each target returns at most `perTarget` rows, `skip + take` widened to `long` and clamped to `int.MaxValue` so a skip near `int.MaxValue` cannot wrap negative (`InternalCommandAdministration.cs:100`, applied at `:119`; ordered by `ScheduledOn` then `Id`), because "skip 50" must mean the same thing whether this host owns one database or four, then the merged list is re-ordered and re-paged in memory (`InternalCommandAdministration.cs:136-139`); `RequeueAsync` (`InternalCommandAdministration.cs:145-200`) resets `Attempts` to `0` and clears `DeadLetteredOn`/`ClaimedUntil`/`ClaimedBy` via `ExecuteUpdateAsync` (`InternalCommandAdministration.cs:175-181`) while deliberately preserving `LastError` ("the only evidence of WHY this row needed requeuing"), then calls `signal.Signal()` (`InternalCommandAdministration.cs:196`) to wake the processor immediately instead of waiting for the next poll; `PurgeProcessedAsync` (`InternalCommandAdministration.cs:203-238`) `ExecuteDeleteAsync`s processed rows at or before a caller-supplied cutoff; `SelectTargets` (`InternalCommandAdministration.cs:250-251`) is a one-line call to `tableTargets.Named(DataSource, DatabaseName, dataSource)`, recomputed per call because module assemblies can register entities after startup, and optionally narrowed to one name; `VisitAsync<T>` (`InternalCommandAdministration.cs:258-269`) opens a fresh DI scope via the shared `scopeFactory.CreateTenantScope(target)` extension (`InternalCommandAdministration.cs:265`), which sets the tenant BEFORE the `IDbContextFactory` context is resolved, because the tenant is both what routes the scoped factory to the right database and what the query filter reads.
-- **Why it's built this way**: the tenant-before-context ordering and the deliberate `LastError` preservation are both stated inline as design decisions, not incidental; `LogRequeued`/`LogPurged` (`InternalCommandAdministration.cs:271-275`) give operators a durable audit trail of manual interventions on the queue.
+- **Walkthrough**: the primary constructor (`InternalCommandAdministration.cs:34-40`) takes six required parameters, with target selection delegated to an injected `FrameworkTableTargets` rather than a registry, a resolver and optional tenancy options; `MaxPageSize` (`InternalCommandAdministration.cs:43`, `500`) bounds one page so an admin call cannot pull the whole table; `MaxSkip` (`InternalCommandAdministration.cs:50`, `10_000`) bounds the paging offset, because paging is merged across every source and each source returns up to `skip + take` rows into memory, so an unbounded skip would let one call materialize a whole dead-letter table (kept forever when retention is off) per source; `SkipError`/`TakeError`/`OlderThanError` (`InternalCommandAdministration.cs:52-59`) are pre-built `Error.Validation` instances, `SkipError` reading "Skip must be between 0 and 10000"; every operation returns `Error.NotFoundError` from `UnknownSourceError` (`InternalCommandAdministration.cs:245-248`) when the requested source name matches no owned target; `CountPendingAsync` (`InternalCommandAdministration.cs:65-85`) sums a `LongCountAsync` per target over rows whose `ProcessedOn` and `DeadLetteredOn` are both null (`InternalCommandAdministration.cs:78`): a row leaves the pending set only by being processed or by being stamped dead-lettered, never by its attempt count alone, so the count does not read `MaxAttempts`; `ListDeadLettersAsync` (`InternalCommandAdministration.cs:88-147`) rejects a `skip` outside `0..MaxSkip` or a `take` outside `1..MaxPageSize` up front (`InternalCommandAdministration.cs:94-98`), then paginates across the MERGED result of every target: each target returns at most `perTarget = skip + take` rows, a plain `int` sum that cannot wrap because both operands are capped (`InternalCommandAdministration.cs:105`, applied at `:124`; ordered by `ScheduledOn` then `Id`), because "skip 50" must mean the same thing whether this host owns one database or four, then the merged list is re-ordered and re-paged in memory (`InternalCommandAdministration.cs:141-144`); `RequeueAsync` (`InternalCommandAdministration.cs:150-205`) resets `Attempts` to `0` and clears `DeadLetteredOn`/`ClaimedUntil`/`ClaimedBy` via `ExecuteUpdateAsync` (`InternalCommandAdministration.cs:180-186`) while deliberately preserving `LastError` ("the only evidence of WHY this row needed requeuing"), then calls `signal.Signal()` (`InternalCommandAdministration.cs:201`) to wake the processor immediately instead of waiting for the next poll; `PurgeProcessedAsync` (`InternalCommandAdministration.cs:208-243`) `ExecuteDeleteAsync`s processed rows at or before a caller-supplied cutoff; `SelectTargets` (`InternalCommandAdministration.cs:255-256`) is a one-line call to `tableTargets.Named(DataSource, DatabaseName, dataSource)`, recomputed per call because module assemblies can register entities after startup, and optionally narrowed to one name; `VisitAsync<T>` (`InternalCommandAdministration.cs:263-274`) opens a fresh DI scope via the shared `scopeFactory.CreateTenantScope(target)` extension (`InternalCommandAdministration.cs:270`), which sets the tenant BEFORE the `IDbContextFactory` context is resolved, because the tenant is both what routes the scoped factory to the right database and what the query filter reads.
+- **Why it's built this way**: the tenant-before-context ordering and the deliberate `LastError` preservation are both stated inline as design decisions, not incidental; `LogRequeued`/`LogPurged` (`InternalCommandAdministration.cs:276-280`) give operators a durable audit trail of manual interventions on the queue.
 - **Where it's used**: registered in `DependencyInjection.Jobs.cs` (1 site); referenced from `ApplicationDbContext.cs` (1); exercised by `InternalCommandAdministrationTests.cs` (4); the shared `SoftDeleteEnforcementTestsBase` in `MMCA.Common.Testing.Architecture` (1) checks its hard `ExecuteDeleteAsync`/`ExecuteUpdateAsync` calls against the restrict-delete-by-default convention.
 - **ADRs**: [ADR-119](https://ivanball.github.io/docs/adr/119-restrict-delete-by-default.html).
 
 ### InternalCommandCleanupService
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:40` · Level 13 · class
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:45` · Level 13 · class
 
 - **What it is**: a [`PeriodicBackgroundService`](group-14-module-system-composition.md#periodicbackgroundservice) that periodically purges completed and dead-lettered `InternalCommands` rows past their retention windows, across every relational data source (and tenant) this host owns.
-- **Depends on**: [`PeriodicBackgroundService`](group-14-module-system-composition.md#periodicbackgroundservice), `IServiceScopeFactory`, `IOptions<InternalCommandsSettings>` ([`InternalCommandsSettings`](#internalcommandssettings)), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), `TimeProvider`, [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory), [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext), [`InternalCommandMessage`](#internalcommandmessage), [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget), [`BatchedDelete`](group-07-persistence-ef-core.md#batcheddelete).
+- **Depends on**: [`PeriodicBackgroundService`](group-14-module-system-composition.md#periodicbackgroundservice), `IServiceScopeFactory`, `IOptions<InternalCommandsSettings>` ([`InternalCommandsSettings`](#internalcommandssettings)), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), `TimeProvider`, [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory), [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext), [`InternalCommandMessage`](#internalcommandmessage), [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget), [`BatchedDelete`](group-07-persistence-ef-core.md#batcheddelete), an optional [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock).
 - **Concept**: the same "sweep every owned target, isolate one source's failure from the rest" shape as [`InternalCommandAdministration`](#internalcommandadministration)'s own purge path; cross-reference rather than re-teach the tenant-before-context ordering. `[Rubric §29: Resilience & Business Continuity]`: an unreachable database on one source does not stop the sweep of the others. The hour-scale loop mechanics themselves (interval wait, cancellation, error logging) now come from the shared `PeriodicBackgroundService` base rather than being hand-rolled here, so this section covers only what this type overrides.
-- **Walkthrough**: the type extends `PeriodicBackgroundService(timeProvider, logger)` (`InternalCommandCleanupService.cs:40-46`) and takes five required constructor parameters, with target selection delegated to an injected `FrameworkTableTargets`; it overrides `Interval` (`InternalCommandCleanupService.cs:55`, `TimeSpan.FromHours(CleanupIntervalHours)`), `StartupDelay` (`InternalCommandCleanupService.cs:61`, equal to `Interval`, so the first sweep waits one full interval before competing with startup or migration work), `IsEnabled` (`InternalCommandCleanupService.cs:64-76`, `false` and logs `LogCleanupDisabled` when `RetentionDays <= 0`), `ExecuteCycleAsync` (`InternalCommandCleanupService.cs:79`, forwards straight to `PurgeAsync`), and `LogCycleFailure` (`InternalCommandCleanupService.cs:82`, forwards to `LogCleanupError`); `PurgeAsync` (`InternalCommandCleanupService.cs:89-138`, `internal` so a test can drive one sweep without advancing the hour-scale timer) computes `cutoff = now - RetentionDays` and a separate `deadLetterCutoff` using `DeadLetterRetentionDays` when set, else `RetentionDays` (`InternalCommandCleanupService.cs:91-97`); for each target from `GetTargets` (`InternalCommandCleanupService.cs:168-169`, a one-line call to `tableTargets.Relational(DataSource, DatabaseName)`, the same set the processor drains) it opens a scope via `scopeFactory.CreateTenantScope(target)` (`InternalCommandCleanupService.cs:105`, sets the tenant before the context is resolved), resolves the `ApplicationDbContext` through `IDbContextFactory.GetDbContext(target.Source)`, deletes processed rows past `cutoff` through [`BatchedDelete`](group-07-persistence-ef-core.md#batcheddelete)`.DeleteAsync<InternalCommandMessage, DateTime?>`, keyed on `ProcessedOn`, with a callback that logs `LogPurged` for a non-zero count (`InternalCommandCleanupService.cs:110-121`), then calls `SweepDeadLettersAsync` (`InternalCommandCleanupService.cs:144-162`), which runs the same `BatchedDelete` shape keyed on `DeadLetteredOn < deadLetterCutoff` and logs `LogDeadLetterPurged` through its callback, so a count is reported even when a later batch fails (`InternalCommandCleanupService.cs:150`); a per-source exception is caught (a `CA1031` suppression scoped to that one `catch`) and logged via `LogSourcePurgeError` rather than aborting the whole sweep (`InternalCommandCleanupService.cs:130-136`).
+- **Walkthrough**: the type extends `PeriodicBackgroundService(timeProvider, logger)` (`InternalCommandCleanupService.cs:45-52`) and takes five required constructor parameters plus an optional `IDistributedLock? cycleLock = null` (`InternalCommandCleanupService.cs:51`), with target selection delegated to an injected `FrameworkTableTargets`; it overrides `CycleLock` (`InternalCommandCleanupService.cs:65`, returns `cycleLock`: the purge is idempotent, so with a lock registered it runs on one replica per interval rather than once per replica, and the doc comment at `InternalCommandCleanupService.cs:61-64` notes that `AddInfrastructure` always registers one; `null` sweeps on every replica), `Interval` (`InternalCommandCleanupService.cs:68`, `TimeSpan.FromHours(CleanupIntervalHours)`), `StartupDelay` (`InternalCommandCleanupService.cs:74`, equal to `Interval`, so the first sweep waits one full interval before competing with startup or migration work), `IsEnabled` (`InternalCommandCleanupService.cs:77-89`, `false` and logs `LogCleanupDisabled` when `RetentionDays <= 0`), `ExecuteCycleAsync` (`InternalCommandCleanupService.cs:92`, forwards straight to `PurgeAsync`), and `LogCycleFailure` (`InternalCommandCleanupService.cs:95`, forwards to `LogCleanupError`); `PurgeAsync` (`InternalCommandCleanupService.cs:102-151`, `internal` so a test can drive one sweep without advancing the hour-scale timer) computes `cutoff = now - RetentionDays` and a separate `deadLetterCutoff` using `DeadLetterRetentionDays` when set, else `RetentionDays` (`InternalCommandCleanupService.cs:104-110`); for each target from `GetTargets` (`InternalCommandCleanupService.cs:181-182`, a one-line call to `tableTargets.Relational(DataSource, DatabaseName)`, the same set the processor drains) it opens a scope via `scopeFactory.CreateTenantScope(target)` (`InternalCommandCleanupService.cs:118`, sets the tenant before the context is resolved), resolves the `ApplicationDbContext` through `IDbContextFactory.GetDbContext(target.Source)`, deletes processed rows past `cutoff` through [`BatchedDelete`](group-07-persistence-ef-core.md#batcheddelete)`.DeleteAsync<InternalCommandMessage, DateTime?>`, keyed on `ProcessedOn`, with a callback that logs `LogPurged` for a non-zero count (`InternalCommandCleanupService.cs:123-134`), then calls `SweepDeadLettersAsync` (`InternalCommandCleanupService.cs:157-175`), which runs the same `BatchedDelete` shape keyed on `DeadLetteredOn < deadLetterCutoff` and logs `LogDeadLetterPurged` through its callback, so a count is reported even when a later batch fails (`InternalCommandCleanupService.cs:163`); a per-source exception is caught (a `CA1031` suppression scoped to that one `catch`) and logged via `LogSourcePurgeError` rather than aborting the whole sweep (`InternalCommandCleanupService.cs:143-149`).
 - **Why it's built this way**: keying the dead-letter sweep on `DeadLetteredOn` rather than a completion stamp reflects that a dead-lettered row never got one; the independent `DeadLetterRetentionDays` window lets operators keep abandoned commands around longer for diagnosis than ordinary completed ones; moving onto `PeriodicBackgroundService` retires a hand-rolled interval loop that was nearly identical to the outbox and internal-commands processors' own loops.
 - **Where it's used**: registered as a hosted service alongside [`InternalCommandProcessor`](#internalcommandprocessor) in `DependencyInjection.Jobs.cs` (1 site); its retention posture is what [`InternalCommandsDisabledNoticeService`](#internalcommandsdisablednoticeservice)'s log message calls out as the second job a `Enabled=false` host does not run; exercised directly by `InternalCommandCleanupServiceTests.cs` (4).
 - **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
@@ -8928,7 +9136,7 @@ survives a module being pulled out into its own service.
 - **Concept introduced, the signal-based smart-wait pattern for the internal-commands job queue.** `[Rubric §12: Performance & Scalability]` (assesses whether the system avoids wasted work and unnecessary latency): a plain fixed-interval poll trades latency for idle cost either way, while a signal lets a processor sleep long and still react immediately when work shows up. The doc comment on `WaitAsync` (`IInternalCommandSignal.cs:14-17`) states its intended caller directly: `InternalCommandProcessor`, "in place of a plain polling delay."
 - **Walkthrough**: `Signal()` (`IInternalCommandSignal.cs:11-12`) marks that due work is available; `WaitAsync(timeout, cancellationToken)` (`IInternalCommandSignal.cs:21`) waits for a signal or until `timeout` elapses, whichever comes first.
 - **Why it's built this way**: an interface, not a concrete `SemaphoreSlim` dependency, so the processor, scheduler, and administration surface can share one wake mechanism through DI and a test harness can substitute a controllable fake.
-- **Where it's used**: implemented by [`InternalCommandSignal`](#internalcommandsignal); consumed by `InternalCommandProcessor` (the wait loop), `InternalCommandScheduler`, and [`InternalCommandAdministration`](#internalcommandadministration) (it signals after a successful requeue, `InternalCommandAdministration.cs:196`); registered in `DependencyInjection.cs`.
+- **Where it's used**: implemented by [`InternalCommandSignal`](#internalcommandsignal); consumed by `InternalCommandProcessor` (the wait loop), `InternalCommandScheduler`, and [`InternalCommandAdministration`](#internalcommandadministration) (it signals after a successful requeue, `InternalCommandAdministration.cs:201`); registered in `DependencyInjection.cs`.
 
 ### InternalCommandCycleResult
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandCycleResult.cs:17` · Level 0 · record struct
@@ -8938,7 +9146,7 @@ survives a module being pulled out into its own service.
 - **Concept**: a plain readonly record struct used purely to avoid tuple sprawl across the processor's internal methods; no new pattern to teach beyond the record-struct convention used elsewhere in the framework.
 - **Walkthrough**: one line, two positional members: `HasMoreDueWork` drives whether [`InternalCommandProcessor`](#internalcommandprocessor) re-polls immediately; `EarliestUpcoming` feeds `ComputeWaitTime`.
 - **Why it's built this way**: `internal readonly record struct` keeps the per-cycle result on the stack rather than the heap, since it is produced and consumed once per poll cycle in a loop that can run continuously for the life of the host.
-- **Where it's used**: returned by `InternalCommandProcessor.ProcessDueCommandsAsync` (`InternalCommandProcessor.cs:136,151`) and its private per-target helper, then read by `ExecuteAsync`'s wait loop.
+- **Where it's used**: returned by `InternalCommandProcessor.ProcessDueCommandsAsync` (`InternalCommandProcessor.cs:119,134`) and its private per-target helper, then read by `ExecuteAsync`'s wait loop.
 
 ### InternalCommandLanes
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLanes.cs:10` · Level 0 · class
@@ -8947,7 +9155,7 @@ survives a module being pulled out into its own service.
 - **Depends on**: nothing first-party.
 - **Concept**: the exclusion half of the dedicated-lane pattern taught on [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor); its mere presence in DI is the switch.
 - **Walkthrough**: the primary constructor takes `dedicatedCommandType` (`InternalCommandLanes.cs:10`) and exposes it read-only as `DedicatedCommandType` (`InternalCommandLanes.cs:13`).
-- **Why it's built this way**: [`InternalCommandProcessor`](#internalcommandprocessor) asks for it with `GetService`, not `GetRequiredService` (`InternalCommandProcessor.cs:318`), so a host with no lane registers nothing and its fetch and count stay exactly the pending predicate; the lookup runs once from a scope on the first cycle, so the registration order of the lane and the processor does not matter (`InternalCommandProcessor.cs:313-323`).
+- **Why it's built this way**: [`InternalCommandProcessor`](#internalcommandprocessor) asks for it with `GetService`, not `GetRequiredService` (`InternalCommandProcessor.cs:301`), so a host with no lane registers nothing and its fetch and count stay exactly the pending predicate; the lookup runs once from a scope on the first cycle, so the registration order of the lane and the processor does not matter (`InternalCommandProcessor.cs:296-306`).
 - **Where it's used**: `WebhookDeliveryLane.cs` (2 sites, the one lane in Common), [`InternalCommandProcessor`](#internalcommandprocessor) and [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor) (1 site each); exercised by `WebhookDeliveryLaneTests.cs` and `InternalCommandProcessorTests.cs`.
 - **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html), [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 
@@ -9004,17 +9212,6 @@ survives a module being pulled out into its own service.
 - **Where it's used**: registered in `DependencyInjection.Jobs.cs` (1 site) as the `IInternalCommandSignal` implementation consumed by [`InternalCommandProcessor`](#internalcommandprocessor) and [`InternalCommandAdministration`](#internalcommandadministration); [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor) type-tests for it to reach the lane wake (`InternalCommandLaneProcessor.cs:205-214`); exercised by `InternalCommandSignalTests.cs`, `InternalCommandLaneProcessorTests.cs` and `WebhookDeliveryLaneTests.cs`.
 - **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
 
-### InternalCommandDispatcher
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:21` · Level 4 · class (static)
-
-- **What it is**: a static dispatcher that resolves and invokes the decorated `ICommandHandler<TCommand, Result>` for a deserialized `IInternalCommand`, without the caller needing compile-time knowledge of the command's concrete type.
-- **Depends on**: `ICommandHandler<TCommand, Result>` and `IInternalCommand` (Application layer, not in this group), `IServiceProvider`, `System.Reflection.MethodInfo`, `ConcurrentDictionary<TKey,TValue>`.
-- **Concept introduced, a compiled-reflection invoker cache.** `[Rubric §12: Performance & Scalability]`: building one delegate per command type costs a single `MakeGenericMethod` + `CreateDelegate` (`InternalCommandDispatcher.cs:23-27`); every subsequent row of that type calls the cached delegate directly instead of paying `MakeGenericMethod` or `MethodInfo.Invoke` again.
-- **Walkthrough**: `Invokers` (`InternalCommandDispatcher.cs:28`) caches one `Func<IServiceProvider, IInternalCommand, CancellationToken, Task<Result?>>` per command `Type`; `InvokeDefinition` (`InternalCommandDispatcher.cs:31-33`) reflectively resolves the private static generic `InvokeAsync` by `nameof`, guarded by an inline `#pragma warning disable S3011` explaining the target is this same class's own private method, so a rename cannot silently break it (`InternalCommandDispatcher.cs:30`); `ExecuteAsync` (`InternalCommandDispatcher.cs:49-56`) is the public entry point: `Invokers.GetOrAdd(command.GetType(), BuildInvoker)` then invokes; `BuildInvoker` (`InternalCommandDispatcher.cs:58-62`) does the one-time `MakeGenericMethod(commandType).CreateDelegate<...>()`; `InvokeAsync<TCommand>` (`InternalCommandDispatcher.cs:69-84`) resolves the handler via `GetService`, NOT `GetRequiredService` (line 75), so a command with no registered handler on this host resolves to `null` rather than throwing. `InvokeAsync<TCommand>` is not `async`: the missing-handler path returns `Task.FromResult<Result?>(null)` (`InternalCommandDispatcher.cs:78`), and otherwise it returns the handler's own task directly with a null-forgiving `!` (`InternalCommandDispatcher.cs:83`), because `Task<T>` is not covariant in nullability, so no extra state machine wraps the call.
-- **Why it's built this way**: the doc comment on `ExecuteAsync` (`InternalCommandDispatcher.cs:43-48`) states the rationale for the null-not-throw choice directly: a missing handler is a deployment fact (the owning module is disabled here, or the row was written by a different service), and the caller records that fact on the row instead of treating it as an exception to classify.
-- **Where it's used**: [`InternalCommandProcessor`](#internalcommandprocessor) (`InternalCommandProcessor.cs`, 1 site) calls `ExecuteAsync` when it executes a claimed row.
-- **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
-
 ### InternalCommandLane
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLane.cs:23` · Level 4 · record
 
@@ -9025,6 +9222,17 @@ survives a module being pulled out into its own service.
 - **Why it's built this way**: a lane is defined by data, not by a subclass, so the lane processor holds every lane mechanic once and a feature that wants a lane (the webhook delivery lane) only supplies values and a key reader.
 - **Where it's used**: [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor) (5 sites); [`WebhookDeliveryLane`](group-04-events-outbox.md#webhookdeliverylane) (2 sites) builds one; the lane test harnesses and `InternalCommandLaneProcessorTests.cs`.
 - **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html), [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
+
+### InternalCommandDispatcher
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:21` · Level 5 · class (static)
+
+- **What it is**: a static dispatcher with two jobs for a deserialized [`IInternalCommand`](group-14-module-system-composition.md#iinternalcommand), neither needing compile-time knowledge of the command's concrete type: it resolves and invokes the decorated `ICommandHandler<TCommand, Result>`, and, when a row is dead-lettered, it runs every [`IInternalCommandDeadLetterHandler<TCommand>`](group-14-module-system-composition.md#iinternalcommanddeadletterhandlerin-tcommand) registered for that command type.
+- **Depends on**: `ICommandHandler<TCommand, Result>` (Application layer, not in this group), [`IInternalCommand`](group-14-module-system-composition.md#iinternalcommand), [`IInternalCommandDeadLetterHandler<TCommand>`](group-14-module-system-composition.md#iinternalcommanddeadletterhandlerin-tcommand), [`InternalCommandDeadLetterNotice`](group-14-module-system-composition.md#internalcommanddeadletternotice), `IServiceProvider`, `System.Reflection.MethodInfo`, `ConcurrentDictionary<TKey,TValue>`.
+- **Concept introduced, a compiled-reflection invoker cache.** `[Rubric §12: Performance & Scalability]`: building one delegate per command type costs a single `MakeGenericMethod` + `CreateDelegate` (`InternalCommandDispatcher.cs:23-27`); every subsequent row of that type calls the cached delegate directly instead of paying `MakeGenericMethod` or `MethodInfo.Invoke` again. The same shape is used twice: `Invokers` for execution and `DeadLetterNotifiers` for the dead-letter callbacks (`InternalCommandDispatcher.cs:30-31`).
+- **Walkthrough**: `Invokers` (`InternalCommandDispatcher.cs:28`) caches one `Func<IServiceProvider, IInternalCommand, CancellationToken, Task<Result?>>` per command `Type`, and `DeadLetterNotifiers` (`InternalCommandDispatcher.cs:31`) one `Func<IServiceProvider, IInternalCommand, InternalCommandDeadLetterNotice, CancellationToken, Task>`; `InvokeDefinition` (`InternalCommandDispatcher.cs:34-36`) and `NotifyDeadLetterDefinition` (`InternalCommandDispatcher.cs:38-40`) reflectively resolve the private static generic `InvokeAsync` and `NotifyDeadLetterCoreAsync` by `nameof`, under one inline `#pragma warning disable S3011` explaining the target is this same class's own private method, so a rename cannot silently break it (`InternalCommandDispatcher.cs:33-41`); `ExecuteAsync` (`InternalCommandDispatcher.cs:56-63`) is the execution entry point: `Invokers.GetOrAdd(command.GetType(), BuildInvoker)` then invokes; `BuildInvoker` (`InternalCommandDispatcher.cs:122-126`) does the one-time `MakeGenericMethod(commandType).CreateDelegate<...>()`; `InvokeAsync<TCommand>` (`InternalCommandDispatcher.cs:133-148`) resolves the handler via `GetService`, NOT `GetRequiredService` (`InternalCommandDispatcher.cs:139`), so a command with no registered handler on this host resolves to `null` rather than throwing. `InvokeAsync<TCommand>` is not `async`: the missing-handler path returns `Task.FromResult<Result?>(null)` (`InternalCommandDispatcher.cs:142`), and otherwise it returns the handler's own task directly with a null-forgiving `!` (`InternalCommandDispatcher.cs:147`), because `Task<T>` is not covariant in nullability, so no extra state machine wraps the call. `NotifyDeadLetterAsync` (`InternalCommandDispatcher.cs:76-88`) is the dead-letter entry point: `DeadLetterNotifiers.GetOrAdd` with a `static` lambda that closes `NotifyDeadLetterDefinition` over the command type (`InternalCommandDispatcher.cs:82-86`), then invokes; `NotifyDeadLetterCoreAsync<TCommand>` (`InternalCommandDispatcher.cs:90-120`) enumerates `GetServices<IInternalCommandDeadLetterHandler<TCommand>>()` (`InternalCommandDispatcher.cs:98`) and awaits each callback in turn, rethrows an `OperationCanceledException` only when the token itself is cancelled (`InternalCommandDispatcher.cs:104-107`), collects any other exception under a `CA1031` suppression (`InternalCommandDispatcher.cs:108-113`), and once every callback has run throws one `AggregateException` over the collected failures (`InternalCommandDispatcher.cs:116-119`). With no callback registered the loop runs zero times and the task completes.
+- **Why it's built this way**: the doc comment on `ExecuteAsync` (`InternalCommandDispatcher.cs:50-55`) states the rationale for the null-not-throw choice directly: a missing handler is a deployment fact (the owning module is disabled here, or the row was written by a different service), and the caller records that fact on the row instead of treating it as an exception to classify. The dead-letter fan-out collects before it throws (`InternalCommandDispatcher.cs:65-69`) so one failing callback never stops the others from running; deciding what a failure means is left to the caller, which logs it.
+- **Where it's used**: [`InternalCommandProcessor`](#internalcommandprocessor) (2 sites): its `InvokeAsync` calls `ExecuteAsync` when it executes a claimed row (`InternalCommandProcessor.cs:547`), and its private `NotifyDeadLetterAsync` calls `NotifyDeadLetterAsync` after a dead letter, in a fresh scope with the row's origin restored (`InternalCommandProcessor.cs:699-701`).
+- **ADRs**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html).
 
 ### LaneRow
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:777` · Level 5 · class (private, nested)
@@ -9060,12 +9268,12 @@ survives a module being pulled out into its own service.
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:44` · Level 13 · class
 
 - **What it is**: the `BackgroundService` at the center of the internal-commands job queue: it drains due rows across every relational data source (and tenant) this host owns, executes each via [`InternalCommandDispatcher`](#internalcommanddispatcher), and records the outcome, using a smart wait instead of a fixed polling interval.
-- **Depends on**: `BackgroundService`, [`PollingLoop`](#pollingloop), `IServiceScopeFactory`, `IOptions<InternalCommandsSettings>` ([`InternalCommandsSettings`](#internalcommandssettings)), [`IInternalCommandSignal`](#iinternalcommandsignal), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), `TimeProvider`, [`InternalCommandCycleResult`](#internalcommandcycleresult), [`InternalCommandMetrics`](#internalcommandmetrics), [`InternalCommandDispatcher`](#internalcommanddispatcher), `InternalCommandMessage`, [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget), [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory), [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext), [`InternalCommandLanes`](#internalcommandlanes) (optional, resolved from DI), `System.Diagnostics.ActivitySource`.
+- **Depends on**: `BackgroundService`, [`PollingLoop`](#pollingloop), `IServiceScopeFactory`, `IOptions<InternalCommandsSettings>` ([`InternalCommandsSettings`](#internalcommandssettings)), [`IInternalCommandSignal`](#iinternalcommandsignal), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), `TimeProvider`, [`InternalCommandCycleResult`](#internalcommandcycleresult), [`InternalCommandMetrics`](#internalcommandmetrics), [`InternalCommandDispatcher`](#internalcommanddispatcher), `InternalCommandMessage`, [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget), [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory), [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext), [`InternalCommandLanes`](#internalcommandlanes) (optional, resolved from DI), [`AmbientOrigin`](group-14-module-system-composition.md#ambientorigin), [`InternalCommandDeadLetterNotice`](group-14-module-system-composition.md#internalcommanddeadletternotice), `System.Diagnostics.ActivitySource`.
 - **Concept**: the smart-wait polling loop itself now lives in the shared [`PollingLoop`](#pollingloop) (cross-reference rather than re-teach): this type supplies its own settings, signal, and per-source work, and PollingLoop runs the loop, computes the wait, and aggregates targets. `[Rubric §12: Performance & Scalability]`: instead of a fixed poll interval, the loop computes how long until the earliest known upcoming row is due, floors that to avoid a hot loop, caps it at the configured fallback interval, and lets [`IInternalCommandSignal`](#iinternalcommandsignal) wake it early. `[Rubric §13: Observability & Operability]`: poll spans are emitted under their own suppressible activity so an idle fleet's constant polling does not dominate telemetry ingestion, and [`InternalCommandMetrics`](#internalcommandmetrics) is fed every cycle.
-- **Walkthrough**: the primary constructor (`InternalCommandProcessor.cs:44-50`) takes six required parameters, with target selection delegated to an injected `FrameworkTableTargets`; constants: `PollActivityName` (`InternalCommandProcessor.cs:58`, `"InternalCommandPoll"`, must stay in sync with `OutboxPollFilterProcessor` in `MMCA.Common.Aspire`, which has no project reference here and so duplicates the string), `MaxErrorLength` (`InternalCommandProcessor.cs:61`, `4000`, the column width `LastError` is truncated to), `PrincipalAuthenticationType` (`InternalCommandProcessor.cs:67`, `"InternalCommand"`, the auth type stamped on the identity rebuilt from a claimed row); `Settings` (`InternalCommandProcessor.cs:72`) is an `internal` property, not a private field, because a dedicated lane reads the same values; `_excludedCommandType` and `_exclusionResolved` (`InternalCommandProcessor.cs:79,82`) cache the lane exclusion; `ExecuteAsync` (`InternalCommandProcessor.cs:86-100`) just calls `PollingLoop.RunAsync`, passing `GetTargets().Count > 0` as `hasTargets`, `LogNoRelationalSources` as `onNoTargets`, a lambda that runs `ProcessDueCommandsAsync` and maps its result to the `(HasMoreWork, EarliestUpcoming)` tuple `PollingLoop` expects, `LogCycleError` as `onCycleError`, the configured delay/interval seconds, and `signal.WaitAsync` as the wait delegate; `ComputeWaitTime` (`InternalCommandProcessor.cs:112-117`) is a one-line forward to `PollingLoop.ComputeWaitTime`, kept as a wrapper so its own unit tests still compile against this type; `GetTargets` (`InternalCommandProcessor.cs:125-126`) is a one-line call to `tableTargets.Relational(DataSource, DatabaseName)`, recomputed every cycle so a module assembly registered after startup is picked up; `ProcessDueCommandsAsync` (`InternalCommandProcessor.cs:136-152`, `internal` for direct test invocation) forwards the per-target fan-out to `PollingLoop.DrainAllAsync`, supplying `ProcessSourceAsync` as the per-target delegate and `LogSourceError` as the per-source error handler, then publishes the aggregated depth through `InternalCommandMetrics.SetPendingDepth`; `ProcessSourceAsync` (`InternalCommandProcessor.cs:158-230`) per target opens a DI scope via `CreateTenantScope` (`InternalCommandProcessor.cs:164`), so the tenant is set before the `ApplicationDbContext` is resolved through `IDbContextFactory` (same ordering rule as the admin and cleanup types), fetches up to `BatchSize` runnable rows via `FetchCandidatesAsync`, derives the pending-depth gauge input from that same fetch via `CountPendingAsync` (no extra query unless the batch is saturated), publishes the oldest-due-age gauge from the fetch's own first row (no extra query), splits the ordered rows into a due prefix and an upcoming remainder, returns early with no claim when nothing is due or when another replica claimed the whole prefix, otherwise claims the due prefix under a fresh `claimToken` and, for each claimed row, first calls `RenewClaimAsync` (`InternalCommandProcessor.cs:215`) and skips the row with `LogLeaseLostBeforeExecution` when the claim is no longer this replica's, else runs `ExecuteClaimedAsync`; it reports `HasMoreDueWork` when the due count exactly filled `BatchSize` and at least one row progressed (`InternalCommandProcessor.cs:227`, so a saturated batch triggers an immediate re-poll); `FetchCandidatesAsync` (`InternalCommandProcessor.cs:240-267`) runs inside its own suppressible `Activity`, queries `AsNoTracking` rows with `ProcessedOn`/`DeadLetteredOn` null and no unexpired `ClaimedUntil` (`InternalCommandProcessor.cs:251-254`; there is no `Attempts` bound in the predicate, because a row that spends its budget is dead-lettered by `RecordFailedAttemptAsync` at `InternalCommandProcessor.cs:511-517`, so `DeadLetteredOn` is the terminal filter), adds `CommandType != excluded` only when a lane is registered (`InternalCommandProcessor.cs:256-259`), and orders by `ScheduledOn` then `Id`; `CountPendingAsync` (`InternalCommandProcessor.cs:275-305`) short-circuits to the fetched row count when it is below `BatchSize` (the fetch already saw the whole backlog) and pays for a `COUNT` query, over the same predicate and exclusion (`InternalCommandProcessor.cs:292-295`), only when the batch is saturated; `GetExcludedCommandType` (`InternalCommandProcessor.cs:313-323`) resolves [`InternalCommandLanes`](#internalcommandlanes) once, on the first cycle, from a fresh scope with `GetService`, so the exclusion is null (and the predicate unchanged) on a host with no lane; `ClaimDueAsync` (`InternalCommandProcessor.cs:331`, `internal` so the lane reuses it) stamps `ClaimedUntil = now + LeaseSeconds` and `ClaimedBy = claimToken` on the due prefix in one guarded `ExecuteUpdateAsync`, and on a partial claim re-reads which ids carry this replica's token so only owned rows run; `RenewClaimAsync` (`InternalCommandProcessor.cs:379-393`, `internal`) pushes `ClaimedUntil` forward by `LeaseSeconds` in a statement guarded on `ClaimedBy == claimToken` and returns whether a row was updated, which is what makes `LeaseSeconds` bound one handler rather than the whole batch; `ExecuteClaimedAsync` (`InternalCommandProcessor.cs:405-478`, `internal`) takes an optional `Action? onFailedAttempt` (`InternalCommandProcessor.cs:411`) that it invokes just before a failed attempt is recorded (`InternalCommandProcessor.cs:474`; the shared loop passes none, the lane uses it to cool a receiver down), and dead-letters a row on the first attempt when its payload throws `JsonException` or `NotSupportedException` on deserialization (`InternalCommandProcessor.cs:420-429`, reason `payload_invalid`, logged by `LogPayloadInvalid`), when its type cannot be resolved (`type_unresolvable`), or when no handler is registered on this host (`handler_missing`), records lag and duration histograms around the invocation, completes the row on a successful `Result`, and otherwise hands off to `RecordFailedAttemptAsync` (`InternalCommandProcessor.cs:487-522`, `internal`), which treats a `Result.Failure` and a thrown exception alike: dead-letter with `attempts_exhausted` once `MaxAttempts` is reached, else schedule a backoff retry.
-- **Why it's built this way**: the loop, wait-time computation, and per-target aggregation moved into [`PollingLoop`](#pollingloop) because the outbox processor had nearly identical code; keeping `ComputeWaitTime` as a thin forwarding wrapper on this type avoids a breaking change to its own existing unit tests. An un-suppressed poll span would swamp telemetry for an idle fleet, and a `COUNT` on every cycle would be wasted work in the (common) unsaturated case. Cite [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) for the queue itself; the executed handler goes through the same decorated `ICommandHandler<TCommand, Result>` pipeline any other command uses, per [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
-- **Where it's used**: registered as a hosted service in `DependencyInjection.Jobs.cs` (1 site); ADC's `ScoreEventSessionsInternalCommand` (`Conference.Application`, 1 site) is a concrete `IInternalCommand` this processor drains; `InternalCommandProcessorTests.cs` and the shared test harness exercise `ProcessDueCommandsAsync`/`ComputeWaitTime` directly; `OutboxPollFilterProcessor.cs` (`MMCA.Common.Aspire`, 2 sites) reads `PollActivityName` to filter the matching spans from export; [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor) (5 sites) holds a not-started instance and calls its `internal` row methods, so a lane row claims, renews, executes, retries and dead-letters through this type's code.
-- **Caveats / not-in-source**: `InvokeAsync`, `ScheduleRetryAsync`, `CompleteAsync` and `DeadLetterAsync` (from `InternalCommandProcessor.cs:524` onward, through the end of the type at `InternalCommandProcessor.cs:788`) were not re-read line-by-line for this section; read that range for the retry-write details. The principal-restore in `InvokeAsync` (`InternalCommandProcessor.cs:533-578`) opens a fresh DI scope and calls `AmbientOrigin.Restore` (`InternalCommandProcessor.cs:543`), passing `row.UserPermissions` (`InternalCommandProcessor.cs:547`) alongside the roles so persisted permission claims are restored too, whose returned `IDisposable` is now held by `using var origin`, so the restored origin is undone when the call ends rather than left on the ambient context. `CompleteAsync` (`InternalCommandProcessor.cs:580`) and `ScheduleRetryAsync` (`InternalCommandProcessor.cs:607`) are non-`async` methods that return `StampAsync`'s task directly, with no state machine of their own.
+- **Walkthrough**: the primary constructor (`InternalCommandProcessor.cs:44-50`) takes six required parameters, with target selection delegated to an injected `FrameworkTableTargets`; constants: `PollActivityName` (`InternalCommandProcessor.cs:58`, `"InternalCommandPoll"`, must stay in sync with `OutboxPollFilterProcessor` in `MMCA.Common.Aspire`, which has no project reference here and so duplicates the string), `MaxErrorLength` (`InternalCommandProcessor.cs:61`, `4000`, the column width `LastError` is truncated to), `PrincipalAuthenticationType` (`InternalCommandProcessor.cs:67`, `"InternalCommand"`, the auth type stamped on the identity rebuilt from a claimed row); `Settings` (`InternalCommandProcessor.cs:72`) is an `internal` property, not a private field, because a dedicated lane reads the same values; `_excludedCommandType` and `_exclusionResolved` (`InternalCommandProcessor.cs:79,82`) cache the lane exclusion; `ExecuteAsync` (`InternalCommandProcessor.cs:86-100`) just calls `PollingLoop.RunAsync`, passing `GetTargets().Count > 0` as `hasTargets`, `LogNoRelationalSources` as `onNoTargets`, a lambda that runs `ProcessDueCommandsAsync` and maps its result to the `(HasMoreWork, EarliestUpcoming)` tuple `PollingLoop` expects, `LogCycleError` as `onCycleError`, the configured delay/interval seconds, and `signal.WaitAsync` as the wait delegate (the wait-time computation itself is `PollingLoop`'s, with no wrapper on this type); `GetTargets` (`InternalCommandProcessor.cs:108-109`) is a one-line call to `tableTargets.Relational(DataSource, DatabaseName)`, recomputed every cycle so a module assembly registered after startup is picked up; `ProcessDueCommandsAsync` (`InternalCommandProcessor.cs:119-135`, `internal` for direct test invocation) forwards the per-target fan-out to `PollingLoop.DrainAllAsync`, supplying `ProcessSourceAsync` as the per-target delegate and `LogSourceError` as the per-source error handler, then publishes the aggregated depth through `InternalCommandMetrics.SetPendingDepth`; `ProcessSourceAsync` (`InternalCommandProcessor.cs:141-213`) per target opens a DI scope via `CreateTenantScope` (`InternalCommandProcessor.cs:147`), so the tenant is set before the `ApplicationDbContext` is resolved through `IDbContextFactory` (same ordering rule as the admin and cleanup types), fetches up to `BatchSize` runnable rows via `FetchCandidatesAsync`, derives the pending-depth gauge input from that same fetch via `CountPendingAsync` (no extra query unless the batch is saturated), publishes the oldest-due-age gauge from the fetch's own first row (no extra query), splits the ordered rows into a due prefix and an upcoming remainder, returns early with no claim when nothing is due or when another replica claimed the whole prefix, otherwise claims the due prefix under a fresh `claimToken` and, for each claimed row, first calls `RenewClaimAsync` (`InternalCommandProcessor.cs:198`) and skips the row with `LogLeaseLostBeforeExecution` when the claim is no longer this replica's, else runs `ExecuteClaimedAsync`; it reports `HasMoreDueWork` when the due count exactly filled `BatchSize` and at least one row progressed (`InternalCommandProcessor.cs:210`, so a saturated batch triggers an immediate re-poll); `FetchCandidatesAsync` (`InternalCommandProcessor.cs:223-250`) runs inside its own suppressible `Activity`, queries `AsNoTracking` rows with `ProcessedOn`/`DeadLetteredOn` null and no unexpired `ClaimedUntil` (`InternalCommandProcessor.cs:234-237`; there is no `Attempts` bound in the predicate, because a row that spends its budget is dead-lettered by `RecordFailedAttemptAsync` at `InternalCommandProcessor.cs:500-506`, so `DeadLetteredOn` is the terminal filter), adds `CommandType != excluded` only when a lane is registered (`InternalCommandProcessor.cs:239-242`), and orders by `ScheduledOn` then `Id`; `CountPendingAsync` (`InternalCommandProcessor.cs:258-288`) short-circuits to the fetched row count when it is below `BatchSize` (the fetch already saw the whole backlog) and pays for a `COUNT` query, over the same predicate and exclusion (`InternalCommandProcessor.cs:275-278`), only when the batch is saturated; `GetExcludedCommandType` (`InternalCommandProcessor.cs:296-306`) resolves [`InternalCommandLanes`](#internalcommandlanes) once, on the first cycle, from a fresh scope with `GetService`, so the exclusion is null (and the predicate unchanged) on a host with no lane; `ClaimDueAsync` (`InternalCommandProcessor.cs:314`, `internal` so the lane reuses it) stamps `ClaimedUntil = now + LeaseSeconds` and `ClaimedBy = claimToken` on the due prefix in one guarded `ExecuteUpdateAsync`, and on a partial claim re-reads which ids carry this replica's token so only owned rows run; `RenewClaimAsync` (`InternalCommandProcessor.cs:362-376`, `internal`) pushes `ClaimedUntil` forward by `LeaseSeconds` in a statement guarded on `ClaimedBy == claimToken` and returns whether a row was updated, which is what makes `LeaseSeconds` bound one handler rather than the whole batch; `ExecuteClaimedAsync` (`InternalCommandProcessor.cs:388-461`, `internal`) takes an optional `Action? onFailedAttempt` (`InternalCommandProcessor.cs:394`) that it invokes just before a failed attempt is recorded (`InternalCommandProcessor.cs:457`; the shared loop passes none, the lane uses it to cool a receiver down), and dead-letters a row on the first attempt when its payload throws `JsonException` or `NotSupportedException` on deserialization (`InternalCommandProcessor.cs:403-412`, reason `payload_invalid`, logged by `LogPayloadInvalid`), when its type cannot be resolved (`type_unresolvable`), or when no handler is registered on this host (`handler_missing`, which passes the already-deserialized command on to `DeadLetterAsync`, `InternalCommandProcessor.cs:443`), records lag and duration histograms around the invocation, completes the row on a successful `Result`, and otherwise hands off to `RecordFailedAttemptAsync` (`InternalCommandProcessor.cs:475-511`, `internal`, called with the command at `InternalCommandProcessor.cs:459`), which treats a `Result.Failure` and a thrown exception alike: dead-letter with `attempts_exhausted` once `MaxAttempts` is reached, else schedule a backoff retry. Its trailing optional `IInternalCommand? command` (`InternalCommandProcessor.cs:484`) is forwarded to `DeadLetterAsync` (`InternalCommandProcessor.cs:502`); a caller that charges an attempt without executing (a cooling lane row) passes none. `DeadLetterAsync` (`InternalCommandProcessor.cs:626-661`) stamps `DeadLetteredOn` and releases the claim through `StampAsync`, adds to `InternalCommandMetrics.DeadLetterCounter`, and then, only when the stamp matched and a command is available (passed in, or read by `TryDeserialize` at `InternalCommandProcessor.cs:664-674`, which returns null on `JsonException` or `NotSupportedException`), builds an `InternalCommandDeadLetterNotice` from the row id, reason, truncated message and attempt count (`InternalCommandProcessor.cs:656-660`) and calls its private `NotifyDeadLetterAsync` (`InternalCommandProcessor.cs:681-713`). That method opens a fresh scope, restores the row's origin with `AmbientOrigin.Restore` (`InternalCommandProcessor.cs:688-695`), runs [`InternalCommandDispatcher`](#internalcommanddispatcher)`.NotifyDeadLetterAsync` (`InternalCommandProcessor.cs:699-701`), rethrows a shutdown cancellation, and logs any other failure through `LogDeadLetterCallbackFailed` (`InternalCommandProcessor.cs:711`) without retrying. A `payload_invalid` or `type_unresolvable` row has no readable command, so it runs no callbacks. `StampAsync` (`InternalCommandProcessor.cs:729-747`) applies the outcome guarded on `ClaimedBy == claimToken` and returns `true` when a row was stamped, or logs `LogLeaseLost` and returns `false` when the lease was lost.
+- **Why it's built this way**: the loop, wait-time computation, and per-target aggregation live in [`PollingLoop`](#pollingloop) because the outbox processor and the dedicated lane run the same loop through `PollingLoop.RunAsync`. Dead-letter callbacks run only when this replica's stamp matched, so a replica that lost its lease never notifies for a row another replica now owns, and they run best-effort because the row is already terminal: a failing callback cannot undo or retry the dead letter. An un-suppressed poll span would swamp telemetry for an idle fleet, and a `COUNT` on every cycle would be wasted work in the (common) unsaturated case. Cite [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) for the queue itself; the executed handler goes through the same decorated `ICommandHandler<TCommand, Result>` pipeline any other command uses, per [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
+- **Where it's used**: registered as a hosted service in `DependencyInjection.Jobs.cs` (1 site); ADC's `ScoreEventSessionsInternalCommand` (`Conference.Application`, 1 site) is a concrete `IInternalCommand` this processor drains; `InternalCommandProcessorTests.cs` and the shared test harness exercise `ProcessDueCommandsAsync` directly; `InternalCommandDeadLetterCallbackTests.cs` (2 sites) covers the dead-letter callbacks; `OutboxPollFilterProcessor.cs` (`MMCA.Common.Aspire`, 2 sites) reads `PollActivityName` to filter the matching spans from export; [`InternalCommandLaneProcessor`](#internalcommandlaneprocessor) (5 sites) holds a not-started instance and calls its `internal` row methods, so a lane row claims, renews, executes, retries and dead-letters through this type's code.
+- **Caveats / not-in-source**: the retry backoff (`ComputeRetryBackoffSeconds`, `InternalCommandProcessor.cs:758-759`, forwarding to `PollingLoop`) and the error rendering after it, through the end of the type at `InternalCommandProcessor.cs:850`, were not re-read line-by-line for this section. The principal-restore in `InvokeAsync` (`InternalCommandProcessor.cs:522-566`) opens a fresh DI scope and calls `AmbientOrigin.Restore` (`InternalCommandProcessor.cs:532`), passing `row.UserPermissions` (`InternalCommandProcessor.cs:536`) alongside the roles so persisted permission claims are restored too, and holds the returned `IDisposable` in `using var origin`, so the restored origin is undone when the call ends rather than left on the ambient context. `CompleteAsync` (`InternalCommandProcessor.cs:569`) and `ScheduleRetryAsync` (`InternalCommandProcessor.cs:596`) are non-`async` methods that return `StampAsync`'s `Task<bool>` directly, with no state machine of their own; their callers (`InternalCommandProcessor.cs:451`, `InternalCommandProcessor.cs:508`) await it and discard the flag, so only `DeadLetterAsync` acts on a lost lease.
 - **ADRs**: [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html), [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html), [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 
 ### InternalCommandLaneProcessor
@@ -9092,7 +9300,7 @@ survives a module being pulled out into its own service.
   - `Value` (`EFReadRepository.cs:185`): the `int` row count, projected from `group.Count()`.
   - The record has no methods of its own. Being a positional `record class`, it gets value equality and a `Deconstruct` free, neither of which the one call site uses; the shape is the whole point.
 - **Why it's built this way**: nesting it privately inside the repository keeps a purely mechanical translation helper out of the assembly's type surface, while still giving EF a real named type to bind to. It is the counterpart of [`GroupedSum<TKey>`](#groupedsumtkey), and the two are deliberately separate rather than one generic `Grouped<TKey, TValue>`, because the `int` and `decimal` aggregate shapes translate through different provider paths.
-- **Where it's used**: only in `EFReadRepository.CountByAsync<TKey>` (`EFReadRepository.cs:147`, flattened at `:146`). The public capability it backs is consumed in MMCA.ADC by `BookmarkCountService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCountService.cs:38`) and `GetAttendanceStatsHandler` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/GetAttendanceStats/GetAttendanceStatsHandler.cs:32`), and covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/EFReadRepositoryReadSurfaceTests.cs`.
+- **Where it's used**: only in `EFReadRepository.CountByAsync<TKey>` (`EFReadRepository.cs:147`, flattened at `:146`). The public capability it backs is consumed in MMCA.ADC by `BookmarkCountService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCountService.cs:27`) and `GetAttendanceStatsHandler` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/GetAttendanceStats/GetAttendanceStatsHandler.cs:32`), and covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/EFReadRepositoryReadSurfaceTests.cs`.
 
 ### GroupedSum<TKey>
 
@@ -9156,12 +9364,12 @@ survives a module being pulled out into its own service.
   - Two fields, both collection-initialized: `_assignments` holds the deferred replay actions in call order, and `_assignedProperties` is the set of top-level property names already assigned (`UpdatePropertySetterBuilder.cs:16-17`).
   - `Set<TProperty>(property, value)` (`UpdatePropertySetterBuilder.cs:20-28`) is the constant-value overload. It null-guards the selector, records the property name, appends a closure calling `builder.SetProperty(property, value)`, and returns `this` so calls chain fluently.
   - `Set<TProperty>(property, valueFactory)` (`UpdatePropertySetterBuilder.cs:31-40`) is the computed-value overload: the second argument is itself an expression over the entity, which is how `SetProperty(x => x.Count, x => x.Count + 1)` style updates are expressed. Same guards, same recording, same fluent return.
-  - `IsEmpty` (`UpdatePropertySetterBuilder.cs:43`) reports whether anything was described at all. [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) turns a `true` here into an `ArgumentException` rather than issuing a no-op UPDATE (`EFRepository.cs:111-112`).
+  - `IsEmpty` (`UpdatePropertySetterBuilder.cs:43`) reports whether anything was described at all. [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) turns a `true` here into an `ArgumentException` rather than issuing a no-op UPDATE (`EFRepository.cs:112-113`).
   - `SetsProperty(propertyName)` (`UpdatePropertySetterBuilder.cs:49`) is the audit-stamping guard: it answers "did the caller already assign this column?" so the automatic `LastModifiedOn` and `LastModifiedBy` stamp never overwrites an explicit value.
-  - `Apply(builder)` (`UpdatePropertySetterBuilder.cs:52-58`) is the replay: iterate the recorded actions, invoke each against EF's real setters builder. It is passed as a method group straight into EF (`EFRepository.cs:132`).
+  - `Apply(builder)` (`UpdatePropertySetterBuilder.cs:52-58`) is the replay: iterate the recorded actions, invoke each against EF's real setters builder. It is passed as a method group straight into EF (`EFRepository.cs:133`).
   - `TrackPropertyName` (`UpdatePropertySetterBuilder.cs:60-66`) only records a name when the selector body is a `MemberExpression`, which is the shape of a simple `e => e.Property` lambda. A more complex selector contributes no name, so `SetsProperty` answers `false` for it and the audit stamp is applied. That is the safe direction of the two.
 - **Why it's built this way**: recording rather than adapting live is what makes the type useful in two directions at once. The Application layer never sees EF, and the repository gets a chance to inspect and augment the described update before it is issued, which is exactly what the audit stamping in [`EFRepository<TEntity, TIdentifierType>`](#efrepositorytentity-tidentifiertype) needs. `internal sealed` keeps the class invisible outside the Infrastructure assembly: consumers only ever hold the interface. The repository plus specification contract this member belongs to is recorded in [ADR-055](https://ivanball.github.io/docs/adr/055-repository-and-specification-contract.html).
-- **Where it's used**: constructed once per call in `EFRepository.ExecuteUpdateAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:109`), fed by the caller's `Action<IUpdatePropertySetter<TEntity>>` (`:114`), interrogated for the audit stamp (`:120`, `:126`), and finally replayed into EF (`:131`). The profiled path forwards the same delegate through [`EFRepositoryDecorator<TEntity, TIdentifierType>`](#efrepositorydecoratortentity-tidentifiertype) (`EFRepositoryDecorator.cs:48-53`).
+- **Where it's used**: constructed once per call in `EFRepository.ExecuteUpdateAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:110`), fed by the caller's `Action<IUpdatePropertySetter<TEntity>>` (`:114`), interrogated for the audit stamp (`:120`, `:126`), and finally replayed into EF (`:131`). The profiled path forwards the same delegate through [`EFRepositoryDecorator<TEntity, TIdentifierType>`](#efrepositorydecoratortentity-tidentifiertype) (`EFRepositoryDecorator.cs:48-53`).
 - **Caveats / not-in-source**: the framework's own set-based updates in the outbox and the scheduler call EF's `ExecuteUpdateAsync` directly on a `DbSet` rather than through this abstraction (for example `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxFinalizer.cs:41`), which is legitimate because those types are already inside Infrastructure. The abstraction exists for the Application layer, so do not read those call sites as the intended usage pattern.
 
 ### QueryTags
@@ -9253,7 +9461,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the read-write half of the profiling decorator. It extends [`EFReadRepositoryDecorator<TEntity, TIdentifierType>`](#efreadrepositorydecoratortentity-tidentifiertype) and adds forwarders for the mutation members of [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype): add, row-version, concurrency touch, execute-delete, and execute-update (`EFRepositoryDecorator.cs:14-54`).
 - **Depends on**: [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype), its base class [`EFReadRepositoryDecorator<TEntity, TIdentifierType>`](#efreadrepositorydecoratortentity-tidentifiertype), [`ProfilingHelper`](#profilinghelper), [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) for the child-entity concurrency overload (`EFRepositoryDecorator.cs:35`), and [`IUpdatePropertySetter<TEntity>`](#iupdatepropertysettertentity) in the `ExecuteUpdateAsync` signature (`:50`).
-- **Concept, decorating a derived contract by passing the same instance twice.** `[Rubric §1, SOLID]`. The declaration is the interesting line: `EFRepositoryDecorator(IRepository<...> inner)` deriving from `EFReadRepositoryDecorator<...>(inner)` while implementing `IRepository<...>` (`EFRepositoryDecorator.cs:14-18`). The single `inner` argument is handed to the base constructor as an `IReadRepository` **and** stored again in this class's own `_inner` as an `IRepository` (`:21`). One object, two typed references: the inherited read members forward through the base's field, the write members through this one. That works precisely because [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) extends [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:501`), so the read decorator can be reused verbatim rather than re-forwarded.
+- **Concept, decorating a derived contract by passing the same instance twice.** `[Rubric §1, SOLID]`. The declaration is the interesting line: `EFRepositoryDecorator(IRepository<...> inner)` deriving from `EFReadRepositoryDecorator<...>(inner)` while implementing `IRepository<...>` (`EFRepositoryDecorator.cs:14-18`). The single `inner` argument is handed to the base constructor as an `IReadRepository` **and** stored again in this class's own `_inner` as an `IRepository` (`:21`). One object, two typed references: the inherited read members forward through the base's field, the write members through this one. That works precisely because [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) extends [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) and [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:508`), so the read decorator can be reused verbatim rather than re-forwarded.
 - **Walkthrough**
   - `ClassName` is `"EFRepository"` here (`EFRepositoryDecorator.cs:20`), so writes appear under the read-write repository's label while inherited reads keep the read repository's label.
   - Every profiled write is asynchronous and follows the base's `ProfilingHelper.ProfileAsync` shape: `AddAsync` (`:23-25`), `AddRangeAsync` (`:27-29`), `ExecuteDeleteAsync` (`:42-46`), and `ExecuteUpdateAsync` (`:48-53`). There is no synchronous profiled write, so this class never uses the `BeginStep` helper shape.
@@ -9262,7 +9470,7 @@ survives a module being pulled out into its own service.
   - `sealed`, unlike its base: nothing derives from it.
 - **Why it's built this way**: inheriting the read decorator rather than composing a second one avoids duplicating twenty-one forwarders, and keeps the two class-name labels distinct so a profile distinguishes a read issued through the write repository from one issued through a read-only repository.
 - **Where it's used**: applied by [`RepositoryFactory`](#repositoryfactory)'s `Create` when `UseMiniProfiler` is true (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:34-39`, documented at `:21-25`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/EFRepositoryDecoratorTests.cs` and `.../EFRepositoryDecoratorAdditionalTests.cs`.
-- **Caveats / not-in-source**: there is no `Save` or `SaveChangesAsync` forwarder here, and none is missing: flushing is [`IUnitOfWork`](#iunitofwork)'s job, not the repository's, so [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) declares no save member at all (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:385-488`). Nor is there an `UpdateAsync` or `UpdateRange` forwarder: the write contract declares no such member (its only update is the set-based `ExecuteUpdateAsync` at `IRepository.cs:484`), because a tracked entity loaded through the repository is updated by mutating it and saving.
+- **Caveats / not-in-source**: there is no `Save` or `SaveChangesAsync` forwarder here, and none is missing: flushing is [`IUnitOfWork`](#iunitofwork)'s job, not the repository's, so [`IWriteRepository<TEntity, TIdentifierType>`](#iwriterepositorytentity-tidentifiertype) declares no save member at all (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:385-495`). Nor is there an `UpdateAsync` or `UpdateRange` forwarder: the write contract declares no such member (its only update is the set-based `ExecuteUpdateAsync` at `IRepository.cs:491`), because a tracked entity loaded through the repository is updated by mutating it and saving.
 
 ### EFReadRepository<TEntity, TIdentifierType>
 
@@ -9270,7 +9478,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the EF Core implementation of [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype), the read half of the repository contract: get by id, get many, projected reads, first-or-default, grouped counts and sums, soft-delete-aware finds, lookups, counts, existence checks, specification-driven reads, and keyset pages, with no mutation surface at all (`EFReadRepository.cs:16-21`).
 - **Depends on**: EF Core's `DbContext` and `DbSet<TEntity>`, taken as its one primary-constructor parameter (`EFReadRepository.cs:21-33`); [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) as the contract (declared at `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:332`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) as the entity constraint (`:24`); [`SpecificationEvaluator`](#specificationevaluator), [`KeysetQueryBuilder`](#keysetquerybuilder), and [`QueryTags`](#querytags) as its composition helpers; [`ApplicationDbContext`](#applicationdbcontext) for the soft-delete filter name (`:41`) and for the engine behind the context, whose [`DataSourceEngineCapabilities`](#datasourceenginecapabilities) drive the existence check and keyset null ordering (`:511-512`); `EntityQueryPipeline.MaxUnboundedResultLimit` for the lookup row ceiling; [`LookupRow<TId, TName>`](#lookuprowtid-tname) as the intermediate projection shape for a non-string lookup name; and [`Result`](group-01-result-error-handling.md#result), [`Error`](group-01-result-error-handling.md#error), [`KeysetPageRequest`](group-01-result-error-handling.md#keysetpagerequest), [`KeysetCollectionResult<T>`](group-01-result-error-handling.md#keysetcollectionresultt), [`KeysetCursor`](group-01-result-error-handling.md#keysetcursor), and [`BaseLookup<TIdentifierType>`](group-12-api-hosting-mapping.md#baselookuptidentifiertype) for the shapes it returns.
-- **Concept introduced, naming the query filter you drop.** `[Rubric §11, Security]` assesses whether isolation boundaries hold under every code path, and `[Rubric §8, Data Architecture]` assesses whether the query-filter design is deliberate. EF 10 gives global query filters **names**, and the framework registers two on the model: `SoftDelete` and `Tenant` ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). EF's parameterless `IgnoreQueryFilters()` drops *all* of them. That means a caller who only wanted to see soft-deleted rows would, with the parameterless call, also read across every tenant. So the repository declares a one-element array naming exactly the filter it is willing to drop (`EFReadRepository.cs:35-41`, resolving `ApplicationDbContext.SoftDeleteFilterName` from `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:494`) and every `ignoreQueryFilters: true` path passes it (`:58`, `:87`, `:108`, `:203`, `:393`, `:469`, `:483`, `:580`). This is the kind of detail worth copying wherever you add a filter-bypassing read.
+- **Concept introduced, naming the query filter you drop.** `[Rubric §11, Security]` assesses whether isolation boundaries hold under every code path, and `[Rubric §8, Data Architecture]` assesses whether the query-filter design is deliberate. EF 10 gives global query filters **names**, and the framework registers two on the model: `SoftDelete` and `Tenant` ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). EF's parameterless `IgnoreQueryFilters()` drops *all* of them. That means a caller who only wanted to see soft-deleted rows would, with the parameterless call, also read across every tenant. So the repository declares a one-element array naming exactly the filter it is willing to drop (`EFReadRepository.cs:35-41`, resolving `ApplicationDbContext.SoftDeleteFilterName` from `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:712`) and every `ignoreQueryFilters: true` path passes it (`:58`, `:87`, `:108`, `:203`, `:393`, `:469`, `:483`, `:580`). This is the kind of detail worth copying wherever you add a filter-bypassing read.
 - **Concept, tracked versus no-tracking as an explicit repository decision.** `[Rubric §12, Performance and Scalability]`. The four queryable properties at `EFReadRepository.cs:524-533` are the vocabulary: `Table` (tracked), `TableNoTracking`, `TableNoTrackingSingleQuery`, and `TableNoTrackingSplitQuery`. Read paths default to no-tracking to avoid change-tracker overhead, but two exceptions are load-bearing and both are commented in place, see the walkthrough below.
 - **Walkthrough**
   - `MaxLookupSelectorCacheEntries = 512` (`EFReadRepository.cs:31`) bounds the lookup-selector cache; past it a selector is built per request rather than cached, which the source calls correct and only slightly slower.
@@ -9302,70 +9510,70 @@ survives a module being pulled out into its own service.
 
 ### EFRepository<TEntity, TIdentifierType>
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Repositories` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:26` · Level 10 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Repositories` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:27` · Level 10 · class (internal sealed)
 
-- **What it is**: the read-write EF Core repository. It extends [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) with add, concurrency-token, and set-based delete and update operations, implementing [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`EFRepository.cs:11-32`). It stages changes and never saves: the class doc says so outright at `:16`.
-- **Depends on**: the base read repository, constructed with the same `DbContext` (`EFRepository.cs:27`, `:30`) and reached through the base class's protected `Context` property for every `Entry` and model lookup (`:54`, `:65`, `:75`, `:145`); a required `TimeProvider` (`:28`) and one **optional** constructor dependency, [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) (`:29`); [`UpdatePropertySetterBuilder<TEntity>`](#updatepropertysetterbuildertentity) for set-based updates (`:109`); [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the entity constraint (`:31`); and [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype), [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned), and [`IAuditableEntity`](group-02-domain-building-blocks.md#iauditableentity) for the concurrency and audit member names.
-- **Concept introduced, the two write paths and why one of them must stamp its own audit fields.** `[Rubric §8, Data Architecture]` assesses whether audit metadata is reliably captured, and `[Rubric §12, Performance & Scalability]` assesses whether a cross-cutting policy holds on every path rather than the common one. The framework's normal write path is change-tracked: load, mutate, save, and the save interceptors stamp `LastModifiedOn` and `LastModifiedBy` and dispatch domain events. The second path is set-based: `ExecuteUpdate` and `ExecuteDelete` issue one SQL statement over matching rows without loading or tracking them, which is far cheaper on a wide update but **bypasses the save pipeline entirely**, interceptors included. Rather than pretend the two paths are the same, this class closes the gap explicitly for audit fields on `ExecuteUpdateAsync` (`EFRepository.cs:116-130`). The class-level `<remarks>` (`:20-25`) states what the required `TimeProvider` and the optional `ICurrentUserService` are for: both serve `ExecuteUpdateAsync`'s own audit stamping since that path bypasses the save pipeline. The code goes one step further than those remarks: with no current user (no user service, or a background or system scope with no user id), `LastModifiedBy` is stamped with the identifier type's `default` sentinel rather than left alone (`:122-128`), exactly as the save pipeline attributes a system save, because leaving the column untouched would keep crediting the change to the previous human editor.
-- **Concept, the optional dependency as a testability affordance.** `[Rubric §14, Testability]`. Only [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) defaults to `null` (`EFRepository.cs:29`); `TimeProvider` is a required constructor argument (`:28`), so a test must pass one explicitly (typically `TimeProvider.System` or a fake), while production construction through `ActivatorUtilities` fills both from the container. Taking `TimeProvider` at all, rather than calling `DateTime.UtcNow`, is what makes the timestamp deterministic under test, which is exactly what `EFRepositoryAuditStampTests` exercises.
+- **What it is**: the read-write EF Core repository. It extends [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype) with add, concurrency-token, and set-based delete and update operations, implementing [`IRepository<TEntity, TIdentifierType>`](#irepositorytentity-tidentifiertype) (`EFRepository.cs:11-33`). It stages changes and never saves: the class doc says so outright at `:16`.
+- **Depends on**: the base read repository, constructed with the same `DbContext` (`EFRepository.cs:28`, `:30`) and reached through the base class's protected `Context` property for every `Entry` and model lookup (`:54`, `:65`, `:75`, `:145`); a required `TimeProvider` (`:28`) and one **optional** constructor dependency, [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) (`:29`); [`UpdatePropertySetterBuilder<TEntity>`](#updatepropertysetterbuildertentity) for set-based updates (`:109`); [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the entity constraint (`:31`); and [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype), [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned), and [`IAuditableEntity`](group-02-domain-building-blocks.md#iauditableentity) for the concurrency and audit member names.
+- **Concept introduced, the two write paths and why one of them must stamp its own audit fields.** `[Rubric §8, Data Architecture]` assesses whether audit metadata is reliably captured, and `[Rubric §12, Performance & Scalability]` assesses whether a cross-cutting policy holds on every path rather than the common one. The framework's normal write path is change-tracked: load, mutate, save, and the save interceptors stamp `LastModifiedOn` and `LastModifiedBy` and dispatch domain events. The second path is set-based: `ExecuteUpdate` and `ExecuteDelete` issue one SQL statement over matching rows without loading or tracking them, which is far cheaper on a wide update but **bypasses the save pipeline entirely**, interceptors included. Rather than pretend the two paths are the same, this class closes the gap explicitly for audit fields on `ExecuteUpdateAsync` (`EFRepository.cs:117-131`). The class-level `<remarks>` (`:20-25`) states what the required `TimeProvider` and the optional `ICurrentUserService` are for: both serve `ExecuteUpdateAsync`'s own audit stamping since that path bypasses the save pipeline. The code goes one step further than those remarks: with no current user (no user service, or a background or system scope with no user id), `LastModifiedBy` is stamped with the identifier type's `default` sentinel rather than left alone (`:122-128`), exactly as the save pipeline attributes a system save, because leaving the column untouched would keep crediting the change to the previous human editor.
+- **Concept, the optional dependency as a testability affordance.** `[Rubric §14, Testability]`. Only [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) defaults to `null` (`EFRepository.cs:30`); `TimeProvider` is a required constructor argument (`:28`), so a test must pass one explicitly (typically `TimeProvider.System` or a fake), while production construction through `ActivatorUtilities` fills both from the container. Taking `TimeProvider` at all, rather than calling `DateTime.UtcNow`, is what makes the timestamp deterministic under test, which is exactly what `EFRepositoryAuditStampTests` exercises.
 - **Walkthrough**
-  - `AddAsync` and `AddRangeAsync` (`EFRepository.cs:35-46`) are thin guarded forwarders to `Entities.AddAsync` and `AddRangeAsync`. `AddAsync` is the one `async` member, awaiting the EF call with `ConfigureAwait(false)` (`:38`). Nothing is saved here; persistence happens at the unit of work's save.
+  - `AddAsync` and `AddRangeAsync` (`EFRepository.cs:36-47`) are thin guarded forwarders to `Entities.AddAsync` and `AddRangeAsync`. `AddAsync` is the one `async` member, awaiting the EF call with `ConfigureAwait(false)` (`:38`). Nothing is saved here; persistence happens at the unit of work's save.
   - There is no `UpdateAsync` or `UpdateRange` member. A change-tracked update is not a repository call at all: the handler loads the aggregate tracked (the inherited `GetByIdAsync`), mutates it through its own methods, and the change tracker turns that into the UPDATE at the unit of work's save. The only update the repository exposes is the set-based `ExecuteUpdateAsync` below.
-  - The two `SetOriginalRowVersion` overloads (`EFRepository.cs:49-68`) implement optimistic concurrency by writing the client's known row version into the tracked entry's **original** value, so EF's generated UPDATE carries it in the WHERE clause and a concurrent modification raises a concurrency exception instead of silently winning. Both null-guard their arguments and then assign unconditionally (`:51-56`, `:62-67`). The second overload takes an [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) child entity and casts to `object` for `Entry` (`:65`), which is how a child of the aggregate gets the same protection without being an aggregate root itself.
-  - `TouchConcurrencyToken(entity)` (`EFRepository.cs:71-89`) forces a concurrency check on a root that a caller wants to protect even though nothing on it changed. It is a no-op unless the tracked entry's state is exactly `Unchanged` (`:80-83`): a root the applier already modified emits its own UPDATE carrying the concurrency predicate already, and marking a property modified on a `Deleted` or `Detached` entry would be wrong rather than merely redundant. When the entry is unchanged, it marks the `LastModifiedOn` audit property `IsModified = true` (`:88`), which is what puts the row in the generated UPDATE at all; the audit interceptor then fills in the real value, so the write is a genuine edit record rather than a no-op touch, and EF appends `WHERE RowVersion = @original` from the concurrency token.
-  - `AddRangeAsync` (`EFRepository.cs:42`), `ExecuteDeleteAsync` (`:92`) and `ExecuteUpdateAsync` (`:101`) are plain `Task`-returning methods that return the EF task directly, with no `async`, `await` or `ConfigureAwait(false)`, since nothing follows the awaited call. Their argument guards and, for `ExecuteUpdateAsync`, the whole audit and row-version stamping run synchronously before the task is returned.
-  - `ExecuteDeleteAsync` (`EFRepository.cs:92-98`) is the set-based delete: `Entities.Where(where).ExecuteDeleteAsync(...)`, returning the affected row count (`:97`).
-  - `ExecuteUpdateAsync` (`EFRepository.cs:101-133`) is the flagship. It guards both arguments (`:106-107`), constructs an [`UpdatePropertySetterBuilder<TEntity>`](#updatepropertysetterbuildertentity) (`:109`), lets the caller describe the assignments against the persistence-agnostic interface (`:110`), and throws `ArgumentException` when nothing was described (`:111-112`). Then it stamps: `LastModifiedOn` from `timeProvider.GetUtcNow().UtcDateTime` unless the caller already set it (`:116-120`), and `LastModifiedBy` unless the caller already set it (`:125-128`), with `currentUserService?.UserId ?? default`, so a scope with no current user records the default sentinel as the editor (the comment at `:122-124`). Both guards go through `builder.SetsProperty`, so an explicit caller assignment always wins. It then calls the private `StampRowVersion` (`:130`, defined at `:141-149`), and finally the recorded assignments are replayed into EF as a method group (`:132`). `StampRowVersion` exists because on an engine with no server-generated row version (PostgreSQL, SQLite) the token is written by the audit interceptor, which `ExecuteUpdate` also bypasses: without a fresh value a client still holding the pre-update token would pass its If-Match check. So when `EngineCapabilities?.RowVersion` is `RowVersionStrategy.ClientStamped` (`:143`, the `private protected` capability property inherited from [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype)), the caller did not set `RowVersion` (`:144`), and the EF model actually maps that property for the entity (`:145`), it assigns `Guid.NewGuid().ToByteArray()` (`:147`). SQL Server's `rowversion` moves by itself, so nothing is stamped there.
+  - The two `SetOriginalRowVersion` overloads (`EFRepository.cs:50-69`) implement optimistic concurrency by writing the client's known row version into the tracked entry's **original** value, so EF's generated UPDATE carries it in the WHERE clause and a concurrent modification raises a concurrency exception instead of silently winning. Both null-guard their arguments and then assign unconditionally (`:51-56`, `:62-67`). The second overload takes an [`IRowVersioned`](group-02-domain-building-blocks.md#irowversioned) child entity and casts to `object` for `Entry` (`:65`), which is how a child of the aggregate gets the same protection without being an aggregate root itself.
+  - `TouchConcurrencyToken(entity)` (`EFRepository.cs:72-90`) forces a concurrency check on a root that a caller wants to protect even though nothing on it changed. It is a no-op unless the tracked entry's state is exactly `Unchanged` (`:80-83`): a root the applier already modified emits its own UPDATE carrying the concurrency predicate already, and marking a property modified on a `Deleted` or `Detached` entry would be wrong rather than merely redundant. When the entry is unchanged, it marks the `LastModifiedOn` audit property `IsModified = true` (`:88`), which is what puts the row in the generated UPDATE at all; the audit interceptor then fills in the real value, so the write is a genuine edit record rather than a no-op touch, and EF appends `WHERE RowVersion = @original` from the concurrency token.
+  - `AddRangeAsync` (`EFRepository.cs:43`), `ExecuteDeleteAsync` (`:92`) and `ExecuteUpdateAsync` (`:101`) are plain `Task`-returning methods that return the EF task directly, with no `async`, `await` or `ConfigureAwait(false)`, since nothing follows the awaited call. Their argument guards and, for `ExecuteUpdateAsync`, the whole audit and row-version stamping run synchronously before the task is returned.
+  - `ExecuteDeleteAsync` (`EFRepository.cs:93-99`) is the set-based delete: `Entities.Where(where).ExecuteDeleteAsync(...)`, returning the affected row count (`:97`).
+  - `ExecuteUpdateAsync` (`EFRepository.cs:102-134`) is the flagship. It guards both arguments (`:106-107`), constructs an [`UpdatePropertySetterBuilder<TEntity>`](#updatepropertysetterbuildertentity) (`:109`), lets the caller describe the assignments against the persistence-agnostic interface (`:110`), and throws `ArgumentException` when nothing was described (`:111-112`). Then it stamps: `LastModifiedOn` from `timeProvider.GetUtcNow().UtcDateTime` unless the caller already set it (`:116-120`), and `LastModifiedBy` unless the caller already set it (`:125-128`), with `currentUserService?.UserId ?? default`, so a scope with no current user records the default sentinel as the editor (the comment at `:122-124`). Both guards go through `builder.SetsProperty`, so an explicit caller assignment always wins. It then calls the private `StampRowVersion` (`:130`, defined at `:141-149`), and finally the recorded assignments are replayed into EF as a method group (`:132`). `StampRowVersion` exists because on an engine with no server-generated row version (PostgreSQL, SQLite) the token is written by the audit interceptor, which `ExecuteUpdate` also bypasses: without a fresh value a client still holding the pre-update token would pass its If-Match check. So when `EngineCapabilities?.RowVersion` is `RowVersionStrategy.ClientStamped` (`:143`, the `private protected` capability property inherited from [`EFReadRepository<TEntity, TIdentifierType>`](#efreadrepositorytentity-tidentifiertype)), the caller did not set `RowVersion` (`:144`), and the EF model actually maps that property for the entity (`:145`), it assigns `Guid.NewGuid().ToByteArray()` (`:147`). SQL Server's `rowversion` moves by itself, so nothing is stamped there.
   - `sealed`, and the mutation members are non-virtual: this is the end of the inheritance chain.
 - **Why it's built this way**: keeping the write members on a subclass of the read repository rather than on a parallel type means the read behavior a write handler relies on (the tracked `GetByIdAsync`, most of all) is literally the same code a query handler runs. The contract is [ADR-055](https://ivanball.github.io/docs/adr/055-repository-and-specification-contract.html), and the split between staging here and flushing in [`IUnitOfWork`](#iunitofwork) is what makes one transaction span several repositories.
 - **Where it's used**: constructed by [`RepositoryFactory`](#repositoryfactory)'s `Create` through the same cached `ActivatorUtilities` factory (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:31-32`), optionally wrapped in [`EFRepositoryDecorator<TEntity, TIdentifierType>`](#efrepositorydecoratortentity-tidentifiertype) (`:34-39`). Application code reaches it through [`IUnitOfWork`](#iunitofwork)'s `GetRepository` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:48`). Covered by `EFRepositoryAdditionalTests.cs`, `EFRepositoryAuditStampTests.cs`, `EFRepositoryConcurrencyTouchTests.cs`, and `EFRepositoryIntegrationTests.cs` under `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Repositories/`.
-- **Caveats / not-in-source**: `ExecuteUpdateAsync` and `ExecuteDeleteAsync` bypass the save pipeline, so beyond the two audit columns stamped here they raise **no** domain events and run **no** other interceptor, the tenant guard included. The source stamps the two audit columns, plus a fresh `RowVersion` on client-stamped engines (`:130`, `:141-149`), and nothing else; whether a given set-based call site needed an event is a judgement the framework does not make for you. The class-level remarks still say that without a user service "the user stamp is skipped" (`EFRepository.cs:23-24`), which no longer matches the body: `LastModifiedBy` is always stamped unless the caller set it, with `default` when no user id is available (`:125-128`). Trust the method body over the remark. The class summary, by contrast, is current: it states that tracked entities are updated by mutating them, so there is no per-entity update method (`:14-15`).
+- **Caveats / not-in-source**: `ExecuteUpdateAsync` and `ExecuteDeleteAsync` bypass the save pipeline, so beyond the two audit columns stamped here they raise **no** domain events and run **no** other interceptor, the tenant guard included. The source stamps the two audit columns, plus a fresh `RowVersion` on client-stamped engines (`:130`, `:141-149`), and nothing else; whether a given set-based call site needed an event is a judgement the framework does not make for you. The class-level remarks match the body: without a user service (direct construction in tests) or without a current user (a background or system scope), `LastModifiedBy` is stamped with the default sentinel, exactly as the save pipeline attributes a system save (`EFRepository.cs:23-25`), and the method stamps it unless the caller set it, with `currentUserService?.UserId ?? default` (`:126-129`). The class summary is current too: it states that tracked entities are updated by mutating them, so there is no per-entity update method (`:14-15`).
 
 ### TenantDataSourceOverrideSettings
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:149` · Level 0 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:152` · Level 0 · class (sealed)
 
-- **What it is**: one tenant's connection override for one physical data source, bound from `Tenancy:Tenants:{tenantId}:DataSources:{sourceName}`. It is the entire configuration surface of database-per-tenant (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:149-168`).
-- **Depends on**: nothing. It is the value type of [`TenantEntrySettings`](#tenantentrysettings)`.DataSources` (`TenancySettings.cs:140`), validated by [`TenancySettingsValidator`](#tenancysettingsvalidator) and consumed by [`DbContextFactory`](#dbcontextfactory).
-- **Concept introduced, two isolation models behind one switch.** `[Rubric §8, Data Architecture]` assesses how tenant data is partitioned. Shared-schema isolation (a tenant column plus a global query filter and [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor)) needs no entry here at all: the sibling doc says declaring a tenant is only required for the database-per-tenant case, because shared-schema isolation comes from the filter and the interceptor rather than from configuration (`TenancySettings.cs:120-125`). Adding an entry upgrades exactly one source for exactly one tenant to its own database, and every other source stays shared. `[Rubric §11, Security]`: the strongest isolation available (a separate database) becomes a configuration decision per tenant per source rather than an architectural fork, which is what [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) set out to make possible. The deliberate omission teaches as much as the members: there is no migrations-assembly override, because a tenant database has the same schema as the shared one (`TenancySettings.cs:143-148`). One schema, N connection strings.
+- **What it is**: one tenant's connection override for one physical data source, bound from `Tenancy:Tenants:{tenantId}:DataSources:{sourceName}`. It is the entire configuration surface of database-per-tenant (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:152-171`).
+- **Depends on**: nothing. It is the value type of [`TenantEntrySettings`](#tenantentrysettings)`.DataSources` (`TenancySettings.cs:143`), validated by [`TenancySettingsValidator`](#tenancysettingsvalidator) and consumed by [`DbContextFactory`](#dbcontextfactory).
+- **Concept introduced, two isolation models behind one switch.** `[Rubric §8, Data Architecture]` assesses how tenant data is partitioned. Shared-schema isolation (a tenant column plus a global query filter and [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor)) needs no entry here at all: the sibling doc says declaring a tenant is only required for the database-per-tenant case, because shared-schema isolation comes from the filter and the interceptor rather than from configuration (`TenancySettings.cs:123-128`). Adding an entry upgrades exactly one source for exactly one tenant to its own database, and every other source stays shared. `[Rubric §11, Security]`: the strongest isolation available (a separate database) becomes a configuration decision per tenant per source rather than an architectural fork, which is what [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) set out to make possible. The deliberate omission teaches as much as the members: there is no migrations-assembly override, because a tenant database has the same schema as the shared one (`TenancySettings.cs:146-151`). One schema, N connection strings.
 - **Walkthrough**
-  - Five nullable `{ get; init; }` strings, one per engine plus the Cosmos database name: `SQLServerConnectionString` (`TenancySettings.cs:152`), `PostgreSQLConnectionString` (`:144`), `SqliteConnectionString` (`:147`), `CosmosConnectionString` (`:150`).
+  - Five nullable `{ get; init; }` strings, one per engine plus the Cosmos database name: `SQLServerConnectionString` (`TenancySettings.cs:155`), `PostgreSQLConnectionString` (`:144`), `SqliteConnectionString` (`:147`), `CosmosConnectionString` (`:150`).
   - `CosmosDatabaseName` (`:153`) is optional: when omitted the shared source's database name is kept, which is how one Cosmos account can serve per-tenant databases (`:149-152`).
   - The read path is a record `with` clone, and it is the interesting part. `DbContextFactory.ResolveTenantOverride` bails out unless there is a resolved tenant, bound tenancy settings, an entry for that tenant, and an entry for that source name (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:173-179`), picks the connection string for the source's engine through `TenancySettingsValidator.ConnectionStringFor` (`:154`, resolver at `TenancySettingsValidator.cs:150-151`), and returns null when the tenant overrides this source on a different engine only (`DbContextFactory.cs:182-186`). Otherwise it clones the shared [`PhysicalDataSource`](#physicaldatasource) with the new connection string and, if supplied, the new Cosmos database name (`:161-168`).
   - The clone keeps the ORIGINAL [`DataSourceKey`](#datasourcekey), and the comment above it explains why (`DbContextFactory.cs:165-170`): EF's model cache is keyed on that key, so replacing only the connection string is what lets one compiled model serve every tenant's database.
 - **Why it's built this way**: `[Rubric §12, Performance & Scalability]` is the reason for the key-preserving clone. A per-tenant `DataSourceKey` would build and cache a separate EF model per tenant, which multiplies startup cost and memory by the tenant count for no schema difference.
 - **Where it's used**: [`DbContextFactory`](#dbcontextfactory) at context-creation time (`DbContextFactory.cs:105-113`), and [`TenancySettingsValidator`](#tenancysettingsvalidator) at startup, which rejects an entry that declares no connection string at all (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:104-114`) and an entry whose key is not a real physical source name for the engine it declares (`:93-104`, with the round-trip test at `:117-119`). The second check exists because the alternative is a silent fall back to the shared database, which is precisely the failure database-per-tenant is bought to prevent.
-- **Caveats / not-in-source**: an override is keyed by **physical** source name (the name [`IDataSourceResolver`](#idatasourceresolver) produces), not the logical name a module uses (`TenancySettings.cs:134-139`). That distinction is invisible in a single-database host, where everything collapses onto `Default`.
+- **Caveats / not-in-source**: an override is keyed by **physical** source name (the name [`IDataSourceResolver`](#idatasourceresolver) produces), not the logical name a module uses (`TenancySettings.cs:137-142`). That distinction is invisible in a single-database host, where everything collapses onto `Default`.
 
 ### TenantResolutionStrategy
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:6` · Level 0 · enum
 
 - **What it is**: how the request pipeline looks for the tenant on an inbound request: from a signed claim or from a request header. Those are the only two members (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:6-22`).
-- **Depends on**: nothing. Ordered into a list by [`TenancySettings`](#tenancysettings)`.ResolutionOrder` (`TenancySettings.cs:73`), checked by [`TenancySettingsValidator`](#tenancysettingsvalidator), and switched on by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware).
-- **Concept introduced, trusted versus asserted identity of a tenant.** `[Rubric §11, Security]` assesses whether an authorization-relevant value can be forged by the caller. The two members are not equivalent and the XML doc says so. `Claim` reads the tenant from the authenticated principal (`TenancySettings.cs:8-13`): the claim was signed by the token issuer, so a caller cannot pick its own tenant. `Header` reads it from a request header (`:15-21`): fine for service-to-service calls behind a trusted gateway, and a public edge honoring it lets any caller name any tenant. The default order is the claim only (`TenancySettings.cs:54-55`): header resolution is a double opt-in, a host listing `Claim` then `Header` in `Tenancy:ResolutionOrder` AND setting `Tenancy:TrustTenantHeader` (`:67-73`, `:100-107`), so the trustworthy source always wins when both are present and a public edge never honors the header by accident.
+- **Depends on**: nothing. Ordered into a list by [`TenancySettings`](#tenancysettings)`.ResolutionOrder` (`TenancySettings.cs:76`), checked by [`TenancySettingsValidator`](#tenancysettingsvalidator), and switched on by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware).
+- **Concept introduced, trusted versus asserted identity of a tenant.** `[Rubric §11, Security]` assesses whether an authorization-relevant value can be forged by the caller. The two members are not equivalent and the XML doc says so. `Claim` reads the tenant from the authenticated principal (`TenancySettings.cs:8-13`): the claim was signed by the token issuer, so a caller cannot pick its own tenant. `Header` reads it from a request header (`:15-21`): fine for service-to-service calls behind a trusted gateway, and a public edge honoring it lets any caller name any tenant. The default order is the claim only (`TenancySettings.cs:57-58`): header resolution is a double opt-in, a host listing `Claim` then `Header` in `Tenancy:ResolutionOrder` AND setting `Tenancy:TrustTenantHeader` (`:67-73`, `:100-107`), so the trustworthy source always wins when both are present and a public edge never honors the header by accident.
 - **Walkthrough**
-  - `Claim = 0` (`TenancySettings.cs:13`), read via `context.User?.FindFirst(settings.ClaimType)?.Value` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:111`); the claim type defaults to `tenant_id` (`TenancySettings.cs:83`).
-  - `Header = 1` (`:21`), read via `context.Request.Headers[settings.HeaderName].FirstOrDefault()` only `when settings.TrustTenantHeader` (`TenantResolutionMiddleware.cs:112-113`); the header defaults to `X-Tenant-Id` (`TenancySettings.cs:90`). Any other value falls to the `_ => null` arm and is skipped (`TenantResolutionMiddleware.cs:114`).
-  - The order is read through `EffectiveResolutionOrder`, not the bound list: an empty `ResolutionOrder` falls back to the framework default, the claim alone (`TenancySettings.cs:76-77`). That indirection exists because the configuration binder ADDS to a pre-populated collection rather than replacing it, so a non-empty default would leave a host that configured its own order also running the framework's entries (`:36-41`).
-- **Concept, an unknown strategy value cannot silently no-op.** `[Rubric §15, Best Practices & Code Quality]`: the configuration binder drops a list element it cannot convert instead of failing, so a name the enum does not define (a typo, or a stale `"Host"` entry) would vanish and leave the default order in force. `AddMultiTenancy` checks the raw configured values instead through `TenancySettingsValidator.HasUnknownConfiguredStrategy` and fails the boot (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:351-360`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:58-63`), and [`TenancySettingsValidator`](#tenancysettingsvalidator) rejects a numeric value outside the enum (which the binder does accept) and `Header` without the trust opt-in (`TenancySettingsValidator.cs:71-93`). That is the fail-fast configuration contract ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)) applied to rules data annotations cannot express.
+  - `Claim = 0` (`TenancySettings.cs:13`), read via `context.User?.FindFirst(settings.ClaimType)?.Value` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:111`); the claim type defaults to `tenant_id` (`TenancySettings.cs:86`).
+  - `Header = 1` (`:21`), read via `context.Request.Headers[settings.HeaderName].FirstOrDefault()` only `when settings.TrustTenantHeader` (`TenantResolutionMiddleware.cs:112-113`); the header defaults to `X-Tenant-Id` (`TenancySettings.cs:93`). Any other value falls to the `_ => null` arm and is skipped (`TenantResolutionMiddleware.cs:114`).
+  - The order is read through `EffectiveResolutionOrder`, not the bound list: an empty `ResolutionOrder` falls back to the framework default, the claim alone (`TenancySettings.cs:79-80`). That indirection exists because the configuration binder ADDS to a pre-populated collection rather than replacing it, so a non-empty default would leave a host that configured its own order also running the framework's entries (`:36-41`).
+- **Concept, an unknown strategy value cannot silently no-op.** `[Rubric §15, Best Practices & Code Quality]`: the configuration binder drops a list element it cannot convert instead of failing, so a name the enum does not define (a typo, or a stale `"Host"` entry) would vanish and leave the default order in force. `AddMultiTenancy` checks the raw configured values instead through `TenancySettingsValidator.HasUnknownConfiguredStrategy` and fails the boot (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:363-372`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:58-63`), and [`TenancySettingsValidator`](#tenancysettingsvalidator) rejects a numeric value outside the enum (which the binder does accept) and `Header` without the trust opt-in (`TenancySettingsValidator.cs:71-93`). That is the fail-fast configuration contract ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)) applied to rules data annotations cannot express.
 - **Why it's built this way**: keeping the enum to the strategies that are implemented, and rejecting anything else at boot, means the configured order is always exactly the order the middleware runs.
-- **Where it's used**: [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware) (`TenantResolutionMiddleware.cs:109-115`), `TenancySettings.EffectiveResolutionOrder` (`TenancySettings.cs:76-77`), and [`TenancySettingsValidator`](#tenancysettingsvalidator) (`TenancySettingsValidator.cs:58-63`, `:73-92`).
+- **Where it's used**: [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware) (`TenantResolutionMiddleware.cs:109-115`), `TenancySettings.EffectiveResolutionOrder` (`TenancySettings.cs:79-80`), and [`TenancySettingsValidator`](#tenancysettingsvalidator) (`TenancySettingsValidator.cs:58-63`, `:73-92`).
 
 ### BatchedDelete
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Retention` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:15` · Level 1 · class (internal static)
 
 - **What it is**: the one delete loop every retention sweep in the framework goes through. It removes the rows a predicate selects a page at a time (at most `BatchSize = 1000` per statement, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:18`) and reports the total it removed (`BatchedDelete.cs:8-15`).
-- **Depends on**: EF Core's `DbContext`, `EF.Property<T>` and `ExecuteDeleteAsync`, `System.Linq.Expressions` for the predicate and ordering expressions, and [`IAuditableEntity`](group-02-domain-building-blocks.md#iauditableentity) as the type it refuses (`BatchedDelete.cs:1-4`, `:84-88`).
+- **Depends on**: EF Core's `DbContext`, `EF.Property<T>` and `ExecuteDeleteAsync`, `System.Linq.Expressions` for the predicate and ordering expressions, and [`IAuditableEntity`](group-02-domain-building-blocks.md#iauditableentity) as the type it refuses (`BatchedDelete.cs:1-4`, `:86-90`).
 - **Concept introduced, bounded deletes for bookkeeping tables.** `[Rubric §12, Performance & Scalability]` assesses whether a background job stays cheap as data grows. The class doc names the failure it prevents: a first sweep over a long-neglected table would otherwise be one enormous delete, with one lock footprint, one transaction and one long statement (`BatchedDelete.cs:9-10`). Paging the delete turns that into many short statements. `[Rubric §8, Data Architecture]` assesses whether persistence choices hold across engines: the sweep reads a page of ids and then deletes by id rather than deleting from a limited query, because every relational engine the purges run on translates an `IN` list while a limited `DELETE` is not universally supported (`:11-13`). `[Rubric §11, Security]` assesses whether erasure is controlled: hard deletes here are allowed only for rows that carry no soft-delete obligation, which is the line [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html) draws between soft delete and erasure.
 - **Walkthrough**
-  - `DeleteAsync<TEntity, TOrderKey>(context, predicate, orderBy, reportDeleted, cancellationToken, batchSize = BatchSize)` (`BatchedDelete.cs:37-58`) is the entry point the sweeps call. It sums the per-batch counts and calls `reportDeleted(total)` in a `finally` (`:54-57`), so the count is reported exactly once even when a batch throws or the sweep is cancelled mid-batch; a failed sweep cannot lose the count of what it destroyed (`:30-32`).
-  - `DeleteBatchesAsync` (`BatchedDelete.cs:76-91`) is the guard plus the enumerator. It throws `InvalidOperationException` when `TEntity` is an `IAuditableEntity` (`:84-88`): those rows are deleted by setting `IsDeleted`, and erasing one here would drop it from audit, restore and erasure accounting (`:64-67`). The check runs eagerly, before the async iterator starts.
-  - `RunBatchesAsync` (`BatchedDelete.cs:93-128`) does the work. It reads the single primary-key property name from the model (`:101`); the key must be one `Guid` column, as it is on every framework bookkeeping table (`:61-62`). Each loop reads up to `batchSize` ids with `AsNoTracking`, the predicate and the ordering (`:105-111`), stops when none are left (`:113-116`), deletes those ids with `ExecuteDeleteAsync` and yields the count (`:118-121`), and stops after a short page (`:123-126`).
-  - Cancellation is observed between batches (`BatchedDelete.cs:103`): a stopped sweep ends normally, and the next sweep carries on where the predicate still matches (`:21-23`).
-- **Why it's built this way**: the sweeps differ only in table, predicate and ordering column, so one loop owns the paging, the count reporting and the soft-delete refusal, and none of them can get one of those wrong on its own. The ordering column should have an index to serve it (`BatchedDelete.cs:29`). `batchSize` is a parameter only so tests can pass a small one (`:35`).
-- **Where it's used**: [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice) for outbox and inbox rows (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:104`, `:168`, `:189`), [`InternalCommandCleanupService`](#internalcommandcleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:110`, `:151`), [`AuditTrailCleanupJob`](#audittrailcleanupjob) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:119`) and [`RefreshSessionCleanupService`](#refreshsessioncleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:127`). [`SoftDeleteEnforcementTestsBase`](group-29-testing-infrastructure.md#softdeleteenforcementtestsbase) lists it as an allowed hard-delete site, with the reason that for each sweep erasing IS the retention policy (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:39-44`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Retention/BatchedDeleteTests.cs` (the soft-deletable refusal at `:98`) and by the shared engine scenario `MMCA.Common/Tests/Shared/Persistence/BatchedDeleteScenario.cs:17`, which each engine tier runs against its real server to prove the translation.
+  - `DeleteAsync<TEntity, TOrderKey>(context, predicate, orderBy, reportDeleted, cancellationToken, batchSize = BatchSize)` (`BatchedDelete.cs:39-60`) is the entry point the sweeps call. It sums the per-batch counts and calls `reportDeleted(total)` in a `finally` (`:56-59`), so the count is reported exactly once even when a batch throws or the sweep is cancelled mid-batch; a failed sweep cannot lose the count of what it destroyed (`:32-35`).
+  - `DeleteBatchesAsync` (`BatchedDelete.cs:78-93`) is the guard plus the enumerator. It throws `InvalidOperationException` when `TEntity` is an `IAuditableEntity` (`:86-90`): those rows are deleted by setting `IsDeleted`, and erasing one here would drop it from audit, restore and erasure accounting (`:66-70`). The check runs eagerly, before the async iterator starts.
+  - `RunBatchesAsync` (`BatchedDelete.cs:95-135`) does the work. It reads the single primary-key property name from the model (`:103`); the key must be one `Guid` column, as it is on every framework bookkeeping table (`:63-64`). Each loop reads up to `batchSize` ids with `AsNoTracking`, the predicate and the ordering (`:112-118`), stops when none are left (`:120-123`), deletes those ids with `ExecuteDeleteAsync` and yields the count (`:125-128`), and stops after a short page (`:130-133`).
+  - Cancellation is observed between batches and throws `OperationCanceledException` rather than ending the loop (`BatchedDelete.cs:110`); the `finally` in `DeleteAsync` has already reported the partial count by the time the exception reaches the caller (`:22-25`, `:36`). A sweep cut short by shutdown therefore never reads as a completed one: the scheduled job runner records the run as not succeeded and keeps it due instead of stamping it Succeeded and moving it to the next day (`:107-109`), and the next sweep carries on from what is left (`:24-25`).
+- **Why it's built this way**: the sweeps differ only in table, predicate and ordering column, so one loop owns the paging, the count reporting, the cancellation contract and the soft-delete refusal, and none of them can get one of those wrong on its own. The ordering column should have an index to serve it (`BatchedDelete.cs:31`). `batchSize` is a parameter only so tests can pass a small one (`:37`).
+- **Where it's used**: [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice) for outbox and inbox rows (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:187`, `:207`, `:225`), [`InternalCommandCleanupService`](#internalcommandcleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:123`, `:164`), [`AuditTrailCleanupJob`](#audittrailcleanupjob) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:119`) and [`RefreshSessionCleanupService`](#refreshsessioncleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:141`). [`SoftDeleteEnforcementTestsBase`](group-29-testing-infrastructure.md#softdeleteenforcementtestsbase) lists it as an allowed hard-delete site, with the reason that for each sweep erasing IS the retention policy (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:39-44`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Retention/BatchedDeleteTests.cs` (the cancel-between-batches case, which expects `OperationCanceledException` and the partial count, at `:69`, and the soft-deletable refusal at `:99`) and by the shared engine scenario `MMCA.Common/Tests/Shared/Persistence/BatchedDeleteScenario.cs:17`, which each engine tier runs against its real server to prove the translation.
 
 ### ExplicitAssemblyProvider
 
@@ -9380,13 +9588,13 @@ survives a module being pulled out into its own service.
 
 ### TenantEntrySettings
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:132` · Level 1 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:135` · Level 1 · class (sealed)
 
-- **What it is**: one declared tenant, bound from `Tenancy:Tenants:{tenantId}`. It holds exactly one member: that tenant's per-data-source connection overrides (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:129-141`).
-- **Depends on**: [`TenantDataSourceOverrideSettings`](#tenantdatasourceoverridesettings), the value type of its dictionary (`TenancySettings.cs:140`, declared at `:138`). Held by [`TenancySettings`](#tenancysettings)`.Tenants` (`:115`).
-- **Concept introduced, declaring a tenant is only required for the database-per-tenant case.** This is the single most important thing to read off this class, and it is stated in its own doc (`TenancySettings.cs:120-125`). A shared-schema tenant needs NO entry here at all, because its isolation comes from the global query filter and the [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor), which `AddInfrastructure` registers unconditionally with a comment saying why (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:69-72`). Configuration is therefore only how a tenant is PROMOTED to its own database. `[Rubric §8, Data Architecture]` assesses how deliberately data is partitioned. The dictionary is keyed by PHYSICAL data source name (the name [`IDataSourceResolver`](#idatasourceresolver) produces, for example `Default` or `Conference`), and the key choice is load-bearing enough that [`TenancySettingsValidator`](#tenancysettingsvalidator) fails the boot on a key that does not round-trip. A tenant can override some sources and share others: a source with an entry is routed to the tenant's own database, a source without one stays shared (`TenancySettings.cs:134-139`).
+- **What it is**: one declared tenant, bound from `Tenancy:Tenants:{tenantId}`. It holds exactly one member: that tenant's per-data-source connection overrides (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:132-144`).
+- **Depends on**: [`TenantDataSourceOverrideSettings`](#tenantdatasourceoverridesettings), the value type of its dictionary (`TenancySettings.cs:143`, declared at `:138`). Held by [`TenancySettings`](#tenancysettings)`.Tenants` (`:115`).
+- **Concept introduced, declaring a tenant is only required for the database-per-tenant case.** This is the single most important thing to read off this class, and it is stated in its own doc (`TenancySettings.cs:123-128`). A shared-schema tenant needs NO entry here at all, because its isolation comes from the global query filter and the [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor), which `AddInfrastructure` registers unconditionally with a comment saying why (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:69-72`). Configuration is therefore only how a tenant is PROMOTED to its own database. `[Rubric §8, Data Architecture]` assesses how deliberately data is partitioned. The dictionary is keyed by PHYSICAL data source name (the name [`IDataSourceResolver`](#idatasourceresolver) produces, for example `Default` or `Conference`), and the key choice is load-bearing enough that [`TenancySettingsValidator`](#tenancysettingsvalidator) fails the boot on a key that does not round-trip. A tenant can override some sources and share others: a source with an entry is routed to the tenant's own database, a source without one stays shared (`TenancySettings.cs:137-142`).
 - **Walkthrough**
-  - `DataSources` (`TenancySettings.cs:140`): a get-only `Dictionary<string, TenantDataSourceOverrideSettings>` bound from `Tenancy:Tenants:{tenantId}:DataSources:{sourceName}`. Get-only is the correct shape for a bound dictionary, since the configuration binder populates an existing instance rather than assigning a new one.
+  - `DataSources` (`TenancySettings.cs:143`): a get-only `Dictionary<string, TenantDataSourceOverrideSettings>` bound from `Tenancy:Tenants:{tenantId}:DataSources:{sourceName}`. Get-only is the correct shape for a bound dictionary, since the configuration binder populates an existing instance rather than assigning a new one.
 - **Why it's built this way**: keeping the per-tenant overrides one level below the tenant, rather than flattening connection strings onto the tenant entry, is what lets a single tenant be physically separated on one source while remaining shared on the others, which is the mixed model [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) records.
 - **Where it's used**: read by [`DbContextFactory`](#dbcontextfactory)`.ResolveTenantOverride`, which looks up the current tenant then the requested source and clones the shared `PhysicalDataSource` with the tenant's connection string while keeping the ORIGINAL `DataSourceKey`, so one compiled EF model serves every tenant's database (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:171-196`). Also expanded by [`TenantDataSourceTargets`](#tenantdatasourcetargets)`.Expand`, which turns the shared sources plus every (tenant, overridden source) pair into the list the outbox and cleanup background services sweep (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:69-79`), and validated per entry by [`TenancySettingsValidator`](#tenancysettingsvalidator) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:99-134`).
 
@@ -9403,15 +9611,15 @@ survives a module being pulled out into its own service.
 
 ### TenancySettings
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:44` · Level 2 · class (sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Tenancy` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:47` · Level 2 · class (sealed)
 
 - **What it is**: the `Tenancy` section, bound by `AddMultiTenancy(configuration)`: whether tenant resolution runs, how the tenant is found on a request, whether a request without one is rejected, whether a caller-supplied header may name the tenant, which paths bypass resolution, and which tenants are declared for database-per-tenant routing (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:24-28`).
 - **Depends on**: [`TenantResolutionStrategy`](#tenantresolutionstrategy) (the strategy enum at the top of the same file, `:6-22`) and [`TenantEntrySettings`](#tenantentrysettings) (the value type of `Tenants`, `:126`). No externals, and deliberately no relational data annotations: the checks that matter here are relational, so they live in [`TenancySettingsValidator`](#tenancysettingsvalidator).
-- **Concept introduced, "empty means the default" for bound collections.** This is a genuine configuration-binder trap and the class documents it explicitly (`TenancySettings.cs:35-42`). The .NET configuration binder ADDS to a pre-populated collection rather than replacing it. If `ResolutionOrder` shipped pre-filled with `[Claim]`, a host that also wanted `Header` would append to it and a host that configured its own order would end up running the framework's entries as well. The resolution is a pair of properties: the bound list starts empty (`:73`, `:114`), and the framework reads a computed `Effective*` projection that substitutes a private static default when the bound list is empty (`:76-77`, `:117-118`).
+- **Concept introduced, "empty means the default" for bound collections.** This is a genuine configuration-binder trap and the class documents it explicitly (`TenancySettings.cs:38-45`). The .NET configuration binder ADDS to a pre-populated collection rather than replacing it. If `ResolutionOrder` shipped pre-filled with `[Claim]`, a host that also wanted `Header` would append to it and a host that configured its own order would end up running the framework's entries as well. The resolution is a pair of properties: the bound list starts empty (`:73`, `:114`), and the framework reads a computed `Effective*` projection that substitutes a private static default when the bound list is empty (`:76-77`, `:117-118`).
   `[Rubric §11, Security]` assesses where trust boundaries are drawn. The two strategies are not equivalent and the enum says so: `Claim` is the trustworthy source because the claim was signed by the token issuer, so a caller cannot pick its own tenant (`:8-13`), while `Header` is intended for service-to-service calls behind a trusted gateway, and a public edge that honors it lets any caller name any tenant (`:15-21`). The default order is `Claim` alone (`:54-55`), and `Header` takes two opt-ins: listing it in `ResolutionOrder` and setting `TrustTenantHeader`, which defaults off and whose absence fails startup validation when `Header` is listed (`:100-107`). `RequireTenant` defaults to `true`; when a host turns it off an unscoped request still runs but reads no tenant-owned rows, because the query filter fails closed, so it reaches only endpoints over global data (`:92-98`).
   `[Rubric §15, Best Practices & Code Quality]` assesses whether a new capability is additive for existing hosts. `Enabled` gates RESOLUTION, not isolation: the global query filter and the [`TenantSaveChangesInterceptor`](#tenantsavechangesinterceptor) are always registered and are inert whenever no tenant is resolved (`:31-33`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:72`). A host that never enables tenancy keeps exactly the behavior it had before tenancy shipped, and a host that does enable it can never accidentally leave the write-side guard off.
 - **Walkthrough**
-  - `SectionName = "Tenancy"` (`TenancySettings.cs:47`), the one public static field.
+  - `SectionName = "Tenancy"` (`TenancySettings.cs:50`), the one public static field.
   - `DefaultResolutionOrder` (`:54-55`): private static `[Claim]`, the signed claim only. `DefaultExcludedPathPrefixes` (`:58-59`): private static `["/health", "/alive", "/.well-known"]`, the probe and discovery endpoints that must answer before any tenant exists.
   - `Enabled` (`:65`): default `false`.
   - `ResolutionOrder` (`:73`) get-only list plus `EffectiveResolutionOrder` (`:76-77`), the empty-means-default projection.
@@ -9421,7 +9629,7 @@ survives a module being pulled out into its own service.
   - `ExcludedPathPrefixes` (`:114`) plus `EffectiveExcludedPathPrefixes` (`:117-118`), the same projection shape.
   - `Tenants` (`:126`): a get-only `Dictionary<string, TenantEntrySettings>` bound from `Tenancy:Tenants:{tenantId}`, needed only for database-per-tenant.
 - **Why it's built this way**: shared-schema isolation plus optional database-per-tenant promotion is the model [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) records, and this class is its whole operator-facing surface. Defaulting `Enabled` to false while keeping the filter and interceptor always-on is what makes the feature safe to ship into an existing host, and keeping every relational check in a separate `IValidateOptions<T>` (rather than in attributes) is what lets the validator reach the resolved data sources.
-- **Where it's used**: bound with `ValidateOnStart` and a raw-value check for unknown strategy names in `AddMultiTenancy`, alongside the `TryAddEnumerable` registration of [`TenancySettingsValidator`](#tenancysettingsvalidator) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:347-367`). Read at request time by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware), which short-circuits when disabled or on an excluded path (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:63`), walks `EffectiveResolutionOrder` reading the claim, or the header only when `TrustTenantHeader` is set (`:107-118`), lets the request through unscoped when `RequireTenant` is off (`:75-81`), and otherwise answers `400 Bad Request` (`:83`). Read at persistence time by [`DbContextFactory`](#dbcontextfactory) for per-tenant connection routing (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:48`, `:144-168`), and by the background services through [`TenantDataSourceTargets`](#tenantdatasourcetargets)`.Expand` so they sweep every tenant database too (`OutboxProcessor.cs:72`, `OutboxCleanupService.cs:213`, `OutboxAdministration.cs:47`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:52-82`). Startup database initialization uses the same expansion to create each tenant's database (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:205`, `:138`), and the design-time helper supplies a default instance so `dotnet ef` needs no tenancy configuration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:174`). The startup configuration summary also reports it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/StartupConfigurationSummaryService.cs`). All of the runtime consumers take the options as NULLABLE, so a host that never called `AddMultiTenancy` resolves `null` and behaves exactly as before.
+- **Where it's used**: bound with `ValidateOnStart` and a raw-value check for unknown strategy names in `AddMultiTenancy`, alongside the `TryAddEnumerable` registration of [`TenancySettingsValidator`](#tenancysettingsvalidator) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:359-379`). Read at request time by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware), which short-circuits when disabled or on an excluded path (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:63`), walks `EffectiveResolutionOrder` reading the claim, or the header only when `TrustTenantHeader` is set (`:107-118`), lets the request through unscoped when `RequireTenant` is off (`:75-81`), and otherwise answers `400 Bad Request` (`:83`). Read at persistence time by [`DbContextFactory`](#dbcontextfactory) for per-tenant connection routing (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:48`, `:144-168`), and by the background services through [`TenantDataSourceTargets`](#tenantdatasourcetargets)`.Expand` so they sweep every tenant database too (`OutboxProcessor.cs:72`, `OutboxCleanupService.cs:252`, `OutboxAdministration.cs:57`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:52-82`). Startup database initialization uses the same expansion to create each tenant's database (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:205`, `:138`), and the design-time helper supplies a default instance so `dotnet ef` needs no tenancy configuration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:174`). The startup configuration summary also reports it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/StartupConfigurationSummaryService.cs`). All of the runtime consumers take the options as NULLABLE, so a host that never called `AddMultiTenancy` resolves `null` and behaves exactly as before.
 
 ### DesignTimeDbContextOptions
 
@@ -9455,20 +9663,20 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the startup validator for [`TenancySettings`](#tenancysettings). It rejects a resolution order naming a strategy the enum does not define or naming `Header` without the `TrustTenantHeader` opt-in, carries the raw-configuration check `AddMultiTenancy` uses for unknown strategy names, and rejects a per-tenant data-source override that declares no connection string or names a source that does not exist (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:10-25`).
 - **Depends on**: [`IDataSourceResolver`](#idatasourceresolver) as an OPTIONAL primary-constructor parameter (`TenancySettingsValidator.cs:25`), plus [`DataSource`](#datasource) and [`DataSourceKey`](#datasourcekey) (`:4-5`, `:29-30`, `:131`), the engine registry [`DataSourceEngines`](#datasourceengines) and its [`IDataSourceEngine`](#idatasourceengine) entries (`:6`, `:30`, `:151`), [`TenantResolutionStrategy`](#tenantresolutionstrategy) (`:62`, `:75`), and the two settings shapes [`TenancySettings`](#tenancysettings) and [`TenantDataSourceOverrideSettings`](#tenantdatasourceoverridesettings). Externals: `Microsoft.Extensions.Options` for `IValidateOptions<T>` and `ValidateOptionsResult` (`:3`), `Microsoft.Extensions.Configuration` for the raw `IConfiguration` check (`:2`, `:58`), and `System.Globalization` for the `CultureInfo.InvariantCulture` message formatting (`:1`, `:87`).
-- **Concept introduced, `IValidateOptions<T>` when validation needs other services.** Data annotations and `IValidatableObject` are the right tools when a rule only involves the settings object itself. This class is the other half of the options-validation story: `IValidateOptions<T>` is a DI-resolved service, so it can inject collaborators. Here that collaborator is the data-source resolver, which is the only thing that knows whether `Conference` is a real physical source in this host. Registration is `TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<TenancySettings>, TenancySettingsValidator>())` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:363-364`), with `TryAddEnumerable` because two modules calling `AddMultiTenancy` must not run the same validation twice (`DependencyInjection.cs:362`). The same shape is used by [`ConnectionStringSettingsValidator`](#connectionstringsettingsvalidator); these two are the framework's only custom `IValidateOptions<T>` implementations.
+- **Concept introduced, `IValidateOptions<T>` when validation needs other services.** Data annotations and `IValidatableObject` are the right tools when a rule only involves the settings object itself. This class is the other half of the options-validation story: `IValidateOptions<T>` is a DI-resolved service, so it can inject collaborators. Here that collaborator is the data-source resolver, which is the only thing that knows whether `Conference` is a real physical source in this host. Registration is `TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<TenancySettings>, TenancySettingsValidator>())` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:375-376`), with `TryAddEnumerable` because two modules calling `AddMultiTenancy` must not run the same validation twice (`DependencyInjection.cs:374`). The same shape is used by [`ConnectionStringSettingsValidator`](#connectionstringsettingsvalidator); these two are the framework's only custom `IValidateOptions<T>` implementations.
   `[Rubric §11, Security]` assesses whether misconfiguration can degrade silently. The class doc states the rationale outright: every failure here would otherwise surface as silent cross-tenant behavior at run time, which is exactly the class of bug tenancy exists to prevent, so it is worth a failed boot (`TenancySettingsValidator.cs:10-15`). The concrete danger is the override key: an unknown logical name resolves to `Default`, so a mistyped source name would quietly leave that tenant on the shared database instead of its own (`:140-144`). The header rule is the other trust check: listing `Header` without `TrustTenantHeader` would let any caller pick any tenant, so it fails the boot with a message telling the operator when the opt-in is safe and what to do otherwise (`:75-83`).
   `[Rubric §15, Best Practices & Code Quality]` assesses the quality of failure messages. Each message names the exact configuration path that is wrong and tells the operator what to do: the missing-connection-string message lists the four acceptable properties and notes that removing the entry keeps the source shared (`:106-112`); the unknown-source message explains that override keys are physical names (`:123-131`); the unknown-strategy message names the two supported values (`:85-91`).
 - **Walkthrough**
   - `Engines` (`:29-30`): private static, built from [`DataSourceEngines`](#datasourceengines)`.All` ordered by each engine's `SubstitutionPriority` and projected to its `Engine` value. With the shipped priorities (SQL Server `0`, PostgreSQL `1`, Sqlite `2`, Cosmos `3`: `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:29`, `PostgreSQLDataSourceEngine.cs:27`, `SqliteDataSourceEngine.cs:26`, `CosmosDataSourceEngine.cs:27`) that yields `[SQLServer, PostgreSQL, Sqlite, CosmosDB]`, the engines an override can carry a connection string for, in substitution-priority order (`:28`). The list is not hand-written, so a newly registered engine is validated without touching this class.
   - `Validate(string? name, TenancySettings options)` (`:33-49`): null-guards the options, collects failures into a list, runs the resolution-order check once and the tenant check per declared tenant, then returns `ValidateOptionsResult.Success` or `Fail(failures)`. Note that it accumulates ALL failures rather than returning on the first, so one boot attempt reports the whole set.
-  - `HasUnknownConfiguredStrategy(IConfiguration tenancySection)` (`:58-63`): `internal static`, reads the raw `ResolutionOrder` children and reports whether any value fails `Enum.TryParse` plus `Enum.IsDefined`. It works on the raw values because the configuration binder drops a list element it cannot convert instead of failing (`:51-57`); `AddMultiTenancy` wires it as an options `Validate` predicate (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:354-360`).
+  - `HasUnknownConfiguredStrategy(IConfiguration tenancySection)` (`:58-63`): `internal static`, reads the raw `ResolutionOrder` children and reports whether any value fails `Enum.TryParse` plus `Enum.IsDefined`. It works on the raw values because the configuration binder drops a list element it cannot convert instead of failing (`:51-57`); `AddMultiTenancy` wires it as an options `Validate` predicate (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:366-372`).
   - `ValidateResolutionOrder` (`:71-93`): walks `EffectiveResolutionOrder` (so the framework default is validated too, not just an explicitly configured order). It fails on `Header` when `TrustTenantHeader` is false (`:75-83`), and on any value `Enum.IsDefined` rejects (`:85-91`), which covers a numeric configuration value that binds to an arbitrary integer (`:65-70`).
   - `ValidateTenant` (`:99-134`): for each `(sourceName, override)` pair, computes which engines the override actually declares a connection string for. Zero engines is a failure and the loop moves on (`:104-113`). If `resolver` is null the source-existence check is skipped entirely (`:116-119`), which is what makes the validator usable in a container that never registered persistence (`:16-20`). Otherwise every declared engine whose source name is unknown produces a failure (`:121-132`).
   - `DeclaredEngines` (`:137-138`): a collection expression over `Engines` filtered by `ConnectionStringFor` being non-blank.
   - `IsKnownPhysicalSource` (`:145-147`): the round-trip test. `Default` always passes; otherwise the name must survive `resolver.ResolveLogical(engine, sourceName).Name` unchanged, because an unknown logical name collapses onto `Default` and therefore comes back different.
   - `ConnectionStringFor(DataSource, TenantDataSourceOverrideSettings)` (`:150-151`): `internal static`, a one-line delegation to `DataSourceEngines.For(engine).GetConnectionString(over)`, so each engine answers for its own override property (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:59`). `For` throws `InvalidOperationException` for an unregistered engine rather than returning null (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:40-43`). It is `internal` rather than private because it is reused outside validation, which is the detail worth noting next.
 - **Why it's built this way**: the engine-to-property mapping is needed in three places (validation, target expansion, and connection routing). The mapping itself now lives on each engine (`GetConnectionString(TenantDataSourceOverrideSettings)`, `IDataSourceEngine.cs:59`), and this validator's `ConnectionStringFor` is the single entry point the runtime paths call back into rather than resolving the engine themselves ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). Deriving `Engines` from the registry follows the same rule: `DataSourceEngines` documents that a fifth engine is one new class plus one registry line (`DataSourceEngines.cs:14-17`), and this validator picks it up with no edit. Making the resolver optional rather than required is what keeps the validator constructible in a host that binds tenancy without registering `AddInfrastructure`, at the cost of skipping the source-existence check there; the strategy and connection-string checks still run.
-- **Where it's used**: registered by `AddMultiTenancy` alongside `ValidateOnStart` on the options (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:347-367`). Its `ConnectionStringFor` helper is called at run time by [`TenantDataSourceTargets`](#tenantdatasourcetargets)`.Expand` when deciding whether a (tenant, source) pair is really overridden (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:74`) and by [`DbContextFactory`](#dbcontextfactory)`.ResolveTenantOverride` when cloning the physical source for a tenant (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:181`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/AddMultiTenancyTests.cs`, which asserts the single-registration shape (`:97-98`) and drives the validator both without a resolver (`:168`) and with one (`:206`).
+- **Where it's used**: registered by `AddMultiTenancy` alongside `ValidateOnStart` on the options (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:359-379`). Its `ConnectionStringFor` helper is called at run time by [`TenantDataSourceTargets`](#tenantdatasourcetargets)`.Expand` when deciding whether a (tenant, source) pair is really overridden (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:74`) and by [`DbContextFactory`](#dbcontextfactory)`.ResolveTenantOverride` when cloning the physical source for a tenant (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:181`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/AddMultiTenancyTests.cs`, which asserts the single-registration shape (`:97-98`) and drives the validator both without a resolver (`:168`) and with one (`:206`).
 - **Caveats / not-in-source**: the type is `internal`, so it is not part of the framework's public API and a consumer cannot subclass or replace it; a host needing extra tenancy rules registers its own additional `IValidateOptions<TenancySettings>`.
 
 ### DesignTimeDbContextHelper
@@ -9509,21 +9717,21 @@ survives a module being pulled out into its own service.
 
 ### EntityTypeBuilderExtensions
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Configuration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:13` · Level 5 · class (public static, extension container)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Configuration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:14` · Level 5 · class (public static, extension container)
 
-- **What it is**: a generic `extension<TOwner>(EntityTypeBuilder<TOwner>)` block with two members. `OwnsMoney(...)` maps a [`Money`](group-02-domain-building-blocks.md#money) property as an owned type flattened into two columns on the owner's table: a decimal amount and an ISO 4217 currency code (`EntityTypeBuilderExtensions.cs:13`, `:28-29`, member at `:63-93`). `OwnsAddress(...)` does the same for an `Address` property, flattened into six columns (`:96-173`).
-- **Depends on**: [`Money`](group-02-domain-building-blocks.md#money) and [`Currency`](group-02-domain-building-blocks.md#currency) from `MMCA.Common.Shared.ValueObjects`, `Address` and `AddressInvariants` from the same namespace, EF Core's `EntityTypeBuilder<TEntity>` and `OwnsOne`, and `System.Linq.Expressions`.
-- **Concept introduced, the round-trip contract of a value converter.** `[Rubric §4, Domain-Driven Design]` assesses whether value objects survive the trip to storage intact, and `[Rubric §15, Best Practices and Code Quality]` assesses whether edge cases are handled where they arise. A value converter has two legs, write and read, and correctness means every value the write leg can produce is a value the read leg can materialize. The doc comment at `EntityTypeBuilderExtensions.cs:37-46` documents a real failure of that contract and its fix. An aggregate can seed a zero total with `Money.Zero()`, whose currency `Code` is the empty string, and leave it there; the write leg persists that empty code faithfully. On the way back, `Currency.FromCode("")` fails, and a bare `.Value!` turned those rows into a `null` Currency inside a `Money`, which is a materialization-time `NullReferenceException` waiting for the first read. The same applies to any code that has since dropped out of `Currency.All`. So the read leg coalesces to a sentinel instead.
+- **What it is**: a generic `extension<TOwner>(EntityTypeBuilder<TOwner>)` block with two members. `OwnsMoney(...)` maps a [`Money`](group-02-domain-building-blocks.md#money) property as an owned type flattened into two columns on the owner's table: a decimal amount and an ISO 4217 currency code (`EntityTypeBuilderExtensions.cs:14`, `:29-30`, member at `:66-99`). `OwnsAddress(...)` does the same for an `Address` property, flattened into six columns (`:138-178`).
+- **Depends on**: [`Money`](group-02-domain-building-blocks.md#money) and [`Currency`](group-02-domain-building-blocks.md#currency) from `MMCA.Common.Shared.ValueObjects`, `Address` and `AddressInvariants` from the same namespace, [`UnknownStoredValue`](#unknownstoredvalue) for the read leg's rejection of an unknown stored code (`EntityTypeBuilderExtensions.cs:89`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/UnknownStoredValue.cs:24`), EF Core's `EntityTypeBuilder<TEntity>` and `OwnsOne`, and `System.Linq.Expressions`.
+- **Concept introduced, the round-trip contract of a value converter.** `[Rubric §4, Domain-Driven Design]` assesses whether value objects survive the trip to storage intact, and `[Rubric §15, Best Practices and Code Quality]` assesses whether edge cases are handled where they arise. A value converter has two legs, write and read, and correctness means every value the write leg can produce is a value the read leg can materialize. The doc comment at `EntityTypeBuilderExtensions.cs:38-49` states that contract and draws the line between the two cases a stored code can fall into. An aggregate can seed a zero total with `Money.Zero()`, whose currency `Code` is the empty string, and leave it there; the write leg persists that empty code faithfully, and `Currency.FromCode("")` rejects it. That is a value the write leg genuinely produces, so the read leg maps an empty (or null) code back onto the "no currency" sentinel rather than letting it become a `null` Currency inside a `Money`. A non-empty code outside `Currency.All` is different: the write leg cannot produce it (it was written outside EF, or the currency was removed after the rows were written), so the read leg throws an `InvalidOperationException` naming the code, the same verdict the JSON converter gives, instead of silently turning a foreign-currency amount into a currency-less one (`:44-48`).
 - **Walkthrough**
-  - `NoCurrency` (`EntityTypeBuilderExtensions.cs:26`) is that sentinel, obtained as `Money.Zero().Currency`. The comment at `:14-18` explains the indirection: the "no currency" instance is internal to `MMCA.Common.Shared`, so a zero `Money` is the only public handle on it.
-  - The extension is generic over the owner with a `class` constraint (`EntityTypeBuilderExtensions.cs:28-29`), so it applies to any entity that owns a `Money`.
-  - The signature takes the navigation expression, the two column names, and a `required` flag defaulting to `true` (`EntityTypeBuilderExtensions.cs:63-67`). The parameter doc at `:56-61` is honest about the design rule behind that: `required` is the only facet that differs across the existing call sites, so it is the only one parameterized beyond the two column names.
-  - All four arguments are guarded, the strings with `ArgumentException.ThrowIfNullOrWhiteSpace` (`EntityTypeBuilderExtensions.cs:69-72`).
-  - `OwnsOne` maps the two members (`EntityTypeBuilderExtensions.cs:74-89`): `Amount` gets its column name, an explicit `HasPrecision(18, 2)` (`:78`, the SQL Server default made explicit so PostgreSQL and SQLite store and round amounts the same way; documented at `:47-51`) and `IsRequired`; `Currency` gets the two-leg conversion (write `currency => currency.Code`, read `code => Currency.FromCode(code).Value ?? NoCurrency`), plus `HasMaxLength(3)`, `IsUnicode(false)`, its column name, and `IsRequired`. That is the ISO 4217 code shape exactly: three non-Unicode characters.
-  - `builder.Navigation(navigationExpression).IsRequired(required)` (`EntityTypeBuilderExtensions.cs:91`) is a separate call from the `OwnsOne` body because it configures the *navigation* rather than the owned entity's properties. The builder is returned for chaining (`:93`).
-  - `OwnsAddress(...)` (`EntityTypeBuilderExtensions.cs:133-173`) maps `Address`'s six fields (`AddressLine1`, `AddressLine2`, `City`, `State`, `ZipCode`, `Country`) to columns built by the private helper `AddressColumn(columnPrefix, propertyName)` (`:187-190`). Each column is `columnPrefix + propertyName`, except the redundant leading word `Address` is dropped from the two line properties first (`AddressPropertyPrefix`, `:19`), so the default `"Address"` prefix yields `AddressLine1`/`AddressLine2` rather than `AddressAddressLine1`/`AddressAddressLine2`, and `AddressCity`, `AddressState`, `AddressZipCode`, `AddressCountry` for the rest; a second address on the same owner passes a different `columnPrefix` (for example `"ShippingAddress"`) and gets `ShippingAddressLine1`, `ShippingAddressCity`, and so on. That is exactly the mapping the framework's own hand-written configurations already declared, so adopting the helper changes no column name, length or required-ness.
-  - Max lengths on the six columns come from `AddressInvariants` (`EntityTypeBuilderExtensions.cs:146,151,155,159,163,167`), the same constants the `Address` value object validates against, so a column can never be shorter than what the domain accepts. No `IsUnicode(false)` is applied: every column keeps the provider's Unicode default (`nvarchar` on SQL Server), because `Address` accepts free text in any script and a non-Unicode column would silently replace characters outside the database code page (doc comment at `:114-120`). Only `AddressLine1` is required, matching the value object, whose other five fields are optional for international address formats. `required` on the navigation itself defaults to `false` (`:136`), matching the existing call sites where an owner may have no address at all.
-- **Why it's built this way**: value objects are validated primitives ([ADR-068](https://ivanball.github.io/docs/adr/068-value-objects-as-validated-primitives.html)), which means construction is guarded but persistence must still round-trip every value that construction allowed, including the `Money` zero sentinel. Flattening `Money` into two columns and `Address` into six on the owner's table rather than a separate table keeps a price, a total, or a location a single-row read. Putting each mapping behind one extension member means the read-leg fallback for `Money`, and the column-naming and invariant-length rules for `Address`, are each written once and cannot be forgotten by the next configuration that maps one.
+  - `NoCurrency` (`EntityTypeBuilderExtensions.cs:27`) is that sentinel, obtained as `Money.Zero().Currency`. The comment at `:22-26` explains the indirection: the "no currency" instance is internal to `MMCA.Common.Shared`, so a zero `Money` is the only public handle on it.
+  - The extension is generic over the owner with a `class` constraint (`EntityTypeBuilderExtensions.cs:29-30`), so it applies to any entity that owns a `Money`.
+  - The signature takes the navigation expression, the two column names, and a `required` flag defaulting to `true` (`EntityTypeBuilderExtensions.cs:66-70`). The parameter doc at `:59-64` is honest about the design rule behind that: `required` is the only facet that differs across the existing call sites, so it is the only one parameterized beyond the two column names.
+  - All four arguments are guarded, the strings with `ArgumentException.ThrowIfNullOrWhiteSpace` (`EntityTypeBuilderExtensions.cs:72-75`).
+  - `OwnsOne` maps the two members (`EntityTypeBuilderExtensions.cs:77-94`): `Amount` gets its column name, an explicit `HasPrecision(18, 2)` (`:81`, the SQL Server default made explicit so PostgreSQL and SQLite store and round amounts the same way; documented at `:50-54`) and `IsRequired`; `Currency` gets the two-leg conversion (`:84-89`): write `currency => currency.Code`; read `NoCurrency` when `string.IsNullOrEmpty(code)`, otherwise `Currency.FromCode(code).Value ?? UnknownStoredValue.Throw<Currency>(code)`, plus `HasMaxLength(3)`, `IsUnicode(false)`, its column name, and `IsRequired`. That is the ISO 4217 code shape exactly: three non-Unicode characters.
+  - `builder.Navigation(navigationExpression).IsRequired(required)` (`EntityTypeBuilderExtensions.cs:96`) is a separate call from the `OwnsOne` body because it configures the *navigation* rather than the owned entity's properties. The builder is returned for chaining (`:98`).
+  - `OwnsAddress(...)` (`EntityTypeBuilderExtensions.cs:138-178`) maps `Address`'s six fields (`AddressLine1`, `AddressLine2`, `City`, `State`, `ZipCode`, `Country`) to columns built by the private helper `AddressColumn(columnPrefix, propertyName)` (`:192-195`). Each column is `columnPrefix + propertyName`, except the redundant leading word `Address` is dropped from the two line properties first (`AddressPropertyPrefix`, `:20`), so the default `"Address"` prefix yields `AddressLine1`/`AddressLine2` rather than `AddressAddressLine1`/`AddressAddressLine2`, and `AddressCity`, `AddressState`, `AddressZipCode`, `AddressCountry` for the rest; a second address on the same owner passes a different `columnPrefix` (for example `"ShippingAddress"`) and gets `ShippingAddressLine1`, `ShippingAddressCity`, and so on. That is exactly the mapping the framework's own hand-written configurations already declared, so adopting the helper changes no column name, length or required-ness.
+  - Max lengths on the six columns come from `AddressInvariants` (`EntityTypeBuilderExtensions.cs:151,156,160,164,168,172`), the same constants the `Address` value object validates against, so a column can never be shorter than what the domain accepts. No `IsUnicode(false)` is applied: every column keeps the provider's Unicode default (`nvarchar` on SQL Server), because `Address` accepts free text in any script and a non-Unicode column would silently replace characters outside the database code page (doc comment at `:118-126`). Only `AddressLine1` is required, matching the value object, whose other five fields are optional for international address formats. `required` on the navigation itself defaults to `false` (`:141`), matching the existing call sites where an owner may have no address at all.
+- **Why it's built this way**: value objects are validated primitives ([ADR-068](https://ivanball.github.io/docs/adr/068-value-objects-as-validated-primitives.html)), which means construction is guarded but persistence must still round-trip every value that construction allowed, including the `Money` zero sentinel, and must refuse a stored value construction could never have produced rather than invent a substitute. Flattening `Money` into two columns and `Address` into six on the owner's table rather than a separate table keeps a price, a total, or a location a single-row read. Putting each mapping behind one extension member means the read-leg sentinel and rejection rules for `Money`, and the column-naming and invariant-length rules for `Address`, are each written once and cannot be forgotten by the next configuration that maps one.
 - **Where it's used**: `OwnsMoney` has three call sites, all in MMCA.Store's Sales and Catalog modules: `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/EntityConfiguration/OrderConfiguration.cs:26` (`Total`, with `required: false`), `.../OrderLineConfiguration.cs:28` (`UnitPrice`), and `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:31` (`Price`); covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs`. `OwnsAddress` is covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsAddressTests.cs`.
 
 ### EntityTypeConfigurationBase<TEntity, TIdentifierType>
@@ -9548,12 +9756,12 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the engine marker for Azure Cosmos DB configurations (`IEntityTypeConfigurationCosmos.cs:13`). It adds no members of its own beyond the `new` redeclaration of `Configure` (`:17`); its whole job is to be the type [`CosmosDbContext`](#cosmosdbcontext) scans for.
 - **Depends on**: [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype) (extends it, `IEntityTypeConfigurationCosmos.cs:13`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (constraint, `:14`); EF Core's `EntityTypeBuilder<TEntity>` (NuGet, `:1`).
-- **Concept reinforced**: the marker-interface-as-discovery-filter idea taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). The selection happens in one `switch` inside [`ApplicationDbContext`](#applicationdbcontext): `DataSource.CosmosDB` maps to `typeof(IEntityTypeConfigurationCosmos<,>)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:856`), and that open generic is handed to the assembly scan.
+- **Concept reinforced**: the marker-interface-as-discovery-filter idea taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). The selection happens in one `switch` inside [`ApplicationDbContext`](#applicationdbcontext): `DataSource.CosmosDB` maps to `typeof(IEntityTypeConfigurationCosmos<,>)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:1074`), and that open generic is handed to the assembly scan.
 - **Walkthrough**
   - **`internal`** (`IEntityTypeConfigurationCosmos.cs:13`): unlike its parent, this interface is not part of the public API. Consumers are not meant to implement it directly; they derive from [`EntityTypeConfigurationCosmos<TEntity, TIdentifierType>`](#entitytypeconfigurationcosmostentity-tidentifiertype) (or annotate with [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute)), which implements it for them.
   - **`new void Configure(...)`** (`IEntityTypeConfigurationCosmos.cs:17`): the redeclaration the base interface exists to enable.
-- **Caveats / not-in-source**: implementing this interface directly, without the attributed base class, is a supported but degraded path. [`EntityDataSourceRegistry`](#entitydatasourceregistry) skips configurations that carry no [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:161-165`), so such an entity lands in the engine's Default model but is not routable through [`IUnitOfWork`](#iunitofwork); the code comments call this legacy behavior (`ApplicationDbContext.cs:859-863`).
-- **Where it's used**: matched by `ApplicationDbContext.ApplyConfigurationsForEntitiesInContext` for the Cosmos engine (`ApplicationDbContext.cs:854-861`) and implemented by [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (`EntityTypeConfiguration.cs:32`).
+- **Caveats / not-in-source**: implementing this interface directly, without the attributed base class, is a supported but degraded path. [`EntityDataSourceRegistry`](#entitydatasourceregistry) skips configurations that carry no [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:161-165`), so such an entity lands in the engine's Default model but is not routable through [`IUnitOfWork`](#iunitofwork); the code comments call this legacy behavior (`ApplicationDbContext.cs:1077-1081`).
+- **Where it's used**: matched by `ApplicationDbContext.ApplyConfigurationsForEntitiesInContext` for the Cosmos engine (`ApplicationDbContext.cs:1072-1079`) and implemented by [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (`EntityTypeConfiguration.cs:32`).
 
 ### IEntityTypeConfigurationPostgreSQL<TEntity, TIdentifierType>
 
@@ -9561,7 +9769,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the engine marker for PostgreSQL configurations (`IEntityTypeConfigurationPostgreSQL.cs:13`), the fourth member of the marker-interface family alongside Cosmos, Sqlite, and SQL Server; structurally identical to its siblings.
 - **Depends on**: [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype) (extends it, `IEntityTypeConfigurationPostgreSQL.cs:13`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (constraint, `:14`); EF Core's `EntityTypeBuilder<TEntity>` (NuGet, `:1`).
-- **Concept reinforced**: engine selection by interface identity, taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). `DataSource.PostgreSQL` maps to `typeof(IEntityTypeConfigurationPostgreSQL<,>)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:857`), the case added alongside the other three when PostgreSQL became a first-class engine ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)).
+- **Concept reinforced**: engine selection by interface identity, taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). `DataSource.PostgreSQL` maps to `typeof(IEntityTypeConfigurationPostgreSQL<,>)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:1075`), the case added alongside the other three when PostgreSQL became a first-class engine ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)).
 - **Where it's used**: matched by `PostgreSQLDbContext` through the shared discovery method, and implemented by [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (`EntityTypeConfiguration.cs:30`).
 
 ### IEntityTypeConfigurationSqlite<TEntity, TIdentifierType>
@@ -9570,7 +9778,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the engine marker for SQLite configurations (`IEntityTypeConfigurationSqlite.cs:13`), structurally identical to its Cosmos and SQL Server siblings.
 - **Depends on**: [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype) (`IEntityTypeConfigurationSqlite.cs:13`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`:14`); EF Core's `EntityTypeBuilder<TEntity>` (`:1`).
-- **Concept reinforced**: engine selection by interface identity, taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). `DataSource.Sqlite` maps to `typeof(IEntityTypeConfigurationSqlite<,>)` (`ApplicationDbContext.cs:858`).
+- **Concept reinforced**: engine selection by interface identity, taught at [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype). `DataSource.Sqlite` maps to `typeof(IEntityTypeConfigurationSqlite<,>)` (`ApplicationDbContext.cs:1076`).
 - **Where it's used**: matched by [`SqliteDbContext`](#sqlitedbcontext) through the shared discovery method, implemented by [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (`EntityTypeConfiguration.cs:31`), and used directly by the framework's own tests as the scan target: the `ApplyAllConfigurations` tests pass `typeof(IEntityTypeConfigurationSqlite<,>)` as the interface to match (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/ModelBuilderExtensionsTests.cs:93`, `:148`), and two test types implement it directly to exercise the unattributed path (`ModelBuilderExtensionsTests.cs:108`, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/EntityDataSourceRegistryTests.cs:233`).
 
 ### IEntityTypeConfigurationSQLServer<TEntity, TIdentifierType>
@@ -9579,7 +9787,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the engine marker for SQL Server configurations (`IEntityTypeConfigurationSQLServer.cs:13`). It is the one of the three that matters in production today, because every deployed entity in ADC and Store routes to SQL Server.
 - **Depends on**: [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](#ientitytypeconfigurationbasetentity-tidentifiertype) (`IEntityTypeConfigurationSQLServer.cs:13`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`:14`); EF Core's `EntityTypeBuilder<TEntity>` (`:1`).
-- **Concept reinforced**: engine selection by interface identity. `DataSource.SQLServer` maps to `typeof(IEntityTypeConfigurationSQLServer<,>)` (`ApplicationDbContext.cs:859`); anything the switch does not recognize throws `InvalidOperationException` rather than silently building an empty model (`ApplicationDbContext.cs:860`).
+- **Concept reinforced**: engine selection by interface identity. `DataSource.SQLServer` maps to `typeof(IEntityTypeConfigurationSQLServer<,>)` (`ApplicationDbContext.cs:1077`); anything the switch does not recognize throws `InvalidOperationException` rather than silently building an empty model (`ApplicationDbContext.cs:1078`).
 - **Where it's used**: matched by [`SQLServerDbContext`](#sqlserverdbcontext) through `ApplyConfigurationsForEntitiesInContext`, and implemented by [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (`EntityTypeConfiguration.cs:29`), which is how all 28 ADC configurations and all 12 Store configurations reach it through the [`EntityTypeConfigurationSQLServer<TEntity, TIdentifierType>`](#entitytypeconfigurationsqlservertentity-tidentifiertype) shim.
 
 ### MachineClientModelBuilderExtensions
@@ -9588,7 +9796,7 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the one place the [`MachineClient`](group-08-auth.md#machineclient) table (OAuth client-credentials clients, [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)) is mapped into an EF Core model. A single extension method, `ApplyMachineClientConfiguration`, plus two public name constants, the table name `MachineClients` and the unique index name `IX_MachineClients_ServiceAccountUserId` (`MachineClientModelBuilderExtensions.cs:17-23`, method at `:28-52`).
 - **Depends on**: [`MachineClient`](group-08-auth.md#machineclient) (the mapped entity and its `NameMaxLength`, `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs:24`); [`MachineClientSecret`](group-08-auth.md#machineclientsecret) (`HashByteLength`, `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClientSecret.cs:21`); EF Core's `ModelBuilder` (NuGet, `MachineClientModelBuilderExtensions.cs:1`).
-- **Concept reinforced, an opt-in framework table gated per data source.** The gated-table shape is the one the passkey table set first ([`PasskeyCredentialModelBuilderExtensions`](#passkeycredentialmodelbuilderextensions)), and the class doc names it as the precedent (`MachineClientModelBuilderExtensions.cs:11-16`): [`ApplicationDbContext`](#applicationdbcontext) applies this mapping only to the one context whose physical source is named by `MachineClients:DataSourceName` (default `Default`, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientSettings.cs:48`) and only while `MachineClients:Enabled` is true (`:36`), so a host that never opts in keeps a byte-identical model and needs no migration (the gate is [`MachineClientModelContributor`](#machineclientmodelcontributor)`.AppliesTo`, `MachineClientModelBuilderExtensions.cs:77-79`; the context keeps only the contributors that apply to its source, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:332-336`, and runs them at `:431`). The applying contributor types also form the context's `ModelContributorKey` (`ApplicationDbContext.cs:107-108`), so a context with the table and one without never share a cached model. `[Rubric §8, Data Architecture]` assesses whether each table has a deliberate home; the machine-client table lives in exactly one named database (in practice the Identity one) rather than in every module's. `[Rubric §15, Best Practices & Code Quality]` assesses whether optional features cost nothing when off; a disabled host carries no table, no index and no migration.
+- **Concept reinforced, an opt-in framework table gated per data source.** The gated-table shape is the one the passkey table set first ([`PasskeyCredentialModelBuilderExtensions`](#passkeycredentialmodelbuilderextensions)), and the class doc names it as the precedent (`MachineClientModelBuilderExtensions.cs:11-16`): [`ApplicationDbContext`](#applicationdbcontext) applies this mapping only to the one context whose physical source is named by `MachineClients:DataSourceName` (default `Default`, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientSettings.cs:48`) and only while `MachineClients:Enabled` is true (`:36`), so a host that never opts in keeps a byte-identical model and needs no migration (the gate is [`MachineClientModelContributor`](#machineclientmodelcontributor)`.AppliesTo`, `MachineClientModelBuilderExtensions.cs:77-79`; the context keeps only the contributors that apply to its source, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:550-554`, and runs them at `:431`). The applying contributor types also form the context's `ModelContributorKey` (`ApplicationDbContext.cs:114-115`), so a context with the table and one without never share a cached model. `[Rubric §8, Data Architecture]` assesses whether each table has a deliberate home; the machine-client table lives in exactly one named database (in practice the Identity one) rather than in every module's. `[Rubric §15, Best Practices & Code Quality]` assesses whether optional features cost nothing when off; a disabled host carries no table, no index and no migration.
 - **Walkthrough**
   - **`TableName` and `ServiceAccountIndexName`** (`MachineClientModelBuilderExtensions.cs:20`, `:18`): public constants so tests and migrations name the same strings the mapping uses; the model gate test asserts the table name through `TableName` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/MachineClients/MachineClientModelGateTests.cs:86`).
   - **`ApplyMachineClientConfiguration(modelBuilder, schema = "dbo")`** (`MachineClientModelBuilderExtensions.cs:33-35`): null-guards the builder; the `dbo` default matches the framework's own tables (`:26`).
@@ -9596,8 +9804,8 @@ survives a module being pulled out into its own service.
   - **Columns** (`MachineClientModelBuilderExtensions.cs:43-48`): `Name` is required with `MachineClient.NameMaxLength` (100); `PrimarySecretHash` is required and `SecondarySecretHash` optional, both capped at `MachineClientSecret.HashByteLength` (32 bytes), which is the point: only a fixed-length hash is stored, never the secret. `SecretExpiresOn`, `RevokedOn` and `LastUsedOn` map by convention.
   - **`Ignore(e => e.IsRevoked)`** (`MachineClientModelBuilderExtensions.cs:50`): `IsRevoked` is computed from `RevokedOn` (`MachineClient.cs:54`), so it has no column.
   - **Unique index on `ServiceAccountUserId`** (`MachineClientModelBuilderExtensions.cs:52-53`): one client per service account, because the account's role is the client's whole authority (the inline comment). The index is not hand-filtered here; soft-delete filtering of unique indexes is the job of [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention).
-- **Why it's built this way**: the doc on the method requires it to run BEFORE the soft-delete, tenant and concurrency-token passes (`MachineClientModelBuilderExtensions.cs:25-28`), and `OnModelCreating` honors that by running the `BeforeEntityPasses` contributors, this mapping's among them, ahead of `ApplySoftDeleteFilters`, `ApplyTenantFilters` and `ConfigureConcurrencyTokens` (`ApplicationDbContext.cs:426-435`). A client is an auditable entity, so those passes give it the `IsDeleted` filter and the concurrency token like any other entity; the gate test pins the soft-delete column and query filter (`MachineClientModelGateTests.cs:88-89`).
-- **Where it's used**: called only from [`MachineClientModelContributor`](#machineclientmodelcontributor)`.Configure` (`MachineClientModelBuilderExtensions.cs:83`), which `ApplicationDbContext.OnModelCreating` runs in its `BeforeEntityPasses` contributor call (`ApplicationDbContext.cs:431`). Covered by `MachineClientModelGateTests`: the table is in the named source's model and absent from another (`MachineClientModelGateTests.cs:39-47`), and the design-time path includes it only with `DesignTimeDbContextOptions.EnableMachineClients` (`:52-70`; see [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)). Read and written at runtime through [`EFMachineClientStore`](#efmachineclientstore).
+- **Why it's built this way**: the doc on the method requires it to run BEFORE the soft-delete, tenant and concurrency-token passes (`MachineClientModelBuilderExtensions.cs:25-28`), and `OnModelCreating` honors that by running the `BeforeEntityPasses` contributors, this mapping's among them, ahead of `ApplySoftDeleteFilters`, `ApplyTenantFilters` and `ConfigureConcurrencyTokens` (`ApplicationDbContext.cs:644-653`). A client is an auditable entity, so those passes give it the `IsDeleted` filter and the concurrency token like any other entity; the gate test pins the soft-delete column and query filter (`MachineClientModelGateTests.cs:88-89`).
+- **Where it's used**: called only from [`MachineClientModelContributor`](#machineclientmodelcontributor)`.Configure` (`MachineClientModelBuilderExtensions.cs:83`), which `ApplicationDbContext.OnModelCreating` runs in its `BeforeEntityPasses` contributor call (`ApplicationDbContext.cs:649`). Covered by `MachineClientModelGateTests`: the table is in the named source's model and absent from another (`MachineClientModelGateTests.cs:39-47`), and the design-time path includes it only with `DesignTimeDbContextOptions.EnableMachineClients` (`:52-70`; see [`DesignTimeDbContextOptions`](#designtimedbcontextoptions)). Read and written at runtime through [`EFMachineClientStore`](#efmachineclientstore).
 
 ### IndexBuilderExtensions
 
@@ -9621,9 +9829,9 @@ survives a module being pulled out into its own service.
 
 - **What it is**: the engine-aware configuration base and the busiest type in this family. It reads the target engine off a [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) on the concrete configuration class (or on an inherited shim base) and hands that engine's table/container mapping plus key generation to the matching engine strategy, so a consumer's `Configure` body only ever describes columns, indexes, and relationships (`EntityTypeConfiguration.cs:27-80`). It also exposes `EffectiveEngine`, the engine of the model actually being built, for the few configurations that write engine-specific SQL text themselves (`:54-61`).
 - **Depends on**: [`EntityTypeConfigurationBase<TEntity, TIdentifierType>`](#entitytypeconfigurationbasetentity-tidentifiertype) (base, `EntityTypeConfiguration.cs:28`); all four engine markers, [`IEntityTypeConfigurationSQLServer<TEntity, TIdentifierType>`](#ientitytypeconfigurationsqlservertentity-tidentifiertype), [`IEntityTypeConfigurationPostgreSQL<TEntity, TIdentifierType>`](#ientitytypeconfigurationpostgresqltentity-tidentifiertype), [`IEntityTypeConfigurationSqlite<TEntity, TIdentifierType>`](#ientitytypeconfigurationsqlitetentity-tidentifiertype), [`IEntityTypeConfigurationCosmos<TEntity, TIdentifierType>`](#ientitytypeconfigurationcosmostentity-tidentifiertype) (`:29-32`); `AuditableBaseEntity<TIdentifierType>` as the entity constraint (`:4`, `:33`); [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) and the [`DataSource`](#datasource) enum (`:3`, `:43`, `:61`, `:70`); [`DataSourceEngines`](#datasourceengines) (`:5`, `:78`), which returns the registered [`IDataSourceEngine`](#idatasourceengine) for an engine value (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:40-43`); the internal `EngineAnnotation` constant of [`ApplicationDbContext`](#applicationdbcontext) (`:48`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:65`); `System.Reflection` and EF Core's `EntityTypeBuilder<TEntity>` (`:1-2`).
-- **Concept introduced, one configuration body that is portable across storage engines.** The naive way to support four engines is four configuration classes per entity, or one class littered with `if (engine == ...)`. This class removes both. The engine is declared **once**, as an attribute, and everything that actually differs between engines is owned by one strategy per engine: this class looks the strategy up with `DataSourceEngines.For(engine)` and calls its `ApplyKeyAndTableMapping` (`EntityTypeConfiguration.cs:78`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:95`). [`SQLServerDataSourceEngine`](#sqlserverdatasourceengine) and [`PostgreSQLDataSourceEngine`](#postgresqldatasourceengine) apply the identical mapping, a table in a module schema (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:100-106`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/PostgreSQLDataSourceEngine.cs:98-101`); [`SqliteDataSourceEngine`](#sqlitedatasourceengine) gives a bare table, since SQLite has no schemas (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SqliteDataSourceEngine.cs:97-102`); [`CosmosDataSourceEngine`](#cosmosdatasourceengine) gives a per-module container with the entity id as partition key (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:92-101`). Moving an entity from SQL Server to Cosmos, or from SQL Server to PostgreSQL, is therefore a one-line attribute change. Two other pieces of the framework complete the portability claim rather than this class alone: [`CosmosDbContext`](#cosmosdbcontext) strips every relational index from the built model, because the Cosmos provider rejects them and indexes every property itself (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:129-137`), and [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) removes FK constraints and navigations that would span physical sources while keeping the declared scalar FK column and a compensating index (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:10-22`). A dedicated test builds a Cosmos model offline from a configuration that keeps a filtered index and a cross-source relationship, and asserts the indexes are gone, the FK is gone, the scalar FK column survives, and the foreign principal is not in the model (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosConfigurationPortabilityTests.cs:70-76`). `[Rubric §8, Data Architecture]` assesses how deliberately the storage shape is chosen and how tightly the model is bound to one engine. `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted out without a rewrite; being able to re-point an entity's engine and database with attributes is a precondition for that ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html), [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html), [ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)). `[Rubric §15, Best Practices & Code Quality]` assesses whether one decision lives in one place; each engine's mapping lives in exactly one strategy, and this file names no concrete engine value at all. That last property is enforced: `DataSourceBranchingFitnessTests` scans `Source/**/*.cs` and fails on any concrete engine named outside an exact allow-list, which lists the four shim bases but not this class (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:24-73`, `:71-80`; [ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)).
-- **Concept introduced, discovery and routing that agree by construction.** This class implements **all four** engine marker interfaces (`EntityTypeConfiguration.cs:29-32`), so a configuration derived from it is discovered during every engine's model pass. That sounds wrong until you see the filter: `ApplyConfigurationsForEntitiesInContext` applies a discovered configuration only when [`EntityDataSourceRegistry`](#entitydatasourceregistry) says the entity's [`DataSourceKey`](#datasourcekey) equals this context instance's key (`ApplicationDbContext.cs:880-882`). Both sides read the same attributes: the registry derives the engine from [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) and the logical database from [`UseDatabaseAttribute`](group-14-module-system-composition.md#usedatabaseattribute), falling back to the entity's module namespace and then to `Default` (`EntityDataSourceRegistry.cs:167-169`), while this class reads the same attribute for its conventions. Discovery is broad, routing is exact, and there is no second source of truth to drift. `[Rubric §1, SOLID]` assesses whether behavior is driven from one declaration; here the attribute is that declaration.
-- **Concept introduced, declared engine versus effective engine.** The declared engine and the engine of the model being built usually agree, but not always: when a host substitutes an unconfigured engine (the doc comment's example is a SQL Server configuration applied to a PostgreSQL-only host), the configuration's own attribute is the wrong input for hand-written SQL such as an index filter (`EntityTypeConfiguration.cs:54-60`). `ApplyConfigurationsForEntitiesInContext` therefore stamps the context's engine onto the model as an annotation for the duration of the configuration pass and removes it in a `finally`, so the finished model and every migration snapshot are unchanged (`ApplicationDbContext.cs:866-871`, `:983-986`). `Configure` copies that annotation into `EffectiveEngine`, falling back to the declared engine when no annotation is present (`EntityTypeConfiguration.cs:48-49`). The key and table mapping still uses the declared engine (`:51`); `EffectiveEngine` is for SQL text only. The framework's own consumers show the use: [`PushNotificationConfiguration`](#pushnotificationconfiguration) builds a filtered unique index whose predicate is quoted for `EffectiveEngine` through [`SoftDeleteFilterSql`](#softdeletefiltersql) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:82-83`), and [`UserNotificationConfiguration`](#usernotificationconfiguration) passes it to `HasSoftDeleteFilter` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/UserNotificationConfiguration.cs:45`).
+- **Concept introduced, one configuration body that is portable across storage engines.** The naive way to support four engines is four configuration classes per entity, or one class littered with `if (engine == ...)`. This class removes both. The engine is declared **once**, as an attribute, and everything that actually differs between engines is owned by one strategy per engine: this class looks the strategy up with `DataSourceEngines.For(engine)` and calls its `ApplyKeyAndTableMapping` (`EntityTypeConfiguration.cs:78`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:95`). [`SQLServerDataSourceEngine`](#sqlserverdatasourceengine) and [`PostgreSQLDataSourceEngine`](#postgresqldatasourceengine) apply the identical mapping, a table in a module schema (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:100-106`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/PostgreSQLDataSourceEngine.cs:98-101`); [`SqliteDataSourceEngine`](#sqlitedatasourceengine) gives a bare table, since SQLite has no schemas (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SqliteDataSourceEngine.cs:97-102`); [`CosmosDataSourceEngine`](#cosmosdatasourceengine) gives a per-module container with the entity id as partition key (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:92-101`). Moving an entity from SQL Server to Cosmos, or from SQL Server to PostgreSQL, is therefore a one-line attribute change. Two other pieces of the framework complete the portability claim rather than this class alone: [`CosmosDbContext`](#cosmosdbcontext) strips every relational index from the built model, because the Cosmos provider rejects them and indexes every property itself (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:129-137`), and [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) removes FK constraints and navigations that would span physical sources while keeping the declared scalar FK column and a compensating index (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:10-22`). A dedicated test builds a Cosmos model offline from a configuration that keeps a filtered index and a cross-source relationship, and asserts the indexes are gone, the FK is gone, the scalar FK column survives, and the foreign principal is not in the model (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosConfigurationPortabilityTests.cs:70-76`). `[Rubric §8, Data Architecture]` assesses how deliberately the storage shape is chosen and how tightly the model is bound to one engine. `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted out without a rewrite; being able to re-point an entity's engine and database with attributes is a precondition for that ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html), [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html), [ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html)). `[Rubric §15, Best Practices & Code Quality]` assesses whether one decision lives in one place; each engine's mapping lives in exactly one strategy, and this file names no concrete engine value at all. That last property is enforced: `DataSourceBranchingFitnessTests` scans `Source/**/*.cs` and fails on any concrete engine named outside an exact allow-list, which lists the four shim bases but not this class (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:24-66`, `:71-80`; [ADR-130](https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html)).
+- **Concept introduced, discovery and routing that agree by construction.** This class implements **all four** engine marker interfaces (`EntityTypeConfiguration.cs:29-32`), so a configuration derived from it is discovered during every engine's model pass. That sounds wrong until you see the filter: `ApplyConfigurationsForEntitiesInContext` applies a discovered configuration only when [`EntityDataSourceRegistry`](#entitydatasourceregistry) says the entity's [`DataSourceKey`](#datasourcekey) equals this context instance's key (`ApplicationDbContext.cs:1098-1100`). Both sides read the same attributes: the registry derives the engine from [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) and the logical database from [`UseDatabaseAttribute`](group-14-module-system-composition.md#usedatabaseattribute), falling back to the entity's module namespace and then to `Default` (`EntityDataSourceRegistry.cs:167-169`), while this class reads the same attribute for its conventions. Discovery is broad, routing is exact, and there is no second source of truth to drift. `[Rubric §1, SOLID]` assesses whether behavior is driven from one declaration; here the attribute is that declaration.
+- **Concept introduced, declared engine versus effective engine.** The declared engine and the engine of the model being built usually agree, but not always: when a host substitutes an unconfigured engine (the doc comment's example is a SQL Server configuration applied to a PostgreSQL-only host), the configuration's own attribute is the wrong input for hand-written SQL such as an index filter (`EntityTypeConfiguration.cs:54-60`). `ApplyConfigurationsForEntitiesInContext` therefore stamps the context's engine onto the model as an annotation for the duration of the configuration pass and removes it in a `finally`, so the finished model and every migration snapshot are unchanged (`ApplicationDbContext.cs:1084-1089`, `:983-986`). `Configure` copies that annotation into `EffectiveEngine`, falling back to the declared engine when no annotation is present (`EntityTypeConfiguration.cs:48-49`). The key and table mapping still uses the declared engine (`:51`); `EffectiveEngine` is for SQL text only. The framework's own consumers show the use: [`PushNotificationConfiguration`](#pushnotificationconfiguration) builds a filtered unique index whose predicate is quoted for `EffectiveEngine` through [`SoftDeleteFilterSql`](#softdeletefiltersql) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:82-83`), and [`UserNotificationConfiguration`](#usernotificationconfiguration) passes it to `HasSoftDeleteFilter` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/UserNotificationConfiguration.cs:45`).
 - **Walkthrough**
   - **Declaration** (`EntityTypeConfiguration.cs:27-34`): abstract, extends the base class, implements the four markers, constrained to an audited entity with a non-null identifier type.
   - **`Configure` override** (`EntityTypeConfiguration.cs:37-52`): null-guards the builder (`:39`), calls `base.Configure(builder)` so the `DomainEvents` exclusion runs first (`:41`), then reads the engine.
@@ -9643,7 +9851,7 @@ survives a module being pulled out into its own service.
 - **Depends on**: `IOptions<MachineClientSettings>` as its one primary-constructor parameter (`MachineClientModelBuilderExtensions.cs:71`), plus [`IModelContributor`](#imodelcontributor), [`ModelContributorPhase`](#modelcontributorphase), [`PhysicalDataSource`](#physicaldatasource) and [`DataSource`](#datasource).
 - **Concept reinforced**: the optional framework table as a registered contributor, taught at [`PasskeyCredentialModelContributor`](#passkeycredentialmodelcontributor). The shape is the same; the phase is the one difference that matters. `[Rubric §8, Data Architecture]` assesses whether each database holds exactly the data it owns: the gate answers "does this source get the table" once, in `AppliesTo`.
 - **Walkthrough**
-  - **`Phase` is `BeforeEntityPasses`** (`MachineClientModelBuilderExtensions.cs:74`), unlike the passkey, refresh-session, permission-grant and view-as contributors, which run after. The class doc gives the reason (`:66-67`): a [`MachineClient`](group-08-auth.md#machineclient) is an auditable entity, so the soft-delete filter and the concurrency token must see it. [`ApplicationDbContext`](#applicationdbcontext)`.OnModelCreating` runs the `BeforeEntityPasses` contributors ahead of `ApplySoftDeleteFilters` and `ConfigureConcurrencyTokens` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:431-435`), which is the ordering the extension method's own doc requires (`MachineClientModelBuilderExtensions.cs:25-28`).
+  - **`Phase` is `BeforeEntityPasses`** (`MachineClientModelBuilderExtensions.cs:74`), unlike the passkey, refresh-session, permission-grant and view-as contributors, which run after. The class doc gives the reason (`:66-67`): a [`MachineClient`](group-08-auth.md#machineclient) is an auditable entity, so the soft-delete filter and the concurrency token must see it. [`ApplicationDbContext`](#applicationdbcontext)`.OnModelCreating` runs the `BeforeEntityPasses` contributors ahead of `ApplySoftDeleteFilters` and `ConfigureConcurrencyTokens` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:649-653`), which is the ordering the extension method's own doc requires (`MachineClientModelBuilderExtensions.cs:25-28`).
   - **`AppliesTo`** (`MachineClientModelBuilderExtensions.cs:77-79`) holds only while `MachineClients:Enabled` is true AND the source's `Key.Name` equals `MachineClients:DataSourceName` under ordinal comparison.
   - **`Configure`** (`MachineClientModelBuilderExtensions.cs:82-83`) ignores the engine and calls `ApplyMachineClientConfiguration()` with its default `dbo` schema.
 - **Why it's built this way**: [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html) moves every optional framework table onto the contributor extension point, and machine clients are opt-in ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). The class doc states the outcome (`MachineClientModelBuilderExtensions.cs:60-64`): a host that registers the feature without enabling it, or any database other than the owning one, sees no migration.
@@ -9651,11 +9859,11 @@ survives a module being pulled out into its own service.
 
 ### EFMachineClientStore
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:28` · Level 10 · class (internal sealed)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:28` · Level 13 · class (internal sealed)
 
-- **What it is**: the EF Core implementation of [`IMachineClientStore`](group-08-auth.md#imachineclientstore), the persistence port behind machine-client (OAuth client credentials) issuance and administration ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). It lists, finds, adds and saves [`MachineClient`](group-08-auth.md#machineclient) rows and records each client's last use (`EFMachineClientStore.cs:12-27`, `:28-95`).
-- **Depends on**: [`IDbContextFactory`](#idbcontextfactory), [`IEntityDataSourceRegistry`](#ientitydatasourceregistry), [`IDataSourceResolver`](#idatasourceresolver) and `IOptions<MachineClientSettings>` ([`MachineClientSettings`](group-08-auth.md#machineclientsettings)) as primary-constructor parameters (`EFMachineClientStore.cs:28-32`); [`ApplicationDbContext`](#applicationdbcontext), [`DataSourceKey`](#datasourcekey) and [`DataSource`](#datasource) (`:34`, `:89-94`); EF Core's `DbSet<T>`, `AsNoTracking` and `DbUpdateConcurrencyException` (NuGet, `:1`).
-- **Concept reinforced, a framework-owned store that finds its own database.** The routing pattern is the one [`EFPasskeyCredentialStore`](#efpasskeycredentialstore) and [`EFViewAsGrantStore`](#efviewasgrantstore) already use, and both are named as the precedent (`EFMachineClientStore.cs:14-16`, `:87-88`). `ResolveDataSourceKey` asks the [`EntityDataSourceRegistry`](#entitydatasourceregistry) for the `MachineClient` type first; when the entity is not registered (it is mapped by [`MachineClientModelBuilderExtensions`](#machineclientmodelbuilderextensions), not by an attributed configuration) it builds a [`DataSourceKey`](#datasourcekey) from the default logical source's engine and the configured `MachineClients:DataSourceName`, used verbatim (`:89-94`). The `DataSource.SQLServer` literal at `:93` is a request for the framework default, resolved through the resolver, and is listed as such in the `DataSourceBranchingFitnessTests` allow-list (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:69`). Because the key matches the one context whose model carries the table (see the gate at [`MachineClientModelBuilderExtensions`](#machineclientmodelbuilderextensions)), the store never queries a database without the table. `[Rubric §8, Data Architecture]` assesses whether data has one owning store per service; the client table lives in one named database and every read and write goes to it. `[Rubric §11, Security]` assesses whether credential handling is deliberate; writes go through the context's save path so the audit interceptor stamps who created, rotated or revoked a client (`:19-21`).
+- **What it is**: the EF Core implementation of [`IMachineClientStore`](group-08-auth.md#imachineclientstore), the persistence port behind machine-client (OAuth client credentials) issuance and administration ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). It lists, finds, adds and saves [`MachineClient`](group-08-auth.md#machineclient) rows and records each client's last use (`EFMachineClientStore.cs:12-27`, `:28-90`).
+- **Depends on**: [`IDbContextFactory`](#idbcontextfactory), [`IEntityDataSourceRegistry`](#ientitydatasourceregistry), [`IDataSourceResolver`](#idatasourceresolver) and `IOptions<MachineClientSettings>` ([`MachineClientSettings`](group-08-auth.md#machineclientsettings)) as primary-constructor parameters (`EFMachineClientStore.cs:28-32`); [`ApplicationDbContext`](#applicationdbcontext), [`DataSourceKey`](#datasourcekey) and [`FrameworkTableTargets`](#frameworktabletargets) (`:34`, `:87-89`); EF Core's `DbSet<T>`, `AsNoTracking` and `DbUpdateConcurrencyException` (NuGet, `:1`).
+- **Concept reinforced, a framework-owned store that finds its own database.** The class doc names [`EFPasskeyCredentialStore`](#efpasskeycredentialstore) as the precedent (`EFMachineClientStore.cs:15-16`), and the resolution itself is no longer written in this class: `ResolveDataSourceKey` delegates to `FrameworkTableTargets.ResolveHome<MachineClient>`, the one resolution every store and sweep over this table shares (`:87-89`), so a sweep can never visit a different database than this store reads (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:90-91`). `ResolveHome` asks the [`EntityDataSourceRegistry`](#entitydatasourceregistry) for the entity type first; when the entity is not registered (it is mapped by [`MachineClientModelBuilderExtensions`](#machineclientmodelbuilderextensions), not by an attributed configuration) it builds a [`DataSourceKey`](#datasourcekey) from the default logical source's engine and the configured `MachineClients:DataSourceName`, used verbatim (`FrameworkTableTargets.cs:105-113`, remarks at `:94-96`). The `DataSource.SQLServer` literal that request carries now lives in `ResolveHome` (`FrameworkTableTargets.cs:112`), is a request for the framework default resolved through the resolver, and is listed as such in the `DataSourceBranchingFitnessTests` allow-list against `FrameworkTableTargets.cs` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:63`). Because the key matches the one context whose model carries the table (see the gate at [`MachineClientModelBuilderExtensions`](#machineclientmodelbuilderextensions)), the store never queries a database without the table. `[Rubric §8, Data Architecture]` assesses whether data has one owning store per service; the client table lives in one named database and every read and write goes to it. `[Rubric §11, Security]` assesses whether credential handling is deliberate; writes go through the context's save path so the audit interceptor stamps who created, rotated or revoked a client (`:19-21`).
 - **Walkthrough**
   - **`Context` and `Clients`** (`EFMachineClientStore.cs:34`, `:36`): private properties that resolve the [`ApplicationDbContext`](#applicationdbcontext) for the resolved key through `IDbContextFactory.GetDbContext` on each access, and its `Set<MachineClient>()`.
   - **`ListAsync`** (`EFMachineClientStore.cs:39-44`): `AsNoTracking`, ordered by `CreatedOn`, for the administration listing.
@@ -9663,9 +9871,9 @@ survives a module being pulled out into its own service.
   - **`AddAsync(client)`** (`EFMachineClientStore.cs:51-57`): guards, adds to the set, then saves through `dbContextFactory.SaveChangesAsync`.
   - **`SaveAsync(client)`** (`EFMachineClientStore.cs:60-67`): only a save. The comment explains why (`:64-65`): the row came from `FindAsync`, which tracks it, so the context already knows the change.
   - **`RecordUseAsync(client, usedOn)`** (`EFMachineClientStore.cs:70-85`): calls the domain's `RecordUse`, which sets `LastUsedOn` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/MachineClients/MachineClient.cs:177`), and saves, swallowing `DbUpdateConcurrencyException` (`:79-84`). The comment gives the reasoning: a concurrent issuance for the same client moved the row version first, its `LastUsedOn` is as good as this one, and the token is already minted, so the conflict is dropped rather than failing the calling program's request.
-  - **`ResolveDataSourceKey()`** (`EFMachineClientStore.cs:89-94`): described above; only the engine goes through the resolver, the name is the setting (`:87-88`).
+  - **`ResolveDataSourceKey()`** (`EFMachineClientStore.cs:88-89`): a one-line delegation to `FrameworkTableTargets.ResolveHome<MachineClient>(registry, dataSourceResolver, settings.Value.DataSourceName)`, described above; only the engine goes through the resolver, the name is the setting (`FrameworkTableTargets.cs:94`).
 - **Why it's built this way**: the store is `internal` and registered only by `AddMachineClients` as a scoped `TryAddScoped<IMachineClientStore, EFMachineClientStore>`, sharing the request's Identity context with the provisioner the app registers (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:52-53`). Every caller sits behind the `MachineClients:Enabled` gate (`EFMachineClientStore.cs:19-20`), which is the same switch that decides whether the table is in the model, so the port and the table appear and disappear together.
-- **Where it's used**: resolved as [`IMachineClientStore`](group-08-auth.md#imachineclientstore) by [`MachineClientService`](group-08-auth.md#machineclientservice) (registered beside it, `DependencyInjection.MachineClients.cs:54`). [`EFWebhookSubscriptionStore`](group-04-events-outbox.md#efwebhooksubscriptionstore) names it as the precedent for its own database resolution (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/EFWebhookSubscriptionStore.cs:16`, `:106`).
+- **Where it's used**: resolved as [`IMachineClientStore`](group-08-auth.md#imachineclientstore) by [`MachineClientService`](group-08-auth.md#machineclientservice) (registered beside it, `DependencyInjection.MachineClients.cs:54`). [`EFWebhookSubscriptionStore`](group-04-events-outbox.md#efwebhooksubscriptionstore) names it as the precedent for its own database resolution (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/EFWebhookSubscriptionStore.cs:16`).
 - **Caveats / not-in-source**: whether a test exercises the swallowed concurrency conflict in `RecordUseAsync` is not determinable from the sources read for this section.
 
 ### EntityTypeConfigurationCosmos<TEntity, TIdentifierType>
@@ -9675,7 +9883,7 @@ survives a module being pulled out into its own service.
 - **What it is**: a body-less shim over [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) whose only content is the class-level `[UseDataSource(DataSource.CosmosDB)]` annotation (`EntityTypeConfigurationCosmos.cs:17-21`). Deriving from it is equivalent to deriving from the engine-aware base and annotating the concrete class by hand, as its own doc says (`EntityTypeConfigurationCosmos.cs:10-13`).
 - **Depends on**: [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (base, `EntityTypeConfigurationCosmos.cs:19`); [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) and the [`DataSource`](#datasource) enum (`:1`, `:17`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (constraint, `:20`).
 - **Concept reinforced, an attribute expressed as a base class.** All mapping logic (per-module container, entity-id partition key, and the refusal of `[IdValueGenerated]` ids, since a Cosmos entity assigns its own, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:98-113`) lives in the engine-aware base; this type exists so the engine choice reads as part of the class declaration a consumer already writes, and so `Inherited = true` on the attribute (`UseDataSourceAttribute.cs:13`) carries it to the concrete class. The declaration ends in a semicolon (`EntityTypeConfigurationCosmos.cs:21`): there is genuinely no body.
-- **Where it's used**: no configuration in MMCA.Common, MMCA.ADC, MMCA.Store, or the Common test suite derives from it today. The Cosmos path is exercised instead through a direct `[UseDataSource(DataSource.CosmosDB)]` annotation on a configuration deriving from the engine-aware base (`CosmosConfigurationPortabilityTests.cs:101-103`), and the Aspire hosting extensions name the type when documenting which entities a Cosmos data source will serve (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:632`). This matches the state ADR-018 records: the plumbing ships and is tested, with no non-SQL entity in production today.
+- **Where it's used**: no configuration in MMCA.Common, MMCA.ADC, MMCA.Store, or the Common test suite derives from it today. The Cosmos path is exercised instead through a direct `[UseDataSource(DataSource.CosmosDB)]` annotation on a configuration deriving from the engine-aware base (`CosmosConfigurationPortabilityTests.cs:101-103`), and the Aspire hosting extensions name the type when documenting which entities a Cosmos data source will serve (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:634`). This matches the state ADR-018 records: the plumbing ships and is tested, with no non-SQL entity in production today.
 
 ### EntityTypeConfigurationPostgreSQL<TEntity, TIdentifierType>
 
@@ -9703,23 +9911,6 @@ survives a module being pulled out into its own service.
 - **Depends on**: [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) (base, `EntityTypeConfigurationSQLServer.cs:18`); [`UseDataSourceAttribute`](group-14-module-system-composition.md#usedatasourceattribute) and [`DataSource`](#datasource) (`:1`, `:16`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (`:19`).
 - **Concept reinforced, and what a consumer inherits by writing one base name.** Deriving from this class buys four behaviors without a line of code: the `DomainEvents` exclusion from [`EntityTypeConfigurationBase<TEntity, TIdentifierType>`](#entitytypeconfigurationbasetentity-tidentifiertype), a table named after the entity in a schema named after the module (`EntityTypeConfiguration.cs:75`), a primary key with the right generation policy for the entity's [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) (`:67-71`), and a [`DataSourceKey`](#datasourcekey) in [`EntityDataSourceRegistry`](#entitydatasourceregistry) that makes the entity routable through [`IUnitOfWork`](#iunitofwork) and [`DbContextFactory`](#dbcontextfactory). Adding a class-level [`UseDatabaseAttribute`](group-14-module-system-composition.md#usedatabaseattribute) on top overrides only the logical database, leaving the engine alone (`EntityDataSourceRegistry.cs:167-169`). `[Rubric §15, Best Practices & Code Quality]` assesses how much a consumer must know to add an entity correctly; here it is one base class name.
 - **Where it's used**: 28 configurations across ADC's Conference, Engagement, and Identity modules (for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:13` and `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Persistence/EntityConfiguration/LivePolls/LivePollConfiguration.cs:16`), 12 across Store's Catalog, Sales, and Identity modules, MMCA.Helpdesk's two Tickets configurations (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketConfiguration.cs`, `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketCommentConfiguration.cs`), and the framework's own notification configurations, [`PushNotificationConfiguration`](#pushnotificationconfiguration) and [`UserNotificationConfiguration`](#usernotificationconfiguration). It is also the SQL Server half of the cross-engine portability test (`CosmosConfigurationPortabilityTests.cs:116`).
-
-### ReadRepositoryExtensions
-
-> MMCA.Common.Application · `MMCA.Common.Application.Extensions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ReadRepositoryExtensions.cs:10` · Level 6 · class (public static)
-
-- **What it is**: a static class that adds one member, `GetByIdOrFailAsync`, to every [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) (`ReadRepositoryExtensions.cs:10-12`). It turns the repository's null-returning lookup into a [`Result<T>`](group-01-result-error-handling.md#result) that already carries a typed `NotFound` error, so handlers stop writing the same "load, null-check, build a 404" block.
-- **Depends on**: [`IReadRepository<TEntity, TIdentifierType>`](#ireadrepositorytentity-tidentifiertype) (the receiver, `ReadRepositoryExtensions.cs:12`); [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) (the generic constraint, `:13`); [`Result`](group-01-result-error-handling.md#result) and [`Error`](group-01-result-error-handling.md#error) (`:3`, `:43-47`).
-- **Concept reinforced, C# `extension(T)` members over an infrastructure abstraction.** The extension-member syntax itself is taught once in the primer ([primer, extension types](00-primer.md#c-extensiont-types-read-this-once)); what matters here is *where* it is applied. `IReadRepository` is an Application-layer abstraction, and this file is in Application, so the helper enriches the contract without widening the interface every implementation would then have to satisfy (including the mocks in the test suite). `[Rubric §1, SOLID]` assesses whether types are open for extension but closed for modification; adding the convenience member as an extension rather than an interface method is precisely that trade. `[Rubric §15, Best Practices & Code Quality]` assesses whether repeated boilerplate has been factored out; the null-check-then-fail block collapses to a single call.
-- **Walkthrough**
-  - **`extension<TEntity, TIdentifierType>(IReadRepository<TEntity, TIdentifierType> repository)`** (`ReadRepositoryExtensions.cs:12-14`): a generic extension block whose receiver is the repository; the constraints mirror the interface exactly (`TEntity : AuditableBaseEntity<TIdentifierType>`, `TIdentifierType : notnull`).
-  - **`GetByIdOrFailAsync(id, source, includes, asTracking, cancellationToken)`** (`ReadRepositoryExtensions.cs:27-32`): note the parameters. `source` is a string the caller passes (typically its own type name) so the resulting error can name who produced it; `includes` and `asTracking` are passed straight through, and `asTracking` defaults to `true`, matching the command-handler case where the loaded entity is about to be modified.
-  - **The lookup** (`ReadRepositoryExtensions.cs:34-38`): it calls `GetAllAsync` with `where: e => e.Id.Equals(id)` rather than a keyed fetch. That is deliberate: `GetAllAsync` is the overload that takes the `includes` collection plus tracking (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:85-92`, declared on `IEntityQuerier<TEntity, TIdentifierType>`, which `IReadRepository` composes at `IRepository.cs:332-333`), so the helper participates in the full eager-loading pipeline. `includes ?? []` keeps the parameter optional.
-  - **The failure branch** (`ReadRepositoryExtensions.cs:40-45`): `entities.FirstOrDefault()`, and when it is null, `Error.NotFound.WithSource(source).WithTarget(typeof(TEntity).Name)`. [`Error.NotFound`](group-01-result-error-handling.md#error) is the shared static instance (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:23`) and the two `With*` calls return copies (`Error.cs:146`, `:126`), so the shared instance is never mutated and the caller gets an error that names both the caller and the entity type.
-  - **The success branch** (`ReadRepositoryExtensions.cs:47`): `Result.Success(entity)`.
-- **Why it's built this way**: handlers in this codebase compose with [`Result`](group-01-result-error-handling.md#result), never exceptions, so a lookup that returns `null` forces every call site to translate. Doing the translation once, in the layer that owns the abstraction, keeps the error code, source, and target consistent across every module and keeps the 404 mapping at the API edge working off one well-known `ErrorType`.
-- **Where it's used**: the only current callers in the workspace are its own tests (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Extensions/ReadRepositoryExtensionsTests.cs:15`, `:40`); no ADC or Store handler calls it today, and handlers there still do the explicit null check. It is available to any handler that resolves a read repository through [`IUnitOfWork.GetReadRepository`](#iunitofwork).
-- **Caveats / not-in-source**: the method loads through `GetAllAsync`, so it materializes a collection and takes the first element rather than issuing a keyed `FindAsync`; whether that costs anything at the database depends on the provider's translation of the `Id.Equals(id)` predicate and is not determinable from source.
 
 ### StronglyTypedIdModelConfiguration
 
@@ -9767,7 +9958,7 @@ survives a module being pulled out into its own service.
   - `UnwrapCollectionElementType` (`CrossDataSourceDegradeConvention.cs:172-175`) is the one-argument-generic unwrap that makes `ICollection<ForeignEntity>` detectable as a collection of foreign entities.
   - **Step 3, remove the foreign entity types** (`CrossDataSourceDegradeConvention.cs:85-89`). EF's relationship discovery pulls foreign types into the model as a side effect; this is where they leave it.
 - **Why it's built this way**: the carve-out on the compensating index is spelled out at `CrossDataSourceDegradeConvention.cs:101-106`. Cosmos, the one non-relational engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngineCapabilities.cs:14-19`), auto-indexes every property and rejects explicit index definitions, so adding a compensating index would fail model validation, and skipping it is what keeps a configuration body carrying a cross-source relationship portable to Cosmos without edits ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)). Reading the `IsRelational` capability rather than testing for `DataSource.CosmosDB` puts this decision on the same single flag that [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) and [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) consult for their own engine guard, so the three conventions cannot disagree about which engines support indexes and constraints. Doing all of this at model finalizing rather than at configuration time is what lets the same entity configuration serve the monolith and the extracted-service topology ([ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)) with no per-topology branching in module code.
-- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's `DataSourceKey` and the resolved [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:392-396`), first of the three finalizing conventions, ahead of [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) (`:392`) and [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) (`:399`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CrossDataSourceDegradeConventionTests.cs`.
+- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's `DataSourceKey` and the resolved [`IEntityDataSourceRegistry`](#ientitydatasourceregistry) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:610-614`), first of the three finalizing conventions, ahead of [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) (`:392`) and [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) (`:399`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CrossDataSourceDegradeConventionTests.cs`.
 
 ### RestrictDeleteByDefaultConvention
 
@@ -9781,7 +9972,7 @@ survives a module being pulled out into its own service.
   - `ProcessModelFinalizing` (`RestrictDeleteByDefaultConvention.cs:60-81`) null-guards the model builder, returns immediately when the engine is not relational (`!DataSourceEngines.For(engine).Capabilities.IsRelational`, `:66-69`, the same capability check [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) and [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) make), then materializes every declared foreign key across the model into a list before applying anything (`:71-75`). The class doc gives the non-relational reason: Cosmos has no foreign-key constraints to restrict, and stamping a delete-behavior decision on a model that cannot enforce one would only make the audit lie (`:35-39`). The comment above the materialization names why it is a list: the cross-source convention runs first and may already have removed relationships, so nothing here should observe a collection mid-mutation.
   - `Apply` (`RestrictDeleteByDefaultConvention.cs:88-107`) is the per-foreign-key decision. An ownership foreign key is stamped `OwnershipSource` and left untouched (`:90-94`): EF owns that cascade, and overriding it would fight the owned-type feature. Otherwise the foreign key's existing delete-behavior `ConfigurationSource` is read; `null` (nobody ever set one) or `ConfigurationSource.Convention` (EF's own required-FK rule produced the cascading default) are both treated as "inherited, and ours to replace": the behavior is set to `DeleteBehavior.Restrict` and stamped `ConventionSource` (`:96-104`). Anything else, meaning a configuration explicitly set a delete behavior, is stamped `ExplicitSource` and left exactly as configured (`:106`).
 - **Why it's built this way**: the annotation is not cosmetic. Stamping the source of every delete behavior, rather than just flipping the ones that need it, gives a fitness test a byte-for-byte answer to "did this foreign key's cascade come from an explicit choice, from this convention, or from ownership", read straight off a finalized model without re-running the convention (`RestrictDeleteByDefaultConvention.cs:29-34`). That is what [ADR-119](https://ivanball.github.io/docs/adr/119-restrict-delete-by-default.html) records as the decision: default every unconfigured relationship to `Restrict` rather than to EF's own cascading default, and make the source of that decision inspectable rather than implicit. Running at model finalizing, after every module's `IEntityTypeConfiguration` has declared its own relationships, is what lets the convention see the whole model without needing to know which modules exist, the same timing [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) uses for the same reason.
-- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:409`), last of the three finalizing conventions so it never stamps a relationship the cross-source convention has already removed (`ApplicationDbContext.cs:404-408`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conventions/RestrictDeleteByDefaultConventionTests.cs` and by `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs`, which subclasses the shared `DeleteBehaviorConventionTestsBase` and the `ArchitectureRules.DeleteBehavior` rule group so ADC's own model is checked against the same contract.
+- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:627`), last of the three finalizing conventions so it never stamps a relationship the cross-source convention has already removed (`ApplicationDbContext.cs:622-626`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conventions/RestrictDeleteByDefaultConventionTests.cs` and by `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs`, which subclasses the shared `DeleteBehaviorConventionTestsBase` and the `ArchitectureRules.DeleteBehavior` rule group so ADC's own model is checked against the same contract.
 
 ### SoftDeleteUniqueIndexConvention
 
@@ -9797,7 +9988,7 @@ survives a module being pulled out into its own service.
   - For a unique index the convention branches three ways on the existing filter. No filter at all: set the soft-delete predicate (`SoftDeleteUniqueIndexConvention.cs:67-71`). A filter that already constrains the soft-delete column, whether a hand-authored literal or the output of `HasSoftDeleteFilter`: leave it exactly as it is, detected by `SoftDeleteFilterSql.ContainsPredicate` (`:73-76`, the helper at `SoftDeleteFilterSql.cs:53`). Anything else: **append** the clause as `{existingFilter} AND {filterSql}` (`:80`).
   - That append is the load-bearing part, and the doc comment explains why it replaced the earlier "skip an index that already has a filter" behavior (`SoftDeleteUniqueIndexConvention.cs:18-27`). Skipping meant the exact partial-unique indexes a model bothered to hand-author (for example one narrowed on `[DedupKey] IS NOT NULL`) were the only ones a soft-deleted row could keep blocking. The `ContainsPredicate` check is what keeps appending idempotent: without it, a second model build would produce `... AND [IsDeleted] = 0 AND [IsDeleted] = 0`.
 - **Why it's built this way**: the comment at `SoftDeleteUniqueIndexConvention.cs:55-56` names the reason the predicate comes from [`SoftDeleteFilterSql`](#softdeletefiltersql) rather than from a local string: it is the same builder the opt-in extension reaches, so the automatic path and the hand-authored path can never disagree about column name or identifier quoting, and the `AND` ordering at `:78-79` is chosen to match `HasSoftDeleteFilter(additionalFilter:)` byte for byte. Restricting the automatic behavior to unique indexes is a deliberate blast-radius choice: a unique index without the filter is a correctness bug under soft delete, while a non-unique index without it is only a performance question, and performance questions belong to whoever wrote the index. Guarding on the `IsRelational` capability rather than on `DataSource.CosmosDB` keeps this convention aligned with [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) and [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention) on which engines have indexes at all. The whole decision, including the 2026-08-26 revision from skipping to appending, is [ADR-095](https://ivanball.github.io/docs/adr/095-soft-delete-unique-indexes.html); soft delete as a policy is [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html); covering SQL Server, PostgreSQL and SQLite while skipping Cosmos is the engine-portability posture of [ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html).
-- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:402`), immediately after [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) and before [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention). The comment there records the ordering intent and the precedence rule: it runs at finalization, after module configurations have declared their indexes, and hand-authored index filters are respected (`ApplicationDbContext.cs:398-400`). [`UserNotificationConfiguration`](#usernotificationconfiguration) relies on it outright for its unique index, declaring no filter of its own. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conventions/SoftDeleteUniqueIndexConventionTests.cs`.
+- **Where it's used**: registered by [`ApplicationDbContext`](#applicationdbcontext) in `ConfigureConventions` with the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:620`), immediately after [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) and before [`RestrictDeleteByDefaultConvention`](#restrictdeletebydefaultconvention). The comment there records the ordering intent and the precedence rule: it runs at finalization, after module configurations have declared their indexes, and hand-authored index filters are respected (`ApplicationDbContext.cs:616-618`). [`UserNotificationConfiguration`](#usernotificationconfiguration) relies on it outright for its unique index, declaring no filter of its own. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conventions/SoftDeleteUniqueIndexConventionTests.cs`.
 
 ### NavigationPopulatorStartupValidator
 
@@ -9813,28 +10004,28 @@ survives a module being pulled out into its own service.
   - **`MappedEntityTypes`** (`NavigationPopulatorStartupValidator.cs:115-119`): every distinct entity type with an entity configuration in the scanned assemblies, kept only when the registry knows its full name (`registry.TryGetDataSourceKey`, `EntityDataSourceRegistry.cs:50`).
   - **`UnsupportedNavigations`** (`NavigationPopulatorStartupValidator.cs:123-132`): closes `NavigationMetadataProvider.BuildIncludes` over the entity type through the cached `MethodInfo` (`:42-43`), invokes it with both include kinds enabled (`[true, true]`, `:129`) and returns `UnsupportedIncludes` (`:131`). The comment at `:121-122` states the point: the check uses the provider the query path itself uses, so it and a real read cannot classify a navigation differently.
 - **Why it's built this way**: the check has to cost nothing on the common topology. A host whose navigations all share one relational database has nothing unsupported, so it resolves no populator and pays one reflection pass (`NavigationPopulatorStartupValidator.cs:25-28`). Reusing the query path's classifier rather than re-deriving "is this cross-database" keeps the validator from drifting away from what reads actually do. Trusting a hand-written populator that does not declare coverage avoids false failures for existing populators, at the cost of not checking them.
-- **Where it's used**: registered by `AddInfrastructure` as a singleton `IHostedService` through `TryAddEnumerable`, so several modules calling `AddInfrastructure` still run the check once (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:253-258`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs`: same-database navigations pass with the null default and resolve no populator (`:39`), cross-database navigations on the default are reported (`:48`), an unmapped target is reported (`:58`), a declarative populator covers only its named navigations (`:74`), a hand-written populator without coverage is trusted (`:92`), no registration at all reports everything (`:106`), `StartAsync` fails naming entity and navigation (`:114`) and completes when everything is includable (`:126`), and `AddInfrastructure` registers exactly one hosted service (`:140`).
+- **Where it's used**: registered by `AddInfrastructure` as a singleton `IHostedService` through `TryAddEnumerable`, so several modules calling `AddInfrastructure` still run the check once (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:265-270`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs`: same-database navigations pass with the null default and resolve no populator (`:39`), cross-database navigations on the default are reported (`:48`), an unmapped target is reported (`:58`), a declarative populator covers only its named navigations (`:74`), a hand-written populator without coverage is trusted (`:92`), no registration at all reports everything (`:106`), `StartAsync` fails naming entity and navigation (`:114`) and completes when everything is includable (`:126`), and `AddInfrastructure` registers exactly one hosted service (`:140`).
 
 ### PushNotificationConfiguration
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:16` · Level 11 · class (internal sealed)
 
 - **What it is**: the EF Core mapping for [`PushNotification`](group-10-notifications.md#pushnotification), the framework's own broadcast-notification aggregate (`PushNotificationConfiguration.cs:16-85`). It is one of only two entity configurations that ship **inside the framework** rather than in a consumer application, and it is where the dedup guarantee behind a retried send is actually enforced.
-- **Depends on**: [`EntityTypeConfigurationSQLServer<TEntity, TIdentifierType>`](#entitytypeconfigurationsqlservertentity-tidentifiertype) as its base (`PushNotificationConfiguration.cs:17`), including the inherited `EffectiveEngine` property (`:82-83`, declared at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:61`); [`PushNotification`](group-10-notifications.md#pushnotification) and its `DedupKeyMaxLength` / `ScopeKeyMaxLength` / `NativeDeliveryUnitMaxLength` constants (`:3`, `:47`, `:53`, `:63`, declared at `MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:19`, `:22`, `:25`); [`PushNotificationInvariants`](group-10-notifications.md#pushnotificationinvariants) for the title and body lengths (`:4`, `:29`, `:33`); [`PushNotificationStatus`](group-10-notifications.md#pushnotificationstatus) indirectly through the string conversion (`:43`); [`UseDatabaseAttribute`](group-14-module-system-composition.md#usedatabaseattribute) (`:15`); the `HasSoftDeleteFilter` member from [`IndexBuilderExtensions`](#indexbuilderextensions) (`:81`); `QuoteColumn` from [`SoftDeleteFilterSql`](#softdeletefiltersql) (`:83`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SoftDeleteFilterSql.cs:70-71`); EF Core's `EntityTypeBuilder<TEntity>` (NuGet, `:1-2`).
+- **Depends on**: [`EntityTypeConfigurationSQLServer<TEntity, TIdentifierType>`](#entitytypeconfigurationsqlservertentity-tidentifiertype) as its base (`PushNotificationConfiguration.cs:17`), including the inherited `EffectiveEngine` property (`:82-83`, declared at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:61`); [`PushNotification`](group-10-notifications.md#pushnotification) and its `DedupKeyMaxLength` / `ScopeKeyMaxLength` / `NativeDeliveryUnitMaxLength` constants (`:3`, `:47`, `:53`, `:63`, declared at `MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:18`, `:22`, `:25`); [`PushNotificationInvariants`](group-10-notifications.md#pushnotificationinvariants) for the title and body lengths (`:4`, `:29`, `:33`); [`PushNotificationStatus`](group-10-notifications.md#pushnotificationstatus) indirectly through the string conversion (`:43`); [`UseDatabaseAttribute`](group-14-module-system-composition.md#usedatabaseattribute) (`:15`); the `HasSoftDeleteFilter` member from [`IndexBuilderExtensions`](#indexbuilderextensions) (`:81`); `QuoteColumn` from [`SoftDeleteFilterSql`](#softdeletefiltersql) (`:83`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/SoftDeleteFilterSql.cs:70-71`); EF Core's `EntityTypeBuilder<TEntity>` (NuGet, `:1-2`).
 - **Concept introduced, a framework-owned entity that has to name its own home.** Every other configuration in this workspace lets convention pick the schema and the logical database: a SQL Server entity is mapped by its engine to a table in a schema named by [`NamespaceConventions`](#namespaceconventions), which is the namespace segment immediately preceding `Domain` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:101`). That rule is right for a consumer entity in `MMCA.ADC.Conference.Domain.Sessions` (schema `Conference`) and wrong here, because this entity lives in `MMCA.Common.Domain.Notifications.PushNotifications`, whose preceding segment is `Common`. The configuration therefore states both facts explicitly: `[UseDatabase("Notification")]` (`PushNotificationConfiguration.cs:15`) fixes the logical database that [`EntityDataSourceRegistry`](#entitydatasourceregistry) records, and `ToTable(nameof(PushNotification), "Notification")` (`:25`) overrides the auto-derived schema after the base call. The class doc states this reasoning in place (`:8-14`), including the consequence that matters for a small host: a host with no `DataSources:Notification` entry keeps these tables in its default database. `[Rubric §8, Data Architecture]` assesses whether the physical layout is a decision rather than an accident; this is a convention override made visible in two attributes on one class. `[Rubric §29, Resilience, Reliability & Business Continuity]` assesses whether shared capabilities carry their own infrastructure; the notification feature ships its schema with the framework instead of asking each consumer to re-declare it.
 - **Concept introduced, letting the database arbitrate a duplicate send.** A "have I already sent this?" check in a handler is a check-then-act race: two retries of the same request can both read "no row" before either writes. The filtered unique index on `DedupKey` (`PushNotificationConfiguration.cs:79-83`) removes the race by moving arbitration into the engine, and the filter is what makes it usable: `IS NOT NULL` keeps the many sends that carry no key from colliding with each other (SQL Server treats NULLs as equal in a unique index), and `IsDeleted = 0` keeps a soft-deleted notification from squatting on its key forever. The comment block records both halves, the defect that produced the second one, and why the filter is written for the engine of the model being built (`:65-78`). `[Rubric §12, Performance & Scalability]` assesses whether index choices are reasoned; the file argues **for** one index and **against** another in the same class. `[Rubric §29, Resilience & Business Continuity]` assesses behavior under retry; at-least-once delivery upstream is only safe because this index makes a repeated send idempotent at the storage layer.
 - **Walkthrough**
-  - **`base.Configure(builder)`** (`PushNotificationConfiguration.cs:22`): runs the inherited chain first. [`EntityTypeConfigurationBase<TEntity, TIdentifierType>`](#entitytypeconfigurationbasetentity-tidentifiertype) ignores the aggregate's in-memory `DomainEvents` collection (`EntityTypeConfigurationBase.cs:29-32`), then [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) reads the declared engine off the `[UseDataSource(DataSource.SQLServer)]` carried by the shim base (`EntityTypeConfiguration.cs:43-46`, `EntityTypeConfigurationSQLServer.cs:16`), records `EffectiveEngine` as the engine annotated on the model being built, falling back to the declared one (`EntityTypeConfiguration.cs:48-49`), and hands the declared engine to its engine's `ApplyKeyAndTableMapping` (`:51`, `:68-77`). For SQL Server that is table plus schema, `HasKey(p => p.Id)`, and `ValueGeneratedOnAdd()` because the entity carries [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) (`SQLServerDataSourceEngine.cs:94-104`, `PushNotification.cs:15`).
+  - **`base.Configure(builder)`** (`PushNotificationConfiguration.cs:22`): runs the inherited chain first. [`EntityTypeConfigurationBase<TEntity, TIdentifierType>`](#entitytypeconfigurationbasetentity-tidentifiertype) ignores the aggregate's in-memory `DomainEvents` collection (`EntityTypeConfigurationBase.cs:29-32`), then [`EntityTypeConfiguration<TEntity, TIdentifierType>`](#entitytypeconfigurationtentity-tidentifiertype) reads the declared engine off the `[UseDataSource(DataSource.SQLServer)]` carried by the shim base (`EntityTypeConfiguration.cs:43-46`, `EntityTypeConfigurationSQLServer.cs:16`), records `EffectiveEngine` as the engine annotated on the model being built, falling back to the declared one (`EntityTypeConfiguration.cs:48-49`), and hands the declared engine to its engine's `ApplyKeyAndTableMapping` (`:51`, `:68-77`). For SQL Server that is table plus schema, `HasKey(p => p.Id)`, and `ValueGeneratedOnAdd()` because the entity carries [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) (`SQLServerDataSourceEngine.cs:94-104`, `PushNotification.cs:14`).
   - **The schema override** (`PushNotificationConfiguration.cs:25`): `ToTable(nameof(PushNotification), "Notification")`, applied **after** the base call so it replaces the derived `Common` schema rather than being replaced by it. Ordering is load-bearing here.
   - **Required scalars** (`:27-39`): `Title` required with `HasMaxLength(PushNotificationInvariants.TitleMaxLength)` (200, `MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/Invariants/PushNotificationInvariants.cs:13`), `Body` required at `BodyMaxLength` (2000, `PushNotificationInvariants.cs:16`), `SentByUserId` and `RecipientCount` required. The column widths are the same constants the domain validates against (`PushNotificationInvariants.cs:18-26`), so the database cannot be narrower than the invariant.
   - **`Status` stored as text** (`:41-44`): `HasConversion<string>()` with `HasMaxLength(20)`. The CLR type is the `PushNotificationStatus` enum with three members, `Pending`, `Sent`, `Failed` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotificationStatus.cs:6-16`); persisting the name rather than the ordinal means reordering or inserting an enum member does not silently re-interpret existing rows.
-  - **`DedupKey`** (`:46-47`): nullable, bounded by `PushNotification.DedupKeyMaxLength` (128, `PushNotification.cs:19`). The domain records that this is typically the `Idempotency-Key` header value and that the filtered unique index is what arbitrates the race (`PushNotification.cs:42-48`).
-  - **`ScopeKey`** (`:52-53`): nullable, bounded by `ScopeKeyMaxLength` (128, `PushNotification.cs:22`), and deliberately **not** indexed. The comment gives the economics (`:49-51`): the scope filter runs after the primary-key join from [`UserNotification`](group-10-notifications.md#usernotification), over a table holding one row per send, so an index would cost writes without buying a read.
-  - **The native push outcome columns** (`:55-63`): `AndroidSent`, `AndroidFailed`, `AppleSent` and `AppleFailed` are mapped as plain properties (`:58-61`) over the domain's `int?` members (`PushNotification.cs:63-72`), so each is a nullable integer column; null means that platform was not attempted, or the row was written before the outcome was recorded (`:55-56`). `NativeDeliveryUnit` names the provider's delivery unit the counts are in and is a nullable string bounded by `PushNotification.NativeDeliveryUnitMaxLength` (20, `:62-63`, `PushNotification.cs:25`, `:79`). The values are written by `RecordNativePushOutcome`, which leaves the overall `Status` as the SignalR leg's (`PushNotification.cs:172-189`). There are no engine-specific calls here: the comment records that one mapping serves every engine because a PostgreSQL or SQLite host applies this configuration to its own model (`:56-57`).
+  - **`DedupKey`** (`:46-47`): nullable, bounded by `PushNotification.DedupKeyMaxLength` (128, `PushNotification.cs:18`). The domain records that this is typically the `Idempotency-Key` header value and that the filtered unique index is what arbitrates the race (`PushNotification.cs:41-47`).
+  - **`ScopeKey`** (`:52-53`): nullable, bounded by `ScopeKeyMaxLength` (128, `PushNotification.cs:21`), and deliberately **not** indexed. The comment gives the economics (`:49-51`): the scope filter runs after the primary-key join from [`UserNotification`](group-10-notifications.md#usernotification), over a table holding one row per send, so an index would cost writes without buying a read.
+  - **The native push outcome columns** (`:55-63`): `AndroidSent`, `AndroidFailed`, `AppleSent` and `AppleFailed` are mapped as plain properties (`:58-61`) over the domain's `int?` members (`PushNotification.cs:62-71`), so each is a nullable integer column; null means that platform was not attempted, or the row was written before the outcome was recorded (`:55-56`). `NativeDeliveryUnit` names the provider's delivery unit the counts are in and is a nullable string bounded by `PushNotification.NativeDeliveryUnitMaxLength` (20, `:62-63`, `PushNotification.cs:24`, `:79`). The values are written by `RecordNativePushOutcome`, which leaves the overall `Status` as the SignalR leg's (`PushNotification.cs:169-186`). There are no engine-specific calls here: the comment records that one mapping serves every engine because a PostgreSQL or SQLite host applies this configuration to its own model (`:56-57`).
   - **The filtered unique index** (`:79-83`): `HasIndex(p => p.DedupKey).IsUnique().HasSoftDeleteFilter(EffectiveEngine, additionalFilter: ...)`, where the additional filter is the `DedupKey` column quoted for `EffectiveEngine` by `SoftDeleteFilterSql.QuoteColumn` followed by `IS NOT NULL` (`:83`). The helper composes the final predicate as `{additionalFilter} AND {softDeletePredicate}` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/IndexBuilderExtensions.cs:62-65`), and the soft-delete half comes from [`SoftDeleteFilterSql`](#softdeletefiltersql), which reads the actual column name out of the model and builds the predicate for the given engine (`SoftDeleteFilterSql.cs:35`). The comment at `:68-71` gives the reason the engine is passed explicitly rather than left to the helper's `DataSource.SQLServer` default (`IndexBuilderExtensions.cs:53`): a host that configures only PostgreSQL or SQLite substitutes its engine and applies this SQL Server configuration to that model, and the Cosmos context strips relational indexes. On a SQL Server model the result is `[DedupKey] IS NOT NULL AND [IsDeleted] = 0`, asserted verbatim by `DedupKeyIndex_FiltersOutSoftDeletedRows` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/PushNotificationConfigurationTests.cs:27-31`) and by `OnASqlServerHost_NotificationIndexFilters_KeepTheBracketedForm` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/NotificationConfigurationEngineTests.cs:68`); on a PostgreSQL-only host it is `"DedupKey" IS NOT NULL AND "IsDeleted" = false` (`NotificationConfigurationEngineTests.cs:46`).
   - **Why the opt-in call is belt and braces, not a requirement** (`:73-78`): [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) stamps the soft-delete predicate onto every unique index of a soft-deletable entity, and it **extends** a hand-authored filter instead of skipping it: an index that already declares a predicate gets `{existingFilter} AND {filterSql}` in that exact order (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:67-80`), and an index whose filter already constrains the soft-delete column is left untouched so a second model build cannot append the clause twice (`:73-76`). Because `HasSoftDeleteFilter` produces the same SQL in the same order from the same column name, the convention recognizes this index and stops, which is what the configuration's own comment says (`PushNotificationConfiguration.cs:76-78`).
 - **Why it's built this way**: the two overrides exist because a framework-owned domain type cannot be named by the convention that names consumer domain types, and stating the target explicitly is cheaper than special-casing the convention. Writing the filter for `EffectiveEngine` rather than as a bracketed literal is what lets one SQL Server-declared configuration serve a PostgreSQL or SQLite host: the test that pins it states the failure it prevents, a bracketed SQL Server literal being a syntax error on Npgsql (`NotificationConfigurationEngineTests.cs:14-17`). The soft-delete clause on the dedup index is a fix, not an original design: it closes a defect where a soft-deleted notification held its dedup key permanently, and ADC's migration for it is an explicit expand-contract drop and recreate, since a filtered index predicate cannot be altered in place (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20260804185520_CommonV1141PushNotificationDedupIndexSoftDeleteFilter.cs:13-31`). The migration comment argues the safety case explicitly: the new predicate is strictly more permissive, so a previous revision running against the new index still succeeds.
-- **Where it's used**: discovered by assembly scan rather than by a direct reference. `AddNotificationInfrastructure()` registers this class's assembly as an entity-configuration source (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:25-30`, naming the type only to get its `Assembly` at `:29`), and the only production caller is ADC's Notification module (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:34`), whose service points the logical `Notification` source at the `ADC_Notification` database (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.Development.json:37-41`). Store hosts no notification entities today: the only other callers of `AddNotificationInfrastructure` are Common's own DI tests. Behavior is pinned against a real model built from this exact configuration (`PushNotificationConfigurationTests.cs:104-110`): index uniqueness (`:23-25`), the composed filter (`:27-31`), the scope-key length and nullability (`:36-42`), the deliberate absence of a scope-key index (`:44-50`), the four native push counts as nullable `int` columns (`:54-66`), and `NativeDeliveryUnit` as a nullable string bounded at 20 (`:68-77`). The engine substitution is pinned separately by `NotificationConfigurationEngineTests`, which builds the full context over a PostgreSQL-only and a SQL Server `Notification` source (`NotificationConfigurationEngineTests.cs:27-47`, `:49-69`).
+- **Where it's used**: discovered by assembly scan rather than by a direct reference. `AddNotificationInfrastructure()` registers this class's assembly as an entity-configuration source (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:25-30`, naming the type only to get its `Assembly` at `:29`), and the only production caller is ADC's Notification module (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:33`), whose service points the logical `Notification` source at the `ADC_Notification` database (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.Development.json:37-41`). Store hosts no notification entities today: the only other callers of `AddNotificationInfrastructure` are Common's own DI tests. Behavior is pinned against a real model built from this exact configuration (`PushNotificationConfigurationTests.cs:104-110`): index uniqueness (`:23-25`), the composed filter (`:27-31`), the scope-key length and nullability (`:36-42`), the deliberate absence of a scope-key index (`:44-50`), the four native push counts as nullable `int` columns (`:54-66`), and `NativeDeliveryUnit` as a nullable string bounded at 20 (`:68-77`). The engine substitution is pinned separately by `NotificationConfigurationEngineTests`, which builds the full context over a PostgreSQL-only and a SQL Server `Notification` source (`NotificationConfigurationEngineTests.cs:27-47`, `:49-69`).
 - **Caveats / not-in-source**: the `PushNotificationConfigurationTests` double builds the model on SQLite (`PushNotificationConfigurationTests.cs:97-99`) through a plain `DbContext` that carries no engine annotation, so `EffectiveEngine` falls back to the declared SQL Server engine (`EntityTypeConfiguration.cs:48-49`) and the asserted filter is the bracketed SQL Server form; the engine-substituted output is only asserted by `NotificationConfigurationEngineTests`.
 
 ### RepositoryFactory
@@ -9847,7 +10038,7 @@ survives a module being pulled out into its own service.
 - **Concept reinforced, decoration decided by configuration.** The decorator pattern itself is taught in the CQRS pipeline chapter. Here it appears in its simplest form and with a switch: `ApplicationSettings.UseMiniProfiler` (`MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:14`) decides whether the plain repository is returned or is passed as the inner instance of a timing decorator. When the flag is off there is no wrapper object and no indirection at all, so profiling costs nothing in a production host that leaves it off. `[Rubric §13, Observability & Operability]` assesses whether the system can be inspected without being rebuilt; per-repository timing is a configuration flip.
 - **Walkthrough**
   - **Primary constructor** (`RepositoryFactory.cs:15-18`): captures the provider into `_serviceProvider` and, importantly, resolves `IOptions<ApplicationSettings>.Value` once into `_applicationSettings` rather than on every call. Nothing else is resolved at construction, so the class stays cheap to create per scope (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:131` registers it scoped).
-  - **`Create<TEntity, TIdentifierType>(DbContext dbContext)`** (`:26-42`): builds `EFRepository<TEntity, TIdentifierType>` through `Factory(..., DbContextArg)(_serviceProvider, [dbContext])` (`:31-32`). Only the context is passed positionally; the repository's two remaining constructor parameters are optional, `TimeProvider?` and `ICurrentUserService?` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:26-30`), and come from the provider, with the class doc recording the fallback when they are absent: the system clock and no user stamp (`EFRepository.cs:20-25`). When `UseMiniProfiler` is true (`:34`) the instance is re-wrapped by activating `EFRepositoryDecorator<TEntity, TIdentifierType>` with an argument shape of `[typeof(IRepository<TEntity, TIdentifierType>)]` (`:36-38`), matching the decorator's single `inner` parameter (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepositoryDecorator.cs:14`).
+  - **`Create<TEntity, TIdentifierType>(DbContext dbContext)`** (`:26-42`): builds `EFRepository<TEntity, TIdentifierType>` through `Factory(..., DbContextArg)(_serviceProvider, [dbContext])` (`:31-32`). Only the context is passed positionally; the repository's two remaining constructor parameters are optional, `TimeProvider?` and `ICurrentUserService?` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:27-31`), and come from the provider, with the class doc recording the fallback when they are absent: the system clock and no user stamp (`EFRepository.cs:20-26`). When `UseMiniProfiler` is true (`:34`) the instance is re-wrapped by activating `EFRepositoryDecorator<TEntity, TIdentifierType>` with an argument shape of `[typeof(IRepository<TEntity, TIdentifierType>)]` (`:36-38`), matching the decorator's single `inner` parameter (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepositoryDecorator.cs:14`).
   - **`CreateReadOnly<TEntity, TIdentifierType>(DbContext dbContext)`** (`:50-66`): the identical sequence against `EFReadRepository` and `EFReadRepositoryDecorator`, with the looser [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) constraint.
   - **`DbContextArg`** (`:68`): a single static `Type[]` holding `typeof(DbContext)`, shared by both creation paths so the common case allocates no argument-type array per call.
   - **`FactoryCache`** (`:70`): a static `ConcurrentDictionary<Type, ObjectFactory>`, so the compiled delegates are shared process-wide across scopes and requests, not per factory instance.
@@ -9866,11 +10057,11 @@ survives a module being pulled out into its own service.
 - **Walkthrough**
   - **Base call and schema override** (`UserNotificationConfiguration.cs:21`, `:24`): same order and same reason as its sibling.
   - **Scalars** (`:26-36`): `UserId` and `PushNotificationId` required, `IsRead` required with `HasDefaultValue(false)` so an inserted row is unread at the database level too, and `ReadOn` mapped with no facets, staying nullable because the domain declares it `DateTime?` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/UserNotifications/UserNotification.cs:24`).
-  - **Uniqueness per recipient** (`:38-41`): `HasIndex(p => new { p.UserId, p.PushNotificationId }).IsUnique()`, one inbox row per user per notification among live rows, with no filter declared here. The comment states where the predicate comes from (`:38-39`): [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) sets the soft-delete filter on a unique index of a soft-deletable entity that has none (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:67-71`), built for the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:402`), so the SQL comes out in the syntax of whichever engine the model is built for.
+  - **Uniqueness per recipient** (`:38-41`): `HasIndex(p => new { p.UserId, p.PushNotificationId }).IsUnique()`, one inbox row per user per notification among live rows, with no filter declared here. The comment states where the predicate comes from (`:38-39`): [`SoftDeleteUniqueIndexConvention`](#softdeleteuniqueindexconvention) sets the soft-delete filter on a unique index of a soft-deletable entity that has none (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:67-71`), built for the context's own engine (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:620`), so the SQL comes out in the syntax of whichever engine the model is built for.
   - **The unread lookup** (`:43-45`): `HasIndex(p => new { p.UserId, p.IsRead }).HasSoftDeleteFilter(EffectiveEngine)`, non-unique, serving the per-user unread query behind the notification badge. This is the case the convention deliberately skips, since it continues past any index that is not unique (`SoftDeleteUniqueIndexConvention.cs:63-64`), so the explicit call **is** required to keep soft-deleted rows out of the index. Passing `EffectiveEngine` rather than relying on the helper's `DataSource.SQLServer` default (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/IndexBuilderExtensions.cs:53`) is what makes the filter `[IsDeleted] = 0` on a SQL Server model and `"IsDeleted" = false` on a PostgreSQL-only host (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/NotificationConfigurationEngineTests.cs:67`, `:45`).
   - **No relationship to `PushNotification`** (`:29-30`): `PushNotificationId` is configured as a plain required scalar, with no `HasOne` or `WithMany` anywhere in the file, and the domain entity exposes no navigation property either, only the identifier (`UserNotification.cs:18`). The inbox row references the broadcast by value.
 - **Why it's built this way**: modeling the reference as a bare scalar keeps the entity honest about what the database enforces, and it is the shape the framework can move without rework. Both notification tables carry `[UseDatabase("Notification")]` today, so they land in one database and a declared relationship would be legal; the moment a host routed them apart, [`CrossDataSourceDegradeConvention`](#crossdatasourcedegradeconvention) would strip the EF relationship and the FK constraint anyway and leave exactly this scalar behind (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:10-22`). That is the same rule ADC applies to every cross-module reference under database-per-service ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)). Leaving both index filters to engine-aware code rather than a bracketed literal is what lets this SQL Server-declared configuration be applied to a PostgreSQL or SQLite model, where the bracketed form is a syntax error on Npgsql (`NotificationConfigurationEngineTests.cs:14-17`).
-- **Where it's used**: registered by the same assembly scan as its sibling (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:25-30`) and reached in production only through ADC's Notification module (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:34`), where the `UserNotification` table lands in the `Notification` schema of `ADC_Notification` (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.Development.json:37-41`). Its index filters are pinned by `NotificationConfigurationEngineTests`, which loads this configuration's assembly into a full context over a PostgreSQL-only and a SQL Server `Notification` source (`NotificationConfigurationEngineTests.cs:42`, `:64`) and asserts both indexes carry the engine's soft-delete predicate (`:45`, `:67`, exactly two indexes at `:73-74`).
+- **Where it's used**: registered by the same assembly scan as its sibling (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:25-30`) and reached in production only through ADC's Notification module (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:33`), where the `UserNotification` table lands in the `Notification` schema of `ADC_Notification` (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.Development.json:37-41`). Its index filters are pinned by `NotificationConfigurationEngineTests`, which loads this configuration's assembly into a full context over a PostgreSQL-only and a SQL Server `Notification` source (`NotificationConfigurationEngineTests.cs:42`, `:64`) and asserts both indexes carry the engine's soft-delete predicate (`:45`, `:67`, exactly two indexes at `:73-74`).
 - **Caveats / not-in-source**: that test pins only the two index filters; the scalar mapping (required columns, the `IsRead` default) has no dedicated assertion in the Common suite and is exercised indirectly through the ADC Notification migrations and integration tier.
 
 

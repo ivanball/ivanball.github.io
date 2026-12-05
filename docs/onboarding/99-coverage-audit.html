@@ -1805,6 +1805,62 @@
           <li><strong>Governance events:</strong> classifier rules approved by the maintainer 2026-12-01, no new group. Two <code>Source/Build/</code> linked files map by prefix: <code>MMCA.Common.DependencyInjection</code> to G14 and <code>MMCA.Common.Redis</code> to G12. ADR-148 was added to the primer&#39;s ADR table.</li>
           </ul>
           </blockquote>
+          <blockquote>
+          <p><strong>Regeneration note (re-verified against current source, 2026-12-04 full drift sweep).</strong> Regenerated
+          at MMCA.Common <code>08d52064</code> + MMCA.ADC <code>56d8787bc</code> (both clean; prior pass <code>0134db6e</code> /
+          <code>9045d7dc5</code>, with Common releases v1.328.0 to v1.333.0 in between: the 26-29, DevOps, 01-08 and 09-16
+          second-pass onboarding waves, then the identity, token-key, edge and MAUI hardening of v1.332.0 (#850),
+          adopted by ADC in #393 to #397). Net change: <strong>+265</strong> distinct nodes (8,349 to <strong>8,614</strong>),
+          374 added and 109 removed by name, <strong>425</strong> relocated (same type, new <code>file:line</code>),
+          1,167 body-only, 0 regrouped; <code>classify.ps1</code> reports 0 unmapped and the per-group counts
+          sum to 8,614. Individually-sectioned types 4,131 to <strong>4,248</strong>, roll-ups 4,205 to <strong>4,366</strong>,
+          <code>###</code> sections 4,049 to <strong>4,158</strong>, cycles 79 to <strong>81</strong>,
+          edges 32,328 by namespace / 1,369 by unique-name fallback / 268 dropped.</p>
+          <ul>
+          <li><strong>Per-group movement</strong> (28 of 29 groups moved; G01 is unchanged):<ul>
+          <li><strong>G02 Domain Building Blocks</strong> (members 33): <code>DomainHelper</code> removed; <code>Currency</code>/<code>Money</code> reshaped (the <code>None</code> sentinel crosses the wire as a zero amount&#39;s empty code).</li>
+          <li><strong>G03 Querying</strong> (members 46): the three <code>Decimal</code>/<code>Int</code>/<code>LongFilterStrategy</code> classes folded into one generic <code>NumericFilterStrategy&lt;TNumber&gt;</code>; <code>KeyCarrier&lt;TPrincipalId&gt;</code> and <code>TypeAndNameIgnoreCaseComparer</code> added.</li>
+          <li><strong>G04 Events + Outbox</strong> (members 100): <code>InboxSettings</code> and <code>InboxPosture</code> added (inbox on/off and retention as one posture); outbox claim and dead-letter paths reworked.</li>
+          <li><strong>G05 CQRS pipeline</strong> (members 71): <code>RequestShape&lt;T&gt;</code> added to <code>ValidationGate</code>; 8 decorator bodies changed.</li>
+          <li><strong>G06 Validation</strong> (members 23): <code>UsCityRules&lt;T&gt;</code> removed.</li>
+          <li><strong>G07 Persistence</strong> (members 205): the <code>DeferredDispatch</code> record replaced by a per-context deferred-dispatch queue in <code>DomainEventSaveChangesInterceptor</code>; <code>IDbSeeder</code>, the two nullable value converters and <code>ReadRepositoryExtensions</code> removed; <code>KeyFix</code> and <code>UnknownStoredValue</code> added.</li>
+          <li><strong>G08 Auth</strong> (members 282): the v1.332.0 hardening (#850): the <code>Source/Build/</code> linked <code>JwtAlgorithms</code> and <code>JwtKeyMaterial</code> (<a href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html" target="_blank" rel="noopener">ADR-149</a>), <code>AccountClaimService</code>, <code>CookieSessionEnder</code>, <code>AuthSecurityMetrics</code>, <code>OidcReservedProviderNames</code> and the permission-role edit unit.</li>
+          <li><strong>G09 Caching</strong> (members 16): <code>CacheKeyPrefixOptionsValidator</code> added.</li>
+          <li><strong>G10 Notifications</strong> (members 62): push dead-letter handler and <code>LiveChannelVisibilityCache</code> added; <code>DisabledUserNotificationExportService</code> and <code>PushNotificationCreated</code> removed.</li>
+          <li><strong>G11 Navigation populators</strong> (members 15): <code>BoundedChildLoad&lt;TChildEntity, TChildIdentifierType&gt;</code> added.</li>
+          <li><strong>G12 API hosting</strong> (members 162): <code>JwtKeyStrengthValidator</code>/<code>JwksKeyStrengthValidator</code> (ADR-149), <code>JsonRequestBodyLimitMiddleware</code>, <code>RedisOutageCircuit</code>, the serialized JWKS/discovery document caches and rate-limit partition keys added; <code>JwtForwardingDelegatingHandler</code> removed.</li>
+          <li><strong>G13 gRPC</strong> (members 20): 3 bodies changed, no membership change.</li>
+          <li><strong>G14 Module system</strong> (members 155): internal-command dead-letter handling, the PostgreSQL dead-letter cleanup service and the RabbitMQ connection-security notice added.</li>
+          <li><strong>G15 Common UI</strong> (members 317): client-config OAuth/OIDC flags and the replay-verdict types added; <code>IApiSettings</code> removed.</li>
+          <li><strong>G16 Aspire</strong> (members 89): <code>AccessTokenQueryRedactionProcessor</code> added (access tokens stripped from traced query strings); <code>GatewayRetryAfter</code> removed.</li>
+          <li><strong>G17 Conference domain</strong> (members 117): <code>SpeakerPhotoSettings</code> added; the content-similarity DTOs and three <code>Disabled*</code> fallbacks removed.</li>
+          <li><strong>G18 Conference application</strong> (members 364): the category-distribution, content-similarity, bookmark-count and speaker-overlap analytics slices and <code>SpeakerDeletedHandler</code> removed; the feedback participant gate, the room/speaker-bio field-rule families, <code>ManualIdAllocator</code> and the Sessionize sync kind added.</li>
+          <li><strong>G19 Conference infrastructure</strong> (members 28): <code>ConferenceCategoryConfiguration</code> renamed <code>CategoryConfiguration</code>; the session-scores cache evictor removed.</li>
+          <li><strong>G20 Conference API</strong> (members 72): 24 bodies changed, no membership change.</li>
+          <li><strong>G21 Conference UI</strong> (members 172): <code>ADCHomePageContent</code> moved in from G24 (a repack flag handed to the authors); <code>EventSpeakerService</code>/<code>IEventSpeakerUIService</code> and <code>FeedbackQuestionLoader</code> removed.</li>
+          <li><strong>G22 Engagement</strong> (members 363): the verified-participant gate (#397), live-scope gates, badge regeneration and the insight-suppression cells added; <code>OptionState</code> moved in from G26; check-in DTOs and three <code>Disabled*</code> fallbacks removed.</li>
+          <li><strong>G26 Engagement live layer</strong> (members 83): <code>LivePollChanged</code> removed and <code>OptionState</code> moved to G22; 39 bodies changed.</li>
+          <li><strong>G23 Identity</strong> (members 143): <code>UserDTO</code>/<code>UserDTOMapper</code>, the external-login email verifier and two <code>Disabled*</code> fallbacks removed; the attendee keyset specification added.</li>
+          <li><strong>G24 ADC host</strong> (members 18): <code>AppActionTitleRefresher</code> and <code>DevelopmentCertificatePolicy</code> added; <code>ADCHomePageContent</code> moved to G21.</li>
+          <li><strong>G27 Device capabilities</strong> (members 123): <code>IFormFactor</code> and its three adapters removed; the local-cache key store, app-snapshot protection and notification-tap routing added.</li>
+          <li><strong>G28 Common AI</strong> (members 50): the <code>Source/Build/</code> linked <code>InvisibleText</code> rule (with <code>InvisibleKind</code>, <code>InvisibleRune</code>) and <code>NamespacedDistributedCache</code> added.</li>
+          <li><strong>G29 Cloud adapters</strong> (members 121): secret-reload logging for AWS and GCP added.</li>
+          <li><strong>G25 Testing &amp; Quality</strong> (members 5,345): added 253, removed 48, body 582; most new types are in <code>MMCA.Common.Architecture.Tests</code> (50), <code>Infrastructure.Tests</code> (46), <code>API.Tests</code> (32) and <code>Application.Tests</code> (28). The per-project rollup and <code>devops-testing</code> counts were reconciled to the inventory.</li>
+          </ul>
+          </li>
+          <li><strong>Handled mechanically (no re-authoring):</strong> citation remaps 7,326 over 322 part files, 1,214 flagged for an author (all handed to the authors as per-part repair lists, 35 resolved by the residual text match); repack moves 1,994, 61 flagged.</li>
+          <li><strong>Authoring pass:</strong> 328 units re-authored on opus (302 delta units: 27 overview, 274 sections, 1 rollup; 21 citation-repair-only units; 5 devops) across 29 groups, all against real source
+          with <code>path:line</code> citations. Adversarial spot-check: 6 units, 4 CONFIRMED and 2 DRIFTED (a stale <code>DomainEventSaveChangesInterceptor.cs</code> range in the G02 overview, and <code>IAuditTrailWriter</code> unmentioned in the G05 overview), both fixed in the follow-up pass.</li>
+          <li><strong>Outside the type pipeline:</strong> 5 of 5 <code>devops-*</code> chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
+          each because a file it cites has newer commits than the chapter: ADC <code>deploy.yml</code>, <code>e2e.yml</code> and <code>infra/main.bicep</code> (#392, #393, #395, #397); Common <code>ci.yml</code>, <code>release.yml</code> and <code>samples/deployment/main.bicep</code> (#843, #850); plus the per-project test-count drift.<ul>
+          <li>Coverage gaps: <code>MMCA.ADC/.github/workflows/nuget-audit.yml</code> is now covered in <code>devops-cicd</code> (maintainer-approved 2026-12-04). The five <code>.bicep</code> fixtures under <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/</code> are test inputs, not operational files, and stay out of the devops chapters.</li>
+          </ul>
+          </li>
+          <li><strong>CONCEPT-MAPS.md:</strong> unchanged. Both checker findings were false positives again (the same-name E2E <code>PointsEntry</code> record, and the three cloud adapter packages compared against the 30-package total).</li>
+          <li><strong>Verification:</strong> <code>verify.ps1</code> against the pinned trees: <strong>0 missing</strong>, rubric <strong>34/34</strong>, 0 rollup, 0 citation (14,020 full-path cites), 0 anchor (36,420 links), 0 short-cite (23,565). The first post-author run reported 11 citation, 56 anchor and 12 short-cite failures (mostly prose still naming types this window removed, such as the <code>Disabled*</code> module stubs, <code>UserDTO</code> and <code>IFormFactor</code>); a follow-up pass re-authored those sentences from source rather than unlinking them.</li>
+          <li><strong>Governance events:</strong> classifier rules approved by the maintainer 2026-12-04, no new group. Two more <code>Source/Build/</code> linked files map by prefix: <code>MMCA.Common.Auth</code> to G08 and <code>MMCA.Common.Text</code> to G28. ADR-149 was added to the primer&#39;s ADR table.</li>
+          </ul>
+          </blockquote>
           <hr>
           <h2 id="2-exceptions-log-every-deliberate-omission-with-reason">2. Exceptions log (every deliberate omission, with reason)</h2>
           <h3 id="21-generated--scaffolded-code-not-sectioned-208-files">2.1 Generated / scaffolded code, not sectioned (208 files)</h3>

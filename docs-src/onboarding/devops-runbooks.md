@@ -145,9 +145,9 @@ both RSA PEMs are listed as required.
 
 **Every required entry matches a deploy guard.** The checklist warns that the deploy refuses to
 start when a required secret or variable is unset (`azure-setup.sh:211-212`), and the guards sit in
-`deploy.yml`'s parameters step: `ALERT_EMAIL` (`deploy.yml:1728-1729`; `main.bicep:146` declares
+`deploy.yml`'s parameters step: `ALERT_EMAIL` (`deploy.yml:1784-1785`; `main.bicep:154` declares
 `alertEmailAddress` with no default, because alerts that notify nobody are silent failures), both
-RSA PEMs (`deploy.yml:1737`), and the gRPC service-token key (`deploy.yml:1747`; `main.bicep:66`
+RSA PEMs (`deploy.yml:1793`), and the gRPC service-token key (`deploy.yml:1803`; `main.bicep:74`
 has no default either, since Engagement, Identity and Notification share it to sign and validate
 service-to-service gRPC tokens). Following the printed checklist exactly gets a first deploy past
 all of them. One soft spot remains in `assign_role`: its existence check discards the GET's errors
@@ -167,7 +167,7 @@ service's rows, producing duplicate dispatch (the defect documented in [ADR-006]
 **The [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) decision.** Adopt database-per-service. Each service owns `ADC_Identity`,
 `ADC_Conference`, `ADC_Engagement` or `ADC_Notification`, locally on the Aspire SQL container and in
 Azure as four Basic-tier databases on the same SQL server, generated from a single
-`serviceDatabaseNames` array (`main.bicep:1411`, `:1418-1430`, Basic 5 DTU with a 2 GB cap each). Cross-service
+`serviceDatabaseNames` array (`main.bicep:1428`, `:1435-1447`, Basic 5 DTU with a 2 GB cap each). Cross-service
 references become scalar IDs (no cross-database foreign keys); `CrossDataSourceDegradeConvention`
 removes FK constraints at the EF level; consistency flows through the outbox and broker
 ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)).
@@ -179,7 +179,7 @@ schema, its own migrations project
 its own `dbo.OutboxMessages`, so no service ever sees another's rows. The template states the
 ownership rule as an invariant rather than a convention: each service is the sole migrator of
 exactly one of these databases, and adding a service means adding its name to that array
-(`main.bicep:1404-1411`).
+(`main.bicep:1421-1428`).
 
 **The three-commit rollout, and what remains of it.** The Azure cutover was structured as three
 commits to prevent data loss: commit 1 provisioned the four `ADC_*` databases empty while the apps
@@ -190,25 +190,25 @@ row-count verification; commit 2 flipped the container-app connection strings; c
 All of it landed, and the finished state is what the template now declares:
 
 - Per-service connection strings are built once from a shared base and injected per app
-  (`main.bicep:233-250`), reaching each container app as a Key Vault secret reference
-  (`main.bicep:2410` is Identity's `DataSources__Identity__SQLServerConnectionString`).
-- The comment at `main.bicep:233-236` records the invariant plainly: each service connects only to
+  (`main.bicep:250-267`), reaching each container app as a Key Vault secret reference
+  (`main.bicep:2464` is Identity's `DataSources__Identity__SQLServerConnectionString`).
+- The comment at `main.bicep:250-253` records the invariant plainly: each service connects only to
   its own database, and `AtlDevCon` is no longer referenced by any app.
 - Those four databases are now the whole application data estate, and the template says so in as
-  many words (`main.bicep:1404-1405`).
+  many words (`main.bicep:1421-1422`).
 
 **`AtlDevCon` itself is gone (2026-09-02).** The archive database that the cutover left behind was
 exported to the bacpac blob `sql-archive/AtlDevCon-20260902.bacpac` in storage account
 `adcprodstpys4way4uzb3g`, then dropped by hand, and its `sqlDatabase` resource was removed from the
-template. What sits at `main.bicep:1391-1400` today is a comment block, not a resource: it records
+template. What sits at `main.bicep:1408-1417` today is a comment block, not a resource: it records
 the drop, and then that the bacpac itself was deleted on 2026-10-03, so no restore path remains
-(`main.bicep:1396-1397`). Reading that block is the fastest way to learn that the "NEVER delete"
+(`main.bicep:1413-1414`). Reading that block is the fastest way to learn that the "NEVER delete"
 instruction older documents carry was deliberately superseded rather than forgotten. The archive
 section below summarizes the record.
 
 The same comment block carries a warning worth internalizing before you touch anything in `acc-rg`:
 an unrelated **SQL server** named `atldevcon` in westus2 lives in this shared resource group, it
-predates MMCA, and it has never hosted an ADC database (`main.bicep:1398-1400`, repeated at
+predates MMCA, and it has never hosted an ADC database (`main.bicep:1415-1417`, repeated at
 `DISASTER-RECOVERY.md:33-37`). It is not the archive and must never be referenced,
 scaled or deleted as if it were. ADC's SQL server is `adc-prod-sql-<token>`.
 
@@ -227,7 +227,7 @@ them, recover them from git history at that commit rather than reconstructing th
 policy rather than accumulated history. Deleting spent one-time tooling, and then retiring the
 archive database it produced once a bacpac served the same purpose, is that principle applied twice:
 first to `scripts/`, then to `main.bicep`. Note the ordering the template records
-(`main.bicep:1394-1396`): Incremental mode never deleted the database when the declaration left the
+(`main.bicep:1411-1413`): Incremental mode never deleted the database when the declaration left the
 template, so removing the resource and dropping the database were two separate, deliberate acts.
 
 ---
@@ -260,7 +260,7 @@ every `ADC_*` database carries a recovery proof, and the number it quotes is the
 measured restore in the rotation (58.7 min), not the fastest. A second status paragraph is retained
 for the record (`DISASTER-RECOVERY.md:242-250`); it closes TD-10 on the strength of the original
 2026-06-20 drill plus the Polly fault-injection tests in MMCA.Common and the Azure Monitor SLO
-workbook (`main.bicep:1191`, the `sloWorkbook` resource embedding
+workbook (`main.bicep:1208`, the `sloWorkbook` resource embedding
 `infra/workbooks/adc-slo-workbook.json`). The ledger is filled by hand from the drill's job summary
 (`DISASTER-RECOVERY.md:187-190`), so its newest row can trail the workflow's run history; the deploy
 gate reads the run history, not the ledger.
@@ -285,45 +285,45 @@ the detail a first responder needs, and the summaries agree with them.
 **Alert resource type, count and cadence (`DISASTER-RECOVERY.md:59-70`).** The runbook lists six
 SLO scheduled-query rules over the Log Analytics workspace, five evaluated every 15 minutes over a
 15-minute window and the AI token ceiling every 12 hours over two days. In the template they are
-`sloAlertSpecs` (`main.bicep:440-539`) materialized as `scheduledQueryRules` named
-`adc-prod-alert-<key>-v2` (`main.bicep:541-549`) and scoped to the Log Analytics workspace
-(`main.bicep:560`), not to the App Insights component. Beside the three request-path rules sit
-`request-rejections` (`main.bicep:450-458`), `resilience-circuit-open` (`main.bicep:480-488`) and
-`ai-scoring-token-ceiling` (`main.bicep:526-538`), and `evaluationFrequency` and `windowSize` both
-fall back to `PT15M` (`main.bicep:572`, `:574`). The thresholds in the runbook's table
+`sloAlertSpecs` (`main.bicep:457-556`) materialized as `scheduledQueryRules` named
+`adc-prod-alert-<key>-v2` (`main.bicep:558-566`) and scoped to the Log Analytics workspace
+(`main.bicep:577`), not to the App Insights component. Beside the three request-path rules sit
+`request-rejections` (`main.bicep:467-475`), `resilience-circuit-open` (`main.bicep:497-505`) and
+`ai-scoring-token-ceiling` (`main.bicep:543-555`), and `evaluationFrequency` and `windowSize` both
+fall back to `PT15M` (`main.bicep:589`, `:591`). The thresholds in the runbook's table
 (`DISASTER-RECOVERY.md:63-70`) match the specs.
 
 The cadence change is a deliberate FinOps trade and the template shows its arithmetic
-(`main.bicep:561-565`): a scheduled-query rule is billed per evaluation, and the 5-minute tier costs
+(`main.bicep:578-582`): a scheduled-query rule is billed per evaluation, and the 5-minute tier costs
 about $1.47/month per rule against about $0.50 at 15 minutes. Because `windowSize` was already
 `PT15M`, each evaluation still looks at the same 15 minutes of data, so no threshold changed; what
 disappeared is the overlap between consecutive evaluations. The cadence fields are overridable per
 entry because one rule genuinely needs a different shape: the AI token ceiling evaluates a two-day
-window twice a day, both values pinned by ARM-side limits (`main.bicep:513-538`, `:567-576`). Two
+window twice a day, both values pinned by ARM-side limits (`main.bicep:530-555`, `:584-593`). Two
 metric alerts sit beside the log-search rules. The Sev 1 gateway-availability rule
-(`main.bicep:1149`) is kept deliberately because availability has no status-code confound and
-never produced a false page (`main.bicep:604-605`). The broker dead-letter rule
-(`main.bicep:779-822`) is a metric over the Service Bus namespace rather than a log query because the
-dead-letter count sees causes that log nothing at Error, or nothing at all (`main.bicep:770-778`).
+(`main.bicep:1166`) is kept deliberately because availability has no status-code confound and
+never produced a false page (`main.bicep:621-622`). The broker dead-letter rule
+(`main.bicep:796-839`) is a metric over the Service Bus namespace rather than a log query because the
+dead-letter count sees causes that log nothing at Error, or nothing at all (`main.bicep:787-795`).
 
 [Rubric §13, Observability] assesses alerting and monitoring. The six SLO signals and their
-severities are: failed requests (sev 2, `main.bicep:441-449`), request rejections (sev 3,
-`main.bicep:450-458`), average server response time (sev 3, `main.bicep:459-467`), dependency
-failures (sev 2, `main.bicep:468-476`), a resilience circuit breaker opening (sev 2,
-`main.bicep:480-488`) and the AI scoring token ceiling (sev 3, `main.bicep:526-538`). The
+severities are: failed requests (sev 2, `main.bicep:458-466`), request rejections (sev 3,
+`main.bicep:467-475`), average server response time (sev 3, `main.bicep:476-484`), dependency
+failures (sev 2, `main.bicep:485-493`), a resilience circuit breaker opening (sev 2,
+`main.bicep:497-505`) and the AI scoring token ceiling (sev 3, `main.bicep:543-555`). The
 request-path queries carry tuning a metric alert could not express: 401 and 499 are excluded from
 the failure counts, 404 and 429 are counted separately as rejection volume with the two crawler
 etiquette paths (`/robots.txt`, `/sitemap.xml`) excluded there, SignalR hub connections are excluded
 from the average-duration rule because a hub reports its connection lifetime as request duration,
 and a window in which a revision was deploying is skipped by both the response-time and the
-dependency rule (`main.bicep:404-439`). The template names the exact incidents that forced each
+dependency rule (`main.bicep:421-456`). The template names the exact incidents that forced each
 exclusion, which is the right level of evidence for a change that loosens an alert. Per-alert triage
 lives in `infra/OPERATIONS.md` below.
 
 **`ALERT_EMAIL` is required (`DISASTER-RECOVERY.md:74`).** The runbook and the template agree:
 `alertEmailAddress` is a required parameter with `@minLength(3)` and no default
-(`main.bicep:144-146`), it feeds the action group (`main.bicep:388-402`), and
-`deploy.yml:1728-1729` fails the deploy when `vars.ALERT_EMAIL` is unset. An alert that notifies
+(`main.bicep:152-154`), it feeds the action group (`main.bicep:405-419`), and
+`deploy.yml:1784-1785` fails the deploy when `vars.ALERT_EMAIL` is unset. An alert that notifies
 nobody is impossible in a deployed environment by construction.
 
 **Deploy rollback (`DISASTER-RECOVERY.md:167-175`).** The runbook describes the post-deploy gate as
@@ -332,9 +332,9 @@ with an automatic `az containerapp revision copy` back to the previous revision.
 the reasoning for the activation gate: the HTTP probes alone cannot prove the new code is serving,
 because a healthy Gateway keeps answering from the previous backend revision when the new one never
 goes ready, which is exactly how a readiness regression stayed hidden for four days
-(`deploy.yml:2020`). The rollback itself is `az containerapp revision copy` (`deploy.yml:2171`).
+(`deploy.yml:2110`). The rollback itself is `az containerapp revision copy` (`deploy.yml:2261`).
 Every failed smoke run ends with one counted summary line (rolled back, skipped because the newest
-revision is live, no candidate revision, rollback failed; `deploy.yml:2191`), because a
+revision is live, no candidate revision, rollback failed; `deploy.yml:2281`), because a
 probe failure on a fleet whose newest revisions all activated rolls nothing back, and the summary has
 to say so rather than claim a revert.
 
@@ -359,7 +359,7 @@ region, and the SQL server in `sqlLocation` (westus2) because the QiMata Sponsor
 blocks new SQL servers in eastus2. That split is a bicep parameter, not an accident.
 
 - One Azure SQL server, `publicNetworkAccess: Enabled` with the Azure-services firewall rule
-  (`main.bicep:1261`), mitigated by geo-redundant PITR and LTR. This is also where the runbook
+  (`main.bicep:1278`), mitigated by geo-redundant PITR and LTR. This is also where the runbook
   records the end of the archive: the `AtlDevCon` database was exported to a bacpac and dropped on
   2026-09-02, and that bacpac was itself deleted permanently on 2026-10-03, so no pre-cutover
   rollback copy exists (`DISASTER-RECOVERY.md:25-32`). The runbook follows it with the "not ours"
@@ -380,7 +380,7 @@ Two tiers (`DISASTER-RECOVERY.md:46-55`), and nothing outside them any more:
 - **PITR**: the Basic tier's 7 days of point-in-time restore on geo-redundant storage (the Azure
   default). Covers the "undo the last bad change" case with an RPO of minutes.
 - **LTR**: long-term retention on all four live per-service databases, weekly P4W, monthly P12M and
-  yearly P1Y at week 1, declared as the `serviceDatabaseLtr` resource (`main.bicep:1443`).
+  yearly P1Y at week 1, declared as the `serviceDatabaseLtr` resource (`main.bicep:1460`).
 
 The `AtlDevCon` bacpac that used to sit beside both tiers was deleted on 2026-10-03, and the runbook
 says so in the same section: the four `ADC_*` databases are the only databases on the server, and
@@ -410,9 +410,9 @@ objectives table and the LTR procedure as documented, not demonstrated.
 **Storage account Shared Key (`DISASTER-RECOVERY.md:156-165`).** The only consumer of the storage
 account key was the bacpac import (`az sql db import --storage-key-type StorageAccessKey`), and the
 bacpac is deleted, so Shared Key is off: `storageAllowSharedKeyAccess` defaults to `false`
-(`main.bicep:158`, applied at `main.bicep:1864`). The apps reach blob storage as their managed
+(`main.bicep:166`, applied at `main.bicep:1881`). The apps reach blob storage as their managed
 identity over OAuth (`FileStorage__ServiceUri`, `DataProtection__BlobStorageUri`), and no workflow
-calls `listKeys` on the account (`main.bicep:1856-1862`). Operators doing ad-hoc data-plane reads
+calls `listKeys` on the account (`main.bicep:1873-1879`). Operators doing ad-hoc data-plane reads
 need **Storage Blob Data Reader** (or Contributor) on the account and `--auth-mode login`. A restore
 that genuinely needs the account key sets the `STORAGE_ALLOW_SHARED_KEY_ACCESS=true` repository
 variable and redeploys for that restore only (`DISASTER-RECOVERY.md:163-165`; the procedure is the
@@ -483,9 +483,9 @@ claim like "restores take about two minutes" falsifiable, and this one falsified
 than being edited out.
 
 The ledger stays honest because it is gated, not remembered. `dr-freshness` fails a deploy on
-either of two conditions (`deploy.yml:1272-1287`): the newest successful `dr-drill.yml` run is older
-than 8 days (`deploy.yml:1283`), or a drill job concluded failure and no newer run of the same job
-name succeeded (`failure-key-job-prefix: 'drill ('`, `deploy.yml:1285`). The drill job is named
+either of two conditions (`deploy.yml:1274-1289`): the newest successful `dr-drill.yml` run is older
+than 8 days (`deploy.yml:1285`), or a drill job concluded failure and no newer run of the same job
+name succeeded (`failure-key-job-prefix: 'drill ('`, `deploy.yml:1287`). The drill job is named
 `drill (<database>)` (`dr-drill.yml:103-107`), so the failure key is per database: a red
 `drill (ADC_Notification)` keeps the gate red until a newer `drill (ADC_Notification)` goes green,
 and a green run against another database (next week's rotation, or a default `ADC_Identity`
@@ -671,21 +671,21 @@ recovery proof.
 
 The drill never touches a live database and it does not gate production directly. The link to
 production is its run history, checked by the `dr-freshness` step of `deploy.yml`'s single
-`freshness` job (`deploy.yml:1258-1290`). That job holds the four recency gates as four steps whose
+`freshness` job (`deploy.yml:1260-1292`). That job holds the four recency gates as four steps whose
 `name` and `id` are the gate names, and every step after the first carries `if: ${{ !cancelled() }}`
-(`deploy.yml:1296`, `:1317`, `:1356`), so one stale proof never hides the state of the others
-(`deploy.yml:1255`). The `dr-freshness` step calls the shared MMCA.Common composite action
-`ivanball/MMCA.Common/.github/actions/freshness-gate` (`deploy.yml:1279`) with
-`workflow: dr-drill.yml` and `window-days: '8'` (`deploy.yml:1282-1283`). It names no
+(`deploy.yml:1298`, `:1319`, `:1358`), so one stale proof never hides the state of the others
+(`deploy.yml:1257`). The `dr-freshness` step calls the shared MMCA.Common composite action
+`ivanball/MMCA.Common/.github/actions/freshness-gate` (`deploy.yml:1281`) with
+`workflow: dr-drill.yml` and `window-days: '8'` (`deploy.yml:1284-1285`). It names no
 `required-jobs`, so the action runs in its success mode: the newest run that completed with
 `success`, failing the deploy when that run is older than the window
 (`MMCA.Common/.github/actions/freshness-gate/action.yml:16-19`). The comment at
-`deploy.yml:1273-1275` records why the gate can trust that run at face value: `dr-drill.yml` has no
+`deploy.yml:1275-1277` records why the gate can trust that run at face value: `dr-drill.yml` has no
 skip-if-unchanged guard, so every successful run really performed a PITR restore.
 
 Success mode alone cannot see a database whose drill keeps failing while the rotation moves on, and
-the step closes that gap with `failure-key-job-prefix: 'drill ('` (`deploy.yml:1285`, reasoning at
-`deploy.yml:1276-1278`). With a prefix set, the action also walks the newest completed runs and
+the step closes that gap with `failure-key-job-prefix: 'drill ('` (`deploy.yml:1287`, reasoning at
+`deploy.yml:1278-1280`). With a prefix set, the action also walks the newest completed runs and
 fails the gate when a job whose name starts with the prefix concluded failure in some run and has
 not concluded success in any newer run (`action.yml:28-37`, `:71-75`); the error names the job and
 the run (`action.yml:266`). Because the drill job is named per database, a week that goes green on
@@ -693,22 +693,22 @@ the run (`action.yml:266`). Because the drill job is named per database, a week 
 `drill (ADC_Notification)` passes again. A cancelled or skipped job neither blocks nor clears
 (`action.yml:32`), and a failure older than the newest `max-runs` completed runs is out of view
 (`action.yml:37`). The job itself asks for only `actions: read` plus `contents: read`
-(`deploy.yml:1263-1265`) and runs on a 5-minute timeout (`deploy.yml:1262`), because it is a handful
+(`deploy.yml:1265-1267`) and runs on a 5-minute timeout (`deploy.yml:1264`), because it is a handful
 of API reads and no restore cost per deploy.
 
 Why a shared action rather than inline bash: the DR, load, cross-service and cross-browser steps all
-call the same action (`deploy.yml:1279`, `:1299`, `:1322`, `:1362`), and so does MMCA.Store's deploy
+call the same action (`deploy.yml:1281`, `:1301`, `:1324`, `:1364`), and so does MMCA.Store's deploy
 (`action.yml:8-9`), so the staleness arithmetic, the failure key and the break-glass rules live in
 one place and a fix lands for every gate at once instead of in several drifting copies. All four
 steps pin that action to a full MMCA.Common commit SHA with the release named in a trailing comment,
 the same treatment the drill gives its third-party actions: a change to the shared gate reaches this
 deploy only through a deliberate bump of the pin, never through a push to MMCA.Common's `main`.
 
-`freshness` sits in `deploy.needs` (`deploy.yml:1613`), and the deploy's condition requires it to
-have concluded `success` (`deploy.yml:1647`), which means all four steps passed. Break-glass exists
+`freshness` sits in `deploy.needs` (`deploy.yml:1655`), and the deploy's condition requires it to
+have concluded `success` (`deploy.yml:1690`), which means all four steps passed. Break-glass exists
 but is deliberately expensive to use: the step forwards the `skip_freshness_gates` and
 `skip_justification` dispatch inputs (`deploy.yml:13`, `:17`) to the action
-(`deploy.yml:1286-1287`), which skips only with a non-empty justification and writes that
+(`deploy.yml:1288-1289`), which skips only with a non-empty justification and writes that
 justification loudly to the step summary and as a workflow warning (`action.yml:6-8`, `:78-83`).
 
 The operational consequence for an on-call reader: **a red or skipped weekly drill blocks the next
@@ -730,15 +730,15 @@ alert fires, how to read the SLO workbook, how to run conference day, the standa
 and why production has no Aspire dashboard. It explicitly defers restore procedure, RTO/RPO and
 accepted SPOFs to `DISASTER-RECOVERY.md` and covers day-2 triage only (`OPERATIONS.md:3-6`). Two
 procedures that are not alert triage also live here, and both are walked after the recovery moves
-below: credential compromise and rotation (`OPERATIONS.md:843-886`) and JWKS signing-key rotation
-(`OPERATIONS.md:889-918`). The runbook carries no transport-cutover section: the live Service Bus
+below: credential compromise and rotation (`OPERATIONS.md:857-900`) and JWKS signing-key rotation
+(`OPERATIONS.md:903-936`). The runbook carries no transport-cutover section: the live Service Bus
 namespace runs MMCA.Common's native transport only, the exit that
 [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html) records as
 executed.
 
 **When to consult.** When an alert email arrives from the `adc-prod-alerts-*` action group
-(`main.bicep:388`), whose only receiver is the address in the `ALERT_EMAIL` repository variable
-(`OPERATIONS.md:11-13`), and about a week before a conference (`OPERATIONS.md:745-813`).
+(`main.bicep:405`), whose only receiver is the address in the `ALERT_EMAIL` repository variable
+(`OPERATIONS.md:11-13`), and about a week before a conference (`OPERATIONS.md:746-827`).
 
 [Rubric §13, Observability & Operability] assesses whether alerts lead anywhere. A threshold with no
 runbook is a page nobody knows how to answer, which is exactly what this file, and the build gate
@@ -759,7 +759,7 @@ rule body serve every consumer repo. Three facts run:
    (`ObservabilityConventionTestsBase.cs:39`). ADC overrides it to six, the number of specs it
    declares (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/ObservabilityConventionTests.cs:14`),
    so a parse drift that discovered fewer would fail rather than pass vacuously
-   (`OPERATIONS.md:922-925`).
+   (`OPERATIONS.md:962-965`).
 2. **Forward direction**: every discovered alert key must have a `### ...-alert-<key>` heading in
    `OPERATIONS.md`, and that heading must carry the alert's current severity as the literal text
    `(sev N)` (`ObservabilityConventionTestsBase.cs:108-112`). Re-tiering an alert in bicep without
@@ -768,8 +768,8 @@ rule body serve every consumer repo. Three facts run:
    alert bicep no longer provisions is an orphan and also fails the build.
 
 The parse window is the text between `var sloAlertSpecs` and `resource sloAlerts`
-(`ObservabilityConventionTestsBase.cs:137-138`), which in ADC's bicep is `main.bicep:440` through
-`main.bicep:541`. It holds six keys and six severities, so the gate discovers six specs.
+(`ObservabilityConventionTestsBase.cs:137-138`), which in ADC's bicep is `main.bicep:457` through
+`main.bicep:558`. It holds six keys and six severities, so the gate discovers six specs.
 
 ADC's six `###` sections are `adc-prod-alert-failed-requests-v2` (sev 2, `OPERATIONS.md:17`),
 `adc-prod-alert-request-rejections-v2` (sev 3, `OPERATIONS.md:33`),
@@ -777,25 +777,25 @@ ADC's six `###` sections are `adc-prod-alert-failed-requests-v2` (sev 2, `OPERAT
 `adc-prod-alert-dependency-failures-v2` (sev 2, `OPERATIONS.md:71`),
 `adc-prod-alert-resilience-circuit-open-v2` (sev 2, `OPERATIONS.md:91`) and
 `adc-prod-alert-ai-scoring-token-ceiling-v2` (sev 3, `OPERATIONS.md:139`). The headings carry the
-same `-v2` suffix the provisioned rules use (`main.bicep:545`), and that suffix is itself
-load-bearing: `main.bicep:543-544` warns that `-v2` is part of the rule's identity in Azure, so
+same `-v2` suffix the provisioned rules use (`main.bicep:562`), and that suffix is itself
+load-bearing: `main.bicep:560-561` warns that `-v2` is part of the rule's identity in Azure, so
 renaming it would create a second rule beside the live one instead of updating it. The gate matches
 on the `-alert-<key>` infix (`ObservabilityConventionTestsBase.cs:32`), so the suffix does not affect
 the pairing either way.
 
 The request-path specs are tuned so each rule pages on one kind of trouble. `failed-requests`
-excludes 404 and 429 alongside 401 and 499 (`main.bicep:441-449`), because scanner probes and
+excludes 404 and 429 alongside 401 and 499 (`main.bicep:458-466`), because scanner probes and
 rate-limiter answers are volume, not failure; that volume has its own sev 3 spec,
 `request-rejections`, which pages above 50 rows answered 404 or 429 in 15 minutes, crawler probes
-for `/robots.txt` and `/sitemap.xml` excluded (`main.bicep:450-458`). Its runbook reads the paths to
+for `/robots.txt` and `/sitemap.xml` excluded (`main.bicep:467-475`). Its runbook reads the paths to
 tell a scanner (nothing to fix) from a real route answering 404 after a deploy (a regression) or
 429s on many distinct callers (real attendees being throttled), and notes that the conference-day
 load test pages it by design (`OPERATIONS.md:35-48`). `server-response-time` and
 `dependency-failures` both skip any window in which a Container Apps revision was created or took
 traffic, so a deploy's cold starts and a rollout's own transient peer failures do not page
-(`main.bicep:432-435`, `:459-476`), and `dependency-failures` also drops calls made inside an
+(`main.bicep:449-452`, `:476-493`), and `dependency-failures` also drops calls made inside an
 operation whose request answered 499, because a caller that disconnected cancels its own downstream
-calls (`main.bicep:424-431`).
+calls (`main.bicep:441-448`).
 
 Two of the six need a sentence each, because their remedy is not "fix the service". The
 circuit-open alert fires on the first breaker opening, and the breaker closes itself once a probe
@@ -804,10 +804,10 @@ to treat it as "a dependency is down", not as "something needs restarting" (`OPE
 and not to restart the reporting service, which would send full traffic back at the sick dependency
 (`OPERATIONS.md:119-120`). The AI token ceiling sums the `MMCA.Common.AI` meter's input and output
 tokens over a rolling two-day window against `aiScoringTokenCeiling` (2,000,000 by default,
-`main.bicep:100`), and it is the only cost alert in the deployment (`OPERATIONS.md:141-146`). It is
-the one spec with its own cadence, a `P2D` window evaluated every 12 hours (`main.bicep:526-538`),
+`main.bicep:108`), and it is the only cost alert in the deployment (`OPERATIONS.md:141-146`). It is
+the one spec with its own cadence, a `P2D` window evaluated every 12 hours (`main.bicep:543-555`),
 which the loop allows because the three cadence fields are per-entry overridable
-(`main.bicep:567-576`). It used to sit outside the gated block; it moved into `sloAlertSpecs`, so its
+(`main.bicep:584-593`). It used to sit outside the gated block; it moved into `sloAlertSpecs`, so its
 runbook moved up into the gated section with it (`OPERATIONS.md:195-196`).
 
 [Rubric §31, Cost / FinOps] assesses whether cost is actively managed. Putting a token budget behind
@@ -817,13 +817,13 @@ answer for who reacts to it.
 ### The operational alerts, and why their headings use four hashes
 
 Sixteen further alerts are provisioned outside the gated window (`OPERATIONS.md:178-190`,
-`:926-928`): the nine entries of `scheduledQueryAlertSpecs` (`main.bicep:664-722`), materialized at
-severity 2 with a 15-minute evaluation over a 15-minute window (`main.bicep:724-756`); five
-standalone scheduled query rules, for the log-ingestion cap (`main.bicep:843`), the auth-failure
-spike (`main.bicep:926`), the 403 burst (`main.bicep:967`), key-ring access (`main.bicep:1026`) and
-failed SQL sign-ins (`main.bicep:1070`, off by default); and two metric alerts, the broker
-dead-letter rule over the Service Bus namespace (`main.bicep:779`) and the Sev 1
-gateway-availability rule (`main.bicep:1149`). The section preamble explains the heading depth, and
+`:966-968`): the nine entries of `scheduledQueryAlertSpecs` (`main.bicep:681-739`), materialized at
+severity 2 with a 15-minute evaluation over a 15-minute window (`main.bicep:741-773`); five
+standalone scheduled query rules, for the log-ingestion cap (`main.bicep:860`), the auth-failure
+spike (`main.bicep:943`), the 403 burst (`main.bicep:984`), key-ring access (`main.bicep:1043`) and
+failed SQL sign-ins (`main.bicep:1087`, off by default); and two metric alerts, the broker
+dead-letter rule over the Service Bus namespace (`main.bicep:796`) and the Sev 1
+gateway-availability rule (`main.bicep:1166`). The section preamble explains the heading depth, and
 it is worth understanding rather than copying: the gate's heading regex
 (`ObservabilityConventionTestsBase.cs:197`) matches only a line that starts with exactly three hashes
 followed by whitespace, so a `####` heading does not match it at all. That makes these sections
@@ -831,21 +831,21 @@ invisible to both directions of the gate. Promoting one to `###` would break the
 because the reverse-direction fact would see a runbook section for an alert `sloAlertSpecs` does not
 provision and call it an orphan. The bicep records the same reasoning from its side, and the reason
 the security rules are standalone resources rather than loop entries: the loop pins severity 2, and
-the 403 burst is severity 3 (`main.bicep:879-883`).
+the 403 burst is severity 3 (`main.bicep:896-900`).
 
-One reading rule spans the whole group (`OPERATIONS.md:191-194`, `main.bicep:610-613`): a log call
+One reading rule spans the whole group (`OPERATIONS.md:191-194`, `main.bicep:627-630`): a log call
 that passes an exception is exported to `AppExceptions`, never to `AppTraces`, so the dead-letter and
 backplane rules read both tables, the native-push rule reads `AppExceptions` only, and a triage query
 that names one table misses the other half.
 
 - **`adc-prod-alert-outbox-dead-letter`** (sev 2, `OPERATIONS.md:198-248`) fires on any row at Error
-  or above matching the outbox's dead-letter line (`main.bicep:665-673`). The threshold is 0, meaning
+  or above matching the outbox's dead-letter line (`main.bicep:682-690`). The threshold is 0, meaning
   first hit rather than a rate, because every hit is an integration event permanently lost from a
   service's outbox. It reads both tables because the retries-exhausted line carries the last exception
-  and the type-unresolvable variant does not (`main.bicep:614-619`). It is the loss alarm only: a slow
+  and the type-unresolvable variant does not (`main.bicep:631-636`). It is the loss alarm only: a slow
   or stuck outbox never dead-letters until its retries run out, so `outbox-backlog-age` below fires on
   row age first. The triage warns against hand-editing an outbox row and says to allow up to five
-  minutes, production's 300-second fallback poll (`main.bicep:2418`), before concluding a reset did
+  minutes, production's 300-second fallback poll (`main.bicep:2472`), before concluding a reset did
   not take (`OPERATIONS.md:238-240`).
 - **`adc-prod-alert-broker-dead-letter`** (sev 2, `OPERATIONS.md:249-359`) is the consumer-side twin
   of the outbox dead-letter alert: the outbox delivered the event, but the consumer gave up on it.
@@ -856,156 +856,161 @@ that names one table misses the other half.
   `MessageBusSettings.cs:190`; `BrokerReceivePipeline.cs:165-166`), and only then dead-letters it
   into that queue's native dead-letter sub-queue (`BrokerReceivePipeline.cs:170-176`), so a handler
   fault surfaces roughly an hour after its first failed attempt (`OPERATIONS.md:253-258`,
-  `main.bicep:761-768`). The rule is a namespace metric rather than a log query on purpose
-  (`main.bicep:770-778`): `DeadletteredMessages` split by `EntityName` counts what is sitting in each
+  `main.bicep:778-785`). The rule is a namespace metric rather than a log query on purpose
+  (`main.bicep:787-795`): `DeadletteredMessages` split by `EntityName` counts what is sitting in each
   dead-letter sub-queue, so it also catches the poison-body and unknown-event dead letters that log
   only at Warning and the broker's max-delivery-count dead letters that log nothing. It is filtered to
   the three host queues (Notification consumes nothing, so it has none), and it resolves once an
   operator has replayed or discarded the message. Without it a delivered-but-never-applied event
   would leave no signal at all, because the outbox side reports success.
 - **`adc-prod-alert-sql-dependency-failures`** (sev 2, `OPERATIONS.md:360-385`), threshold 10 failed
-  SQL dependency calls over 15 minutes (`main.bicep:674-679`). Its value over the general
+  SQL dependency calls over 15 minutes (`main.bicep:691-696`). Its value over the general
   dependency-failures SLO is attribution: every service owns exactly one database, so a burst names a
-  service and a database instead of "some dependency" (`main.bicep:620-623`). The runbook's closing
+  service and a database instead of "some dependency" (`main.bicep:637-640`). The runbook's closing
   step is the one that saves an incident: do not restart the service, because production sets
   `DatabaseInitStrategy=Migrate` and each service is the sole migrator of its own database
-  (`main.bicep:1404-1411`), so a restart re-runs startup migrations against the same unreachable
+  (`main.bicep:1421-1428`), so a restart re-runs startup migrations against the same unreachable
   server and turns a read outage into a failed revision.
 - **`adc-prod-alert-revision-activation-failed`** (sev 2, `OPERATIONS.md:386-415`) fires on the first
   `ContainerAppSystemLogs_CL` row whose `Reason_s` starts with "Deployment Progress Deadline
-  Exceeded" (`main.bicep:680-685`), the platform's report that a revision's readiness probe never
+  Exceeded" (`main.bicep:697-702`), the platform's report that a revision's readiness probe never
   went green. It exists because that failure mode is silent from outside: the platform keeps the
   previous revision serving, so the Gateway availability probe stays green while production runs
   older code, which is how the 2026-08-29 Redis readiness regression ran unnoticed
-  (`main.bicep:624-629`). Its deploy-side twin is the activation gate in `deploy.yml:2020`,
+  (`main.bicep:641-646`). Its deploy-side twin is the activation gate in `deploy.yml:2110`,
   described in the [CI/CD chapter](devops-cicd.md).
 - **`adc-prod-alert-signalr-backplane-errors`** (sev 2, `OPERATIONS.md:416-445`) fires on any
   Warning-or-above line whose logger category starts with
-  `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, threshold 0 (`main.bicep:686-691`). It exists
+  `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, threshold 0 (`main.bicep:703-708`). It exists
   because a backplane failure is silent by design. When the backplane loses Redis, each Notification
   replica keeps serving its own connections, so a push issued on one replica silently stops reaching
   clients held by the other, and readiness stays green on purpose, because making Redis a readiness
-  dependency would take the whole hub down during a blip (`main.bicep:630-639`).
+  dependency would take the whole hub down during a blip (`main.bicep:647-656`).
 - **`adc-prod-alert-outbox-backlog-age`** (sev 2, `OPERATIONS.md:446-466`) reads MMCA.Common's
   `outbox.oldest_pending.age` gauge from `AppMetrics` and fires on any sample above 900 seconds
-  (`main.bicep:692-697`). It exists because the dead-letter rule cannot see a slow or stuck outbox:
+  (`main.bicep:709-714`). It exists because the dead-letter rule cannot see a slow or stuck outbox:
   delivery normally takes seconds and the 300-second fallback poll bounds an idle source, so a
   15-minute-old row means the broker is refusing publishes or the drain cannot keep up, and neither
   dead-letters until every retry is spent. Its blind spot is written down rather than hidden: the
   gauge is sampled at the start of each processing cycle, so a processor that stops cycling freezes
-  it, and a dead host is left to the availability and SQL rules (`main.bicep:642-648`).
+  it, and a dead host is left to the availability and SQL rules (`main.bicep:659-665`).
 - **`adc-prod-alert-outbox-broker-circuit-open`** (sev 2, `OPERATIONS.md:467-486`) fires on the first
-  opening counted on `broker.circuit.open.count` (`main.bicep:698-703`). The outbox publishes to
+  opening counted on `broker.circuit.open.count` (`main.bicep:715-720`). The outbox publishes to
   Service Bus through its own broker circuit breaker, built without Polly telemetry, so the
-  `resilience-circuit-open` SLO rule cannot see it (`main.bicep:649-652`). Read it as the cause and
+  `resilience-circuit-open` SLO rule cannot see it (`main.bicep:666-669`). Read it as the cause and
   backlog age as the effect: an opening means publishes are failing fast and every service's outbox is
   backing up behind it.
 - **`adc-prod-alert-live-broadcast-dropped`** (sev 2, `OPERATIONS.md:487-504`) fires on any
   Warning-or-above `AppTraces` line containing "Live channel broadcast dropped under backpressure"
-  (`main.bicep:704-709`). Engagement's `LiveChannelPublishQueue` drops a live broadcast (poll results,
+  (`main.bicep:721-726`). Engagement's `LiveChannelPublishQueue` drops a live broadcast (poll results,
   question updates) under backpressure, and every request still succeeds while attendees see a stale
-  live view, so the drop line is the only signal (`main.bicep:653-655`).
+  live view, so the drop line is the only signal (`main.bicep:670-672`).
 - **`adc-prod-alert-native-push-failed`** (sev 2, `OPERATIONS.md:505-523`) fires on the first
   `AppExceptions` row at Warning or above whose template text has "native (OS-level) delivery failed"
-  (`main.bicep:710-715`). MMCA.Common's push send handler delivers on three legs, the in-app inbox,
+  (`main.bicep:727-732`). MMCA.Common's push send handler delivers on three legs, the in-app inbox,
   SignalR and the native OS notification through Azure Notification Hubs, and logs that line with the
   send exception when the native leg fails (`OPERATIONS.md:507-509`). The sender attempts every chunk
   on both platforms before rethrowing, so one hit means some recipients missed the OS notification
-  (`main.bicep:656-659`). It exists because the other two legs still deliver, so nothing else in the
+  (`main.bicep:673-676`). It exists because the other two legs still deliver, so nothing else in the
   deployment fails when only the OS notification is lost.
 - **`adc-prod-alert-internal-command-backlog-age`** (sev 2, `OPERATIONS.md:524-542`) is the
   internal-command twin of `outbox-backlog-age`: it reads MMCA.Common's
   `internal_commands.oldest_due.age` gauge and fires on any sample above 900 seconds
-  (`main.bicep:716-721`). Production polls every 60 seconds, so a due row 15 minutes late means the
-  processor is wedged or a handler keeps failing short of its last attempt (`main.bicep:660-663`).
+  (`main.bicep:733-738`). Production polls every 60 seconds, so a due row 15 minutes late means the
+  processor is wedged or a handler keeps failing short of its last attempt (`main.bicep:677-680`).
 - **`adc-prod-alert-log-ingestion-cap-reached`** (sev 2, `OPERATIONS.md:543-579`) is the alert that
   keeps the rest honest. The workspace carries a daily ingestion cap (`dailyQuotaGb` in
   `infra/foundation.bicep`), and when the cap is reached Log Analytics stops ingesting for the rest of
   the UTC day, so every other log-based alert silently evaluates empty data. The template records why
   that is a security concern and not just an outage: tripping the cap is a viable first move for an
-  attacker (drive an error loop, then act unobserved) (`main.bicep:826-831`). The rule queries
+  attacker (drive an error loop, then act unobserved) (`main.bicep:843-848`). The rule queries
   `_LogOperation` because that table is cap-exempt and keeps recording after ingestion stops
-  (`main.bicep:833-836`), and it uses a 1-hour window against a 15-minute cadence so ingestion-latency
-  skew cannot drop the once-written cap record between two buckets (`main.bicep:838-840`, `:853-854`).
+  (`main.bicep:850-853`), and it uses a 1-hour window against a 15-minute cadence so ingestion-latency
+  skew cannot drop the once-written cap record between two buckets (`main.bicep:855-857`, `:870-871`).
   It also matches `ApproachingQuota`, not only `OverQuota`, so it pages early enough to raise the cap
-  or stop the source before ingestion goes dark (`main.bicep:841-842`, `:859`).
+  or stop the source before ingestion goes dark (`main.bicep:858-859`, `:876`).
 - **`adc-prod-alert-auth-failure-spike`** (sev 2, `OPERATIONS.md:580-639`) pages above 25 real failed
-  sign-in events in 15 minutes (`main.bicep:946`). It exists because `failed-requests` deliberately
+  sign-in events in 15 minutes (`main.bicep:963`). It exists because `failed-requests` deliberately
   excludes 401 (and 429, which `request-rejections` counts as volume), so credential stuffing against
-  the login route produced only filtered-out responses and paged nobody (`main.bicep:885-889`,
-  `OPERATIONS.md:582-586`). The value is the sum of two parts (`main.bicep:912-918`): failed password
+  the login route produced only filtered-out responses and paged nobody (`main.bicep:902-906`,
+  `OPERATIONS.md:582-586`). The value is the sum of two parts (`main.bicep:929-935`): failed password
   sign-ins from the `mmca.auth.signin` counter with outcome `invalid_credentials` or `locked_out`
   (ADR-029 lockout), counted once at Identity; and every other 401 or 429 on an `/Auth` route
   (refresh-token replay, registration throttling, the sign-in link and token endpoints), weighted by
   `ItemCount` and halved because each request is recorded at both the Gateway and the service hop.
-  Both halves exist because of sampling (`main.bicep:899-910`): every host keeps 25% of traces, so an
+  Both halves exist because of sampling (`main.bicep:916-927`): every host keeps 25% of traces, so an
   `AppRequests` row can stand for several requests, and counting rows meant the old 50-row threshold
   needed about 100 real failures rather than the 25 it was meant to represent. A counter is never
   sampled, and `ItemCount` restores the weight of a sampled row; the comment names the KQL to re-check
   that weight after any release touching telemetry. The Gateway's own `auth-tight` 429s on
   `/Auth/login` never reach Identity, so a single-IP flood there is the request-rejections rule's to
   page, and this rule is for the distributed low-and-slow campaign whose failures each reach Identity
-  (`main.bicep:919-924`). The overlap with `request-rejections` on a lockout storm is accepted; the two
-  runbooks read it differently (`main.bicep:891-893`).
+  (`main.bicep:936-941`). The overlap with `request-rejections` on a lockout storm is accepted; the two
+  runbooks read it differently (`main.bicep:908-910`).
 - **`adc-prod-alert-forbidden-burst`** (sev 3, `OPERATIONS.md:640-662`) pages above 20
   `ItemCount`-weighted 403 rows in 15 minutes, which, still double-counted across the two hops, is
-  roughly 10 real denials (`main.bicep:960-966`, `:987`). A 403 means the caller authenticated and was
+  roughly 10 real denials (`main.bicep:977-983`, `:1004`). A 403 means the caller authenticated and was
   then denied by permission policy, which is close to zero in normal operation because the UI does not
   offer actions a user lacks the permission for. Sev 3 because the two causes, a replayed token probing
   resources it does not own or a permission regression from the last deploy, are neither of them a
   middle-of-the-night page. Both security rules keep a `PT15M` window, well inside the `P2D` cap,
   because a longer value compiles but fails the whole deployment at apply time, after the container
-  apps have already moved (`main.bicep:895-897`).
+  apps have already moved (`main.bicep:912-914`).
 - **`adc-prod-alert-key-ring-access`** (sev 2, `OPERATIONS.md:663-692`) watches
   `dataprotection-keys/keys.xml`, the Data Protection key ring behind every session cookie and
   antiforgery token: whoever reads it can mint a valid session for any user, organizers included
   (`OPERATIONS.md:665-667`). It reads the blob audit stream the storage account already sends to
   `StorageBlobLogs` and fires on any successful request on that container by a principal other than
   the identity and UI apps' identities, or authorized with the account key or a SAS
-  (`main.bicep:1001-1012`, `:1026-1037`). Anonymous and failed requests are left out as scanner noise,
+  (`main.bicep:1018-1029`, `:1043-1054`). Anonymous and failed requests are left out as scanner noise,
   `TrustedAccess` is left out because it is the storage resource provider acting for every template
   deployment, and `StatusCode` is cast with `toint()` because it is a string column and comparing it
-  with a number fails the whole deployment at apply time (`main.bicep:1014-1019`). It adds no data
+  with a number fails the whole deployment at apply time (`main.bicep:1031-1036`). It adds no data
   source, so no ingestion cost. The comment also records what it deliberately does not watch yet:
   audit-trail DELETEs cannot be told apart from the daily retention purge while the services connect
-  as the SQL administrator (`main.bicep:1021-1025`).
-- **`adc-prod-alert-sql-auth-failures`** (sev 2, `OPERATIONS.md:694-718`) pages above 10 failed SQL
+  as the SQL administrator (`main.bicep:1038-1042`).
+- **`adc-prod-alert-sql-auth-failures`** (sev 2, `OPERATIONS.md:694-719`) pages above 10 failed SQL
   sign-ins on the ADC SQL server in 15 minutes, read from the server audit: password guessing
   against the administrator login, or an app still holding a rotated credential
-  (`main.bicep:1070-1076`). It is the one operational alert that is off by default:
-  `enableSecuritySignalAlerts` defaults to `false` (`main.bicep:164`), so a deploy that sets nothing
+  (`main.bicep:1087-1093`). It is the one operational alert that is off by default:
+  `enableSecuritySignalAlerts` defaults to `false` (`main.bicep:172`), so a deploy that sets nothing
   adds no resource and no evaluation cost. The switch is the `ENABLE_SECURITY_SIGNAL_ALERTS`
   repository variable, flipped only after the rule's query has run once in Logs, because a
   scheduled-query rule whose query does not resolve fails the whole deployment at apply time
-  (`main.bicep:163`).
-- **`adc-prod-alert-gateway-availability`** (sev 1, `main.bicep:1149`, `OPERATIONS.md:719-742`)
+  (`main.bicep:171`). The deploy step is that opt-in: it writes the parameter only when the
+  variable is the literal `true` (`deploy.yml:2034-2041`). Two prose sources now describe the
+  opposite default, the rule's own comment ("deploy.yml turns it on", `main.bicep:1077`) and the
+  runbook ("passes it on unless `ENABLE_SECURITY_SIGNAL_ALERTS` is the literal `false`",
+  `OPERATIONS.md:698`); the workflow is the executable truth, so read the alert as off until the
+  variable is set.
+- **`adc-prod-alert-gateway-availability`** (sev 1, `main.bicep:1166`, `OPERATIONS.md:720-743`)
   is driven by the standard web test that pings the public Gateway `/health` from three Azure
-  locations every 900 seconds (`main.bicep:1128`) with a 2-of-3 failed-location threshold
-  (`main.bicep:1170`). It is the only outside-in signal in the deployment, which is exactly why it
+  locations every 900 seconds (`main.bicep:1145`) with a 2-of-3 failed-location threshold
+  (`main.bicep:1187`). It is the only outside-in signal in the deployment, which is exactly why it
   is Sev 1: every other alert is reported by the app and therefore goes quiet when the app is down
-  (`OPERATIONS.md:721-722`). The triage carries two facts a first responder will otherwise get
+  (`OPERATIONS.md:722-723`). The triage carries two facts a first responder will otherwise get
   wrong: `/health` is the Gateway's full health aggregate, with one `downstream-{name}` check per
   service tagged `optional`, so a healthy Gateway can still fail the probe because a backend is
-  unhealthy (`OPERATIONS.md:733-736`); and Identity, Conference and Engagement serve HTTP/2
+  unhealthy (`OPERATIONS.md:734-737`); and Identity, Conference and Engagement serve HTTP/2
   cleartext only, so probing them without `--http2-prior-knowledge` reports a failure that is not
-  there (`OPERATIONS.md:719-742`). The `optional` tag is why the alert and the Gateway's own health
+  there (`OPERATIONS.md:720-743`). The `optional` tag is why the alert and the Gateway's own health
   can disagree: those checks sit outside `/health/ready`, and the Gateway's readiness probe is
   `/alive`, which makes no downstream request at all. One failed backend therefore pages through
   this alert without marking the only Gateway replica unready, which would take the whole site
   down, healthy routes included; and a 30-second probe that fanned out to every service would keep
   idle service replicas off the Container Apps idle rate.
 
-**The probe cadence in that section matches the template.** `OPERATIONS.md:723` describes the
+**The probe cadence in that section matches the template.** `OPERATIONS.md:724` describes the
 synthetic probe as a 15-minute frequency evaluated over a 15-minute window. The web test is declared
-with `Frequency: 900` (`main.bicep:1128`), so each location probes every 15 minutes, and the alert's
-window is `PT15M` to match (`main.bicep:1163-1164`). The template explains the window separately
+with `Frequency: 900` (`main.bicep:1145`), so each location probes every 15 minutes, and the alert's
+window is `PT15M` to match (`main.bicep:1180-1181`). The template explains the window separately
 from the cadence, and the window is correctness, not cost: at `Frequency: 900` a `PT5M` window would
 usually be empty, so the rule would evaluate nothing at all, while `PT15M` holds exactly one result
-per location per window, which is what `failedLocationCount` counts (`main.bicep:1161`). With three
+per location per window, which is what `failedLocationCount` counts (`main.bicep:1178`). With three
 locations and the 2-of-3 threshold, detection latency is about 15 minutes.
 
 [Rubric §31, Cost / FinOps] assesses whether cost is actively managed. The cadence changes on the SLO
-rules (dated 2026-09-02 at `main.bicep:561-565`) and on the web test (the comment above `main.bicep:1128`) are cost
+rules (dated 2026-09-02 at `main.bicep:578-582`) and on the web test (the comment above `main.bicep:1145`) are cost
 decisions taken with the billing model written down beside them, and neither moved a threshold or a
 location. That is the distinction that keeps a cost change from quietly becoming an alerting change.
 
@@ -1019,48 +1024,53 @@ session without touching the request path at all.
 
 The pairing gate covers the six SLO specs, not the alert surface as a whole, and the governance note
 says so: the sixteen operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on
-the honour system: keep them in step by hand" (`OPERATIONS.md:920-928`). All sixteen carry triage
-(`OPERATIONS.md:928`), and the preamble that names them counts the same sixteen
+the honour system: keep them in step by hand" (`OPERATIONS.md:960-968`). All sixteen carry triage
+(`OPERATIONS.md:968`), and the preamble that names them counts the same sixteen
 (`OPERATIONS.md:178-190`). That agreement is kept by hand: nothing fails the build when the prose and
 the bicep disagree, and nothing would fail it if a seventeenth alert were added without a section. Count from
-the bicep, not the prose: nine `scheduledQueryAlertSpecs` entries (`main.bicep:664-722`), five
-standalone scheduled-query rules (`main.bicep:843`, `:926`, `:967`, `:1026`, `:1070`, the last off
-by default) and two metric alerts (`main.bicep:779`, `:1149`).
+the bicep, not the prose: nine `scheduledQueryAlertSpecs` entries (`main.bicep:681-739`), five
+standalone scheduled-query rules (`main.bicep:860`, `:943`, `:984`, `:1043`, `:1087`, the last off
+by default) and two metric alerts (`main.bicep:796`, `:1166`).
 
 ### Conference day
 
-`OPERATIONS.md:745-813` turns the conference-day surge from a set of `az` commands into one switch.
-The surge is declared in `main.bicep` as `conferenceMode` (`main.bicep:179`, default `false`) and
+`OPERATIONS.md:746-827` turns the conference-day surge from a set of `az` commands into one switch.
+The surge is declared in `main.bicep` as `conferenceMode` (`main.bicep:190`, default `false`) and
 driven by ONE repository variable, `CONFERENCE_MODE_UNTIL` (`yyyy-MM-dd`, UTC)
-(`OPERATIONS.md:747-750`). The deploy reads it on every run: it rejects a malformed value
-(`deploy.yml:1976-1979`) and turns the mode on while today's UTC date is not past the variable
-(`deploy.yml:1981-1982`), so the first deploy after the date reverts the surge with no one
+(`OPERATIONS.md:748-751`). The deploy reads it on every run: it rejects a malformed value
+(`deploy.yml:2066-2069`) and turns the mode on while today's UTC date is not past the variable
+(`deploy.yml:2071-2072`), so the first deploy after the date reverts the surge with no one
 remembering to. The runbook forbids scaling by hand with `az`, because `cost-guard.yml` treats an
-out-of-band surge as drift and blocks deploys (`OPERATIONS.md:750`); `cost-guard` is a deploy
-prerequisite (`deploy.yml:1202`, `:1613`). As the deploy gate it is called with
+out-of-band surge as drift and blocks deploys (`OPERATIONS.md:751`); `cost-guard` is a deploy
+prerequisite (`deploy.yml:1204`, `:1655`). As the deploy gate it is called with
 `deploy_gate: true`, under which a surge left over from an expired window does not block, because
-this deploy is the one that reverts it (`deploy.yml:1214`).
+this deploy is the one that reverts it (`deploy.yml:1216`).
 
 What the mode changes, sized by the 2026-10-02 capacity review for about 400 concurrent attendees
-against a 2026 peak of about 67 (`OPERATIONS.md:751-765`):
+against a 2026 peak of about 67 (`OPERATIONS.md:752-766`):
 
 - **Per-client-IP limits**, because a whole venue Wi-Fi is one NAT address: the gateway edge window,
   the gateway `auth-tight` policy, Identity's `auth-ip` limit, registrations per IP per hour and the
-  UI host window all rise by an order of magnitude or more (`OPERATIONS.md:754-758`). Identity's
+  UI host window all rise by an order of magnitude or more (`OPERATIONS.md:755-759`). Identity's
   `auth-ip` goes from 30 to 1200 a minute rather than to 300 because it is one Redis window per IP
   shared by every Identity replica, so 1200 keeps the capacity four replicas had at 300 each
-  (`OPERATIONS.md:756-757`, `main.bicep:2563-2567`, `:2573`).
+  (`OPERATIONS.md:757-758`, `main.bicep:2630-2634`, `:2640`). The template adds one more per-IP
+  limit the runbook table does not list: Engagement's ticket-claim budget per client IP goes to 500
+  for the day, set only in conference mode, while the per-account budget still applies
+  (`main.bicep:2966-2970`). The default it replaces is not in the template (the comment quotes 10
+  per window); Not determinable from source here: the code-side default, which lives in the
+  Engagement module rather than in `infra/`.
 - **Compute**: Identity at 1 vCPU / 2 GiB, because every sign-in is a 600,000-iteration
   PBKDF2-SHA512 hash and the 2026-10-03 rehearsal saturated four 0.5 vCPU replicas at about five
   sign-ins a second; the other attendee-facing apps at 0.5 vCPU / 1 GiB, all five scaling to four
   replicas, with the gateway and UI keeping two always on. Identity, Conference and Engagement keep a
   minimum of 1 because each is the sole startup migrator and seeder of its database
-  (`OPERATIONS.md:759-764`).
+  (`OPERATIONS.md:760-765`).
 - **Databases**: `ADC_Conference` and `ADC_Engagement` move online from Basic (5 DTU) to S2 (50 DTU)
-  (`OPERATIONS.md:765`), through the `conferenceMode` branch of the per-service database SKU
-  (`main.bicep:1428-1430`).
+  (`OPERATIONS.md:766`), through the `conferenceMode` branch of the per-service database SKU
+  (`main.bicep:1445-1447`).
 
-One change since that review matters on the day (`OPERATIONS.md:767-773`): since MMCA.Common v1.313.0
+One change since that review matters on the day (`OPERATIONS.md:768-774`): since MMCA.Common v1.313.0
 the gateway counts the calls the server-rendered UI host makes for a visitor in that visitor's own
 per-IP window (`GatewayRateLimiting:TrustedCallerMode`, default `PerVisitor`), so venue traffic that
 reaches the gateway through the UI host draws on the same NAT window as direct calls. The k6
@@ -1068,9 +1078,9 @@ rehearsal calls the gateway directly and cannot exercise that path, so the runbo
 check at the rehearsal's peak (two or three browsers on one network, then a KQL count of gateway 429s
 by client address) and a day-of fallback, `GatewayRateLimiting__TrustedCallerMode=Exempt` set on the
 gateway with `az`, which the next deploy removes again because `main.bicep` does not declare it
-(`OPERATIONS.md:792-807`).
+(`OPERATIONS.md:793-821`).
 
-The steps (`OPERATIONS.md:777-813`): set the variable about a week before and run the deploy; run
+The steps (`OPERATIONS.md:778-827`): set the variable about a week before and run the deploy; run
 the dress rehearsal, `conference-day-load-test.yml` (manual only, a `workflow_dispatch` whose `mode`
 input is `attendees` or `seed`, `conference-day-load-test.yml:19-26`, and it writes to production
 under the `production` environment, `:54-55`), first in `mode=seed` to register 400 synthetic
@@ -1079,7 +1089,7 @@ recipients), then in `mode=attendees`, which must pass including `signed_in > 99
 conference, deploy once more to revert and delete the variable. Until that reverting deploy runs, the
 scheduled `cost-guard.yml` fails as the reminder, and it runs daily at 07:00 UTC
 (`cost-guard.yml:13-14`), so an expired window or an out-of-band scale-up is reported within a day
-(`OPERATIONS.md:810-813`). The rehearsal with the mode OFF is expected to fail on 429s; that is the
+(`OPERATIONS.md:824-827`). The rehearsal with the mode OFF is expected to fail on 429s; that is the
 baseline it proves.
 
 [Rubric §31, Cost / FinOps] assesses whether capacity tracks need. A date-bounded switch makes the
@@ -1090,31 +1100,31 @@ loss would matter.
 
 ### Recovery moves
 
-`OPERATIONS.md:815-841` is the fast reference: roll a bad revision back with `az containerapp
+`OPERATIONS.md:829-855` is the fast reference: roll a bad revision back with `az containerapp
 revision list` and `revision copy`, follow `DISASTER-RECOVERY.md` for a database restore, re-run the
 referenced workflow when a freshness gate blocks a deploy, and revert a surge. Its database-restore
 entry quotes the measured restore time as it is, 2 to 4 minutes through 2026-09 and 25 to 59 minutes
-since, both inside the 2 h RTO (`OPERATIONS.md:819-821`). Its freshness quick-reference
-(`OPERATIONS.md:822-825`) names three windows, and each one matches the step that enforces it:
-`dr-freshness` 8 days (`deploy.yml:1283`), `load-freshness` 35 days (`deploy.yml:1303`),
-`cross-service-freshness` 5 days (`deploy.yml:1328`). Those numbers live in two places, so treat the
+since, both inside the 2 h RTO (`OPERATIONS.md:833-835`). Its freshness quick-reference
+(`OPERATIONS.md:836-839`) names three windows, and each one matches the step that enforces it:
+`dr-freshness` 8 days (`deploy.yml:1285`), `load-freshness` 35 days (`deploy.yml:1305`),
+`cross-service-freshness` 5 days (`deploy.yml:1330`). Those numbers live in two places, so treat the
 workflow as the source of truth and re-check the runbook line whenever a window moves: `deploy.yml`
 enforces a fourth window the quick reference does not name, `cross-browser-freshness` at 10 days
-(`deploy.yml:1367`), which is the drift this pairing produces whenever a gate is added and the prose
+(`deploy.yml:1369`), which is the drift this pairing produces whenever a gate is added and the prose
 is updated separately. The quick reference also says only "re-run the referenced workflow"; for
 `dr-freshness` that means a drill of the database whose job failed, because the gate's failure key
 is per database (see the drill section above).
 
 The two surge entries are worth reading as a pair. The routine revert is the conference-day step:
-deploy once `CONFERENCE_MODE_UNTIL` has passed, then delete the variable (`OPERATIONS.md:827-828`).
-The other is a deadlock breaker (`OPERATIONS.md:829-837`): if someone surged by hand with `az` and
+deploy once `CONFERENCE_MODE_UNTIL` has passed, then delete the variable (`OPERATIONS.md:841-842`).
+The other is a deadlock breaker (`OPERATIONS.md:843-851`): if someone surged by hand with `az` and
 the variable is unset, `cost-guard` blocks every deploy and a plain re-run cannot clear it, because
 the deploy job needs `cost-guard` to pass. The way out is to set the variable to yesterday, because
 an expired window is the one state in which the gate lets a surged footprint through, and the deploy
 it allows applies `main.bicep` at baseline; then delete the variable and re-run `cost-guard.yml` to
 confirm.
 
-The last entry answers the first instinct of anyone used to VMs (`OPERATIONS.md:838-841`): the
+The last entry answers the first instinct of anyone used to VMs (`OPERATIONS.md:852-855`): the
 runbook names the runtime images as `aspnet:10.0-noble-chiseled-extra`, with no shell, package
 manager, `curl` or `dotnet-dump` inside a running replica, so `az containerapp exec` has nothing to
 run and diagnosis goes through App Insights and the console log stream instead.
@@ -1122,49 +1132,82 @@ run and diagnosis goes through App Insights and the console log stream instead.
 ### Credential compromise and signing-key rotation
 
 Two procedures sit between the recovery moves and the governance note, and they answer different
-questions. **Credential compromise and rotation** (`OPERATIONS.md:843-886`) is for a secret that may
+questions. **Credential compromise and rotation** (`OPERATIONS.md:857-900`) is for a secret that may
 have left its owner, or a security alert (`key-ring-access`, `auth-failure-spike`,
 `sql-auth-failures`) that points at one: contain, rotate, revoke sessions, check what was done with
 it, record it. Containment comes first and targets principals rather than values: delete the deploy
 identity's `github-env-production` federated credential (the deploy stops until `azure-setup.sh`
 recreates it), or remove the role assignments of a suspect app identity, read and deleted with
-`az rest` because `az role assignment list` can misreport on this tenant (`OPERATIONS.md:850-856`).
+`az rest` because `az role assignment list` can misreport on this tenant (`OPERATIONS.md:864-870`).
 The rotation table names every secret class, where it lives and how to rotate it, each one a
-redeploy or a single CLI call (`OPERATIONS.md:862-876`). Its RS256 row is the one to read twice: a
+redeploy or a single CLI call (`OPERATIONS.md:876-890`). Its RS256 row is the one to read twice: a
 leaked private key is a hard cut with no overlap, because every token signed with it, a forged one
-included, must stop validating (`OPERATIONS.md:864`). The deploy identity's three `AZURE_*` secrets
+included, must stop validating (`OPERATIONS.md:878`). The deploy identity's three `AZURE_*` secrets
 are identifiers, not credentials, so there is nothing to rotate there, only a principal to contain
-(`OPERATIONS.md:876`).
+(`OPERATIONS.md:890`).
 
-**JWKS signing-key rotation** (`OPERATIONS.md:889-918`) is the planned change with no leak, and it
-keeps live tokens valid: generate the new pair offline, switch signing to it and publish the
-outgoing public key under `Jwks__AdditionalKeys` in the same deploy, then retire the old key after
-the 7-day refresh-token lifetime, checking the published `kid` values with `curl` at each step
-(`OPERATIONS.md:898-918`). Separating the leak path from the planned path is what keeps a routine
+**JWKS signing-key rotation** (`OPERATIONS.md:903-936`) is the planned change with no leak, and it
+keeps live tokens valid: generate the new pair offline at 3072 bits, switch signing to it and keep
+the outgoing public key published in the same deploy, then retire the old key after the 7-day
+refresh-token lifetime, checking the published `kid` values with `curl` at each step
+(`OPERATIONS.md:913-936`). The overlap is now driven entirely through the pipeline rather than by
+hand-editing environment variables. The operator puts the outgoing public PEM in the repository
+secret `JWT_RSA_PREVIOUS_PUBLIC_KEY_PEM` and makes sure the `jwksKeyId` default names a kid not used
+before (`OPERATIONS.md:916-919`, `main.bicep:70`). The deploy passes that secret on as
+`rsaPreviousPublicKeyPem` only when it is set (`deploy.yml:1731`, `:1875-1878`). The template
+stores it in the `rsa-previous-public-key-pem` vault secret, which is written as `unused` when the
+parameter is empty so the vault shape and the per-secret grant in `bootstrap-identities.ps1` always
+have a target (`main.bicep:2333-2341`, `scripts/security/bootstrap-identities.ps1:86`). While it is
+set, Identity publishes and accepts the key under the outgoing kid (`previousJwksKeyId`,
+`main.bicep:201`) through `Jwks__AdditionalKeys__0__*`, and its RSA key-size floor drops from the
+3072-bit library default to 2048 so the pre-rotation 2048-bit key still loads
+(`main.bicep:2592-2604`). Step 3 is just deleting the secret and deploying again: the additional
+key and the floor override leave with it (`OPERATIONS.md:929-933`). A malformed PEM or a repeated
+kid fails Identity at startup, so the smoke gate catches it before traffic moves
+(`OPERATIONS.md:924-925`). Separating the leak path from the planned path is what keeps a routine
 rotation from signing every user out while making sure a real leak does. MMCA.Store carries the same
 pair of procedures (`MMCA.Store/infra/OPERATIONS.md:548`, `:585`).
 
+**Security audit log archive** (`OPERATIONS.md:938-952`) answers a forensic gap: the workspace keeps
+30 days of interactive retention, too short to scope a slow-burn compromise noticed weeks later
+(`main.bicep:2236-2238`). `enableSecurityLogArchive` raises the listed audit tables to 365 days of
+total retention, leaving the interactive window alone and putting days 31 to 365 in the cheaper
+archive tier (`main.bicep:2238-2241`, `:2253-2261`). The list holds only `StorageBlobLogs`, the
+avatar and key-ring account's reads, writes and deletes (`main.bicep:2250-2252`). Azure refused the
+same update on the classic tables that carry the other audit streams (`AzureDiagnostics`, the two
+Container Apps log tables) on 2026-12-04, and one refused table fails the whole deployment, so
+adding them back needs a table migration first, recorded as a separate decision
+(`main.bicep:2245-2249`, `OPERATIONS.md:945-952`). That failure mode is also why the switch is
+opt-in twice: the parameter defaults to `false` (`main.bicep:175`) and the deploy writes it only
+when the `ENABLE_SECURITY_LOG_ARCHIVE` repository variable is the literal `true`
+(`deploy.yml:2043-2049`). [Rubric §30, Compliance/Privacy] assesses whether retention and audit
+obligations are met by design; here a year of storage-access audit is kept at archive-tier cost
+without lengthening the interactive window that holds personal data in other tables.
+[Rubric §31, Cost/FinOps] assesses whether spend is a deliberate choice; the archive tier is
+billed per GB stored, far below interactive retention, and ingestion is unchanged
+(`main.bicep:2240-2241`).
+
 ### Why there is no Aspire dashboard in production
 
-`OPERATIONS.md:933-964` closes the file by answering the question every new operator asks. The
+`OPERATIONS.md:973-1004` closes the file by answering the question every new operator asks. The
 absence is a decision ([ADR-098](https://ivanball.github.io/docs/adr/098-aspire-orchestration-not-testing-or-dashboards.html)), not an omission, and it rests on three facts.
 
 The production telemetry stream is deliberately thinned, so a full-fidelity dashboard would have
-nothing extra to show: `main.bicep` sets `Telemetry__TracesSampleRatio=0.25` (`main.bicep:305-312`),
+nothing extra to show: `main.bicep` sets `Telemetry__TracesSampleRatio=0.25` (`main.bicep:322-329`),
 an OpenTelemetry log floor of `Warning` so Information still reaches container stdout without billing
 against the workspace (Serilog is the only console writer, so each line reaches
-`ContainerAppConsoleLogs_CL` once, `main.bicep:314-317`), `Telemetry__DisableHttpClientMetrics` and `Telemetry__DisableRuntimeMetrics`
-(`main.bicep:343-350`; together about 65% of AppMetrics ingestion when measured, `main.bicep:337-338`),
-and `OTEL_METRIC_EXPORT_INTERVAL=300000` against a 60-second default (`main.bicep:371-381`). The
-runbook's own pointer, `infra/main.bicep:223-263` (`OPERATIONS.md:939-940`), predates later template
-growth; the settings now sit at `main.bicep:305-381`. The dashboard's value is live, unsampled,
+`ContainerAppConsoleLogs_CL` once, `main.bicep:331-334`), `Telemetry__DisableHttpClientMetrics` and `Telemetry__DisableRuntimeMetrics`
+(`main.bicep:360-367`; together about 65% of AppMetrics ingestion when measured, `main.bicep:354-355`),
+and `OTEL_METRIC_EXPORT_INTERVAL=300000` against a 60-second default (`main.bicep:388-398`). The
+runbook's own pointer, `infra/main.bicep:240-280` (`OPERATIONS.md:979-980`), predates later template
+growth; the settings now sit at `main.bicep:322-398`. The dashboard's value is live, unsampled,
 per-request detail, which is exactly the data production does not carry.
 
-The durable operational surface is the workspace, not a dashboard (`OPERATIONS.md:949`): the alert
+The durable operational surface is the workspace, not a dashboard (`OPERATIONS.md:989`): the alert
 rules and their action group, the SLO workbook, and KQL over `ContainerAppConsoleLogs_CL`,
 `AppRequests` and `AppDependencies` all survive a revision restart and stay queryable weeks later.
 And the ACA dashboard component is ephemeral and full-fidelity, which is the wrong pair for
-production (`OPERATIONS.md:955`): it holds its data in the running container's memory, so a restart
+production (`OPERATIONS.md:995`): it holds its data in the running container's memory, so a restart
 discards it, while ingesting at exactly the fidelity the settings above were tuned to avoid.
 
 [Rubric §31, Cost / FinOps] meets §13 here: the observability posture is shaped by ingestion cost,
@@ -1190,8 +1233,8 @@ deploy path: the three SQL knobs are default-safe, so a deploy with the defaults
 [Rubric §11, Security] assesses credential hardening. **All three stages have been run in ADC
 production.** The template default is still `false` (`main.bicep:36`), because that is what makes a
 fresh environment start on password auth and each stage independently deployable, but the deployed
-value comes from a repository variable, not the default: `deploy.yml:1703` reads
-`vars.USE_MANAGED_IDENTITY_SQL` and `deploy.yml:1901-1905` rewrites the parameter to a literal JSON
+value comes from a repository variable, not the default: `deploy.yml:1757` reads
+`vars.USE_MANAGED_IDENTITY_SQL` and `deploy.yml:1983-1987` rewrites the parameter to a literal JSON
 `true` when it is set. All three variables are set in `ivanball/ADC` (`USE_MANAGED_IDENTITY_SQL`,
 `SQL_AAD_ADMIN_LOGIN` and `SQL_AAD_ADMIN_OID`, all dated 2026-06-28), so the deployed apps use
 passwordless `Active Directory Managed Identity` connection strings. The ADC scorecard records the
@@ -1215,12 +1258,12 @@ Flipping the connection strings before the grants exist takes every app offline
 they do not set `azureADOnlyAuthentication` (`SQL-MANAGED-IDENTITY.md:38`), so each stage is
 independently deployable and reversible. Turning password sign-in off is a separate, later stage
 with its own parameter, `sqlEntraOnlyAuthentication` (`main.bicep:42`), which sets
-`azureADOnlyAuthentication: true` through a conditional resource (`main.bicep:1298-1302`); see "The
+`azureADOnlyAuthentication: true` through a conditional resource (`main.bicep:1315-1319`); see "The
 stages after passwordless SQL" below.
 
 1. **Stage 1, add the Entra admin** (`SQL-MANAGED-IDENTITY.md:56-61`). Set the `SQL_AAD_ADMIN_LOGIN`
-   and `SQL_AAD_ADMIN_OID` repository variables; `deploy.yml:1893-1899` folds them into the bicep
-   parameter file, and `main.bicep:1282` provisions the AAD admin only when the object id is
+   and `SQL_AAD_ADMIN_OID` repository variables; `deploy.yml:1975-1981` folds them into the bicep
+   parameter file, and `main.bicep:1299` provisions the AAD admin only when the object id is
    non-empty. Additive, zero app impact.
 2. **Stage 2, grant the identity in each database** (`SQL-MANAGED-IDENTITY.md:62-75`). Connect to
    each of the four `ADC_*` databases as the Entra admin and run `CREATE USER
@@ -1228,7 +1271,7 @@ stages after passwordless SQL" below.
    `db_owner` because each service is its own sole migrator and applies DDL at startup (the same
    stage names the tighter alternative).
 3. **Stage 3, flip the apps** (`SQL-MANAGED-IDENTITY.md:76-82`). Set `USE_MANAGED_IDENTITY_SQL=true`
-   and deploy; `main.bicep:245-250` swaps the auth segment of every connection string to
+   and deploy; `main.bicep:262-267` swaps the auth segment of every connection string to
    `Authentication=Active Directory Managed Identity` with the UAMI's client id and no password. No
    app-code or package change is needed: `Microsoft.Data.SqlClient` honours the keyword and
    `Azure.Identity` is already present transitively.
@@ -1240,7 +1283,7 @@ unused.
 **Accepted risk (`SQL-MANAGED-IDENTITY.md:317-336`).** The SQL server keeps `publicNetworkAccess:
 Enabled` and the `AllowAzureServices` rule, because there is no VNet and moving to a private endpoint
 would require recreating the Container Apps environment (and therefore every container app). The
-compensating controls are a TLS 1.2 minimum (`main.bicep:1260`), Key Vault secrets reached through
+compensating controls are a TLS 1.2 minimum (`main.bicep:1277`), Key Vault secrets reached through
 the managed identity, and, with stages 1 to 3 complete, no shared SQL password in the data path at
 all, so network reachability no longer implies credential exposure.
 
@@ -1256,7 +1299,7 @@ repository variable, a bicep parameter and a default-off rollback:
   per-database users, verifies them and flips the variable (`SQL-MANAGED-IDENTITY.md:116-162`).
 - **Entra-only sign-in (AI-2)** (`SQL-MANAGED-IDENTITY.md:176`). `SQL_ENTRA_ONLY_AUTH` drives
   `sqlEntraOnlyAuthentication` (`main.bicep:42`), which sets `azureADOnlyAuthentication` on the
-  server (`main.bicep:1298-1302`), so password sign-in stops working. The section lists the checks
+  server (`main.bicep:1315-1319`), so password sign-in stops working. The section lists the checks
   that make the flip safe (`SQL-MANAGED-IDENTITY.md:191-193`).
 - **Redis and Service Bus: identity sign-in, then keys off (AI-3)** (`SQL-MANAGED-IDENTITY.md:222`).
   Four variables: two sign the services in to Redis and Service Bus with their identities, and two
@@ -1264,14 +1307,14 @@ repository variable, a bicep parameter and a default-off rollback:
 - **Key-ring storage: Shared Key off (AI-4)** (`SQL-MANAGED-IDENTITY.md:271`).
   `STORAGE_ALLOW_SHARED_KEY_ACCESS` drives `storageAllowSharedKeyAccess`, which defaults to `false`,
   so the variable exists only to turn the account key back on for a restore that needs it
-  (`SQL-MANAGED-IDENTITY.md:283`, `main.bicep:158`).
+  (`SQL-MANAGED-IDENTITY.md:283`, `main.bicep:166`).
 
 ---
 
 ## The AtlDevCon archive, recorded in the DR runbook
 
 **Where it lives:** `MMCA.ADC/infra/DISASTER-RECOVERY.md:25-37` and the comment block at
-`MMCA.ADC/infra/main.bicep:1391-1400`. There is no separate post-cutover runbook: once the archive
+`MMCA.ADC/infra/main.bicep:1408-1417`. There is no separate post-cutover runbook: once the archive
 was gone, the step-by-step downgrade, export and drop record was retired, its final state lives in
 the DR runbook, and git history keeps the full text (`DISASTER-RECOVERY.md:30-32`).
 
@@ -1282,7 +1325,7 @@ empty `sql-archive` container stays (`DISASTER-RECOVERY.md:25-29`). Its data had
 live `ADC_*` databases at cutover, so no pre-cutover rollback copy exists and none is needed
 (`DISASTER-RECOVERY.md:30-31`). The template adds the ordering that made the drop safe: the resource
 declaration left the template first, Incremental mode left the database in place, and the operator
-dropped it by hand afterwards (`main.bicep:1394-1396`).
+dropped it by hand afterwards (`main.bicep:1411-1413`).
 
 **When to consult.** When someone asks for the pre-cutover data (the answer is that it exists only in
 the live databases), when you are rebuilding after a disaster and want to know why there is no
@@ -1291,7 +1334,7 @@ know it was retired deliberately.
 
 [Rubric §31, Cost/FinOps] assesses whether cost is actively managed and right-sized. The archive was
 retired on a measurement rather than a guess: 32 MB of data and **0 DTU for the whole summer** while
-still billing as a Basic database (`main.bicep:1392-1394`).
+still billing as a Basic database (`main.bicep:1409-1411`).
 
 [Rubric §8, Data Architecture] assesses data lifecycle and migration hygiene. Retiring the data
 estate's last legacy member happened in recorded steps, and the later deletion of the export is
@@ -1303,7 +1346,7 @@ purpose. The archive was deleted as personal data with no remaining purpose, by 
 decision, and the runbook states plainly that no copy remains (`DISASTER-RECOVERY.md:27-29`).
 Writing down that the deletion is irreversible is what makes it auditable.
 
-**"Not ours": the `atldevcon` SQL server (`DISASTER-RECOVERY.md:33-37`, `main.bicep:1398-1400`).** A
+**"Not ours": the `atldevcon` SQL server (`DISASTER-RECOVERY.md:33-37`, `main.bicep:1415-1417`).** A
 SQL server named `atldevcon` in westus2 lives in the same shared resource group. It predates MMCA,
 belongs to something else, and has never hosted an ADC database. In a shared resource group, a name
 collision like this is a real operational hazard, and writing it down is the mitigation.
@@ -1465,12 +1508,12 @@ Release android build.
 worth reading against the template rather than the prose:
 
 - Native push is **wired and enabled by default**: `nativePushEnabled` defaults to `true`
-  (`main.bicep:148-149`) and `deployNotificationHub` defaults to `true` (`main.bicep:151-152`). What
+  (`main.bicep:156-157`) and `deployNotificationHub` defaults to `true` (`main.bicep:159-160`). What
   the second flag gates is only the *wiring*, the Key Vault connection-string secret plus the secret
-  and env refs on the Identity and Notification apps that read it (`main.bicep:2269`, `:2377`,
-  `:2532`, `:2978`, `:3066`). The namespace, hub and auth rule are never deployed by this template:
-  they are declared `existing` (`main.bicep:1813-1825`) because ARM PUTs on this namespace never reach
-  a terminal state, which hit twice on 2026-08-24 at two API versions (`main.bicep:1805-1812`). They
+  and env refs on the Identity and Notification apps that read it (`main.bicep:2313`, `:2430`,
+  `:2586`, `:3052`, `:3140`). The namespace, hub and auth rule are never deployed by this template:
+  they are declared `existing` (`main.bicep:1830-1842`) because ARM PUTs on this namespace never reach
+  a terminal state, which hit twice on 2026-08-24 at two API versions (`main.bicep:1822-1829`). They
   have to be provisioned out of band through section 5 of the runbook before the flag can be true.
   Read that section from the bottom up: the opening paragraph (`MobileReleaseRunbook.md:94-99`) still
   says the hub is not provisioned and describes the guard as `deployNotificationHub=false`, but the
@@ -1478,7 +1521,7 @@ worth reading against the template rather than the prose:
   remaining manual work is the out-of-band hub creation, the FCM v1 service-account credential and
   the APNs key (`MobileReleaseRunbook.md:107-121`). Registration works on the connection string
   alone; only sends need those credentials, and a failed native send now pages through
-  `adc-prod-alert-native-push-failed` (`main.bicep:710-715`).
+  `adc-prod-alert-native-push-failed` (`main.bicep:727-732`).
 - Avatar storage still needs a one-time out-of-band role grant, because the deploy identity
   deliberately lacks `Microsoft.Authorization/roleAssignments/write`, so `main.bicep` declares no
   role assignment for it. For the shared apps identity the grant is the runbook's by-hand step
@@ -1520,19 +1563,19 @@ The surviving artifacts form one story that starts at bootstrap and ends at day-
 The `AtlDevCon` database is the thread that runs through the database half of that table, and that
 thread ends: it was the source of data truth during the copy, then the rollback path after the
 flip, then a Basic-tier archive, from 2026-09-02 a bacpac blob, and since 2026-10-03 nothing at all
-(`main.bicep:1391-1397`, `DISASTER-RECOVERY.md:25-32`). Three practical consequences follow for an
+(`main.bicep:1408-1414`, `DISASTER-RECOVERY.md:25-32`). Three practical consequences follow for an
 operator. The four live `ADC_*` databases are the entire estate covered by PITR and LTR
-(`main.bicep:1441-1443`). The weekly drill rotates over exactly those four and cannot target anything
+(`main.bicep:1458-1460`). The weekly drill rotates over exactly those four and cannot target anything
 else (`dr-drill.yml:28-32`, `:77`, `:87-90`). And pre-cutover data has no separate recovery path:
 the bacpac is gone, and the live databases already hold that data, copied in at cutover.
 
 Cross-links:
 - [IaC chapter](devops-iac.md): `infra/main.bicep` provisions the four `ADC_*` databases, the LTR
   policies, the SLO alerts and workbook, and the Service Bus namespace with its broker queues, topics and
-  subscriptions (the namespace at `main.bicep:1553`, the queues at `main.bicep:1651`).
+  subscriptions (the namespace at `main.bicep:1570`, the queues at `main.bicep:1668`).
 - [CI/CD chapter](devops-cicd.md): `deploy.yml` carries the revision-activation and smoke gates, the
   rollback, and the four recency gates (`dr-freshness`, `load-freshness`,
-  `cross-service-freshness`, `cross-browser-freshness`, the `freshness` job at `deploy.yml:1258`).
+  `cross-service-freshness`, `cross-browser-freshness`, the `freshness` job at `deploy.yml:1260`).
 - [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html), the decision to adopt database-per-service, its trade-offs, and the
   `CrossDataSourceDegradeConvention` that removes cross-database FKs.
 - [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html), the resilience and recovery objectives framework, including the requirement
@@ -1542,7 +1585,7 @@ Cross-links:
 - [ADR-064](https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html), deploy preconditions as proof of recency, which is what turns the weekly
   drill into a production gate.
 - [ADR-098](https://ivanball.github.io/docs/adr/098-aspire-orchestration-not-testing-or-dashboards.html), Aspire for orchestration and not for production dashboards, which
-  `OPERATIONS.md:933-964` operationalizes.
+  `OPERATIONS.md:973-1004` operationalizes.
 - [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html), the outbox pattern that the per-service databases each own independently and
   that the outbox dead-letter alert watches.
 
@@ -1558,9 +1601,9 @@ Cross-links:
 | §17 DevOps & Deployment | `azure-setup.sh` (a printed checklist that matches every deploy guard), `Docs/MobileReleaseRunbook.md` (the manual store-submission path) |
 | §29 Resilience & Business Continuity | `DISASTER-RECOVERY.md` (RTO/RPO, PITR, LTR, restore runbook, drill ledger), `dr-drill.yml` plus `dr-restore-drill.ps1` (the drill itself, gated for recency and for per-database failure by `dr-freshness`); geo-restore and LTR restore accepted as undrilled ([ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html)) |
 | §30 Compliance/Privacy | `play-store-capture.ps1`, `play-store-compose.ps1` |
-| §31 Cost/FinOps | the `AtlDevCon` retirement on a measured 0 DTU (`main.bicep:1391-1397`); the 2026-09-02 alert-cadence changes (`main.bicep:561-565` and the web-test comment above `main.bicep:1128`); the thinned telemetry stream documented in `OPERATIONS.md:933-964`; the `dr-drill.yml` `always()` sweep of leftover `-drill` copies (`dr-drill.yml:153-169`), so a drill cancelled at its timeout cannot leave a billed database behind |
+| §31 Cost/FinOps | the `AtlDevCon` retirement on a measured 0 DTU (`main.bicep:1408-1414`); the 2026-09-02 alert-cadence changes (`main.bicep:578-582` and the web-test comment above `main.bicep:1145`); the thinned telemetry stream documented in `OPERATIONS.md:973-1004`; the `dr-drill.yml` `always()` sweep of leftover `-drill` copies (`dr-drill.yml:153-169`), so a drill cancelled at its timeout cannot leave a billed database behind |
 | §32 Dependency & Supply-Chain | `dr-drill.yml` (`actions/checkout` and `azure/login` pinned to full commit SHAs with the version in a trailing comment, `dr-drill.yml:124`, `:129`) |
-| §34 Architecture Governance | The deliberate deletion of the spent one-time cutover tooling, of the archive database once it was measurably idle, and of the archive runbook once its record moved into the DR runbook; `OPERATIONS.md:920-928`, which states exactly which alerts the pairing gate does and does not cover |
+| §34 Architecture Governance | The deliberate deletion of the spent one-time cutover tooling, of the archive database once it was measurably idle, and of the archive runbook once its record moved into the DR runbook; `OPERATIONS.md:960-968`, which states exactly which alerts the pairing gate does and does not cover |
 
 ---
 
@@ -1570,19 +1613,19 @@ Cross-links:
   (`DISASTER-RECOVERY.md:213-224`), with no rows between 2026-08-10 and 2026-11-09, and a run
   reaches the ledger only when an operator pastes the printed row back into `DISASTER-RECOVERY.md`.
   Any drill newer than the last ledger row exists only in the Actions history, which is exactly what
-  `dr-freshness` queries (`deploy.yml:1272-1287`, through the shared `freshness-gate` action); it
+  `dr-freshness` queries (`deploy.yml:1274-1289`, through the shared `freshness-gate` action); it
   cannot be read from the repository.
 - **Why ADC's restores slowed from minutes to 25 to 59 minutes**: the DR runbook records the
   slowdown across every database from 2026-09-28 and states that the cause is not established
   (`DISASTER-RECOVERY.md:226-233`). Only the restore operation details on the Azure side can settle
   it.
 - **The live values of the three SQL managed-identity repository variables**: `main.bicep:36` shows
-  the safe default (`false`) and `deploy.yml:1703` shows that the deployed value comes from
+  the safe default (`false`) and `deploy.yml:1757` shows that the deployed value comes from
   `vars.USE_MANAGED_IDENTITY_SQL`. The variable's current value is repository configuration, not
   source. Check Settings, then Secrets and variables, then Actions. The same holds for the later
   identity stages' variables and for `ENABLE_SECURITY_SIGNAL_ALERTS`.
 - **That the archive bacpac is really gone**: the template and the DR runbook record its deletion
-  on 2026-10-03 (`main.bicep:1396-1397`, `DISASTER-RECOVERY.md:25-30`), but nothing in the
+  on 2026-10-03 (`main.bicep:1413-1414`, `DISASTER-RECOVERY.md:25-30`), but nothing in the
   repository can attest to the storage container's current state. An `az storage blob list` against
   that container is the only confirmation, and the answer should be empty: there is no pre-cutover
   copy to rely on.
@@ -1590,13 +1633,13 @@ Cross-links:
   `MMCA.ADC.UI.Web/appsettings.json:109-111` holds a full SHA-256 value while the mobile runbook
   still describes a placeholder (`MobileReleaseRunbook.md:38`); only the Play Console's app-signing
   page can say whether they match.
-- **Whether the Notification Hub namespace actually exists in Azure**: `main.bicep:1813-1825`
+- **Whether the Notification Hub namespace actually exists in Azure**: `main.bicep:1830-1842`
   declares the namespace, hub and auth rule as `existing`, so the template asserts nothing about
-  their presence. With `deployNotificationHub` defaulting to `true` (`main.bicep:152`), a deploy
+  their presence. With `deployNotificationHub` defaulting to `true` (`main.bicep:160`), a deploy
   fails to resolve `listKeys()` if they were never provisioned out of band. Only an `az` query
   against the subscription can settle it.
-- **Azure list prices**: the DTU counts and the cadences are in source (`main.bicep:1430` sets Basic
+- **Azure list prices**: the DTU counts and the cadences are in source (`main.bicep:1447` sets Basic
   capacity 5 for each per-service database outside conference mode), and the template quotes
-  measured monthly figures for the alert rules and the web test (`main.bicep:561-565`, and the
-  comment above `main.bicep:1128`). Those figures are point-in-time measurements on this
+  measured monthly figures for the alert rules and the web test (`main.bicep:578-582`, and the
+  comment above `main.bicep:1145`). Those figures are point-in-time measurements on this
   subscription, not a price list. Check Azure pricing before quoting a saving.
