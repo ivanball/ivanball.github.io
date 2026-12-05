@@ -2781,9 +2781,9 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           per-branch group that does cancel. All Azure access uses OIDC federated identity (no static client
           secrets), and every job that logs in declares <code>environment: production</code> because the federated
           credential&#39;s subject is scoped to it. The <code>.slnf</code>/<code>.slnx</code> test runs pass <code>--minimum-expected-tests</code> to
-          prevent empty or silently-truncated test suites from passing: ADC&#39;s unit run floors at 5000<span class="cite"><span>
-          (<code>deploy.yml:468</code>)</span></span>, its integration run at 450<span class="cite"><span> (<code>deploy.yml:1063</code>)</span></span> and its Playwright run at 223<span class="cite"><span>
-          (<code>e2e.yml:481</code>)</span></span>, while MMCA.Common&#39;s <code>build-and-test</code> legs floor at 11250 per framework against about
+          prevent empty or silently-truncated test suites from passing: ADC&#39;s unit run floors at 6800
+          (<span class="cite"><span><code>deploy.yml:507</code></span></span>, and <span class="cite"><span><code>:686</code></span></span> for the net10.0 leg), its integration run at 650<span class="cite"><span> (<code>deploy.yml:1122</code>)</span></span> and its Playwright run at 223<span class="cite"><span>
+          (<code>e2e.yml:488</code>)</span></span>, while MMCA.Common&#39;s <code>build-and-test</code> legs floor at 11250 per framework against about
           12,579<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:185</code>)</span></span>, its release run at 22500 for both frameworks
           together, and its Helpdesk canary at 40 against roughly 91, so a discovery regression that drops
           thousands of tests fails instead of reporting green. ADC adds coverage floors on top: 55.5% line on its

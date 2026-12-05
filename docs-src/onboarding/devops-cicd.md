@@ -3113,9 +3113,9 @@ writes synthetic attendees to production (`conference-day-load-test.yml:43-45`).
 per-branch group that does cancel. All Azure access uses OIDC federated identity (no static client
 secrets), and every job that logs in declares `environment: production` because the federated
 credential's subject is scoped to it. The `.slnf`/`.slnx` test runs pass `--minimum-expected-tests` to
-prevent empty or silently-truncated test suites from passing: ADC's unit run floors at 5000
-(`deploy.yml:468`), its integration run at 450 (`deploy.yml:1063`) and its Playwright run at 223
-(`e2e.yml:481`), while MMCA.Common's `build-and-test` legs floor at 11250 per framework against about
+prevent empty or silently-truncated test suites from passing: ADC's unit run floors at 6800
+(`deploy.yml:507`, and `:686` for the net10.0 leg), its integration run at 650 (`deploy.yml:1122`) and its Playwright run at 223
+(`e2e.yml:488`), while MMCA.Common's `build-and-test` legs floor at 11250 per framework against about
 12,579 (`MMCA.Common/.github/workflows/ci.yml:185`), its release run at 22500 for both frameworks
 together, and its Helpdesk canary at 40 against roughly 91, so a discovery regression that drops
 thousands of tests fails instead of reporting green. ADC adds coverage floors on top: 55.5% line on its
