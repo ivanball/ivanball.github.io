@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Phase 1b - Functional Group Taxonomy · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="This is the primary axis of the guide. Every one of the 8,336 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="description" content="This is the primary axis of the guide. Every one of the 8,614 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <link rel="canonical" href="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 8,336 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta property="og:description" content="This is the primary axis of the guide. Every one of the 8,614 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta property="og:url" content="https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Phase 1b - Functional Group Taxonomy">
-  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 8,336 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
+  <meta name="twitter:description" content="This is the primary axis of the guide. Every one of the 8,614 distinct first-party type nodes from 00-inventory.md is assigned to exactly one…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Onboarding Guide","item":"https://ivanball.github.io/docs/onboarding/index.html"},{"@type":"ListItem","position":4,"name":"Phase 1b - Functional Group Taxonomy","item":"https://ivanball.github.io/docs/onboarding/00-group-taxonomy.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -146,7 +146,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Onboarding guide</p>
           <h1 id="phase-1b---functional-group-taxonomy">Phase 1b - Functional Group Taxonomy</h1>
-          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>8,336</strong> distinct first-party type
+          <p>This is the <strong>primary axis</strong> of the guide. Every one of the <strong>8,614</strong> distinct first-party type
           nodes from <a href="00-inventory.html"><code>00-inventory.md</code></a> is assigned to <strong>exactly one</strong> functional group -
           its primary <em>home</em>: the capability or cross-cutting concern it most exists to serve. A type used
           across many groups (e.g. <code>Result&lt;T&gt;</code>, the entity base) lives in the one foundational group that
@@ -213,7 +213,7 @@
           <tr>
           <td>G02</td>
           <td><strong>Domain Building Blocks (Entities, Value Objects, Aggregates)</strong><br/>group-02-domain-building-blocks.md</td>
-          <td>34</td>
+          <td>33</td>
           <td>L0-L5</td>
           <td>The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases.</td>
           </tr>
@@ -227,63 +227,63 @@
           <tr>
           <td>G04</td>
           <td><strong>Domain &amp; Integration Events + Outbox Dual-Dispatch</strong><br/>group-04-events-outbox.md</td>
-          <td>98</td>
+          <td>100</td>
           <td>L0-L16</td>
           <td>Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses.</td>
           </tr>
           <tr>
           <td>G05</td>
           <td><strong>CQRS: Commands, Queries &amp; the Decorator Pipeline</strong><br/>group-05-cqrs-pipeline.md</td>
-          <td>70</td>
+          <td>71</td>
           <td>L0-L11</td>
           <td>The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.</td>
           </tr>
           <tr>
           <td>G06</td>
           <td><strong>Validation</strong><br/>group-06-validation.md</td>
-          <td>24</td>
+          <td>23</td>
           <td>L0-L9</td>
           <td>The FluentValidation-based validation contracts and failure mapping that gate commands before they execute.</td>
           </tr>
           <tr>
           <td>G07</td>
           <td><strong>Persistence &amp; EF Core</strong><br/>group-07-persistence-ef-core.md</td>
-          <td>208</td>
+          <td>205</td>
           <td>L0-L14</td>
           <td>The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</td>
           </tr>
           <tr>
           <td>G08</td>
           <td><strong>Authentication &amp; Authorization</strong><br/>group-08-auth.md</td>
-          <td>270</td>
-          <td>L0-L10</td>
+          <td>282</td>
+          <td>L0-L11</td>
           <td>JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</td>
           </tr>
           <tr>
           <td>G09</td>
           <td><strong>Caching</strong><br/>group-09-caching.md</td>
-          <td>15</td>
+          <td>16</td>
           <td>L0-L4</td>
           <td>The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline.</td>
           </tr>
           <tr>
           <td>G10</td>
           <td><strong>Notifications (Push + In-App Inbox + Email)</strong><br/>group-10-notifications.md</td>
-          <td>61</td>
+          <td>62</td>
           <td>L0-L10</td>
           <td>The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</td>
           </tr>
           <tr>
           <td>G11</td>
           <td><strong>Navigation Metadata &amp; Populators (EF-decoupled eager loading)</strong><br/>group-11-navigation-populators.md</td>
-          <td>14</td>
+          <td>15</td>
           <td>L0-L9</td>
           <td>INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</td>
           </tr>
           <tr>
           <td>G12</td>
           <td><strong>API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</strong><br/>group-12-api-hosting-mapping.md</td>
-          <td>151</td>
+          <td>162</td>
           <td>L0-L13</td>
           <td>The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</td>
           </tr>
@@ -297,14 +297,14 @@
           <tr>
           <td>G14</td>
           <td><strong>Module System, Composition &amp; Configuration</strong><br/>group-14-module-system-composition.md</td>
-          <td>147</td>
-          <td>L0-L14</td>
+          <td>155</td>
+          <td>L0-L16</td>
           <td>IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.</td>
           </tr>
           <tr>
           <td>G15</td>
           <td><strong>Common UI Framework (MudBlazor components, theme, base pages)</strong><br/>group-15-common-ui-framework.md</td>
-          <td>313</td>
+          <td>317</td>
           <td>L0-L10</td>
           <td>Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</td>
           </tr>
@@ -318,21 +318,21 @@
           <tr>
           <td>G17</td>
           <td><strong>ADC Conference - Domain Model &amp; Module Contracts</strong><br/>group-17-conference-domain.md</td>
-          <td>121</td>
+          <td>117</td>
           <td>L0-L9</td>
           <td>The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</td>
           </tr>
           <tr>
           <td>G18</td>
           <td><strong>ADC Conference - Application &amp; Use Cases</strong><br/>group-18-conference-application.md</td>
-          <td>359</td>
+          <td>364</td>
           <td>L0-L12</td>
           <td>Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics.</td>
           </tr>
           <tr>
           <td>G19</td>
           <td><strong>ADC Conference - Infrastructure &amp; Persistence</strong><br/>group-19-conference-infrastructure.md</td>
-          <td>29</td>
+          <td>28</td>
           <td>L0-L11</td>
           <td>The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services.</td>
           </tr>
@@ -346,28 +346,28 @@
           <tr>
           <td>G21</td>
           <td><strong>ADC Conference - UI</strong><br/>group-21-conference-ui.md</td>
-          <td>171</td>
+          <td>172</td>
           <td>L0-L11</td>
           <td>The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.</td>
           </tr>
           <tr>
           <td>G22</td>
           <td><strong>ADC Engagement Module (Session Bookmarks)</strong><br/>group-22-engagement-module.md</td>
-          <td>341</td>
+          <td>363</td>
           <td>L0-L13</td>
           <td>The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.</td>
           </tr>
           <tr>
           <td>G26</td>
           <td><strong>ADC Engagement Live Layer (Real-Time Polls &amp; Session Q&amp;A)</strong><br/>group-23-engagement-live-layer.md</td>
-          <td>86</td>
-          <td>L0-L11</td>
+          <td>83</td>
+          <td>L0-L10</td>
           <td>Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&amp;A with upvoting, over the SignalR hub-channel transport (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>) and the cross-service gRPC live-channel adapter.</td>
           </tr>
           <tr>
           <td>G23</td>
           <td><strong>ADC Identity Module (Users, Profiles, GDPR Export/Erasure)</strong><br/>group-24-identity-module.md</td>
-          <td>148</td>
+          <td>143</td>
           <td>L0-L14</td>
           <td>The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.</td>
           </tr>
@@ -381,33 +381,33 @@
           <tr>
           <td>G27</td>
           <td><strong>Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</strong><br/>group-26-device-capability-layer.md</td>
-          <td>120</td>
-          <td>L0-L4</td>
+          <td>123</td>
+          <td>L0-L6</td>
           <td>Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</td>
           </tr>
           <tr>
           <td>G28</td>
           <td><strong>Common AI Integration</strong><br/>group-27-common-ai-integration.md</td>
-          <td>46</td>
-          <td>L0-L6</td>
+          <td>50</td>
+          <td>L0-L8</td>
           <td>The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.</td>
           </tr>
           <tr>
           <td>G29</td>
           <td><strong>Common Cloud Provider Adapters (AWS, Azure, GCP)</strong><br/>group-28-common-cloud-provider-adapters.md</td>
-          <td>119</td>
+          <td>121</td>
           <td>L0-L8</td>
           <td>Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.</td>
           </tr>
           <tr>
           <td>G25</td>
           <td><strong>Testing &amp; Quality Infrastructure</strong><br/>group-29-testing-infrastructure.md</td>
-          <td>5127</td>
+          <td>5345</td>
           <td>L0-L19</td>
           <td>All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</td>
           </tr>
           </tbody></table></div>
-          <p><strong>Reconciliation:</strong> 3209 production types across 28 groups + 5127 test/testing types in G25 = <strong>8336</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
+          <p><strong>Reconciliation:</strong> 3269 production types across 28 groups + 5345 test/testing types in G25 = <strong>8614</strong> (matches the inventory&#39;s distinct-node count). No type appears twice; none dropped.</p>
           <hr>
           <h2 id="group-membership">Group membership</h2>
           <h3 id="g01---result--error-handling">G01 - Result &amp; Error Handling</h3>
@@ -540,7 +540,7 @@
           </tbody></table></div>
           <h3 id="g02---domain-building-blocks-entities-value-objects-aggregates">G02 - Domain Building Blocks (Entities, Value Objects, Aggregates)</h3>
           <blockquote>
-          <p><code>group-02-domain-building-blocks.md</code> | 34 types | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases.</p>
+          <p><code>group-02-domain-building-blocks.md</code> | 33 types | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -556,12 +556,6 @@
           <td><code>DomainEntityState</code></td>
           <td>enum</td>
           <td>MMCA.Common.Domain.Enums</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>DomainHelper</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Shared.Extensions</td>
           </tr>
           <tr>
           <td>0</td>
@@ -807,6 +801,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>KeyCarrier&lt;TPrincipalId&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Specifications</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>Needle</code></td>
           <td>record</td>
           <td>MMCA.Common.Application.Services.Filtering.ValueObjects</td>
@@ -842,6 +842,12 @@
           <td>MMCA.Common.Application.Services.Query</td>
           </tr>
           <tr>
+          <td>0</td>
+          <td><code>TypeAndNameIgnoreCaseComparer</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Services.Filtering</td>
+          </tr>
+          <tr>
           <td>1</td>
           <td><code>BestEffort</code></td>
           <td>class</td>
@@ -861,12 +867,6 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>DecimalFilterStrategy</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Services.Filtering</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>EntityQueryParameters&lt;TEntity&gt;</code></td>
           <td>record</td>
           <td>MMCA.Common.Application.Services.Query</td>
@@ -879,19 +879,13 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>IntFilterStrategy</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Services.Filtering</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>ISpecification&lt;TEntity, TIdentifierType&gt;</code></td>
           <td>interface</td>
           <td>MMCA.Common.Domain.Interfaces</td>
           </tr>
           <tr>
           <td>1</td>
-          <td><code>LongFilterStrategy</code></td>
+          <td><code>NumericFilterStrategy&lt;TNumber&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Services.Filtering</td>
           </tr>
@@ -1048,7 +1042,7 @@
           </tbody></table></div>
           <h3 id="g04---domain--integration-events--outbox-dual-dispatch">G04 - Domain &amp; Integration Events + Outbox Dual-Dispatch</h3>
           <blockquote>
-          <p><code>group-04-events-outbox.md</code> | 98 types | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses.</p>
+          <p><code>group-04-events-outbox.md</code> | 100 types | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -1098,6 +1092,12 @@
           <tr>
           <td>0</td>
           <td><code>InboxMessage</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Inbox</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>InboxSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Inbox</td>
           </tr>
@@ -1343,6 +1343,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>InboxPosture</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Inbox</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>InsecureWebhookTargetsNoticeService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Webhooks</td>
@@ -1534,12 +1540,6 @@
           <td>MMCA.Common.Application.Webhooks.Subscriptions</td>
           </tr>
           <tr>
-          <td>7</td>
-          <td><code>IntegrationEventConsumer&lt;TEvent&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
-          </tr>
-          <tr>
           <td>8</td>
           <td><code>InProcessDispatch</code></td>
           <td>class</td>
@@ -1595,12 +1595,6 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EFWebhookSubscriptionStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Webhooks</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>InProcessEventBus</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging</td>
@@ -1613,9 +1607,21 @@
           </tr>
           <tr>
           <td>12</td>
+          <td><code>IntegrationEventConsumer&lt;TEvent&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
+          <td>12</td>
           <td><code>ProcessDomainEventHandlerBase&lt;TDomainEvent, TProcess, TProcessId&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.ProcessManagers</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFWebhookSubscriptionStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Webhooks</td>
           </tr>
           <tr>
           <td>13</td>
@@ -1650,7 +1656,7 @@
           </tbody></table></div>
           <h3 id="g05---cqrs-commands-queries--the-decorator-pipeline">G05 - CQRS: Commands, Queries &amp; the Decorator Pipeline</h3>
           <blockquote>
-          <p><code>group-05-cqrs-pipeline.md</code> | 70 types | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.</p>
+          <p><code>group-05-cqrs-pipeline.md</code> | 71 types | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -1831,6 +1837,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>RequestShape&lt;T&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Decorators</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>TenantCacheKey</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Decorators</td>
@@ -1878,12 +1890,6 @@
           <td>MMCA.Common.Application.Interfaces.Navigation</td>
           </tr>
           <tr>
-          <td>2</td>
-          <td><code>ValidationGate</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.UseCases.Decorators</td>
-          </tr>
-          <tr>
           <td>3</td>
           <td><code>CachingCommandDecorator&lt;TCommand, TResult&gt;</code></td>
           <td>class</td>
@@ -1910,6 +1916,12 @@
           <tr>
           <td>3</td>
           <td><code>ResultFailureFactory</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.UseCases.Decorators</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>ValidationGate</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.UseCases.Decorators</td>
           </tr>
@@ -2084,7 +2096,7 @@
           </tbody></table></div>
           <h3 id="g06---validation">G06 - Validation</h3>
           <blockquote>
-          <p><code>group-06-validation.md</code> | 24 types | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute.</p>
+          <p><code>group-06-validation.md</code> | 23 types | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -2134,12 +2146,6 @@
           <tr>
           <td>0</td>
           <td><code>RequiredIdRules&lt;T, TId&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Validation</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>UsCityRules&lt;T&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Validation</td>
           </tr>
@@ -2242,7 +2248,7 @@
           </tbody></table></div>
           <h3 id="g07---persistence--ef-core">G07 - Persistence &amp; EF Core</h3>
           <blockquote>
-          <p><code>group-07-persistence-ef-core.md</code> | 208 types | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
+          <p><code>group-07-persistence-ef-core.md</code> | 205 types | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -2372,12 +2378,6 @@
           <td><code>IConcurrencyConflictDetector</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Interfaces.Infrastructure.Persistence</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>IDbSeeder</code></td>
-          <td>interface</td>
-          <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding</td>
           </tr>
           <tr>
           <td>0</td>
@@ -2567,6 +2567,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>UnknownStoredValue</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>UtcDateTimeConverter</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
@@ -2675,6 +2681,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>KeyFix</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>NamespaceConventions</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence</td>
@@ -2696,12 +2708,6 @@
           <td><code>PendingEntityKey</code></td>
           <td>record</td>
           <td>MMCA.Common.Infrastructure.Persistence.AuditTrail</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>PermissionGrantRefreshService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
           </tr>
           <tr>
           <td>1</td>
@@ -2777,6 +2783,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>PermissionGrantRefreshService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>QueryTags</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Repositories</td>
@@ -2825,12 +2837,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>PollingLoop</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Polling</td>
@@ -2873,12 +2879,6 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>InternalCommandDispatcher</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
-          </tr>
-          <tr>
-          <td>4</td>
           <td><code>InternalCommandLane</code></td>
           <td>record</td>
           <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
@@ -2888,12 +2888,6 @@
           <td><code>InternalCommandMessage</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.InternalCommands</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>NullableEnumerationValueConverter&lt;TEnumeration&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Conversions</td>
           </tr>
           <tr>
           <td>4</td>
@@ -2963,6 +2957,12 @@
           </tr>
           <tr>
           <td>5</td>
+          <td><code>InternalCommandDispatcher</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>IReadRepository&lt;TEntity, TIdentifierType&gt;</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Interfaces.Infrastructure.Persistence</td>
@@ -3026,12 +3026,6 @@
           <td><code>LaneBatchState</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>ReadRepositoryExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Extensions</td>
           </tr>
           <tr>
           <td>7</td>
@@ -3110,12 +3104,6 @@
           <td><code>DbSeeder</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>DeferredDispatch</code></td>
-          <td>record</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Interceptors</td>
           </tr>
           <tr>
           <td>8</td>
@@ -3317,45 +3305,15 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EFMachineClientStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.MachineClients</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>EFPasskeyCredentialStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>EFPermissionGrantStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>EFRawSqlQueryExecutor</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence</td>
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EFRefreshSessionStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>EFRepository&lt;TEntity, TIdentifierType&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.Repositories</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>EFViewAsGrantStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
           </tr>
           <tr>
           <td>10</td>
@@ -3398,12 +3356,6 @@
           <td><code>PhysicalDbContextFactory</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.DbContexts.Factory</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>RefreshSessionCleanupService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
           </tr>
           <tr>
           <td>10</td>
@@ -3479,6 +3431,36 @@
           </tr>
           <tr>
           <td>13</td>
+          <td><code>EFMachineClientStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.MachineClients</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFPasskeyCredentialStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFPermissionGrantStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFRefreshSessionStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFViewAsGrantStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
+          <td>13</td>
           <td><code>InternalCommandAdministration</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration</td>
@@ -3496,6 +3478,12 @@
           <td>MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing</td>
           </tr>
           <tr>
+          <td>13</td>
+          <td><code>RefreshSessionCleanupService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.Auth</td>
+          </tr>
+          <tr>
           <td>14</td>
           <td><code>InternalCommandLaneProcessor</code></td>
           <td>class</td>
@@ -3504,7 +3492,7 @@
           </tbody></table></div>
           <h3 id="g08---authentication--authorization">G08 - Authentication &amp; Authorization</h3>
           <blockquote>
-          <p><code>group-08-auth.md</code> | 270 types | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
+          <p><code>group-08-auth.md</code> | 282 types | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -3619,6 +3607,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>EndSessionRequest</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Shared.Auth.Requests</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>FallbackAuthorizationOptions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Authorization.Fallback</td>
@@ -3640,6 +3634,12 @@
           <td><code>IAuthUser</code></td>
           <td>interface</td>
           <td>MMCA.Common.Domain.Auth</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ICookieSessionEnder</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.API.SessionCookies</td>
           </tr>
           <tr>
           <td>0</td>
@@ -3730,12 +3730,6 @@
           <td><code>ITwoFactorUserState</code></td>
           <td>interface</td>
           <td>MMCA.Common.Domain.Auth</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>JwksKeyMaterial</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth</td>
           </tr>
           <tr>
           <td>0</td>
@@ -3837,6 +3831,12 @@
           <td>0</td>
           <td><code>OidcDiscoveryResponse</code></td>
           <td>record</td>
+          <td>MMCA.Common.Shared.Auth.ExternalProviders</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>OidcReservedProviderNames</code></td>
+          <td>class</td>
           <td>MMCA.Common.Shared.Auth.ExternalProviders</td>
           </tr>
           <tr>
@@ -4045,6 +4045,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>SetRequest</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Infrastructure.Auth.Administration</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>SetRolePermissionsRequest</code></td>
           <td>record</td>
           <td>MMCA.Common.Shared.Auth.Requests</td>
@@ -4189,12 +4195,6 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>ConfirmEmailRequestValidator</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Auth.Validation</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>FallbackAuthorizationHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Authorization.Fallback</td>
@@ -4237,9 +4237,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>JwksAdditionalKey</code></td>
+          <td><code>JwtAlgorithms</code></td>
           <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth</td>
+          <td>MMCA.Common.Auth</td>
           </tr>
           <tr>
           <td>1</td>
@@ -4252,12 +4252,6 @@
           <td><code>LayeredPermissionRegistry</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth.Permissions</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>LoginRequestValidator</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Auth.Validation</td>
           </tr>
           <tr>
           <td>1</td>
@@ -4477,9 +4471,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>JwksSettings</code></td>
+          <td><code>JwtKeyMaterial</code></td>
           <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth</td>
+          <td>MMCA.Common.Auth</td>
           </tr>
           <tr>
           <td>2</td>
@@ -4564,6 +4558,12 @@
           <td><code>AuthSignInMetrics</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>CommitOutcomeUnknown</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Shared.Http</td>
           </tr>
           <tr>
           <td>3</td>
@@ -4717,6 +4717,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>JwksKeyMaterial</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>LegalAcceptancePolicy</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth.Legal</td>
@@ -4744,12 +4750,6 @@
           <td><code>RoleValue</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Auth</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>RsaJwksProvider</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth</td>
           </tr>
           <tr>
           <td>3</td>
@@ -4783,15 +4783,15 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>TokenService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>ViewAsGrant</code></td>
           <td>class</td>
           <td>MMCA.Common.Domain.Auth</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>AuthSecurityMetrics</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth</td>
           </tr>
           <tr>
           <td>4</td>
@@ -4810,6 +4810,12 @@
           <td><code>DataProtectionTwoFactorSecretProtector</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Auth.TwoFactor</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>IAccountClaimService</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.Application.Auth.EmailConfirmation</td>
           </tr>
           <tr>
           <td>4</td>
@@ -4834,6 +4840,12 @@
           <td><code>IViewAsGrantStore</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Auth.ViewAs</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>JwksAdditionalKey</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth</td>
           </tr>
           <tr>
           <td>4</td>
@@ -4951,6 +4963,12 @@
           </tr>
           <tr>
           <td>5</td>
+          <td><code>JwksSettings</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>RefreshSessionDevice</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth.Sessions</td>
@@ -4975,12 +4993,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>StoredPermissionRoleAdministrationService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Auth.Administration</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>StronglyTypedIdTypeConverters</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Identifiers</td>
@@ -4990,6 +5002,12 @@
           <td><code>AuthorizationExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Authorization</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>CookieSessionEnder</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.SessionCookies</td>
           </tr>
           <tr>
           <td>6</td>
@@ -5035,6 +5053,12 @@
           </tr>
           <tr>
           <td>6</td>
+          <td><code>RsaJwksProvider</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth</td>
+          </tr>
+          <tr>
+          <td>6</td>
           <td><code>SessionCookieAuthenticationExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.SessionCookies</td>
@@ -5052,6 +5076,18 @@
           <td>MMCA.Common.Shared.Identifiers</td>
           </tr>
           <tr>
+          <td>6</td>
+          <td><code>TokenService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth</td>
+          </tr>
+          <tr>
+          <td>7</td>
+          <td><code>LoginRequestValidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth.Validation</td>
+          </tr>
+          <tr>
           <td>7</td>
           <td><code>RefreshSessionRevocation</code></td>
           <td>class</td>
@@ -5062,6 +5098,12 @@
           <td><code>SignInHistory</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Auth.Sessions</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>AccountClaimService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth.EmailConfirmation</td>
           </tr>
           <tr>
           <td>8</td>
@@ -5080,6 +5122,12 @@
           <td><code>ClaimBasedUserIdProvider</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Context</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>ConfirmEmailRequestValidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Auth.Validation</td>
           </tr>
           <tr>
           <td>8</td>
@@ -5135,10 +5183,22 @@
           <td>class</td>
           <td>MMCA.Common.API.Authorization</td>
           </tr>
+          <tr>
+          <td>10</td>
+          <td><code>PermissionRoleEditUnit</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth.Administration</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>StoredPermissionRoleAdministrationService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Auth.Administration</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g09---caching">G09 - Caching</h3>
           <blockquote>
-          <p><code>group-09-caching.md</code> | 15 types | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline.</p>
+          <p><code>group-09-caching.md</code> | 16 types | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5199,6 +5259,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>CacheKeyPrefixOptionsValidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Caching</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>CacheSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Caching</td>
@@ -5242,7 +5308,7 @@
           </tbody></table></div>
           <h3 id="g10---notifications-push--in-app-inbox--email">G10 - Notifications (Push + In-App Inbox + Email)</h3>
           <blockquote>
-          <p><code>group-10-notifications.md</code> | 61 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</p>
+          <p><code>group-10-notifications.md</code> | 62 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5258,6 +5324,12 @@
           <td><code>DeviceInstallationRequest</code></td>
           <td>record</td>
           <td>MMCA.Common.Shared.Notifications.PushNotifications</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>Entry</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Notification.Service.Live</td>
           </tr>
           <tr>
           <td>0</td>
@@ -5381,6 +5453,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>LiveChannelVisibilityCache</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Notification.Service.Live</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>NotificationFeatures</code></td>
           <td>class</td>
           <td>MMCA.Common.Shared.Notifications</td>
@@ -5417,21 +5495,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>DisabledUserNotificationExportService</code></td>
+          <td><code>NotificationModule</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Notification.Shared.UserNotifications</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>NotificationHub</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Notifications</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>PushNotificationCreated</code></td>
-          <td>record</td>
-          <td>MMCA.Common.Domain.Notifications.PushNotifications.DomainEvents</td>
+          <td>MMCA.ADC.Notification.API</td>
           </tr>
           <tr>
           <td>2</td>
@@ -5441,27 +5507,15 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>NotificationModule</code></td>
+          <td><code>NotificationHub</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Notification.API</td>
+          <td>MMCA.Common.Infrastructure.Notifications</td>
           </tr>
           <tr>
           <td>3</td>
           <td><code>NotificationPermissionGrants</code></td>
           <td>class</td>
           <td>MMCA.ADC.Notification.Shared.Authorization</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>SignalRLiveChannelPublisher</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Notifications.Live</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>SignalRPushNotificationSender</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Notifications.Push</td>
           </tr>
           <tr>
           <td>4</td>
@@ -5482,6 +5536,18 @@
           <td>MMCA.ADC.Notification.Service.Live</td>
           </tr>
           <tr>
+          <td>4</td>
+          <td><code>SignalRLiveChannelPublisher</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications.Live</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>SignalRPushNotificationSender</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications.Push</td>
+          </tr>
+          <tr>
           <td>5</td>
           <td><code>UserNotification</code></td>
           <td>class</td>
@@ -5498,6 +5564,12 @@
           <td><code>PushNotification</code></td>
           <td>class</td>
           <td>MMCA.Common.Domain.Notifications.PushNotifications</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>DeliverPushNotificationPageDeadLetterHandler</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send</td>
           </tr>
           <tr>
           <td>8</td>
@@ -5605,13 +5677,13 @@
           <td>10</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Notifications</td>
+          <td>MMCA.ADC.Notification.Contracts</td>
           </tr>
           <tr>
           <td>10</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Notification.Contracts</td>
+          <td>MMCA.Common.API.Notifications</td>
           </tr>
           <tr>
           <td>10</td>
@@ -5622,7 +5694,7 @@
           </tbody></table></div>
           <h3 id="g11---navigation-metadata--populators-ef-decoupled-eager-loading">G11 - Navigation Metadata &amp; Populators (EF-decoupled eager loading)</h3>
           <blockquote>
-          <p><code>group-11-navigation-populators.md</code> | 14 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</p>
+          <p><code>group-11-navigation-populators.md</code> | 15 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling (<a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5665,6 +5737,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>BoundedChildLoad&lt;TChildEntity, TChildIdentifierType&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Application.Services.Navigation</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>INavigationMetadataProvider</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.Services.Navigation</td>
@@ -5688,15 +5766,15 @@
           <td>MMCA.Common.Application.Services.Navigation</td>
           </tr>
           <tr>
-          <td>6</td>
-          <td><code>NavigationLoader</code></td>
-          <td>class</td>
+          <td>8</td>
+          <td><code>INavigationDescriptor&lt;in TEntity&gt;</code></td>
+          <td>interface</td>
           <td>MMCA.Common.Application.Services.Navigation</td>
           </tr>
           <tr>
           <td>8</td>
-          <td><code>INavigationDescriptor&lt;in TEntity&gt;</code></td>
-          <td>interface</td>
+          <td><code>NavigationLoader</code></td>
+          <td>class</td>
           <td>MMCA.Common.Application.Services.Navigation</td>
           </tr>
           <tr>
@@ -5720,7 +5798,7 @@
           </tbody></table></div>
           <h3 id="g12---api-hosting-middleware-idempotency--dtocontract-mapping">G12 - API Hosting, Middleware, Idempotency &amp; DTO/Contract Mapping</h3>
           <blockquote>
-          <p><code>group-12-api-hosting-mapping.md</code> | 151 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
+          <p><code>group-12-api-hosting-mapping.md</code> | 162 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -5732,6 +5810,12 @@
           </tr>
           </thead>
           <tbody><tr>
+          <td>0</td>
+          <td><code>AdminActionMetrics</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers.Administration</td>
+          </tr>
+          <tr>
           <td>0</td>
           <td><code>ApiParameterDescriptorBackfillProvider</code></td>
           <td>class</td>
@@ -5769,6 +5853,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>ClientAddressKey</code></td>
+          <td>class</td>
+          <td>MMCA.Common.RateLimiting</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>CommonForwardedHeaders</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Startup</td>
@@ -5784,6 +5874,12 @@
           <td><code>DisabledFeatureHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.API.FeatureManagement</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>Entry</code></td>
+          <td>record</td>
+          <td>MMCA.Common.API.Startup.Endpoints</td>
           </tr>
           <tr>
           <td>0</td>
@@ -5877,6 +5973,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>JsonRequestBodyLimitMiddleware</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Middleware</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>JwtAudience</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Startup.Auth</td>
@@ -5886,12 +5988,6 @@
           <td><code>JwtAuthorityExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Startup.Auth</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>JwtForwardingDelegatingHandler</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Http</td>
           </tr>
           <tr>
           <td>0</td>
@@ -5915,12 +6011,6 @@
           <td>0</td>
           <td><code>OidcClaimNormalizer</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Authentication</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>OidcProviderSettings</code></td>
-          <td>record</td>
           <td>MMCA.Common.API.Authentication</td>
           </tr>
           <tr>
@@ -5973,6 +6063,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>RedisOutageCircuit</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Redis</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>RedisRateLimitLease</code></td>
           <td>class</td>
           <td>MMCA.Common.API.RateLimiting</td>
@@ -5980,6 +6076,18 @@
           <tr>
           <td>0</td>
           <td><code>RejectedLease</code></td>
+          <td>class</td>
+          <td>MMCA.Common.RateLimiting</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RequestFingerprint</code></td>
+          <td>record struct</td>
+          <td>MMCA.Common.API.Idempotency</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RetryAfterRejection</code></td>
           <td>class</td>
           <td>MMCA.Common.RateLimiting</td>
           </tr>
@@ -6099,15 +6207,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>GlobalExceptionHandler</code></td>
+          <td><code>McpCallerKey</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Middleware</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>JwksEndpointExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup.Endpoints</td>
+          <td>MMCA.Common.API.RateLimiting</td>
           </tr>
           <tr>
           <td>1</td>
@@ -6117,8 +6219,8 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>OidcProviderRegistry</code></td>
-          <td>class</td>
+          <td><code>OidcProviderSettings</code></td>
+          <td>record</td>
           <td>MMCA.Common.API.Authentication</td>
           </tr>
           <tr>
@@ -6147,6 +6249,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>SerializedKeySetCache</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Endpoints</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>ServiceInfoControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers</td>
@@ -6156,6 +6264,12 @@
           <td><code>SetFeatureFlagOverrideRequest</code></td>
           <td>record</td>
           <td>MMCA.Common.Shared.FeatureFlags</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>CorrelationContext</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
           </tr>
           <tr>
           <td>2</td>
@@ -6195,9 +6309,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>OidcDiscoveryEndpointExtensions</code></td>
+          <td><code>OidcProviderRegistry</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Startup.Endpoints</td>
+          <td>MMCA.Common.API.Authentication</td>
           </tr>
           <tr>
           <td>2</td>
@@ -6243,6 +6357,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>JwtKeyStrengthValidator</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Auth</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>ModuleHostContext</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Startup</td>
@@ -6252,12 +6372,6 @@
           <td><code>OutputCacheOptionsExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Caching</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>SignalRExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
           <td>3</td>
@@ -6303,6 +6417,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>GlobalExceptionHandler</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Middleware</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>IdempotentAttribute</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Idempotency</td>
@@ -6345,6 +6465,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>SignalRExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>StronglyTypedIdParameterTransformer</code></td>
           <td>class</td>
           <td>MMCA.Common.API.OpenApi</td>
@@ -6381,12 +6507,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>InsecureJwtMetadataWarningStartupFilter</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup.Auth</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>OutputCacheEvictionExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Caching</td>
@@ -6404,28 +6524,10 @@
           <td>MMCA.Common.API.Middleware</td>
           </tr>
           <tr>
-          <td>5</td>
-          <td><code>WebApplicationBuilderExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup</td>
-          </tr>
-          <tr>
           <td>6</td>
           <td><code>AuditHistoryControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers.Administration</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>CorrelationContext</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>EmailConfirmationControllerBase&lt;TSendCommand, TConfirmCommand&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Controllers</td>
           </tr>
           <tr>
           <td>6</td>
@@ -6435,45 +6537,15 @@
           </tr>
           <tr>
           <td>6</td>
-          <td><code>ExternalAuthExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Authentication</td>
-          </tr>
-          <tr>
-          <td>6</td>
           <td><code>FeatureFlagsControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers.Administration</td>
           </tr>
           <tr>
           <td>6</td>
-          <td><code>MachineClientsControllerBase</code></td>
+          <td><code>JwksKeyStrengthValidator</code></td>
           <td>class</td>
-          <td>MMCA.Common.API.Controllers.MachineClients</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>MachineTokenControllerBase</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Controllers.MachineClients</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>OAuthControllerBase</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>OAuthReturnUrls</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Authentication</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>SignInLinkControllerBase&lt;TSendCommand, TRedeemCommand&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Controllers.SignInLinks</td>
+          <td>MMCA.Common.API.Startup.Auth</td>
           </tr>
           <tr>
           <td>6</td>
@@ -6483,9 +6555,21 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>InsecureJwtMetadataWarningStartupFilter</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Auth</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>QueryFilterModelBinder</code></td>
           <td>class</td>
           <td>MMCA.Common.API.ModelBinders</td>
+          </tr>
+          <tr>
+          <td>7</td>
+          <td><code>WebApplicationBuilderExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
           <td>8</td>
@@ -6495,15 +6579,63 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>EmailConfirmationControllerBase&lt;TSendCommand, TConfirmCommand&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>ExternalAuthExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>IEntityControllerBase&lt;TEntityDTO, TIdentifierType&gt;</code></td>
           <td>interface</td>
           <td>MMCA.Common.API.Controllers</td>
           </tr>
           <tr>
           <td>8</td>
+          <td><code>JwksEndpointExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Endpoints</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>MachineClientsControllerBase</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers.MachineClients</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>MachineTokenControllerBase</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers.MachineClients</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>OAuthControllerBase</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>OAuthReturnUrls</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Authentication</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>PasskeysControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers.Passkeys</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>SignInLinkControllerBase&lt;TSendCommand, TRedeemCommand&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers.SignInLinks</td>
           </tr>
           <tr>
           <td>8</td>
@@ -6537,6 +6669,12 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>SerializedDocumentCache</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Endpoints</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>SoftDeletedUserMiddleware</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Middleware</td>
@@ -6555,12 +6693,6 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>EFFeatureFlagOverrideStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Persistence.FeatureFlags</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>LegalAcceptanceControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers.Legal</td>
@@ -6573,6 +6705,18 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>OidcDiscoveryEndpointExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup.Endpoints</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>PasswordResetAuthControllerBase&lt;TForgotPasswordCommand, TResetPasswordCommand&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>PublicCachedReadsAttribute</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Caching</td>
@@ -6582,12 +6726,6 @@
           <td><code>RolesAdminControllerBase</code></td>
           <td>class</td>
           <td>MMCA.Common.API.Controllers.Administration</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>WebApplicationExtensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Startup</td>
           </tr>
           <tr>
           <td>11</td>
@@ -6608,6 +6746,12 @@
           <td>MMCA.Common.ServiceHost</td>
           </tr>
           <tr>
+          <td>11</td>
+          <td><code>WebApplicationExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.API.Startup</td>
+          </tr>
+          <tr>
           <td>12</td>
           <td><code>AuthControllerBase</code></td>
           <td>class</td>
@@ -6621,15 +6765,15 @@
           </tr>
           <tr>
           <td>12</td>
-          <td><code>PasswordResetAuthControllerBase&lt;TForgotPasswordCommand, TResetPasswordCommand&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>12</td>
           <td><code>ServiceHostApplicationExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.ServiceHost</td>
+          </tr>
+          <tr>
+          <td>13</td>
+          <td><code>EFFeatureFlagOverrideStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Persistence.FeatureFlags</td>
           </tr>
           <tr>
           <td>13</td>
@@ -6774,7 +6918,7 @@
           </tbody></table></div>
           <h3 id="g14---module-system-composition--configuration">G14 - Module System, Composition &amp; Configuration</h3>
           <blockquote>
-          <p><code>group-14-module-system-composition.md</code> | 147 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.</p>
+          <p><code>group-14-module-system-composition.md</code> | 155 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -6786,6 +6930,12 @@
           </tr>
           </thead>
           <tbody><tr>
+          <td>0</td>
+          <td><code>AccountProof</code></td>
+          <td>enum</td>
+          <td>MMCA.Common.Application.Users.UseCases.EmailConfirmation</td>
+          </tr>
+          <tr>
           <td>0</td>
           <td><code>ApplicationNamespace</code></td>
           <td>class</td>
@@ -6835,21 +6985,15 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>BrokerWire</code></td>
+          <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging</td>
+          <td>MMCA.Common.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
           <td>MMCA.Common.Application</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>ClassReference</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
@@ -6896,6 +7040,12 @@
           <tr>
           <td>0</td>
           <td><code>InternalCommandDeadLetter</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Application.InternalCommands</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>InternalCommandDeadLetterNotice</code></td>
           <td>record</td>
           <td>MMCA.Common.Application.InternalCommands</td>
           </tr>
@@ -6955,12 +7105,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>PeriodicBackgroundService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Hosting.Background</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>PostgreSqlClaimedMessage</code></td>
           <td>record</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql</td>
@@ -6982,6 +7126,12 @@
           <td><code>QueryCachingOptIn</code></td>
           <td>class</td>
           <td>MMCA.Common.Application</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RabbitMqConnectionSecurityNoticeService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
           </tr>
           <tr>
           <td>0</td>
@@ -7045,6 +7195,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>TransportFailure</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Diagnostics</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>TwoFactorAttemptKey</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Users.UseCases.TwoFactor</td>
@@ -7063,6 +7219,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>AmbientOrigin</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>BrokerSubscription</code></td>
           <td>record</td>
           <td>MMCA.Common.Infrastructure.Messaging.Broker</td>
@@ -7072,6 +7234,12 @@
           <td><code>ChannelJoinAuthorizerMissingWarningService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Notifications</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>CycleTurn</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Hosting.Background</td>
           </tr>
           <tr>
           <td>1</td>
@@ -7153,6 +7321,18 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>OriginSnapshot</code></td>
+          <td>record</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>PeriodicBackgroundService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Hosting.Background</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>PushNotificationSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Notifications.Push</td>
@@ -7171,9 +7351,21 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>RestoreHandle</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>SchedulerSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Scheduling</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>ScopedUserOverride</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
           </tr>
           <tr>
           <td>1</td>
@@ -7213,6 +7405,18 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>ConnectionChannels</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Notifications</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>ConsumerOriginRestore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>IBrokerConsumerBuilder</code></td>
           <td>interface</td>
           <td>MMCA.Common.Infrastructure.Messaging.Broker</td>
@@ -7240,6 +7444,12 @@
           <td><code>ModuleLoader</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Modules</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>PostgreSqlDeadLetterCleanupService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql</td>
           </tr>
           <tr>
           <td>2</td>
@@ -7273,6 +7483,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>TenantContext</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Context</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>UserOwnershipRule</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Users</td>
@@ -7282,6 +7498,12 @@
           <td><code>BrokerTopology</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Broker</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>BrokerWire</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging</td>
           </tr>
           <tr>
           <td>3</td>
@@ -7300,12 +7522,6 @@
           <td><code>IInternalCommandAdministration</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.InternalCommands</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>InboxHandlerLoop</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
           </tr>
           <tr>
           <td>3</td>
@@ -7375,6 +7591,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>IInternalCommandDeadLetterHandler&lt;in TCommand&gt;</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.Application.InternalCommands</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>IInternalCommandScheduler</code></td>
           <td>interface</td>
           <td>MMCA.Common.Application.InternalCommands</td>
@@ -7423,12 +7645,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>AmbientOrigin</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>DeleteBlobInternalCommandHandlerBase&lt;TCommand&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.InternalCommands</td>
@@ -7447,12 +7663,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>OriginSnapshot</code></td>
-          <td>record</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>RabbitMqDispositionApplier</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
@@ -7462,18 +7672,6 @@
           <td><code>RabbitMqPublisher</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
-          </tr>
-          <tr>
-          <td>5</td>
-          <td><code>RestoreHandle</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
-          </tr>
-          <tr>
-          <td>5</td>
-          <td><code>ScopedUserOverride</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
           </tr>
           <tr>
           <td>5</td>
@@ -7489,12 +7687,6 @@
           </tr>
           <tr>
           <td>6</td>
-          <td><code>ConsumerOriginRestore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
-          </tr>
-          <tr>
-          <td>6</td>
           <td><code>PostgreSqlBrokerTransport</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql</td>
@@ -7504,12 +7696,6 @@
           <td><code>RabbitMqReceiver</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>TenantContext</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Context</td>
           </tr>
           <tr>
           <td>6</td>
@@ -7540,12 +7726,6 @@
           <td><code>ChangePreferencesHandlerBase&lt;TUser, TCommand&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.Application.Users.UseCases.ChangePreferences</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>ConfirmEmailHandlerBase&lt;TUser, TCommand&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Application.Users.UseCases.EmailConfirmation</td>
           </tr>
           <tr>
           <td>8</td>
@@ -7602,16 +7782,10 @@
           <td>MMCA.Common.Application.Users</td>
           </tr>
           <tr>
-          <td>8</td>
-          <td><code>UpcastingIntegrationEventConsumer&lt;TEvent&gt;</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
-          </tr>
-          <tr>
           <td>9</td>
-          <td><code>BrokerConsumerBuilder</code></td>
+          <td><code>ConfirmEmailHandlerBase&lt;TUser, TCommand&gt;</code></td>
           <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          <td>MMCA.Common.Application.Users.UseCases.EmailConfirmation</td>
           </tr>
           <tr>
           <td>9</td>
@@ -7633,12 +7807,6 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>BrokerReceivePipeline</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>NotificationCleanupService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Notifications</td>
@@ -7657,12 +7825,36 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>InboxHandlerLoop</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>StartupConfigurationSummaryService</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure.Configuration</td>
           </tr>
           <tr>
+          <td>13</td>
+          <td><code>UpcastingIntegrationEventConsumer&lt;TEvent&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
           <td>14</td>
+          <td><code>BrokerConsumerBuilder</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
+          <td>15</td>
+          <td><code>BrokerReceivePipeline</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Infrastructure.Messaging.Consumers</td>
+          </tr>
+          <tr>
+          <td>16</td>
           <td><code>DependencyInjection</code></td>
           <td>class</td>
           <td>MMCA.Common.Infrastructure</td>
@@ -7670,7 +7862,7 @@
           </tbody></table></div>
           <h3 id="g15---common-ui-framework-mudblazor-components-theme-base-pages">G15 - Common UI Framework (MudBlazor components, theme, base pages)</h3>
           <blockquote>
-          <p><code>group-15-common-ui-framework.md</code> | 313 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</p>
+          <p><code>group-15-common-ui-framework.md</code> | 317 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -7692,6 +7884,12 @@
           <td><code>ApiEndpointUrl</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.Security</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ApiSettings</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Common.Settings</td>
           </tr>
           <tr>
           <td>0</td>
@@ -7860,12 +8058,6 @@
           <td><code>HandoffBody</code></td>
           <td>record</td>
           <td>MMCA.Common.UI.Web.SameOriginProxy</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>IApiSettings</code></td>
-          <td>interface</td>
-          <td>MMCA.Common.UI.Common.Settings</td>
           </tr>
           <tr>
           <td>0</td>
@@ -8061,6 +8253,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>NotificationRoutePaths</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Common</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>NotificationState</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Notifications</td>
@@ -8082,6 +8280,12 @@
           <td><code>OfflineWriteQueueOptions</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Offline</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>OidcProviderFlags</code></td>
+          <td>record</td>
+          <td>MMCA.Common.UI.Web.ClientConfig</td>
           </tr>
           <tr>
           <td>0</td>
@@ -8343,7 +8547,7 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>ApiSettings</code></td>
+          <td><code>ApiSettingsValidator</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Common.Settings</td>
           </tr>
@@ -8499,6 +8703,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>MmcaClientConfigBootstrap</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Common.Settings</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>MmcaCultureBootstrap</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Culture</td>
@@ -8547,9 +8757,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>OAuthFlowStateStore</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Services.Auth.OAuth</td>
+          <td><code>OAuthFlags</code></td>
+          <td>record</td>
+          <td>MMCA.Common.UI.Web.ClientConfig</td>
           </tr>
           <tr>
           <td>1</td>
@@ -8568,6 +8778,12 @@
           <td><code>PasswordComplexityAttribute</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Pages.Auth</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>PendingAttempts</code></td>
+          <td>record</td>
+          <td>MMCA.Common.UI.Services.Auth.OAuth</td>
           </tr>
           <tr>
           <td>1</td>
@@ -8598,6 +8814,12 @@
           <td><code>RatingInput</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Components.Ratings</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>ReplayVerdict</code></td>
+          <td>record struct</td>
+          <td>MMCA.Common.UI.Services.Offline</td>
           </tr>
           <tr>
           <td>1</td>
@@ -8673,12 +8895,6 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>ApiSettingsValidator</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Common.Settings</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>BlazorCircuitLimitExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.Hardening</td>
@@ -8691,13 +8907,7 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>ClientConfigBuilder</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Web.ClientConfig</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>ClientConfigEndpointExtensions</code></td>
+          <td><code>ClientConfigOAuthSection</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Web.ClientConfig</td>
           </tr>
@@ -8763,12 +8973,6 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>MmcaClientConfigBootstrap</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Common.Settings</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>MMCATheme</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Theme</td>
@@ -8796,6 +9000,12 @@
           <td><code>NavUnit</code></td>
           <td>record</td>
           <td>MMCA.Common.UI.Layout</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>OAuthFlowStateStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Auth.OAuth</td>
           </tr>
           <tr>
           <td>2</td>
@@ -8886,6 +9096,18 @@
           <td><code>AuditHistoryPanel</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Components.Auditing</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>ClientConfigBuilder</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.ClientConfig</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>ClientConfigEndpointExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.ClientConfig</td>
           </tr>
           <tr>
           <td>3</td>
@@ -9033,12 +9255,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>MmcaBlazorWebPipelineOptions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Web.Hosting</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>MobileInfiniteScrollList&lt;TItem&gt;</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Components.Lists</td>
@@ -9159,7 +9375,31 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>MmcaBlazorWebPipelineOptions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Web.Hosting</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>NotificationBell</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Components.Notifications</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>NotificationInbox</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Notifications</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>NotificationList</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Pages.Notifications</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>NotificationSend</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Pages.Notifications</td>
           </tr>
@@ -9315,9 +9555,9 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>NotificationRoutePaths</code></td>
+          <td><code>NotificationUIModule</code></td>
           <td>class</td>
-          <td>MMCA.Common.UI.Common</td>
+          <td>MMCA.Common.UI.Notifications</td>
           </tr>
           <tr>
           <td>5</td>
@@ -9423,27 +9663,15 @@
           </tr>
           <tr>
           <td>6</td>
-          <td><code>NotificationBell</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Components.Notifications</td>
-          </tr>
-          <tr>
-          <td>6</td>
           <td><code>NotificationHubService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Notifications</td>
           </tr>
           <tr>
           <td>6</td>
-          <td><code>NotificationList</code></td>
+          <td><code>NotificationPageGate</code></td>
           <td>class</td>
-          <td>MMCA.Common.UI.Pages.Notifications</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>NotificationSend</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Pages.Notifications</td>
+          <td>MMCA.Common.UI.Notifications</td>
           </tr>
           <tr>
           <td>6</td>
@@ -9483,13 +9711,19 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>DependencyInjection</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Notifications</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>EmailConfirmationUIService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Auth</td>
           </tr>
           <tr>
           <td>7</td>
-          <td><code>NotificationUIModule</code></td>
+          <td><code>NotificationPageAuthorizationHandler</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Notifications</td>
           </tr>
@@ -9519,33 +9753,15 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>DependencyInjection</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Notifications</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>NavMenu</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Layout</td>
           </tr>
           <tr>
           <td>8</td>
-          <td><code>NotificationPageGate</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Notifications</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>TwoFactorPageGate</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.TwoFactor</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>NotificationPageAuthorizationHandler</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Notifications</td>
           </tr>
           <tr>
           <td>9</td>
@@ -9574,6 +9790,12 @@
           </tr>
           </thead>
           <tbody><tr>
+          <td>0</td>
+          <td><code>AccessTokenQueryRedactionProcessor</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Telemetry</td>
+          </tr>
+          <tr>
           <td>0</td>
           <td><code>BrokerResilienceDefaults</code></td>
           <td>class</td>
@@ -9662,12 +9884,6 @@
           <td><code>GatewayPassiveHealthCheckDefaults</code></td>
           <td>class</td>
           <td>MMCA.Common.Gateway</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>GatewayRetryAfter</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Gateway.RateLimiting</td>
           </tr>
           <tr>
           <td>0</td>
@@ -10031,12 +10247,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>Extensions</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Aspire</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>GatewayClusterProfileConfigFilter</code></td>
           <td>class</td>
           <td>MMCA.Common.Gateway.Configuration</td>
@@ -10085,15 +10295,15 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>GatewayReverseProxyExtensions</code></td>
+          <td><code>Extensions</code></td>
           <td>class</td>
-          <td>MMCA.Common.Gateway</td>
+          <td>MMCA.Common.Aspire</td>
           </tr>
           <tr>
           <td>4</td>
-          <td><code>MmcaReplicas</code></td>
+          <td><code>GatewayReverseProxyExtensions</code></td>
           <td>class</td>
-          <td>MMCA.Common.Aspire.Hosting</td>
+          <td>MMCA.Common.Gateway</td>
           </tr>
           <tr>
           <td>5</td>
@@ -10107,10 +10317,16 @@
           <td>class</td>
           <td>MMCA.Common.Aspire.Gateway</td>
           </tr>
+          <tr>
+          <td>5</td>
+          <td><code>MmcaReplicas</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aspire.Hosting</td>
+          </tr>
           </tbody></table></div>
           <h3 id="g17---adc-conference---domain-model--module-contracts">G17 - ADC Conference - Domain Model &amp; Module Contracts</h3>
           <blockquote>
-          <p><code>group-17-conference-domain.md</code> | 121 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</p>
+          <p><code>group-17-conference-domain.md</code> | 117 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -10255,15 +10471,15 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>SimilarSessionPair</code></td>
+          <td><code>SpeakerLocalitySummary</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Shared.Sessions.DecisionSupport</td>
           </tr>
           <tr>
           <td>0</td>
-          <td><code>SpeakerLocalitySummary</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Shared.Sessions.DecisionSupport</td>
+          <td><code>SpeakerPhotoSettings</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Shared.Speakers</td>
           </tr>
           <tr>
           <td>0</td>
@@ -10330,12 +10546,6 @@
           <td><code>ConferenceReadAudience</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Shared.Authorization</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>ContentSimilarityDTO</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Shared.Sessions.DecisionSupport</td>
           </tr>
           <tr>
           <td>1</td>
@@ -10555,12 +10765,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>DisabledUserConferenceExportService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Shared.Exports</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>EventChanged</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Domain.Events.DomainEvents</td>
@@ -10648,18 +10852,6 @@
           <td><code>SponsorChanged</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Domain.Sponsors.DomainEvents</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>DisabledEventLiveValidationService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Shared.Events.Live</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>DisabledSessionBookmarkValidationService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Shared.Sessions</td>
           </tr>
           <tr>
           <td>5</td>
@@ -10850,7 +11042,7 @@
           </tbody></table></div>
           <h3 id="g18---adc-conference---application--use-cases">G18 - ADC Conference - Application &amp; Use Cases</h3>
           <blockquote>
-          <p><code>group-18-conference-application.md</code> | 359 types | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics.</p>
+          <p><code>group-18-conference-application.md</code> | 364 types | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -10884,12 +11076,6 @@
           <td><code>AddEventSpeakerCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.AddEventSpeaker</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>AddRoomCommand</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.AddRoom</td>
           </tr>
           <tr>
           <td>0</td>
@@ -10962,18 +11148,6 @@
           <td><code>ExportSessionCalendarQuery</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.ExportCalendar</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>GetCategoryDistributionQuery</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>GetContentSimilarityQuery</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity</td>
           </tr>
           <tr>
           <td>0</td>
@@ -11055,12 +11229,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>GetSessionBookmarkCountQuery</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCount</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>GetSessionBookmarkCountsQuery</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCounts</td>
@@ -11091,12 +11259,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>GetSpeakerSessionOverlapQuery</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSpeakerSessionOverlap</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>IActivityFieldsRequest</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.Application.Activities.Validation</td>
@@ -11104,6 +11266,12 @@
           <tr>
           <td>0</td>
           <td><code>IEventFieldsRequest</code></td>
+          <td>interface</td>
+          <td>MMCA.ADC.Conference.Application.Events.Validation</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>IRoomFieldsRequest</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.Application.Events.Validation</td>
           </tr>
@@ -11121,12 +11289,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>ISessionScoresCacheEvictor</code></td>
-          <td>interface</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>ISpeakerFieldsRequest</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.Application.Speakers.Validation</td>
@@ -11136,6 +11298,12 @@
           <td><code>LocalityLookupEntry</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>NowNextSessionRow</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.NowNext</td>
           </tr>
           <tr>
           <td>0</td>
@@ -11211,6 +11379,18 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>SessionDateRangeAdvisory</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.Create</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>SessionEventDateRange</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Sessions.Validation</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>SessionizeCategoryItem</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Events.Sessionize</td>
@@ -11247,8 +11427,8 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>SessionizeSyncResult</code></td>
-          <td>record</td>
+          <td><code>SessionizeSyncKind</code></td>
+          <td>enum</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize</td>
           </tr>
           <tr>
@@ -11256,12 +11436,6 @@
           <td><code>SessionScoringResult</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>SessionSimilarityCalculator</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity</td>
           </tr>
           <tr>
           <td>0</td>
@@ -11274,12 +11448,6 @@
           <td><code>StatusBucket</code></td>
           <td>enum</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSessionSelectionDashboard</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>StatusBucket</code></td>
-          <td>enum</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution</td>
           </tr>
           <tr>
           <td>0</td>
@@ -11298,12 +11466,6 @@
           <td><code>UpdateEventQuestionAnswerCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateEventQuestionAnswer</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>UpdateRoomCommand</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
           </tr>
           <tr>
           <td>0</td>
@@ -11346,6 +11508,12 @@
           <td><code>AddEventSpeakerCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.AddEventSpeaker</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>AddRoomCommand</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.AddRoom</td>
           </tr>
           <tr>
           <td>1</td>
@@ -11394,6 +11562,12 @@
           <td><code>ConferenceCategoryCreateRequest</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Categories.UseCases.Create</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>ConferenceCategorySortRules&lt;T&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Categories.Validation</td>
           </tr>
           <tr>
           <td>1</td>
@@ -11523,6 +11697,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>SessionizeSyncResult</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>SessionScoringInput</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions</td>
@@ -11574,6 +11754,12 @@
           <td><code>UpdateQuestionCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Questions.UseCases.Update</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>UpdateRoomCommand</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
           </tr>
           <tr>
           <td>1</td>
@@ -11661,6 +11847,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>IFeedbackParticipantGate</code></td>
+          <td>interface</td>
+          <td>MMCA.ADC.Conference.Application.Participants</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>ISessionAssetAccessService</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.Application.SessionAssets</td>
@@ -11670,6 +11862,12 @@
           <td><code>ISessionScoringRunner</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>ISpeakerPhotoHostPolicy</code></td>
+          <td>interface</td>
+          <td>MMCA.ADC.Conference.Application.Speakers.Validation</td>
           </tr>
           <tr>
           <td>3</td>
@@ -11691,15 +11889,21 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>HighestIdInRangeSpecification&lt;TEntity&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Common</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>ScoreEventSessionsInternalCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions</td>
           </tr>
           <tr>
           <td>4</td>
-          <td><code>SpeakerDeletedHandler</code></td>
+          <td><code>SpeakerPhotoHostPolicy</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Speakers.DomainEventHandlers</td>
+          <td>MMCA.ADC.Conference.Application.Speakers.Validation</td>
           </tr>
           <tr>
           <td>5</td>
@@ -11724,6 +11928,12 @@
           <td><code>DeleteSessionAssetBlobInternalCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.SessionAssets.UseCases.DeleteSessionAssetBlob</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>SessionAssetUrl</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.SessionAssets.Validation</td>
           </tr>
           <tr>
           <td>7</td>
@@ -11949,6 +12159,12 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>SpeakerBioRules&lt;T&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Speakers.Validation</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>SpeakerEmailRules&lt;T&gt;</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Speakers.Validation</td>
@@ -12063,12 +12279,6 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>AddRoomCommandValidator</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.AddRoom</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>ConferenceCategoryCreateRequestValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Categories.UseCases.Create</td>
@@ -12111,6 +12321,12 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>EventQuestionAnswerLoader</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>EventQuestionAnswerRules</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events</td>
@@ -12132,6 +12348,12 @@
           <td><code>GetRoomCheckInCodeHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.GetRoomCheckInCode</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>ManualIdAllocator</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Common</td>
           </tr>
           <tr>
           <td>8</td>
@@ -12174,6 +12396,12 @@
           <td><code>RoomDTOMapper</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.DTOs</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>RoomFieldRules&lt;T&gt;</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.Validation</td>
           </tr>
           <tr>
           <td>8</td>
@@ -12243,12 +12471,6 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>UpdateRoomCommandValidator</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>UpdateSpeakerCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Conference.Application.Speakers.UseCases.Update</td>
@@ -12309,6 +12531,12 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>AddRoomCommandValidator</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.AddRoom</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>AddSessionAssetLinkHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.SessionAssets.UseCases.AddLink</td>
@@ -12363,27 +12591,15 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>GetCategoryDistributionHandler</code></td>
+          <td><code>FeedbackParticipantGate</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>GetContentSimilarityHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity</td>
+          <td>MMCA.ADC.Conference.Application.Participants</td>
           </tr>
           <tr>
           <td>9</td>
           <td><code>GetSessionAssetsHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.SessionAssets.UseCases.GetBySession</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>GetSessionBookmarkCountHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCount</td>
           </tr>
           <tr>
           <td>9</td>
@@ -12414,12 +12630,6 @@
           <td><code>GetSpeakersByEventFilterHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Speakers.UseCases.GetSpeakersByEventFilter</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>GetSpeakerSessionOverlapHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSpeakerSessionOverlap</td>
           </tr>
           <tr>
           <td>9</td>
@@ -12525,6 +12735,12 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>SessionQuestionAnswerLoader</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Sessions</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>SessionQuestionAnswerRules</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Sessions</td>
@@ -12606,6 +12822,12 @@
           <td><code>SponsorUpdateRequestValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Sponsors.UseCases.Update</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>UpdateRoomCommandValidator</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
           </tr>
           <tr>
           <td>9</td>
@@ -12729,18 +12951,6 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>RemoveEventQuestionAnswerHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventQuestionAnswer</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>RemoveSessionQuestionAnswerHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionQuestionAnswer</td>
-          </tr>
-          <tr>
-          <td>10</td>
           <td><code>SessionDTOMapper</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Sessions.DTOs</td>
@@ -12762,18 +12972,6 @@
           <td><code>UnpublishEventHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.Unpublish</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>UpdateCategoryItemHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>UpdateRoomHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
           </tr>
           <tr>
           <td>10</td>
@@ -12903,6 +13101,12 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>RemoveEventQuestionAnswerHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventQuestionAnswer</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>RemoveEventSpeakerHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventSpeaker</td>
@@ -12918,6 +13122,12 @@
           <td><code>RemoveSessionCategoryItemHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionCategoryItem</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>RemoveSessionQuestionAnswerHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionQuestionAnswer</td>
           </tr>
           <tr>
           <td>11</td>
@@ -12957,6 +13167,12 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>UpdateCategoryItemHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>UpdateEventQuestionAnswerHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateEventQuestionAnswer</td>
@@ -12966,6 +13182,12 @@
           <td><code>UpdateQuestionHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Application.Questions.UseCases.Update</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>UpdateRoomHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom</td>
           </tr>
           <tr>
           <td>11</td>
@@ -13018,7 +13240,7 @@
           </tbody></table></div>
           <h3 id="g19---adc-conference---infrastructure--persistence">G19 - ADC Conference - Infrastructure &amp; Persistence</h3>
           <blockquote>
-          <p><code>group-19-conference-infrastructure.md</code> | 29 types | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services.</p>
+          <p><code>group-19-conference-infrastructure.md</code> | 28 types | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -13054,12 +13276,6 @@
           <td>MMCA.ADC.Conference.Infrastructure.Events.Sessionize</td>
           </tr>
           <tr>
-          <td>1</td>
-          <td><code>OutputCacheSessionScoresCacheEvictor</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.Infrastructure.Sessions.Scoring</td>
-          </tr>
-          <tr>
           <td>3</td>
           <td><code>SessionScoringService</code></td>
           <td>class</td>
@@ -13091,13 +13307,13 @@
           </tr>
           <tr>
           <td>11</td>
-          <td><code>CategoryItemConfiguration</code></td>
+          <td><code>CategoryConfiguration</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Categories</td>
           </tr>
           <tr>
           <td>11</td>
-          <td><code>ConferenceCategoryConfiguration</code></td>
+          <td><code>CategoryItemConfiguration</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Categories</td>
           </tr>
@@ -13338,28 +13554,10 @@
           <td>MMCA.ADC.Conference.API.Controllers.Sessions</td>
           </tr>
           <tr>
-          <td>1</td>
-          <td><code>McpUntrustedText</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
           <td>2</td>
-          <td><code>McpNowNextSession</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>McpSessionSummary</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>McpSpeakerSummary</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
+          <td><code>ConferenceModule</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.API</td>
           </tr>
           <tr>
           <td>2</td>
@@ -13380,34 +13578,16 @@
           <td>MMCA.ADC.Conference.API.Mcp</td>
           </tr>
           <tr>
-          <td>3</td>
-          <td><code>Lookups</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>McpNowNext</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>McpSessionDetail</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>McpSpeakerDetail</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Conference.API.Mcp</td>
-          </tr>
-          <tr>
           <td>4</td>
           <td><code>ConferenceBrokerConsumers</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.Service</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>McpUntrustedText</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
           </tr>
           <tr>
           <td>4</td>
@@ -13417,15 +13597,51 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>ConferenceModule</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.API</td>
+          <td><code>McpNowNextSession</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>McpSessionSummary</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>McpSpeakerSummary</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
           </tr>
           <tr>
           <td>6</td>
           <td><code>EventLifecycleController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.API.Controllers.Events</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>Lookups</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>McpNowNext</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>McpSessionDetail</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>McpSpeakerDetail</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Conference.API.Mcp</td>
           </tr>
           <tr>
           <td>6</td>
@@ -13652,7 +13868,7 @@
           </tbody></table></div>
           <h3 id="g21---adc-conference---ui">G21 - ADC Conference - UI</h3>
           <blockquote>
-          <p><code>group-21-conference-ui.md</code> | 171 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.</p>
+          <p><code>group-21-conference-ui.md</code> | 172 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -13917,12 +14133,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>IEventSpeakerUIService</code></td>
-          <td>interface</td>
-          <td>MMCA.ADC.Conference.UI.Services.Common</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>IOrganizerEventFeedbackUIService</code></td>
           <td>interface</td>
           <td>MMCA.ADC.Conference.UI.Services.Feedback</td>
@@ -14044,6 +14254,12 @@
           <tr>
           <td>3</td>
           <td><code>SpeakerFormModel</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>SpeakerProfileEditModel</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Speakers</td>
           </tr>
@@ -14229,12 +14445,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>FeedbackQuestionLoader</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Feedback</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>OrganizerEventFeedbackService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Services.Feedback</td>
@@ -14250,6 +14460,12 @@
           <td><code>PublicSessionScheduleService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Services.Public</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>QuestionUIServiceExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Services.Questions</td>
           </tr>
           <tr>
           <td>5</td>
@@ -14340,12 +14556,6 @@
           <td><code>EventService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Services.Events</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>EventSpeakerService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Services.Common</td>
           </tr>
           <tr>
           <td>6</td>
@@ -14475,18 +14685,6 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>RoomCreate</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Rooms</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>SessionCreate</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Sessions</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>SessionDetail</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Sessions</td>
@@ -14547,12 +14745,6 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>ActivityCreate</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Activities</td>
-          </tr>
-          <tr>
-          <td>9</td>
           <td><code>ADCHome</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Home</td>
@@ -14565,9 +14757,9 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>PartnerCreate</code></td>
+          <td><code>EventInfoDefaults</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Partners</td>
+          <td>MMCA.ADC.Conference.UI.Services.Events</td>
           </tr>
           <tr>
           <td>9</td>
@@ -14613,21 +14805,33 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>SponsorCreate</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
-          </tr>
-          <tr>
-          <td>9</td>
           <td><code>SponsorDetail</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
           </tr>
           <tr>
           <td>10</td>
+          <td><code>ActivityCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Activities</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>ActivityList</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Activities</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>ADCHomePageContent</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Home</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>PartnerCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Partners</td>
           </tr>
           <tr>
           <td>10</td>
@@ -14655,9 +14859,21 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>RoomCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Rooms</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>RoomList</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Rooms</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>SessionCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Sessions</td>
           </tr>
           <tr>
           <td>10</td>
@@ -14679,6 +14895,12 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>SponsorCreate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>SponsorList</code></td>
           <td>class</td>
           <td>MMCA.ADC.Conference.UI.Pages.Sponsors</td>
@@ -14692,7 +14914,7 @@
           </tbody></table></div>
           <h3 id="g22---adc-engagement-module-session-bookmarks">G22 - ADC Engagement Module (Session Bookmarks)</h3>
           <blockquote>
-          <p><code>group-22-engagement-module.md</code> | 341 types | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.</p>
+          <p><code>group-22-engagement-module.md</code> | 363 types | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -14821,7 +15043,7 @@
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Domain</td>
+          <td>MMCA.ADC.Engagement.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
@@ -14833,25 +15055,19 @@
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.API</td>
+          <td>MMCA.ADC.Engagement.Domain</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>ClassReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Infrastructure</td>
+          <td>MMCA.ADC.Engagement.API</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>CreateBookmarkRequest</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.UserSessionBookmarks</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>CsvBuilder</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15053,6 +15269,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>OptionState</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.UI.Components</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>OrderSizeCountDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster</td>
@@ -15062,6 +15284,12 @@
           <td><code>OrderTally</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ParticipantErrorCodes</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Shared.Participants</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15095,6 +15323,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>RegenerateMyBadgeCommand</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>RoomCheckInRequest</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.CheckIns.Rooms</td>
@@ -15110,6 +15344,12 @@
           <td><code>RosterHealthDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RosterSnapshot</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.UI.Services.Lookups</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15170,6 +15410,12 @@
           <td><code>SetLeaderboardParticipationRequest</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Points</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>SponsorName</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
           </tr>
           <tr>
           <td>0</td>
@@ -15299,6 +15545,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>VerifiedParticipantSettings</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Shared.Participants</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>VisitState</code></td>
           <td>enum</td>
           <td>MMCA.ADC.Engagement.UI.Pages.CheckIns.Sponsors</td>
@@ -15323,13 +15575,13 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>CheckInAttendeeRequest</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Engagement.Shared.CheckIns</td>
+          <td><code>Cell</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
           </tr>
           <tr>
           <td>1</td>
-          <td><code>CheckInDTO</code></td>
+          <td><code>CheckInAttendeeRequest</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.CheckIns</td>
           </tr>
@@ -15344,12 +15596,6 @@
           <td><code>DeleteTicketRosterCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.DeleteRoster</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>DisabledBookmarkCountService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Shared.UserSessionBookmarks</td>
           </tr>
           <tr>
           <td>1</td>
@@ -15464,6 +15710,12 @@
           <td><code>PointsSubjectKeys</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Shared.Points</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>RegenerateAttendeeBadgeCommand</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
           </tr>
           <tr>
           <td>1</td>
@@ -15587,15 +15839,15 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>DisabledPendingTicketInvitationService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Shared.Tickets.Invitations</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>EmailDomainMixDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>EngagementModule</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API</td>
           </tr>
           <tr>
           <td>2</td>
@@ -15611,9 +15863,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>LeaderboardOptInChanged</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Engagement.Domain.Points.DomainEvents</td>
+          <td><code>InsightSuppression</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
           </tr>
           <tr>
           <td>2</td>
@@ -15647,15 +15899,15 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>PointsEntryChanged</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Engagement.Domain.Points.DomainEvents</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>PointsOverviewDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Points</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>RegenerateAttendeeBadgeCommandValidator</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
           </tr>
           <tr>
           <td>2</td>
@@ -15719,6 +15971,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>EngagementCells</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>EngagementInsightsDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Tickets.Insights.Usage</td>
@@ -15728,6 +15986,12 @@
           <td><code>EngagementPermissionGrants</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Shared.Authorization</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>Entry&lt;TInfo&gt;</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Live</td>
           </tr>
           <tr>
           <td>3</td>
@@ -15815,6 +16079,18 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>IVerifiedParticipantGate</code></td>
+          <td>interface</td>
+          <td>MMCA.ADC.Engagement.Application.Participants</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>IVerifiedParticipantService</code></td>
+          <td>interface</td>
+          <td>MMCA.ADC.Engagement.Shared.Participants</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>LiveChannelPublishProcessor</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Infrastructure.Live</td>
@@ -15827,9 +16103,27 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>PresentCells</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>RosterInsightsDTO</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>SponsorCells</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>TicketClaimRateLimiting</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API.RateLimiting</td>
           </tr>
           <tr>
           <td>3</td>
@@ -15848,12 +16142,6 @@
           <td><code>DependencyInjection</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.API</td>
-          </tr>
-          <tr>
-          <td>4</td>
-          <td><code>DisabledUserEngagementExportService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Shared.Exports</td>
           </tr>
           <tr>
           <td>4</td>
@@ -15899,6 +16187,12 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>LiveScopeMemo</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Live</td>
+          </tr>
+          <tr>
+          <td>4</td>
           <td><code>ProcessTicketRosterImportInternalCommand</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.ProcessRosterImport</td>
@@ -15923,15 +16217,21 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>TicketInsightsCsv</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
-          </tr>
-          <tr>
-          <td>4</td>
           <td><code>TicketRosterImportReport</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.ImportTicketRoster</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>VerifiedParticipantService</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Participants</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>ArrivalCells</code></td>
+          <td>record</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
           </tr>
           <tr>
           <td>5</td>
@@ -15953,12 +16253,6 @@
           </tr>
           <tr>
           <td>5</td>
-          <td><code>EngagementModule</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.API</td>
-          </tr>
-          <tr>
-          <td>5</td>
           <td><code>EventFeedbackService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Services.Feedback</td>
@@ -15968,6 +16262,12 @@
           <td><code>LivePollUIService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Services.SessionLive</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>LiveScopeGate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Live</td>
           </tr>
           <tr>
           <td>5</td>
@@ -16010,6 +16310,18 @@
           <td><code>TicketService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Services.Tickets</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>VerifiedParticipantGrpcService</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Service.Grpc</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>VerifiedParticipantServiceGrpcAdapter</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Contracts</td>
           </tr>
           <tr>
           <td>6</td>
@@ -16115,6 +16427,12 @@
           </tr>
           <tr>
           <td>6</td>
+          <td><code>TicketInsightsCsv</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights</td>
+          </tr>
+          <tr>
+          <td>6</td>
           <td><code>TicketInvariants</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Domain.Tickets</td>
@@ -16130,12 +16448,6 @@
           <td><code>TicketRosterUpload</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Pages.Tickets</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>TicketsController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.API.Controllers</td>
           </tr>
           <tr>
           <td>6</td>
@@ -16223,6 +16535,12 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>TicketsController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>UserSessionBookmark</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Domain.UserSessionBookmarks</td>
@@ -16244,6 +16562,12 @@
           <td><code>CheckInsController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>CreateLivePollForm</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.UI.Components</td>
           </tr>
           <tr>
           <td>8</td>
@@ -16439,15 +16763,21 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>LiveCallerRights</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API.Authorization</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>LiveEventService</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Services.SessionLive</td>
           </tr>
           <tr>
           <td>9</td>
-          <td><code>LivePollVotingController</code></td>
+          <td><code>PointsSwitch</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.API.Controllers</td>
+          <td>MMCA.ADC.Engagement.Application.Points.Services</td>
           </tr>
           <tr>
           <td>9</td>
@@ -16480,6 +16810,18 @@
           <td>MMCA.ADC.Engagement.Application.Tickets.Services</td>
           </tr>
           <tr>
+          <td>9</td>
+          <td><code>VerifiedParticipantGate</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.Participants</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>BadgeRegeneration</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
+          </tr>
+          <tr>
           <td>10</td>
           <td><code>CheckIn</code></td>
           <td>class</td>
@@ -16502,6 +16844,12 @@
           <td><code>LiveEventListener</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Components</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>LivePollVotingController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API.Controllers</td>
           </tr>
           <tr>
           <td>10</td>
@@ -16568,12 +16916,6 @@
           <td><code>CheckInConfiguration</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.CheckIns</td>
-          </tr>
-          <tr>
-          <td>11</td>
-          <td><code>CheckInDTOMapper</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.Application.CheckIns.DTOs</td>
           </tr>
           <tr>
           <td>11</td>
@@ -16646,6 +16988,18 @@
           <td><code>ProcessTicketRosterImportHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Application.Tickets.UseCases.ProcessRosterImport</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>RegenerateAttendeeBadgeHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>RegenerateMyBadgeHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge</td>
           </tr>
           <tr>
           <td>11</td>
@@ -16752,7 +17106,7 @@
           </tbody></table></div>
           <h3 id="g26---adc-engagement-live-layer-real-time-polls--session-qa">G26 - ADC Engagement Live Layer (Real-Time Polls &amp; Session Q&amp;A)</h3>
           <blockquote>
-          <p><code>group-23-engagement-live-layer.md</code> | 86 types | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&amp;A with upvoting, over the SignalR hub-channel transport (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>) and the cross-service gRPC live-channel adapter.</p>
+          <p><code>group-23-engagement-live-layer.md</code> | 83 types | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&amp;A with upvoting, over the SignalR hub-channel transport (<a href="https://ivanball.github.io/docs/adr/039-live-channel-push.html" target="_blank" rel="noopener">ADR-039</a>) and the cross-service gRPC live-channel adapter.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -16879,18 +17233,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>OptionState</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.UI.Pages.HappeningNow</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>OptionState</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>QuestionStatus</code></td>
           <td>enum</td>
           <td>MMCA.ADC.Engagement.Shared.SessionQuestions</td>
@@ -16999,12 +17341,6 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>LivePollChanged</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Engagement.Domain.LivePolls.DomainEvents</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>LivePollVoteChanged</code></td>
           <td>record</td>
           <td>MMCA.ADC.Engagement.Domain.LivePolls.DomainEvents</td>
@@ -17026,6 +17362,12 @@
           <td><code>LivePollAuthorization</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Application.LivePolls.Services</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>PollManagementPanel</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.UI.Pages.HappeningNow</td>
           </tr>
           <tr>
           <td>4</td>
@@ -17071,6 +17413,12 @@
           </tr>
           <tr>
           <td>7</td>
+          <td><code>SessionLiveModerationPanel</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
+          </tr>
+          <tr>
+          <td>7</td>
           <td><code>SessionLiveQuestionPanel</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
@@ -17113,12 +17461,6 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>PollManagementPanel</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.UI.Pages.HappeningNow</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>PresenterView</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
@@ -17126,12 +17468,6 @@
           <tr>
           <td>8</td>
           <td><code>SessionLive</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>SessionLiveModerationPanel</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.UI.Pages.SessionLive</td>
           </tr>
@@ -17182,18 +17518,6 @@
           <td><code>LivePollResultsBuilder</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Application.LivePolls.Services</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>LivePollsController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>9</td>
-          <td><code>SessionQuestionsController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Engagement.API.Controllers</td>
           </tr>
           <tr>
           <td>9</td>
@@ -17263,9 +17587,21 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>LivePollsController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>LivePollVoteChangedHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Engagement.Application.LivePolls.DomainEventHandlers</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>ModerateQuestionHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Moderate</td>
           </tr>
           <tr>
           <td>10</td>
@@ -17274,15 +17610,15 @@
           <td>MMCA.ADC.Engagement.Application.LivePolls.UseCases.Open</td>
           </tr>
           <tr>
-          <td>11</td>
-          <td><code>ModerateQuestionHandler</code></td>
+          <td>10</td>
+          <td><code>SessionQuestionsController</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Moderate</td>
+          <td>MMCA.ADC.Engagement.API.Controllers</td>
           </tr>
           </tbody></table></div>
           <h3 id="g23---adc-identity-module-users-profiles-gdpr-exporterasure">G23 - ADC Identity Module (Users, Profiles, GDPR Export/Erasure)</h3>
           <blockquote>
-          <p><code>group-24-identity-module.md</code> | 148 types | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.</p>
+          <p><code>group-24-identity-module.md</code> | 143 types | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -17297,13 +17633,13 @@
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.API</td>
+          <td>MMCA.ADC.Identity.Infrastructure</td>
           </tr>
           <tr>
           <td>0</td>
           <td><code>AssemblyReference</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Infrastructure</td>
+          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>0</td>
@@ -17316,6 +17652,12 @@
           <td><code>AssemblyReference</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>AttendeeRow</code></td>
+          <td>record struct</td>
+          <td>MMCA.ADC.Identity.Application.Users</td>
           </tr>
           <tr>
           <td>0</td>
@@ -17370,12 +17712,6 @@
           <td><code>IdentityRoutePaths</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.UI</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>IExternalLoginEmailVerifier</code></td>
-          <td>interface</td>
-          <td>MMCA.ADC.Identity.Application.Users</td>
           </tr>
           <tr>
           <td>0</td>
@@ -17505,12 +17841,6 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>DisabledAttendeeQueryService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Shared.Users</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>IdentityPermissions</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Shared.Authorization</td>
@@ -17558,12 +17888,6 @@
           <td>MMCA.ADC.Identity.Shared.Users.DataExport</td>
           </tr>
           <tr>
-          <td>1</td>
-          <td><code>UserDTO</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Identity.Shared.Users</td>
-          </tr>
-          <tr>
           <td>2</td>
           <td><code>ChangePasswordCommand</code></td>
           <td>record</td>
@@ -17583,15 +17907,15 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>DisabledVerifiedUserLookupService</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Shared.Users</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>ExportUserDataQuery</code></td>
           <td>record</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData</td>
+          </tr>
+          <tr>
+          <td>2</td>
+          <td><code>IdentityModule</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>2</td>
@@ -17618,22 +17942,10 @@
           <td>MMCA.ADC.Identity.Shared.Users</td>
           </tr>
           <tr>
-          <td>2</td>
-          <td><code>UserPasswordChanged</code></td>
-          <td>record</td>
-          <td>MMCA.ADC.Identity.Domain.Users.DomainEvents</td>
-          </tr>
-          <tr>
           <td>3</td>
           <td><code>ConferenceUserDataExportSection</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>IdentityModule</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>3</td>
@@ -17682,6 +17994,12 @@
           <td><code>UserRegistered</code></td>
           <td>record</td>
           <td>MMCA.ADC.Identity.Shared.Users.IntegrationEvents</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>DependencyInjection</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>4</td>
@@ -17835,12 +18153,6 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>AdminMachineClientsController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers.MachineClients</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>AdminViewAsGrantsController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.API.Controllers</td>
@@ -17853,39 +18165,9 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>EmailConfirmationController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>HttpContextExternalLoginEmailVerifier</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Authentication</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>MachineTokenController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers.MachineClients</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>OAuthController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>SendSignInLinkInternalCommandValidator</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>SignInLinkController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers</td>
           </tr>
           <tr>
           <td>7</td>
@@ -17895,21 +18177,15 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>AttendeeQueryService</code></td>
+          <td><code>AttendeeKeysetSpecification</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users</td>
+          <td>MMCA.ADC.Identity.Application.Users.Specifications</td>
           </tr>
           <tr>
           <td>8</td>
           <td><code>AuditHistoryController</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.API.Controllers.AuditHistory</td>
-          </tr>
-          <tr>
-          <td>8</td>
-          <td><code>DependencyInjection</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API</td>
           </tr>
           <tr>
           <td>8</td>
@@ -17949,12 +18225,6 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>UserDTOMapper</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users.DTOs</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>UserListDTOMapper</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.DTOs</td>
@@ -17979,15 +18249,15 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>AttendeeQueryServiceGrpcAdapter</code></td>
+          <td><code>AdminMachineClientsController</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Contracts</td>
+          <td>MMCA.ADC.Identity.API.Controllers.MachineClients</td>
           </tr>
           <tr>
           <td>9</td>
-          <td><code>AttendeesGrpcService</code></td>
+          <td><code>AttendeeQueryService</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Service.Grpc</td>
+          <td>MMCA.ADC.Identity.Application.Users</td>
           </tr>
           <tr>
           <td>9</td>
@@ -18003,12 +18273,6 @@
           </tr>
           <tr>
           <td>9</td>
-          <td><code>ConfirmEmailHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users.UseCases.ConfirmEmail</td>
-          </tr>
-          <tr>
-          <td>9</td>
           <td><code>DeleteUserHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.DeleteUser</td>
@@ -18021,15 +18285,39 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>EmailConfirmationController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>ExportUserDataHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData</td>
           </tr>
           <tr>
           <td>9</td>
+          <td><code>ForgotPasswordHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Application.Users.UseCases.ForgotPassword</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>GetUserPreferencesHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.GetPreferences</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>MachineTokenController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API.Controllers.MachineClients</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>OAuthController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API.Controllers</td>
           </tr>
           <tr>
           <td>9</td>
@@ -18042,6 +18330,24 @@
           <td><code>ResetPasswordHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.ResetPassword</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>SendEmailConfirmationHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Application.Users.UseCases.SendEmailConfirmation</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>SendSignInLinkHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>SignInLinkController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API.Controllers</td>
           </tr>
           <tr>
           <td>9</td>
@@ -18081,9 +18387,21 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>DependencyInjection</code></td>
+          <td><code>AttendeeQueryServiceGrpcAdapter</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Contracts</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>AttendeesGrpcService</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Service.Grpc</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>ConfirmEmailHandler</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.Application.Users.UseCases.ConfirmEmail</td>
           </tr>
           <tr>
           <td>11</td>
@@ -18099,9 +18417,9 @@
           </tr>
           <tr>
           <td>11</td>
-          <td><code>ForgotPasswordHandler</code></td>
+          <td><code>DependencyInjection</code></td>
           <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users.UseCases.ForgotPassword</td>
+          <td>MMCA.ADC.Identity.Contracts</td>
           </tr>
           <tr>
           <td>11</td>
@@ -18111,21 +18429,15 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>PasswordResetController</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.Identity.API.Controllers</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>RedeemSignInLinkHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.RedeemSignInLink</td>
-          </tr>
-          <tr>
-          <td>11</td>
-          <td><code>SendEmailConfirmationHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users.UseCases.SendEmailConfirmation</td>
-          </tr>
-          <tr>
-          <td>11</td>
-          <td><code>SendSignInLinkHandler</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink</td>
           </tr>
           <tr>
           <td>11</td>
@@ -18165,12 +18477,6 @@
           </tr>
           <tr>
           <td>13</td>
-          <td><code>PasswordResetController</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.Identity.API.Controllers</td>
-          </tr>
-          <tr>
-          <td>13</td>
           <td><code>RemoveUserAvatarHandler</code></td>
           <td>class</td>
           <td>MMCA.ADC.Identity.Application.Users.UseCases.RemoveUserAvatar</td>
@@ -18197,6 +18503,12 @@
           </thead>
           <tbody><tr>
           <td>0</td>
+          <td><code>DevelopmentCertificatePolicy</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.UI.Services</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>MainActivity</code></td>
           <td>class</td>
           <td>MMCA.ADC.UI</td>
@@ -18215,9 +18527,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>ADCHomePageContent</code></td>
+          <td><code>AppActionRouteMap</code></td>
           <td>class</td>
-          <td>MMCA.ADC.UI.Web.Client.Pages</td>
+          <td>MMCA.ADC.UI.Services</td>
           </tr>
           <tr>
           <td>1</td>
@@ -18227,9 +18539,21 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>AppActionsInitializer</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.UI.Services</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>NowNextWidgetProvider</code></td>
           <td>class</td>
           <td>MMCA.ADC.UI</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>AppActionTitleRefresher</code></td>
+          <td>class</td>
+          <td>MMCA.ADC.UI.Services</td>
           </tr>
           <tr>
           <td>3</td>
@@ -18250,28 +18574,10 @@
           <td>MMCA.ADC.UI</td>
           </tr>
           <tr>
-          <td>6</td>
-          <td><code>AppActionRouteMap</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.UI.Services</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>AppActionsInitializer</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.UI.Services</td>
-          </tr>
-          <tr>
           <td>8</td>
           <td><code>DeviceUIModule</code></td>
           <td>class</td>
           <td>MMCA.ADC.UI</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>ADCHomePageContent</code></td>
-          <td>class</td>
-          <td>MMCA.ADC.UI.Pages</td>
           </tr>
           <tr>
           <td>11</td>
@@ -18306,7 +18612,7 @@
           </tbody></table></div>
           <h3 id="g27---device-capability-abstraction-layer-native-contracts-maui-browser--fallback-adapters">G27 - Device Capability Abstraction Layer (Native Contracts, MAUI, Browser &amp; Fallback Adapters)</h3>
           <blockquote>
-          <p><code>group-26-device-capability-layer.md</code> | 120 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</p>
+          <p><code>group-26-device-capability-layer.md</code> | 123 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time (<a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>/043/044/045).</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -18340,6 +18646,12 @@
           <td><code>DevicePreferenceKeys</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Capabilities.DeviceStorage</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ExternalLinkScheme</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Capabilities.Interop</td>
           </tr>
           <tr>
           <td>0</td>
@@ -18397,15 +18709,15 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>IFormFactor</code></td>
-          <td>interface</td>
-          <td>MMCA.Common.UI.Services</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>IHapticFeedbackService</code></td>
           <td>interface</td>
           <td>MMCA.Common.UI.Services.Capabilities.DeviceStatus</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>ILocalCacheKeyStore</code></td>
+          <td>interface</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
           </tr>
           <tr>
           <td>0</td>
@@ -18469,6 +18781,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>MapLaunchUris</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Services.Capabilities.Geo</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>MauiErrorHandlingInitializer</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui</td>
@@ -18508,6 +18826,12 @@
           <td><code>AlwaysOnlineConnectivityStatusService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Services.Capabilities.DeviceStatus</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>AppSnapshotProtection</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Auth</td>
           </tr>
           <tr>
           <td>1</td>
@@ -18643,21 +18967,9 @@
           </tr>
           <tr>
           <td>1</td>
-          <td><code>MauiDevicePreferences</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
-          </tr>
-          <tr>
-          <td>1</td>
           <td><code>MauiExternalLinkService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Capabilities.Interop</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>MauiFormFactor</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Maui.Capabilities</td>
           </tr>
           <tr>
           <td>1</td>
@@ -18670,6 +18982,12 @@
           <td><code>MauiInitialThemeModeSource</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Theme</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>MauiLocalCacheKeyStore</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
           </tr>
           <tr>
           <td>1</td>
@@ -18816,18 +19134,6 @@
           <td>MMCA.Common.UI.Services.Capabilities.Auth</td>
           </tr>
           <tr>
-          <td>1</td>
-          <td><code>WasmFormFactor</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Services</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>WebFormFactor</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Web.Services</td>
-          </tr>
-          <tr>
           <td>2</td>
           <td><code>AppLifecycleNotifier</code></td>
           <td>class</td>
@@ -18883,6 +19189,12 @@
           </tr>
           <tr>
           <td>2</td>
+          <td><code>LocalCacheLocation</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
+          </tr>
+          <tr>
+          <td>2</td>
           <td><code>MainPageBase</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui</td>
@@ -18913,9 +19225,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>MauiExternalAuthBroker</code></td>
+          <td><code>MauiDevicePreferences</code></td>
           <td>class</td>
-          <td>MMCA.Common.UI.Maui.Capabilities.Auth</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.DeviceStorage</td>
           </tr>
           <tr>
           <td>2</td>
@@ -18928,12 +19240,6 @@
           <td><code>MauiGeolocationService</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui.Capabilities.Geo</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>MauiLocalNotificationService</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Maui.Capabilities.Notifications</td>
           </tr>
           <tr>
           <td>2</td>
@@ -19015,15 +19321,9 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>DependencyInjection</code></td>
+          <td><code>MauiExternalAuthBroker</code></td>
           <td>class</td>
-          <td>MMCA.Common.UI.Maui</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>DeviceCapabilitiesInitializer</code></td>
-          <td>class</td>
-          <td>MMCA.Common.UI.Maui</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Auth</td>
           </tr>
           <tr>
           <td>4</td>
@@ -19033,6 +19333,30 @@
           </tr>
           <tr>
           <td>4</td>
+          <td><code>NotificationTapRoute</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Notifications</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>DeviceCapabilitiesInitializer</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>MauiLocalNotificationService</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui.Capabilities.Notifications</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>DependencyInjection</code></td>
+          <td>class</td>
+          <td>MMCA.Common.UI.Maui</td>
+          </tr>
+          <tr>
+          <td>6</td>
           <td><code>HostingDependencyInjection</code></td>
           <td>class</td>
           <td>MMCA.Common.UI.Maui</td>
@@ -19040,7 +19364,7 @@
           </tbody></table></div>
           <h3 id="g28---common-ai-integration">G28 - Common AI Integration</h3>
           <blockquote>
-          <p><code>group-27-common-ai-integration.md</code> | 46 types | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.</p>
+          <p><code>group-27-common-ai-integration.md</code> | 50 types | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -19113,6 +19437,12 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>InvisibleKind</code></td>
+          <td>enum</td>
+          <td>MMCA.Common.Text</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>IPromptInjectionGuardrail</code></td>
           <td>interface</td>
           <td>MMCA.Common.AI.Guardrails</td>
@@ -19120,12 +19450,6 @@
           <tr>
           <td>0</td>
           <td><code>McpEnabledMarker</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Mcp</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>McpHiddenText</code></td>
           <td>class</td>
           <td>MMCA.Common.Mcp</td>
           </tr>
@@ -19146,6 +19470,12 @@
           <td><code>McpToolSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Mcp</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>NamespacedDistributedCache</code></td>
+          <td>class</td>
+          <td>MMCA.Common.AI.Chat</td>
           </tr>
           <tr>
           <td>0</td>
@@ -19209,6 +19539,12 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>InvisibleRune</code></td>
+          <td>record struct</td>
+          <td>MMCA.Common.Text</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>McpSettings</code></td>
           <td>class</td>
           <td>MMCA.Common.Mcp</td>
@@ -19230,12 +19566,6 @@
           <td><code>PromptTaggingChatClient</code></td>
           <td>class</td>
           <td>MMCA.Common.AI.Chat</td>
-          </tr>
-          <tr>
-          <td>1</td>
-          <td><code>ToolDescriptionInspector</code></td>
-          <td>class</td>
-          <td>MMCA.Common.Mcp</td>
           </tr>
           <tr>
           <td>1</td>
@@ -19263,27 +19593,15 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>ContentPolicyGuardrail</code></td>
-          <td>class</td>
-          <td>MMCA.Common.AI.Guardrails</td>
-          </tr>
-          <tr>
-          <td>2</td>
-          <td><code>ContentPolicySettings</code></td>
-          <td>class</td>
-          <td>MMCA.Common.AI.Guardrails</td>
-          </tr>
-          <tr>
-          <td>2</td>
           <td><code>GuardrailChatClient</code></td>
           <td>class</td>
           <td>MMCA.Common.AI.Chat</td>
           </tr>
           <tr>
           <td>2</td>
-          <td><code>McpToolGovernance</code></td>
+          <td><code>InvisibleText</code></td>
           <td>class</td>
-          <td>MMCA.Common.Mcp</td>
+          <td>MMCA.Common.Text</td>
           </tr>
           <tr>
           <td>2</td>
@@ -19305,6 +19623,24 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>ContentPolicyGuardrail</code></td>
+          <td>class</td>
+          <td>MMCA.Common.AI.Guardrails</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>ContentPolicySettings</code></td>
+          <td>class</td>
+          <td>MMCA.Common.AI.Guardrails</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>McpHiddenText</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Mcp</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>OpenAiServiceCollectionExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.AI.OpenAI</td>
@@ -19322,7 +19658,19 @@
           <td>MMCA.Common.AI.Guardrails</td>
           </tr>
           <tr>
-          <td>6</td>
+          <td>4</td>
+          <td><code>ToolDescriptionInspector</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Mcp</td>
+          </tr>
+          <tr>
+          <td>5</td>
+          <td><code>McpToolGovernance</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Mcp</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>McpHostingExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.Mcp</td>
@@ -19330,7 +19678,7 @@
           </tbody></table></div>
           <h3 id="g29---common-cloud-provider-adapters-aws-azure-gcp">G29 - Common Cloud Provider Adapters (AWS, Azure, GCP)</h3>
           <blockquote>
-          <p><code>group-28-common-cloud-provider-adapters.md</code> | 119 types | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.</p>
+          <p><code>group-28-common-cloud-provider-adapters.md</code> | 121 types | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.</p>
           </blockquote>
           <div class="table-wrap"><table>
           <thead>
@@ -19775,9 +20123,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>AwsSecretsManagerConfigurationExtensions</code></td>
+          <td><code>AwsSecretsManagerReloadLogging</code></td>
           <td>class</td>
-          <td>MMCA.Common.Aws</td>
+          <td>MMCA.Common.Aws.Secrets</td>
           </tr>
           <tr>
           <td>2</td>
@@ -19841,9 +20189,9 @@
           </tr>
           <tr>
           <td>2</td>
-          <td><code>GoogleSecretManagerConfigurationExtensions</code></td>
+          <td><code>GoogleSecretManagerReloadLogging</code></td>
           <td>class</td>
-          <td>MMCA.Common.Gcp</td>
+          <td>MMCA.Common.Gcp.Secrets</td>
           </tr>
           <tr>
           <td>2</td>
@@ -19883,6 +20231,12 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>AwsSecretsManagerConfigurationExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Aws</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>AzureNotificationHubNativePushSender</code></td>
           <td>class</td>
           <td>MMCA.Common.Azure.Notifications</td>
@@ -19908,6 +20262,12 @@
           <tr>
           <td>3</td>
           <td><code>GoogleCloudTelemetryExporterExtensions</code></td>
+          <td>class</td>
+          <td>MMCA.Common.Gcp</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>GoogleSecretManagerConfigurationExtensions</code></td>
           <td>class</td>
           <td>MMCA.Common.Gcp</td>
           </tr>
@@ -20058,7 +20418,7 @@
           </tbody></table></div>
           <h3 id="g25---testing--quality-infrastructure">G25 - Testing &amp; Quality Infrastructure</h3>
           <blockquote>
-          <p><code>group-29-testing-infrastructure.md</code> | 5127 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
+          <p><code>group-29-testing-infrastructure.md</code> | 5345 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).</p>
           </blockquote>
           <p>Rolled up by project (individual <code>[Fact]</code>s not sectioned - logged exception). Reusable test
           infrastructure assemblies (sectioned in full in the chapter) are marked <strong>(infra)</strong>.</p>
@@ -20073,19 +20433,19 @@
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>89</td>
+          <td>92</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.API.Tests</code></td>
-          <td>39</td>
+          <td>40</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Application.Tests</code></td>
-          <td>193</td>
+          <td>190</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
@@ -20097,13 +20457,13 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Infrastructure.Tests</code></td>
-          <td>16</td>
+          <td>14</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.IntegrationTests</code></td>
-          <td>64</td>
+          <td>65</td>
           <td>L0-L19</td>
           <td></td>
           </tr>
@@ -20115,13 +20475,13 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Shared.Tests</code></td>
-          <td>9</td>
+          <td>8</td>
           <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.UI.Tests</code></td>
-          <td>155</td>
+          <td>174</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
@@ -20139,14 +20499,14 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.API.Tests</code></td>
-          <td>15</td>
+          <td>18</td>
           <td>L1-L12</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.Application.Tests</code></td>
-          <td>91</td>
-          <td>L1-L13</td>
+          <td>98</td>
+          <td>L0-L13</td>
           <td></td>
           </tr>
           <tr>
@@ -20163,19 +20523,19 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.IntegrationTests</code></td>
-          <td>34</td>
+          <td>36</td>
           <td>L0-L18</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.Shared.Tests</code></td>
-          <td>8</td>
+          <td>7</td>
           <td>L1-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.UI.Tests</code></td>
-          <td>78</td>
+          <td>82</td>
           <td>L0-L11</td>
           <td></td>
           </tr>
@@ -20187,13 +20547,13 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.API.Tests</code></td>
-          <td>19</td>
+          <td>18</td>
           <td>L1-L15</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.Application.Tests</code></td>
-          <td>43</td>
+          <td>42</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
@@ -20211,14 +20571,14 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.IntegrationTests</code></td>
-          <td>57</td>
+          <td>58</td>
           <td>L0-L19</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.Shared.Tests</code></td>
-          <td>3</td>
-          <td>L2-L4</td>
+          <td>1</td>
+          <td>L4-L4</td>
           <td></td>
           </tr>
           <tr>
@@ -20230,7 +20590,7 @@
           <tr>
           <td><code>MMCA.ADC.Notification.API.Tests</code></td>
           <td>1</td>
-          <td>L4-L4</td>
+          <td>L3-L3</td>
           <td></td>
           </tr>
           <tr>
@@ -20253,73 +20613,73 @@
           </tr>
           <tr>
           <td><code>MMCA.ADC.Services.Tests</code></td>
-          <td>34</td>
+          <td>37</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.UI.Web.Tests</code></td>
-          <td>11</td>
+          <td>12</td>
           <td>L14-L15</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.AI.Tests</code></td>
-          <td>41</td>
+          <td>44</td>
           <td>L0-L4</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.API.Tests</code></td>
-          <td>388</td>
-          <td>L0-L15</td>
+          <td>420</td>
+          <td>L0-L17</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Application.Tests</code></td>
-          <td>597</td>
+          <td>622</td>
           <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Architecture.Tests</code> <strong>(infra)</strong></td>
-          <td>561</td>
-          <td>L0-L13</td>
+          <td>611</td>
+          <td>L0-L14</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aspire.Hosting.Tests</code></td>
-          <td>16</td>
-          <td>L0-L7</td>
+          <td>17</td>
+          <td>L0-L9</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aspire.Tests</code></td>
-          <td>65</td>
+          <td>67</td>
           <td>L0-L6</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.LocalStack.Tests</code></td>
-          <td>18</td>
+          <td>19</td>
           <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.Tests</code></td>
-          <td>39</td>
+          <td>40</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.ServiceBusEmulator.Tests</code></td>
-          <td>9</td>
+          <td>10</td>
           <td>L3-L7</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.Startup.Tests</code></td>
-          <td>8</td>
+          <td>9</td>
           <td>L0-L2</td>
           <td></td>
           </tr>
@@ -20331,19 +20691,19 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Benchmarks</code></td>
-          <td>6</td>
+          <td>7</td>
           <td>L0-L7</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Domain.Tests</code></td>
-          <td>80</td>
+          <td>79</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Gateway.Tests</code></td>
-          <td>20</td>
+          <td>21</td>
           <td>L0-L4</td>
           <td></td>
           </tr>
@@ -20355,13 +20715,13 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Gcp.Tests</code></td>
-          <td>31</td>
+          <td>32</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Grpc.Tests</code></td>
-          <td>35</td>
+          <td>38</td>
           <td>L0-L4</td>
           <td></td>
           </tr>
@@ -20391,7 +20751,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Tests</code></td>
-          <td>820</td>
+          <td>864</td>
           <td>L0-L18</td>
           <td></td>
           </tr>
@@ -20404,19 +20764,19 @@
           <tr>
           <td><code>MMCA.Common.Mcp.Tests</code></td>
           <td>9</td>
-          <td>L0-L8</td>
+          <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Passkeys.Tests</code></td>
-          <td>12</td>
+          <td>13</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.ServiceHost.Tests</code></td>
           <td>10</td>
-          <td>L0-L8</td>
+          <td>L0-L12</td>
           <td></td>
           </tr>
           <tr>
@@ -20433,7 +20793,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Architecture</code> <strong>(infra)</strong></td>
-          <td>117</td>
+          <td>120</td>
           <td>L0-L8</td>
           <td></td>
           </tr>
@@ -20458,7 +20818,7 @@
           <tr>
           <td><code>MMCA.Common.Testing.Aspire.Tests</code></td>
           <td>15</td>
-          <td>L1-L6</td>
+          <td>L1-L9</td>
           <td></td>
           </tr>
           <tr>
@@ -20487,7 +20847,7 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Tests</code></td>
-          <td>60</td>
+          <td>62</td>
           <td>L0-L12</td>
           <td></td>
           </tr>
@@ -20499,13 +20859,13 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.Tests.Shared</code> <strong>(infra)</strong></td>
-          <td>22</td>
+          <td>23</td>
           <td>L0-L9</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.E2E.Tests</code></td>
-          <td>42</td>
+          <td>43</td>
           <td>L0-L13</td>
           <td></td>
           </tr>
@@ -20517,13 +20877,13 @@
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Tests</code></td>
-          <td>451</td>
+          <td>459</td>
           <td>L0-L10</td>
           <td></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Web.Tests</code></td>
-          <td>58</td>
+          <td>60</td>
           <td>L0-L8</td>
           <td></td>
           </tr>

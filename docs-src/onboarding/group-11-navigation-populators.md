@@ -112,8 +112,8 @@ branches on null (`[Rubric §2, Design Patterns]`). `AddApplication()` registers
 (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:58`), so a module registers a
 closed `INavigationPopulator<TEntity>` only for an entity that actually has a cross-data-source
 navigation, and the container prefers that closed registration over the default. The framework's own
-push-notification entity still carries an explicit closed registration
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:47`). The default
+push-notification entity registers no closed populator and relies on that open-generic default
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:45-46`). The default
 is not a silent hole: `NullNavigationPopulator` also implements
 [`INavigationPopulatorCoverage`](group-05-cqrs-pipeline.md#inavigationpopulatorcoverage)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulatorCoverage.cs:13`)
@@ -127,22 +127,39 @@ handle it (`NavigationPopulatorStartupValidator.cs:46-58`). A cross-source navig
 therefore fails the host at start instead of reading back empty.
 
 The actual batch loading is done by [`NavigationLoader`](#navigationloader)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:21`), a static helper
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:39`), a static helper
 that exists to kill the N+1 problem. It exposes two methods: `LoadFKPropertyAsync`
-(`NavigationLoader.cs:44`, many-to-one, the parent holds a nullable FK to a child, e.g.
-`Product.Category`) and `LoadChildrenPropertyAsync` (`NavigationLoader.cs:118`, one-to-many, children
-hold the parent's FK, e.g. `Order` to `OrderLines`). Both follow the same shape: collect the distinct
-keys across *all* parents (`NavigationLoader.cs:54-59`, `NavigationLoader.cs:129-132`), short-circuit
-by assigning every parent an empty list when there are no keys (`NavigationLoader.cs:61-69`), **build
-a `WHERE childFK IN (...)` predicate as an expression tree at runtime** so it translates to one SQL
-statement (`NavigationLoader.cs:71-78`), run it once through an
+(`NavigationLoader.cs:77`, a reference navigation: the parent holds an optional key of one related
+entity, e.g. `Product.Category`) and `LoadChildrenPropertyAsync` (`NavigationLoader.cs:137`,
+one-to-many, children hold the parent's FK, e.g. `Order` to `OrderLines`). The reference loader reads
+the parent's key through a `Func<TEntity, object?>` (`NavigationLoader.cs:79`), so a nullable
+value-type key and a nullable `string` key are both written `p => p.CategoryId`, and a non-null key of
+the wrong type throws (`NavigationLoader.cs:218-226`). Both follow the same shape: collect the distinct
+keys across *all* parents (`NavigationLoader.cs:91-92`, `NavigationLoader.cs:152-155`), short-circuit
+when there are none by assigning every parent `null` or an empty list respectively
+(`NavigationLoader.cs:94-102`, `NavigationLoader.cs:157-165`), then hand the keys to one shared private
+`LoadBoundedAsync` (`NavigationLoader.cs:187`). That method **builds a `keys.Contains(child.Key)`
+predicate as an expression tree at runtime** so it translates to one `WHERE ... IN (...)` statement
+(`NavigationLoader.cs:195-201`) and runs it once through an
 [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype)
-with `asTracking: false` (`NavigationLoader.cs:80-84`), group the results into a lookup dictionary
-(`NavigationLoader.cs:87-90`), and assign each parent its slice via a callback, `O(1)` per parent
-after one query for the whole batch (`NavigationLoader.cs:92-99`, `[Rubric §12, Performance &
-Scalability]`). The compiled grouping selectors are cached in a static `ConcurrentDictionary`
-(`NavigationLoader.cs:27`) keyed by source type plus a parameter-name-independent member path
-(`NavigationLoader.cs:175-207`), so repeated calls for the same selector skip `Expression.Compile()`.
+as a [`BoundedChildLoad<TChildEntity, TChildIdentifierType>`](#boundedchildloadtchildentity-tchildidentifiertype)
+specification (`NavigationLoader.cs:203-205`). `BoundedChildLoad` is a private nested
+`QuerySpecification` (`NavigationLoader.cs:232`) that sets the criteria, orders by the child `Id` so
+the ceiling is deterministic, and pages `0` to `MaxChildRowsPerLoad + 1` (`NavigationLoader.cs:236-241`);
+it never calls `WithTracking`, so the read stays untracked
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:77`). **Every load is
+bounded**: `MaxChildRowsPerLoad` is ten children per parent at the pipeline's parent ceiling, 10,000
+rows (`NavigationLoader.cs:45`), and the one extra row read lets an overflow be detected server-side
+and thrown as an `InvalidOperationException` naming the relationship, never returned as a silently
+truncated collection (`NavigationLoader.cs:207-212`). The loader then groups the results into a lookup
+dictionary (`NavigationLoader.cs:107-110`, `NavigationLoader.cs:171-174`) and assigns each parent its
+match or slice via a callback, `O(1)` per parent after one query for the whole batch
+(`NavigationLoader.cs:112-117`, `NavigationLoader.cs:176-179`, `[Rubric §12, Performance &
+Scalability]`). A `fields=` projection is applied by the pipeline only after the populator ran, so
+these loads always read whole child entities (`NavigationLoader.cs:35-36`). The compiled grouping
+selectors are cached in a static `ConcurrentDictionary` (`NavigationLoader.cs:51`) keyed by source
+type plus a parameter-name-independent member path (`NavigationLoader.cs:250-282`), so repeated calls
+for the same selector skip `Expression.Compile()`.
 
 Writing a populator by hand for every entity would mean repeating the "is this navigation requested?
 is it unsupported? which loader?" boilerplate per entity, which is what the **declarative layer**
@@ -158,17 +175,19 @@ There are two concrete descriptors, structurally twins:
 for collections (`RequiresChildren => true` at `ChildNavigationDescriptor.cs:25`, delegating to
 `NavigationLoader.LoadChildrenPropertyAsync` at `ChildNavigationDescriptor.cs:37-47`) and
 [`FKNavigationDescriptor<TEntity, TChild, TChildId>`](#fknavigationdescriptortentity-tchild-tchildid)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:14`)
-for references (`RequiresChildren => false` at `FKNavigationDescriptor.cs:23`, constrained
-`where TChildId : struct` so the parent's FK can be nullable at `FKNavigationDescriptor.cs:17`,
-delegating to `NavigationLoader.LoadFKPropertyAsync` at `FKNavigationDescriptor.cs:35-45`). Each
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:16`)
+for references (`RequiresChildren => false` at `FKNavigationDescriptor.cs:25`, constrained only
+`where TChildId : notnull` at `FKNavigationDescriptor.cs:19` so the related key may be a value type or
+a `string`, with a `Func<TEntity, object?>` `ParentKeySelector` that reads either kind of nullable key
+at `FKNavigationDescriptor.cs:33`, delegating to `NavigationLoader.LoadFKPropertyAsync` at
+`FKNavigationDescriptor.cs:45-59`). Each
 descriptor's `required init` properties, the key selector, the child-FK *expression* (kept as an
 `Expression<Func<...>>` precisely so `NavigationLoader` can turn it into the `WHERE ... IN` predicate),
 and the assign callback mean an incomplete descriptor cannot even be constructed
-(`ChildNavigationDescriptor.cs:22-34`, `FKNavigationDescriptor.cs:20-32`, `[Rubric §1, SOLID]`,
+(`ChildNavigationDescriptor.cs:22-34`, `FKNavigationDescriptor.cs:22-42`, `[Rubric §1, SOLID]`,
 `[Rubric §15, Best Practices & Code Quality]`). Both resolve their child repository from
 [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) at load time rather than injecting one
-(`ChildNavigationDescriptor.cs:45`, `FKNavigationDescriptor.cs:43`).
+(`ChildNavigationDescriptor.cs:45`, `FKNavigationDescriptor.cs:56`).
 
 The generic [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/DeclarativeNavigationPopulator.cs:22`)
@@ -268,7 +287,7 @@ no-ops.
   `IsCollection` boolean is the same FK-versus-collection axis that
   [`NavigationType`](#navigationtype) names one level up.
 - **Where it's used**: applied on domain entity properties (for example
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:76` and `:72`
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:77` and `:72`
   tag `SpeakerCategoryItems` and `SpeakerQuestionAnswers` with `[Navigation(IsCollection = true)]`,
   and `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sponsors/Sponsor.cs:48` tags the
   `Event` reference with a bare `[Navigation]`). Read by
@@ -394,6 +413,36 @@ no-ops.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:22`). The
   interface therefore documents the shape but is not the type most consumers actually program
   against.
+
+### BoundedChildLoad<TChildEntity, TChildIdentifierType>
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:232` · Level 4 · class (private, sealed, nested in [`NavigationLoader`](#navigationloader))
+
+- **What it is**: the one query shape every [`NavigationLoader`](#navigationloader) load runs: a
+  specification carrying the batch `IN (...)` criteria, a deterministic order, and a row ceiling one
+  past `NavigationLoader.MaxChildRowsPerLoad`.
+- **Depends on**: [`QuerySpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)
+  (Level 3, the base whose `AddOrderBy` and `ApplyPaging` it calls) and
+  [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
+  (the constraint on `TChildEntity`, line 233). BCL: `System.Linq.Expressions`.
+- **Concept**: a bounded read expressed as a specification, the pattern taught in the
+  [`QuerySpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)
+  section. `[Rubric §12, Performance & Scalability]` assesses whether reads have an upper bound; this
+  type is where the navigation loader's bound is applied, server-side.
+- **Walkthrough**
+  - Constructor (lines 236-241): stores the caller's criteria (line 238), orders by the child key
+    with `AddOrderBy(child => child.Id)` (line 239), and pages with
+    `ApplyPaging(0, MaxChildRowsPerLoad + 1)` (line 240), so at most 10,001 rows come back.
+  - `Criteria` (line 243): overridden as a get-only property set once in the constructor.
+  - It never calls `WithTracking()`, so the read stays untracked: `AsTracking` defaults to `false`
+    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:77`, opted in only
+    through `WithTracking()` at line 132).
+- **Why it's built this way**: the doc comment (lines 228-231) gives both reasons. Ordering by the
+  child key makes the ceiling deterministic (the same rows fall inside it on every run), and reading
+  one row past the ceiling lets `LoadBoundedAsync` detect an overflow and throw
+  (`NavigationLoader.cs:207-212`) without materializing everything that matched.
+- **Where it's used**: constructed only by `NavigationLoader.LoadBoundedAsync`, which passes it to
+  `IReadRepository.ListAsync` (`NavigationLoader.cs:203-205`). Being `private`, it is invisible
+  outside [`NavigationLoader`](#navigationloader).
 
 ### INavigationMetadataProvider
 > MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/INavigationMetadataProvider.cs:9` · Level 4 · interface
@@ -562,9 +611,10 @@ no-ops.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:58`, with the rationale in
   the comment at lines 52-57). The container prefers any closed `INavigationPopulator<TEntity>`
   registration over it, so a module registers a populator only for an entity with a cross-source
-  navigation. Some composition still registers it closed, for example
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:47` for
-  `PushNotification`. Read by
+  navigation. The notification composition relies on that default rather than a closed
+  registration: the comment at
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:45-46` states
+  that `PushNotification`'s populator is the open-generic `NullNavigationPopulator<>`. Read by
   [`NavigationPopulatorStartupValidator`](group-07-persistence-ef-core.md#navigationpopulatorstartupvalidator),
   whose `IsHandled` switch
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:108-113`)
@@ -574,68 +624,6 @@ no-ops.
   `{Entity}.{Navigation} -> {Target}` (`NavigationPopulatorStartupValidator.cs:51-57`). The check
   resolves no populator at all when nothing is unsupported, so a single-database host pays only one
   reflection pass.
-
-### NavigationLoader
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:21` · Level 6 · class (static)
-
-- **What it is**: the batch-loading engine. Two static methods load a navigation for a whole
-  collection of parents with a single `WHERE fk IN (...)` query each, and a cache keeps the compiled
-  grouping delegates around.
-- **Depends on**: [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
-  (Level 3, the constraint on the child type),
-  [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype)
-  (Level 5, the read port it queries through). BCL: `System.Linq.Expressions` and
-  `System.Collections.Concurrent`.
-- **Concept introduced, runtime expression-tree composition as N+1 prevention.** `[Rubric §12,
-  Performance & Scalability]` (assesses query efficiency and N+1 avoidance). Loading the category
-  items for a page of 200 speakers one at a time is 200 round trips. `NavigationLoader` instead:
-  (1) collects the distinct key values off the parent collection; (2) builds a
-  `child => keys.Contains(child.Fk)` expression tree by hand, so EF can translate it to a single SQL
-  `IN (...)`; (3) executes one repository call; (4) groups the results into a dictionary keyed by the
-  FK and assigns each parent its slice. The expression tree is built rather than written as a lambda
-  because the FK selector is supplied by the caller at runtime, so there is no compile-time lambda to
-  write.
-- **Walkthrough**
-  - `CompiledExpressionCache` (line 27): a `static readonly ConcurrentDictionary<string, Delegate>`,
-    process-wide, holding compiled selectors.
-  - **`LoadFKPropertyAsync`** (line 44) handles the many-to-one direction (a parent holds a nullable
-    FK to one child). Collects distinct non-null FK values (lines 54-59). If there are none it
-    assigns every parent an empty list and returns without querying (lines 61-69). Builds the
-    `Contains` call over the distinct id list (lines 72-78) and wraps it in an
-    `Expression.Lambda<Func<TChildEntity, bool>>` (line 78). Runs one
-    `GetAllAsync([], where: lambda, asTracking: false, ...)` (lines 80-84): the `[]` is the nested
-    include list (none) and `asTracking: false` keeps the read out of the change tracker. Groups by
-    the compiled selector (lines 87-90) and assigns per parent, empty list when the FK is null (lines
-    92-99). Constraint `TChildIdentifierType : struct` (line 52) is what makes the nullable
-    `TChildIdentifierType?` parent key legal.
-  - **`LoadChildrenPropertyAsync`** (line 118) handles the one-to-many direction (children hold the
-    FK back to the parent). Same four steps, keyed on the parent's own primary key, so there is no
-    null filtering (lines 129-132) and the constraint is `TParentIdentifierType : notnull` (line 125)
-    rather than `struct`.
-  - **`GetOrCompileExpression`** (line 175) builds the cache key as
-    `"{TSource.FullName}:{memberPath}"` and `GetOrAdd`s the compiled delegate.
-  - **`GetMemberPath`** (line 188) walks the `MemberExpression` chain and joins the names with `.`,
-    so the key is independent of the lambda's parameter name: `x => x.Category.Name` and
-    `e => e.Category.Name` both key on `"Category.Name"` (the doc comment at lines 183-187 says so).
-    A non-member body falls back to `expression.ToString()` (line 206).
-- **Why it's built this way**: the predicate must stay an **expression** so EF translates it to
-  server-side SQL, while the grouping selector must be a **compiled delegate** because it runs in
-  memory over the materialized rows. Those are two different needs from the same
-  `Expression<Func<TChild, TKey>>` argument, which is why the type both passes it to `Where` and
-  compiles it. Caching the compiled form means the compilation cost is paid once per distinct
-  selector for the life of the process. This is
-  [ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)'s loading engine.
-- **Where it's used**: called only through the two descriptor classes below
-  ([`ChildNavigationDescriptor`](#childnavigationdescriptortentity-tparentid-tchild-tchildid) at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/ChildNavigationDescriptor.cs:41`
-  and [`FKNavigationDescriptor`](#fknavigationdescriptortentity-tchild-tchildid) at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:39`),
-  which is how [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity)
-  reaches it.
-- **Caveats**: the `ToString()` fallback in `GetMemberPath` does include the parameter name, so two
-  structurally identical non-member selectors written with different parameter names would occupy two
-  cache entries. That is a duplicate entry, not a wrong result. The cache is unbounded, and its keys
-  are derived from type names and member paths, both of which are finite per process.
 
 ### INavigationDescriptor<in TEntity>
 > MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/INavigationDescriptor.cs:10` · Level 8 · interface
@@ -669,6 +657,107 @@ no-ops.
   and [`FKNavigationDescriptor<TEntity, TChild, TChildId>`](#fknavigationdescriptortentity-tchild-tchildid);
   consumed as an `IReadOnlyList<INavigationDescriptor<TEntity>>` by
   [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity).
+
+### NavigationLoader
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:39` · Level 8 · class (static)
+
+- **What it is**: the batch-loading engine. Two public static methods load a navigation for a whole
+  collection of parents with a single bounded `WHERE key IN (...)` query each, and a cache keeps the
+  compiled grouping delegates around.
+- **Depends on**: [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
+  (Level 3, the constraint on the child type),
+  [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype)
+  (Level 5, the read port it queries through),
+  [`QuerySpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)
+  (Level 3, the base of its nested
+  [`BoundedChildLoad<TChildEntity, TChildIdentifierType>`](#boundedchildloadtchildentity-tchildidentifiertype)
+  read) and [`EntityQueryPipeline`](group-03-querying-specifications.md#entityquerypipeline) (Level 7,
+  whose `MaxUnboundedResultLimit` sizes the row ceiling). BCL: `System.Linq.Expressions` and
+  `System.Collections.Concurrent`.
+- **Concept introduced, runtime expression-tree composition as N+1 prevention.** `[Rubric §12,
+  Performance & Scalability]` (assesses query efficiency, N+1 avoidance and bounded reads). Loading
+  the category items for a page of 200 speakers one at a time is 200 round trips. `NavigationLoader`
+  instead: (1) collects the distinct key values off the parent collection; (2) builds a
+  `child => keys.Contains(child.Key)` expression tree by hand, so EF can translate it to a single SQL
+  `IN (...)`; (3) executes one bounded repository read; (4) groups the results into a dictionary keyed
+  by that key and assigns each parent its match or its slice. The expression tree is built rather
+  than written as a lambda because the key selector is supplied by the caller at runtime, so there is
+  no compile-time lambda to write. The class remarks (lines 25-33) add the second rule: **every load
+  is bounded**, and an overflow throws instead of returning a silently truncated collection.
+- **Walkthrough**
+  - `MaxChildRowsPerLoad` (line 45): `public const int` set to
+    `10 * EntityQueryPipeline.MaxUnboundedResultLimit`. The pipeline ceiling is
+    `KeysetPageRequest.MaxPageSize`
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:25`), which
+    is 1,000 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs:27`), so one
+    load reads at most 10,000 child rows: ten per parent at the parent ceiling (doc comment, lines
+    41-44).
+  - `CompiledExpressionCache` (line 51): a `static readonly ConcurrentDictionary<string, Delegate>`,
+    process-wide, holding compiled selectors.
+  - **`LoadFKPropertyAsync`** (line 77) handles the reference direction (a parent holds an optional
+    key of one related entity). It null-guards `parents`, `parentKeySelector` and `assignAction`
+    (lines 87-89). The parent key selector is typed `Func<TEntity, object?>` (line 79) so a nullable
+    value-type key (`int?`) and a nullable reference key (`string?`) are both written
+    `p => p.CategoryId` (doc comment, lines 62-67). Each parent's key is read once through `KeyOf`
+    (line 91) and the distinct present keys collected (line 92). If there are none it assigns
+    `null` to every parent and returns without querying (lines 94-102). Otherwise it runs one
+    `LoadBoundedAsync` (lines 104-105), groups by the compiled selector keeping the first match per key
+    (`g.First()`, lines 107-110), and assigns each parent its match or `null`, walking the keys it
+    already read by index rather than re-running the selector (lines 112-117). The callback is
+    `Action<TEntity, TChildEntity?>` (line 82), a single entity, and the constraint is
+    `TChildIdentifierType : notnull` (line 85), so `string` keys work as well as value types.
+  - **`LoadChildrenPropertyAsync`** (line 137) handles the one-to-many direction (children hold the
+    FK back to the parent). Same null guards (lines 148-150), then the distinct parent primary keys
+    with no null filtering (lines 152-155), an empty-list early return when there are none (lines
+    157-165), one `LoadBoundedAsync` (lines 167-168), grouping into lists (lines 171-174) and an
+    assignment of each parent's list, or an empty one (lines 176-179). The constraint is
+    `TParentIdentifierType : notnull` (line 144).
+  - **`LoadBoundedAsync`** (line 187), private and shared by both: builds the `Contains` call over the
+    key list with `Expression.Call(Expression.Constant(keys), List<TKey>.Contains, selector body)` and
+    wraps it in an `Expression.Lambda<Func<TChildEntity, bool>>` (lines 195-201), then reads through
+    `childRepository.ListAsync(new BoundedChildLoad<...>(criteria), ...)` (lines 203-205). When more
+    than `MaxChildRowsPerLoad` rows come back it throws `InvalidOperationException` naming the child
+    type, the key's member path, the parent count and type, and the two remedies (fewer parents per
+    page, or the children's own paged endpoint) (lines 207-212).
+  - **`KeyOf`** (line 218): a pattern `switch` over the selector's answer: `null` is "no key", a
+    `TKey` is the key, and anything else throws `InvalidOperationException` naming both types (lines
+    220-226).
+  - [`BoundedChildLoad<TChildEntity, TChildIdentifierType>`](#boundedchildloadtchildentity-tchildidentifiertype)
+    (line 232): the nested specification each load runs, ordered by child key and paged to one row
+    past the ceiling.
+  - **`GetOrCompileExpression`** (line 250) builds the cache key as
+    `"{TSource.FullName}:{memberPath}"` (line 252) and `GetOrAdd`s the compiled delegate.
+  - **`GetMemberPath`** (line 263) walks the `MemberExpression` chain and joins the names with `.`,
+    so the key is independent of the lambda's parameter name: `x => x.Category.Name` and
+    `e => e.Category.Name` both key on `"Category.Name"` (the doc comment at lines 258-262 says so).
+    A non-member body falls back to `expression.ToString()` (line 281). The overflow message reuses it
+    (line 211).
+- **Why it's built this way**: the predicate must stay an **expression** so EF translates it to
+  server-side SQL, while the grouping selector must be a **compiled delegate** because it runs in
+  memory over the materialized rows. Those are two different needs from the same
+  `Expression<Func<TChild, TKey>>` argument, which is why the type both composes it into the criteria
+  and compiles it. Caching the compiled form means the compilation cost is paid once per distinct
+  selector for the life of the process. The ceiling is enforced server-side with one extra row, so an
+  overflow is detected without materializing the rest, and it throws rather than truncating so a
+  caller never receives a partial collection that looks complete (remarks, lines 25-33). This is
+  [ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)'s loading engine.
+- **Where it's used**: in `Source/`, called through the two descriptor classes below
+  ([`ChildNavigationDescriptor`](#childnavigationdescriptortentity-tparentid-tchild-tchildid) at
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/ChildNavigationDescriptor.cs:41`
+  and [`FKNavigationDescriptor`](#fknavigationdescriptortentity-tchild-tchildid) at
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:52`),
+  which is how [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity)
+  reaches it. Exercised directly by
+  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/NavigationLoaderTests.cs`
+  and `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/MultiSourceSqliteIntegrationTests.cs`.
+- **Caveats**: the ceiling counts every row one load matches across the whole page of parents, so a
+  page whose children exceed 10,000 rows fails the request with `InvalidOperationException` instead of
+  returning data. A `fields=` projection does not shrink the read: the pipeline applies it in memory
+  after the populator ran, so these loads always read whole child entities (remarks, lines 34-37).
+  The `ToString()` fallback in `GetMemberPath` does include the parameter name, so two structurally
+  identical non-member selectors written with different parameter names would occupy two cache
+  entries. That is a duplicate entry, not a wrong result. The cache is unbounded, and its keys are
+  derived from type names and member paths, both of which are finite per process.
 
 > The two concrete descriptors, `ChildNavigationDescriptor` and `FKNavigationDescriptor`, are a
 > **structurally identical sibling pair**: both are sealed
@@ -710,7 +799,7 @@ no-ops.
     the EF `Where` predicate.
   - `AssignAction` (line 34): `Action<TEntity, List<TChild>>`, the write-back callback that hands
     each parent its loaded children (the unit tests supply it as a constructor default at
-    `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:29`).
+    `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:30`).
   - `LoadAsync` (lines 37-47): a one-expression delegation to
     `NavigationLoader.LoadChildrenPropertyAsync`, resolving the child repository with
     `unitOfWork.GetReadRepository<TChild, TChildId>()` (line 45). Note the descriptor holds no
@@ -725,7 +814,7 @@ no-ops.
 - **Where it's used**: meant to be constructed inline in a per-entity populator's descriptor list. No
   production module in ADC, Store or Helpdesk constructs one today; the only call site is the unit
   test factory at
-  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:21-30`.
+  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:22-31`.
   Consumed by [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity).
 
 ### DeclarativeNavigationPopulator<TEntity>
@@ -802,12 +891,13 @@ no-ops.
   it exactly like the null default.
 
 ### FKNavigationDescriptor<TEntity, TChild, TChildId>
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:14` · Level 9 · class (sealed)
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:16` · Level 9 · class (sealed)
 
 - **What it is**: the many-to-one sibling of
   [`ChildNavigationDescriptor`](#childnavigationdescriptortentity-tparentid-tchild-tchildid). It
-  loads a single FK *reference* (for example `Sponsor.Event`) by matching each parent's nullable FK
-  value against the child's key.
+  loads a single *reference* (the class doc's example is `Product.Category`, lines 8-11): the parent
+  holds an optional key of one related entity, and each parent receives the related entity whose key
+  matches, or `null`.
 - **Depends on**: identical to its sibling:
   [`INavigationDescriptor<in TEntity>`](#inavigationdescriptorin-tentity),
   [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype),
@@ -817,33 +907,37 @@ no-ops.
   [`ChildNavigationDescriptor`](#childnavigationdescriptortentity-tparentid-tchild-tchildid) section;
   only the differences are listed below.
 - **Walkthrough, what differs**
-  - Three type parameters instead of four (line 14): there is no `TParentId`, because the join runs
-    on the child's own key type, which `TChildId` already names.
-  - Constraint `TChildId : struct` (line 17) rather than `notnull`, because the parent's FK is
-    nullable and `TChildId?` needs a value type.
-  - `ParentKeySelector` is `Func<TEntity, TChildId?>` (line 26), nullable: a parent with no FK set
-    simply receives an empty result.
-  - `RequiresChildren => false` (line 23), so this descriptor is gated on `includeFKs`.
-  - `LoadAsync` (lines 35-45) delegates to `NavigationLoader.LoadFKPropertyAsync` instead of the
-    children overload; the `unitOfWork.GetReadRepository<TChild, TChildId>()` resolution (line 43) is
-    identical.
-  - `PropertyName` (line 20), `ChildForeignKeySelector` (line 29), and `AssignAction` (line 32) are
-    declared exactly as on the sibling.
+  - Three type parameters instead of four (line 16): there is no `TParentId`, because the join runs
+    on the related entity's own key type, which `TChildId` already names.
+  - Constraint `TChildId : notnull` (line 19), the same as the sibling's: the type-parameter doc
+    (line 15) names a value type (`int`, `Guid`) or a reference type (`string`) as valid keys.
+  - `ParentKeySelector` is `Func<TEntity, object?>` (line 33): typed `object` so a nullable value-type
+    key and a nullable reference key read the same way (`p => p.CategoryId`). A parent whose selector
+    answers `null` receives `null`; a non-null value that is not a `TChildId` throws on load (doc
+    comment, lines 27-32), in [`NavigationLoader`](#navigationloader)'s `KeyOf`
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:224`).
+  - `ChildKeySelector` (line 39), `Expression<Func<TChild, TChildId>>`, selects the key on the related
+    entity that the parent's key matches, usually its primary key, `c => c.Id` (doc comment, lines
+    35-38). The sibling's equivalent member is named `ChildForeignKeySelector` because there the
+    selected column really is the foreign key.
+  - `AssignAction` is `Action<TEntity, TChild?>` (line 42): a single entity or `null`, not a list.
+  - `RequiresChildren => false` (line 25), so this descriptor is gated on `includeFKs`.
+  - `LoadAsync` (lines 45-59) null-guards `unitOfWork` (line 50), then delegates to
+    `NavigationLoader.LoadFKPropertyAsync` (line 52) instead of the children overload; the
+    `unitOfWork.GetReadRepository<TChild, TChildId>()` resolution (line 56) is identical.
+  - `PropertyName` (line 22) is declared exactly as on the sibling.
 - **Where it's used**: meant to be constructed inline in a per-entity populator's descriptor list for
-  a cross-source FK reference. No production module in ADC, Store or Helpdesk constructs one today;
+  a cross-source reference. No production module in ADC, Store or Helpdesk constructs one today;
   the only call site is the unit test factory at
-  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/FKNavigationDescriptorTests.cs:18-28`.
+  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/FKNavigationDescriptorTests.cs:19-29`,
+  which wires `ParentKeySelector` to `p => p.RelatedId` (an `int?`, line 26 of that test) and
+  `ChildKeySelector` to `c => c.Id` (line 27).
   Consumed by [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity).
-- **Caveats**: `AssignAction` is typed `Action<TEntity, List<TChild>>` (line 32), a **list**, even
-  though this descriptor represents a single reference. That is because it shares
-  [`NavigationLoader`](#navigationloader)'s assign signature with the collection case, so a caller
-  assigning a single reference has to pick the element out of the list itself (for example with
-  `.FirstOrDefault()`).
-  Note also that the member named `ChildForeignKeySelector` is in practice the child's **primary
-  key** selector on this path (`ChildForeignKeySelector = c => c.Id` at
-  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/FKNavigationDescriptorTests.cs:26`):
-  the FK lives on the parent side here (`ParentKeySelector` reads `p.RelatedId` at line 25 of that
-  test), so the name describes the relationship, not the column being selected.
+- **Caveats**: because `ParentKeySelector` returns `object?`, a selector of the wrong key type (for
+  example a `long?` against an `int` key) compiles and fails only when the load runs, with an
+  `InvalidOperationException` naming both types (`NavigationLoader.cs:224`). If more than one related
+  row shares a key, the parent receives the first one (`g.First()`, `NavigationLoader.cs:110`), which
+  is the lowest `Id` because each load is ordered by the child key (`NavigationLoader.cs:239`).
 
 
 ---

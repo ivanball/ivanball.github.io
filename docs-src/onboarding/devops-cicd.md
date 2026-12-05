@@ -45,7 +45,7 @@ vulnerability audit (`ci.yml:196`) and a `build-and-test` aggregator that carrie
 unit tier into a report and enforces a floor (`ci.yml:564`), with a non-required `coverage-risk` ratchet
 beside it (`ci.yml:633`); three canaries that catch failure modes the solution build cannot see:
 `consumer-source-build` (`ci.yml:682`), `package-consumption` (`ci.yml:914`) and
-`sample-deployment-validate` (`ci.yml:984`); and eight engine, broker, emulator or orchestrator tiers for
+`sample-deployment-validate` (`ci.yml:1012`); a non-required `workflow-lint` job (`ci.yml:992`); and eight engine, broker, emulator or orchestrator tiers for
 the components whose behavior only a real server can falsify: `redis-integration` (`ci.yml:1002`),
 `postgresql-integration` (`ci.yml:1069`), `rabbitmq-integration` (`ci.yml:1129`),
 `sqlserver-integration` (`ci.yml:1181`), `aws-integration` (`ci.yml:1240`), `gcp-integration`
@@ -321,12 +321,20 @@ Essentials wrappers exercised on-device. A test that only proves a wrapper forwa
 windows runner.
 
 The job is the **critical path of the whole CI run** (the only windows runner), and the largest single
-cost in it is the MAUI workload. `Install MAUI workload` runs a plain `dotnet workload install maui` on
+cost in it is the MAUI workload. `Install MAUI workload` runs
+`dotnet workload install maui --version "$env:MAUI_WORKLOAD_VERSION"` (`ci.yml:307-309`) on
 every code run with no workload cache, and the comment records why, by measurement (`ci.yml:299-305`):
 saving the 2.2 GB of packs took 430 seconds, a cache hit still spent 225 seconds restoring plus 192 in
 the install, and a cache saved by a `pull_request` run is only visible to that same PR, so every cached
 variant was slower than the plain install (about 380 seconds). A cache is a bet that restoring is
 cheaper than recomputing; for a payload this size on a windows runner, it is not.
+
+The install is uncached but **not unpinned**. `MAUI_WORKLOAD_VERSION` is a workflow-level variable
+(`ci.yml:33-36`, value `11.0.100.1`) so the MAUI toolchain only moves in a reviewed PR, and its comment
+names the two coupling rules: keep it equal to the same variable in `release.yml` (`release.yml:9-11`,
+read by the MAUI pack job's install step at `release.yml:362`), and move it when the SDK feature band that
+`global.json` resolves to on the runner moves, because a workload set belongs to one band. Pinning both
+files to one value is what makes the toolchain that builds the irreversible release the one a PR verified.
 
 ### Job: `ui-e2e`, accessibility and render-smoke gate
 
@@ -620,11 +628,22 @@ architectural rules are enforced mechanically rather than by review; here the ru
 package and CI proves they arrive, which is the consumer-side twin of the
 [doubled fitness functions](00-primer.md#architecture-enforcement-is-doubled-fitness-functions-rubric-34-3).
 
-**`sample-deployment-validate`** (`ci.yml:978-1000`) type-checks the `samples/deployment` Bicep templates
+**`sample-deployment-validate`** (`ci.yml:1006-1028`) type-checks the `samples/deployment` Bicep templates
 with `az bicep build`, no cloud credentials required. A library cannot deploy itself, so this IaC/OIDC
 reference is documentation that would otherwise rot unobserved; compiling it on every PR keeps it honest.
 A real what-if or deploy stays a consumer-side concern, since ADC's and Store's `deploy.yml` are the
 production-proven versions.
+
+**`workflow-lint`** (`ci.yml:992-1010`) runs actionlint over `.github/workflows`: expression types, the
+job graph, `needs` and outputs, runner labels and action inputs (`ci.yml:987-991`). The binary is built
+from source with `go install` at a pinned commit (`ACTIONLINT_REF`, v1.7.12, `ci.yml:1003-1006`), so the
+Go module proxy's checksum database makes the fetched source verifiable and no unpinned binary or install
+script runs. Its shellcheck and pyflakes integrations are switched off (`-shellcheck= -pyflakes=`,
+`ci.yml:1010`) because they lint the scripts inside `run:` blocks, a separate concern from workflow
+structure. It is not a required check and runs on every PR because it is cheap: a typo in a `needs`
+name or an output reference is otherwise only discovered when the job graph runs, which for `release.yml`
+means on a tag. [Rubric section 33, Developer Experience] assesses how fast a mistake reaches its author;
+this job moves workflow-structure errors from run time to PR time.
 
 ### Job: `redis-integration`
 
@@ -830,8 +849,9 @@ the write permissions, and run no repository code at all: no checkout, no restor
 They download the artifact, attest it and push it to both registries, so no build-time dependency ever
 executes in a job that can mint the nuget.org trusted-publishing token. Both publish jobs need both pack
 jobs (`release.yml:158`, `:387`), so no registry receives any package of the lockstep set until every
-gate of every package has passed. A fifth job, `github-release` (`release.yml:215-224`), creates the
-GitHub release from that version's `CHANGELOG.md` section only after both publish jobs succeeded; it
+gate of every package has passed. A fifth job, `github-release` (`release.yml:237`), creates the
+GitHub release from that version's `CHANGELOG.md` section only after both publish jobs succeeded, and
+attaches the two CycloneDX SBOMs to it as release assets (`release.yml:250-291`); it
 alone holds `contents: write`, which keeps the OIDC publish jobs at `contents: read`. In the walkthrough
 below, steps that run repository code belong to `pack` and the pushes belong to `publish`.
 
@@ -934,17 +954,20 @@ version string. `MMCA.Common.UI.Maui` is not in the solution and is packed by th
 job into its own `./nupkgs-maui` directory from the same tag (ADR-042). The packed set is the last thing
 `pack` uploads, as the `nupkgs` artifact `publish` downloads (`release.yml:148-155`).
 
-**Steps 8 and 9, SBOM generation and upload** (`release.yml:131-146`; the attestation runs in `publish`, `release.yml:178-184`):
+**Steps 8 and 9, SBOM generation and upload** (`release.yml:134-151`; the attestation runs in `publish`, `release.yml:185-199`):
 ```yaml
-- name: Attest build provenance (nupkgs)
+- name: Attest build provenance (nupkgs and SBOM)
   uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
   with:
-    subject-path: ./nupkgs/*.nupkg
+    subject-path: |
+      ./nupkgs/*.nupkg
+      ./sbom/*.cdx.json
 - name: Generate SBOM (CycloneDX)
   uses: ./.github/actions/cyclonedx-sbom
   with:
     solution: MMCA.Common.slnx
     output-dir: ./sbom
+    filename: mmca-common.cdx.json
 - name: Upload SBOM
   uses: actions/upload-artifact@v7
   with:
@@ -952,13 +975,22 @@ job into its own `./nupkgs-maui` directory from the same tag (ADR-042). The pack
     path: ./sbom
     if-no-files-found: error
 ```
-Two supply-chain artifacts follow the pack. **Build provenance** (`release.yml:178-184`):
-`actions/attest-build-provenance` writes a signed SLSA attestation binding each `.nupkg` to this workflow,
-this commit and this repository. GitHub stores it, and anyone holding a downloaded package can check it with
-`gh attestation verify <file>.nupkg --owner ivanball`. It needs the `attestations: write` permission the job
-declares (`release.yml:170`; `publish-maui` declares its own at `release.yml:398` and attests its package at
-`release.yml:406-412`). It answers the question an SBOM cannot: not what is inside the package, but whether
-this exact file was built by this pipeline from this commit ([ADR-038](https://ivanball.github.io/docs/adr/038-supply-chain-provenance.html)).
+Two supply-chain artifacts follow the pack. **Build provenance** (`release.yml:185-199`): `publish`
+downloads the `sbom` artifact beside the packages (`release.yml:185-190`), and
+`actions/attest-build-provenance` writes a signed SLSA attestation binding each `.nupkg` **and the SBOM**
+to this workflow, this commit and this repository. GitHub stores it, and anyone holding a downloaded
+package or SBOM can check it with `gh attestation verify <file> --owner ivanball`. It needs the
+`attestations: write` permission the job declares; `publish-maui` downloads its own `sbom-maui` artifact
+and attests its package and SBOM the same way (`release.yml:438-453`). It answers the question an SBOM
+cannot: not what is inside the package, but whether this exact file was built by this pipeline from this
+commit ([ADR-038](https://ivanball.github.io/docs/adr/038-supply-chain-provenance.html)). Attesting the
+SBOM too means the bill of materials is as verifiable as the packages it describes.
+
+The two BOMs carry distinct file names (`mmca-common.cdx.json` at `release.yml:144`,
+`mmca-common-ui-maui.cdx.json` at `release.yml:399`) because both land on the same GitHub release:
+`github-release` downloads every `sbom*` artifact (`release.yml:250-256`) and refuses to create the
+release unless it finds exactly two (`release.yml:285-291`). Workflow artifacts expire; release assets do
+not, so the SBOM for every published version outlives the artifact retention window.
 
 CycloneDX generates a Software Bill of Materials, a machine-readable inventory of every dependency's
 identity, version, and license. The SBOM is a **hard gate** (`release.yml:131-146`): the step calls the shared
@@ -1475,10 +1507,14 @@ Both of its steps that matter are gates, and the comment above the job splits th
   40-hex commit SHA or a local path, no `${{ }}` expression sits inside a `run:` body, and every checkout
   sets `persist-credentials: false` or states why it needs git credentials. It runs here because
   `supply-chain` is a required check, the same placement as MMCA.Store.
-- **Template policy** (`deploy.yml:807-820`) compiles both templates to ARM JSON and runs
-  `scripts/security/check-template-policy.ps1`, which fails on a storage account or blob container open to
-  anonymous reads that it does not record as intended, a Key Vault without RBAC authorization, or a SQL
-  firewall rule spanning the whole IPv4 range (`deploy.yml:809-813`).
+- **Template policy** (`deploy.yml:807-822`) compiles both templates to ARM JSON and runs
+  `scripts/security/check-template-policy.ps1` (`deploy.yml:822`), which fails on a storage account or
+  blob container open to anonymous reads that it does not record as intended, a Key Vault without RBAC
+  authorization, or a SQL firewall rule spanning the whole IPv4 range; and, evaluated with every
+  parameter at its default (N-ADC-pipeline-16), on Shared Key allowed on a storage account, a TLS floor
+  below 1.2 (or missing), or Service Bus or Redis local authentication written on (`deploy.yml:809-815`).
+  The defaults matter because they are what a deploy gets when an optional variable is unset, so a
+  template that is only secure with the right parameters supplied is caught here.
 
 **Then the two dependency gates:**
 
@@ -2836,6 +2872,57 @@ merge. It is not in `deploy.yml`'s `needs`: a push deploys only a tree whose PR 
 workflow checks every pull request's added commits for credentials before review, and [Rubric Section 32,
 Dependency & Supply-Chain] is served by installing the scanner from a hash-verified release asset rather
 than a mutable action tag.
+
+---
+
+## MMCA.ADC, `nuget-audit.yml`
+
+**File:** `MMCA.ADC/.github/workflows/nuget-audit.yml`
+
+### What it is
+
+A weekly vulnerability audit of the deployed NuGet graph. Its header names the hole it closes
+(`nuget-audit.yml:4-9`): `deploy.yml`'s `supply-chain` job audits `MMCA.ADC.CI.slnf`, but only on a pull
+request or a code push, so an advisory published against a package already in production after the last
+merge stays invisible until the next change, however long that takes. Dependabot does not cover it either:
+`dependabot.yml` leaves NuGet out on purpose, because versions are centrally pinned and MMCA.Common moves
+only through `/push-release` (`nuget-audit.yml:8-9`).
+
+### Triggers
+
+Wednesdays at 07:00 UTC plus `workflow_dispatch` (`nuget-audit.yml:20-25`). The slot is chosen to stay
+away from the weekday 06:00 cross-service run and from `maui-audit.yml` on Sundays, so an advisory is seen
+within a week and mid-week, when it can be acted on (`nuget-audit.yml:22-23`). Permissions are
+`contents: read` plus `packages: read`, the second only because the MMCA.Common feed in `nuget.config` is
+GitHub Packages (`nuget-audit.yml:27-30`).
+
+### Job: `nuget-audit`
+
+One ubuntu job with a 15-minute timeout (`nuget-audit.yml:44-46`):
+
+- **Checkout** with `persist-credentials: false` (`nuget-audit.yml:48-50`), and **Setup .NET** installing
+  both the 10.0 and 11.0 SDK lines, mirroring `deploy.yml` (`nuget-audit.yml:36-41`, `:52-57`).
+- **Restore** `MMCA.ADC.CI.slnf --locked-mode` (`nuget-audit.yml:61-64`). Locked, like every other restore
+  of this graph, so the audit reads exactly what the committed lock files describe, which is what the last
+  deploy shipped (`nuget-audit.yml:59-60`).
+- **Audit** through the shared, suppress-aware `nuget-vulnerability-audit` composite action from
+  MMCA.Common, pinned to the same Common release commit as `supply-chain` (`nuget-audit.yml:66-74`). It
+  fails on any vulnerable-package row, direct or transitive, except advisories accepted as a
+  `NuGetAuditSuppress` item in `Directory.Build.props`.
+- **Upload** the report as `nuget-audit-report` with 14-day retention, under `if: always()` so a red run
+  still leaves the evidence (`nuget-audit.yml:76-83`).
+
+### What it gates, and why
+
+Nothing. It is detection only (`nuget-audit.yml:11-15`): a finding turns the run red and nothing else
+happens. There is no auto-fix, no issue and no pull request; the owner reads the red run and decides
+whether to bump the pin or accept the advisory as a `NuGetAuditSuppress` item with its reason. It is not a
+deploy gate and not a required check, so it never blocks a merge: an advisory against a package already in
+production is not made safer by refusing the next deploy, which may well be the fix. The MAUI head is
+outside `CI.slnf`, so `maui-audit.yml` audits that graph on its own schedule (`nuget-audit.yml:17`).
+[Rubric section 32, Dependency & Supply-Chain] assesses whether known-vulnerable dependencies are detected
+and acted on; this workflow makes detection independent of change cadence, so a quiet repository is still
+audited every week.
 
 ---
 

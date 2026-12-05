@@ -18,7 +18,7 @@ The three combinators, [`AndSpecification<TEntity, TIdentifierType>`](#andspecif
 
 Concrete specifications are how a controller scopes a query to allowed data without trusting the request to do it. ADC has two, both one-liners: [`PublishedEventSpecification`](group-18-conference-application.md#publishedeventspecification) is `e => e.IsPublished` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Specifications/PublishedEventSpecification.cs:11`, criteria at `PublishedEventSpecification.cs:14`), and [`PublicSessionStatusSpecification`](group-18-conference-application.md#publicsessionstatusspecification) allows the public session-status list (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Specifications/PublicSessionStatusSpecification.cs:21`), exposing its predicate as a `public static readonly` expression (`PublicSessionStatusSpecification.cs:24`) so the cross-source filter and the visible-session id resolver share one definition rather than each re-deriving BR-49 (`Criteria` simply returns it at `PublicSessionStatusSpecification.cs:28`). The framework also ships one ready-made scope: [`OwnedByUserSpecification<TEntity, TIdentifierType>`](#ownedbyuserspecificationtentity-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/OwnedByUserSpecification.cs:20`) filters on the audit field `CreatedBy` as the ownership marker (`OwnedByUserSpecification.cs:29-30`), and its constraint is deliberately the concrete [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) rather than an `IAuditableEntity` interface, because a member access declared on an interface is not guaranteed to map to the entity's audit column and the criteria must stay EF-translatable (`OwnedByUserSpecification.cs:12-16`). ADC's question-answer controllers are its callers, and they show the intended shape: an organizer gets `null` (no scoping at all), everyone else gets the specification bound to their own user id (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:101`, and the same pair at `SessionQuestionAnswersController.cs:101`). This is [Rubric §4, Domain-Driven Design] (the rule is a first-class, reusable domain object) and [Rubric §2, Design Patterns] (a textbook Specification), with a [Rubric §11, Security] overtone: an authorization predicate is server-supplied criteria the client cannot tamper with.
 
-Two members round the family out for polyglot persistence ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)). [`InlineSpecification<TEntity, TIdentifierType>`](#inlinespecificationtentity-tidentifiertype) (`Specification.cs:45`) wraps an already-composed `Criteria` expression as a first-class specification (`Specification.cs:51-52`), for predicates built at runtime where no hand-written class exists. The static [`CrossSourceSpecification`](#crosssourcespecification) (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:22`) builds the cross-source filter: when a dependent entity references a principal that lives in a different physical data source (database-per-service, [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)), a navigating predicate like `s => s.Event.IsPublished` cannot be translated, so `BuildAsync` (`CrossSourceSpecification.cs:39`) first projects the matching principal keys from the principal's own source through the read repository's `GetProjectedAsync` (`CrossSourceSpecification.cs:55-56`), materializes them once (`CrossSourceSpecification.cs:60`), and returns an `InlineSpecification` (`CrossSourceSpecification.cs:62`) whose body is an `Enumerable.Contains(keys, dependent.ForeignKey)` call that translates to `IN` or `ARRAY_CONTAINS` (`CrossSourceSpecification.cs:74-79`). An optional local predicate on the dependent's own columns is rebound onto the foreign-key selector's parameter by the shared `ParameterReplacer` (`CrossSourceSpecification.cs:86`) and ANDed in (`CrossSourceSpecification.cs:87`), again without `Expression.Invoke` so the combined predicate stays translatable on every provider (`CrossSourceSpecification.cs:83-85`). The doc comment is explicit about the limit: the keys are materialized and embedded in the predicate, so the shape fits bounded principal sets (`CrossSourceSpecification.cs:17-20`). ADC uses it in production on both of its Session reads, each passing `PublicSessionStatusSpecification.StatusCriteria` as the local predicate: [`GetPublicSessionFilterHandler`](group-18-conference-application.md#getpublicsessionfilterhandler) returns the specification as a query result (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/GetPublicSessionFilter/GetPublicSessionFilterHandler.cs:29-34`), and [`PublicConferenceVisibility`](group-18-conference-application.md#publicconferencevisibility) uses the same criteria to resolve the visible session ids so a session hidden from the session list cannot stay reachable through a speaker or junction read (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs:63-68`). The convention this exists to serve is guarded by an opt-in fitness rule, `ArchitectureRules.SpecificationsDoNotNavigateToOtherEntities` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Specifications.cs:24`), which analyzes only the parameterless specifications it can instantiate (`ArchitectureRules.Specifications.cs:37-38`) and is exposed to repos as the single-fact base [`SpecificationConventionTestsBase`](group-29-testing-infrastructure.md#specificationconventiontestsbase) (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SpecificationConventionTestsBase.cs:10`, the fact at `SpecificationConventionTestsBase.cs:15-16`), which is [Rubric §14, Testability] applied to an architectural rule.
+Two members round the family out for polyglot persistence ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)). [`InlineSpecification<TEntity, TIdentifierType>`](#inlinespecificationtentity-tidentifiertype) (`Specification.cs:45`) wraps an already-composed `Criteria` expression as a first-class specification (`Specification.cs:51-52`), for predicates built at runtime where no hand-written class exists. The static [`CrossSourceSpecification`](#crosssourcespecification) (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:26`) builds the cross-source filter: when a dependent entity references a principal that lives in a different physical data source (database-per-service, [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)), a navigating predicate like `s => s.Event.IsPublished` cannot be translated, so `BuildAsync` (`CrossSourceSpecification.cs:43`) first projects the matching principal keys from the principal's own source through the read repository's `GetProjectedAsync` (`CrossSourceSpecification.cs:59-60`), materializes them once (`CrossSourceSpecification.cs:64`), and returns an `InlineSpecification` (`CrossSourceSpecification.cs:66`) whose body is an `Enumerable.Contains(keys, dependent.ForeignKey)` call that translates to `IN` or `ARRAY_CONTAINS` (`CrossSourceSpecification.cs:80-85`). An optional local predicate on the dependent's own columns is rebound onto the foreign-key selector's parameter by the shared `ParameterReplacer` (`CrossSourceSpecification.cs:92`) and ANDed in (`CrossSourceSpecification.cs:93`), again without `Expression.Invoke` so the combined predicate stays translatable on every provider (`CrossSourceSpecification.cs:89-91`). The doc comment is explicit about the limit: the keys are materialized and carried in the predicate, so the shape fits bounded principal sets (`CrossSourceSpecification.cs:18-19`). The list still reaches the database as a query parameter, never as inlined literals: the `Contains` call reads it through a member access on the private [`KeyCarrier<TPrincipalId>`](#keycarriertprincipalid) (`CrossSourceSpecification.cs:105`, the access at `CrossSourceSpecification.cs:84`), a one-property holder that gives the keys the shape a captured local has, which EF Core extracts as a parameter (`CrossSourceSpecification.cs:100-101`, `CrossSourceSpecification.cs:78-79`). A bare constant list made EF emit `IN (1, 2)`, one distinct SQL text, query plan, and compiled-query cache entry per key set, and the key set changes whenever the principal set does (`CrossSourceSpecification.cs:20-23`). ADC uses it in production on both of its Session reads, each passing `PublicSessionStatusSpecification.StatusCriteria` as the local predicate: [`GetPublicSessionFilterHandler`](group-18-conference-application.md#getpublicsessionfilterhandler) returns the specification as a query result (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/GetPublicSessionFilter/GetPublicSessionFilterHandler.cs:29-34`), and [`PublicConferenceVisibility`](group-18-conference-application.md#publicconferencevisibility) uses the same criteria to resolve the visible session ids so a session hidden from the session list cannot stay reachable through a speaker or junction read (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs:63-68`). The convention this exists to serve is guarded by an opt-in fitness rule, `ArchitectureRules.SpecificationsDoNotNavigateToOtherEntities` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Specifications.cs:24`), which analyzes only the parameterless specifications it can instantiate (`ArchitectureRules.Specifications.cs:37-38`) and is exposed to repos as the single-fact base [`SpecificationConventionTestsBase`](group-29-testing-infrastructure.md#specificationconventiontestsbase) (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SpecificationConventionTestsBase.cs:10`, the fact at `SpecificationConventionTestsBase.cs:15-16`), which is [Rubric §14, Testability] applied to an architectural rule.
 
 ## QuerySpecification, a whole read in one object
 
@@ -28,27 +28,27 @@ That object is consumed on the persistence side, not by the pipeline in this cha
 
 ## Dynamic filtering, one Strategy per CLR type
 
-User filters arrive as a `Dictionary<string, (string Operator, string Value)>`, property name to operator key plus raw string value, parsed from the query string by [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder) at the API edge. The binder keeps every complete entry and only mirrors the cap (`MMCA.Common/Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:34`); the cap itself is `QueryFilterService.MaxFilters = 50` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:42`), and a request over it is refused whole as `Filter.TooMany` before any key is resolved, because dropping the surplus would silently widen the result set past what the caller asked for (`QueryFilterService.cs:197-202`, rationale at `QueryFilterService.cs:35-41`). Turning `("Name", "CONTAINS", "blazor")` into a `.Where()` clause depends entirely on the property's CLR type, so instead of one large `switch` each type gets an [`IFilterStrategy`](#ifilterstrategy) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs:6`) declaring an `Apply` method (`IFilterStrategy.cs:17`), the operator set it supports (`IFilterStrategy.cs:24`, where the default `SupportedOperators` is `null`, meaning operator validation is skipped for custom strategies), and a `CanParseValue` predicate that defaults to `true` (`IFilterStrategy.cs:44`). That last member exists because `Apply` fails open: a strategy that cannot parse a value silently returns the query unfiltered, so `?filter=id:equals:abc` returned the whole result set instead of no matches (`IFilterStrategy.cs:32-38`). Validating the value up front turns that into a 400, and the default of `true` keeps a custom strategy behaving exactly as before until it opts in.
+User filters arrive as a `Dictionary<string, (string Operator, string Value)>`, property name to operator key plus raw string value, parsed from the query string by [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder) at the API edge. The binder keeps every complete entry and only mirrors the cap (`MMCA.Common/Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:34`); the cap itself is `QueryFilterService.MaxFilters = 50` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:34`), and a request over it is refused whole as `Filter.TooMany` before any key is resolved, because dropping the surplus would silently widen the result set past what the caller asked for (`QueryFilterService.cs:192-197`, rationale at `QueryFilterService.cs:27-33`). Turning `("Name", "CONTAINS", "blazor")` into a `.Where()` clause depends entirely on the property's CLR type, so instead of one large `switch` each type gets an [`IFilterStrategy`](#ifilterstrategy) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs:8`) declaring an `Apply` method (`IFilterStrategy.cs:19`), the operator set it supports, which `ValidateFilters` checks before the strategy is applied (`IFilterStrategy.cs:25`, with no default: every strategy declares its own), and a `CanParseValue` predicate that defaults to `true` (`IFilterStrategy.cs:45`). The interface is `internal`, because the strategy table in `QueryFilterService` is fixed and only the framework's own strategies implement it (`IFilterStrategy.cs:3-7`). `CanParseValue` exists because `Apply` fails open: a strategy that cannot parse a value silently returns the query unfiltered, so `?filter=id:equals:abc` would return the whole result set instead of no matches (`IFilterStrategy.cs:34-39`). Validating the value up front turns that into a 400, and the default of `true` serves the one strategy whose `Apply` never parses the value into another type, the e-mail strategy, which compares the raw text (`IFilterStrategy.cs:40-43`).
 
-The seven built-ins each override `SupportedOperators` with a `FrozenSet`: [`StringFilterStrategy`](#stringfilterstrategy) (`StringFilterStrategy.cs:12`, operators at `StringFilterStrategy.cs:14-18`: `CONTAINS`, `NOT CONTAINS`, `EQUALS`, `NOT EQUALS`, `STARTS WITH`, `ENDS WITH`, `IS EMPTY`, `IS NOT EMPTY`, `IN`), the numeric trio [`IntFilterStrategy`](#intfilterstrategy) (`IntFilterStrategy.cs:15`), [`LongFilterStrategy`](#longfilterstrategy) (`LongFilterStrategy.cs:14`), and [`DecimalFilterStrategy`](#decimalfilterstrategy) (`DecimalFilterStrategy.cs:14`), which share one operator set (equality, the four comparisons, `IN`, an inclusive `BETWEEN` range, and the two presence checks, at `IntFilterStrategy.cs:17-22`, `LongFilterStrategy.cs:16-21`, and `DecimalFilterStrategy.cs:16-21`, all parsing invariant-culture), [`DateTimeFilterStrategy`](#datetimefilterstrategy) (`DateTimeFilterStrategy.cs:13`: `IS`, `IS NOT`, `IS AFTER`, `IS ON OR AFTER`, `IS BEFORE`, `IS ON OR BEFORE`, the two presence checks, `IN`, and `BETWEEN` at `DateTimeFilterStrategy.cs:17-22`, parsed with `CultureInfo.InvariantCulture` at `DateTimeFilterStrategy.cs:15`), [`BoolFilterStrategy`](#boolfilterstrategy) (`BoolFilterStrategy.cs:12`: `IS` plus the two presence checks, `BoolFilterStrategy.cs:14-17`), and [`GuidFilterStrategy`](#guidfilterstrategy) (`GuidFilterStrategy.cs:13`: `EQUALS`, `NOT EQUALS`, `IN`, and the two presence checks at `GuidFilterStrategy.cs:15-18`; GUIDs have no ordering, so no comparisons). Every value-typed strategy implements `CanParseValue` by delegating to one shared rule (`IntFilterStrategy.cs:25`, `LongFilterStrategy.cs:24`, `DecimalFilterStrategy.cs:24`, `DateTimeFilterStrategy.cs:25`, `BoolFilterStrategy.cs:20`, `GuidFilterStrategy.cs:21`). `StringFilterStrategy` declares its own, narrower check: every string operator accepts any value, the empty string for `EQUALS` included, and only an `IN` list with no usable item is refused, because it would otherwise fail open and return the unfiltered set where every value-typed strategy refuses the same input (`StringFilterStrategy.cs:26-27`, rationale at `StringFilterStrategy.cs:22-24`). That shared rule lives in the internal [`FilterValueParser`](#filtervalueparser) (`FilterValueParser.cs:10`): `CanParse` (`FilterValueParser.cs:55`) says presence checks ignore the value, `IN` needs at least one item and every item to parse, `BETWEEN` needs exactly two bounds, and every other operator needs the single scalar to parse (`FilterValueParser.cs:60-66`). The `IN` rule (`EveryItemParses` at `FilterValueParser.cs:78`) deliberately does not reuse the lenient list parser: skipping unparseable items let `"1,abc"` validate, and the strategy then silently narrowed the filter to the items that happened to parse (`FilterValueParser.cs:72-77`). `BETWEEN` gets its own stricter check (`FilterValueParser.cs:98`) that keeps empty and unparseable segments in play, because dropping them let `"5,abc,10"` and `"5,,10"` validate as a two-bound range and the strategies then applied a pair the caller never asked for (`FilterValueParser.cs:92-97`). The same class decodes the lists at apply time: because validation refuses any unparseable item, a validated list always parses whole, and `ParseList<T>` skips an unparseable entry only for a caller that applies filters without validating them (`FilterValueParser.cs:3-9`, the method at `FilterValueParser.cs:19`, the `if (parse(part) is { } parsed)` guard at `FilterValueParser.cs:28`), and `ParseStringList` splits on comma, trimming and dropping empty entries (`FilterValueParser.cs:36`). One more strategy is never registered up front because it cannot be: [`StronglyTypedIdFilterStrategy<TSelf, TValue>`](#stronglytypedidfilterstrategytself-tvalue) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StronglyTypedIdFilterStrategy.cs:24`) is `internal sealed` and generic over an identifier wrapper and its wrapped primitive (`StronglyTypedIdFilterStrategy.cs:25-26`), so one closed strategy exists per identifier type a model declares. The client still sends the primitive (`filters[Id].value=42`); the strategy parses it into the wrapper and compares wrapper to wrapper, so EF Core's value converter turns both sides into the same primitive column and adopting a wrapper (ADR-115) does not change the filter DSL a client speaks (`StronglyTypedIdFilterStrategy.cs:10-13`, the parse at `StronglyTypedIdFilterStrategy.cs:49-50`). Only the equality family is supported, `EQUALS`, `NOT EQUALS`, `IN`, and the two presence checks (`StronglyTypedIdFilterStrategy.cs:28-31`, applied at `StronglyTypedIdFilterStrategy.cs:38-47`): a record struct declares `==` and `!=` and nothing else, so there is no `>` to build a range from, and an unsupported operator is a 400 from validation rather than a silently widened result set (`StronglyTypedIdFilterStrategy.cs:14-20`). The non-generic companion `StronglyTypedIdFilterStrategy.TryCreate` (`StronglyTypedIdFilterStrategy.cs:78`) closes the generic at runtime from `StronglyTypedId.TryDescribe` (`StronglyTypedIdFilterStrategy.cs:80-84`), which is what lets a consumer adopt wrappers with no per-identifier registration (`QueryFilterService.cs:418-424`).
+The built-in strategy classes each declare `SupportedOperators` as a `FrozenSet`: [`StringFilterStrategy`](#stringfilterstrategy) (`StringFilterStrategy.cs:12`, operators at `StringFilterStrategy.cs:14-18`: `CONTAINS`, `NOT CONTAINS`, `EQUALS`, `NOT EQUALS`, `STARTS WITH`, `ENDS WITH`, `IS EMPTY`, `IS NOT EMPTY`, `IN`), the generic [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/NumericFilterStrategy.cs:23`, constrained to `struct, INumber<TNumber>` at `NumericFilterStrategy.cs:24`), one type closed three times in the registry over `int`, `long`, and `decimal` (`QueryFilterService.cs:67-74`) so a new numeric operator is written once (`NumericFilterStrategy.cs:9-12`), with one operator set (equality, the four comparisons, `IN`, an inclusive `BETWEEN` range, and the two presence checks, at `NumericFilterStrategy.cs:27-32`) and values parsed through `INumber<TNumber>.TryParse` with the invariant culture (`NumericFilterStrategy.cs:54-55`), which keeps each type's own default number style so the DSL means the same thing under every request culture (`NumericFilterStrategy.cs:15-18`), [`DateTimeFilterStrategy`](#datetimefilterstrategy) (`DateTimeFilterStrategy.cs:13`: `IS`, `IS NOT`, `IS AFTER`, `IS ON OR AFTER`, `IS BEFORE`, `IS ON OR BEFORE`, the two presence checks, `IN`, and `BETWEEN` at `DateTimeFilterStrategy.cs:17-22`, parsed with `CultureInfo.InvariantCulture` at `DateTimeFilterStrategy.cs:15`), [`BoolFilterStrategy`](#boolfilterstrategy) (`BoolFilterStrategy.cs:12`: `IS` plus the two presence checks, `BoolFilterStrategy.cs:14-17`), and [`GuidFilterStrategy`](#guidfilterstrategy) (`GuidFilterStrategy.cs:13`: `EQUALS`, `NOT EQUALS`, `IN`, and the two presence checks at `GuidFilterStrategy.cs:15-18`; GUIDs have no ordering, so no comparisons). Every value-typed strategy implements `CanParseValue` by delegating to one shared rule (`NumericFilterStrategy.cs:35-36`, `DateTimeFilterStrategy.cs:25`, `BoolFilterStrategy.cs:20`, `GuidFilterStrategy.cs:21`). `StringFilterStrategy` declares its own, narrower check: every string operator accepts any value, the empty string for `EQUALS` included, and only an `IN` list with no usable item is refused, because it would otherwise fail open and return the unfiltered set where every value-typed strategy refuses the same input (`StringFilterStrategy.cs:26-27`, rationale at `StringFilterStrategy.cs:22-24`). That shared rule lives in the internal [`FilterValueParser`](#filtervalueparser) (`FilterValueParser.cs:10`): `CanParse` (`FilterValueParser.cs:55`) says presence checks ignore the value, `IN` needs at least one item and every item to parse, `BETWEEN` needs exactly two bounds, and every other operator needs the single scalar to parse (`FilterValueParser.cs:60-66`). The `IN` rule (`EveryItemParses` at `FilterValueParser.cs:78`) deliberately does not reuse the lenient list parser: skipping unparseable items let `"1,abc"` validate, and the strategy then silently narrowed the filter to the items that happened to parse (`FilterValueParser.cs:72-77`). `BETWEEN` gets its own stricter check (`FilterValueParser.cs:98`) that keeps empty and unparseable segments in play, because dropping them let `"5,abc,10"` and `"5,,10"` validate as a two-bound range and the strategies then applied a pair the caller never asked for (`FilterValueParser.cs:92-97`). The same class decodes the lists at apply time: because validation refuses any unparseable item, a validated list always parses whole, and `ParseList<T>` skips an unparseable entry only for a caller that applies filters without validating them (`FilterValueParser.cs:3-9`, the method at `FilterValueParser.cs:19`, the `if (parse(part) is { } parsed)` guard at `FilterValueParser.cs:28`), and `ParseStringList` splits on comma, trimming and dropping empty entries (`FilterValueParser.cs:36`). One more strategy is never registered up front because it cannot be: [`StronglyTypedIdFilterStrategy<TSelf, TValue>`](#stronglytypedidfilterstrategytself-tvalue) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StronglyTypedIdFilterStrategy.cs:24`) is `internal sealed` and generic over an identifier wrapper and its wrapped primitive (`StronglyTypedIdFilterStrategy.cs:25-26`), so one closed strategy exists per identifier type a model declares. The client still sends the primitive (`filters[Id].value=42`); the strategy parses it into the wrapper and compares wrapper to wrapper, so EF Core's value converter turns both sides into the same primitive column and adopting a wrapper (ADR-115) does not change the filter DSL a client speaks (`StronglyTypedIdFilterStrategy.cs:10-13`, the parse at `StronglyTypedIdFilterStrategy.cs:49-50`). Only the equality family is supported, `EQUALS`, `NOT EQUALS`, `IN`, and the two presence checks (`StronglyTypedIdFilterStrategy.cs:28-31`, applied at `StronglyTypedIdFilterStrategy.cs:38-47`): a record struct declares `==` and `!=` and nothing else, so there is no `>` to build a range from, and an unsupported operator is a 400 from validation rather than a silently widened result set (`StronglyTypedIdFilterStrategy.cs:14-20`). The non-generic companion `StronglyTypedIdFilterStrategy.TryCreate` (`StronglyTypedIdFilterStrategy.cs:78`) closes the generic at runtime from `StronglyTypedId.TryDescribe` (`StronglyTypedIdFilterStrategy.cs:80-84`), which is what lets a consumer adopt wrappers with no per-identifier registration (`QueryFilterService.cs:431-437`).
 
-The one built-in keyed to a value object rather than a primitive is [`EmailFilterStrategy`](#emailfilterstrategy) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/ValueObjects/EmailFilterStrategy.cs:27`), registered against the Common [`Email`](group-02-domain-building-blocks.md#email) type (`QueryFilterService.cs:61`) so a grid's Email column filters on an entity that stores the value object. It speaks the string vocabulary minus `IN` (`EmailFilterStrategy.cs:35-39`) and, alone among the built-ins, builds its predicate as an expression tree rather than a Dynamic LINQ string (`EmailFilterStrategy.cs:42-71`), because the address has two translations. The value object is mapped through a value converter ([`EmailValueConverter`](group-07-persistence-ef-core.md#emailvalueconverter)) onto one string column, and EF Core cannot translate member access into a converted value, so `e.Email.Value.Contains(x)` fails at query time; against a database the predicate therefore reads the column as `(string)(object)e.Email`, whose two casts EF Core strips to compare the stored string itself, while LINQ to Objects, which cannot make that cast, reads `Email.Value` behind a null guard (`EmailFilterStrategy.cs:13-20`, the switch on `query.Provider is EnumerableQuery` at `EmailFilterStrategy.cs:56-59`, the guards at `EmailFilterStrategy.cs:95-100` and `EmailFilterStrategy.cs:116-118`). The choice follows the query's provider, never configuration. A dotted path is walked to its leaf and rejected unless that leaf is an `Email` (`EmailFilterStrategy.cs:74-89`). The needle is folded to lower case character by character with the invariant culture, the form `Email.Create` stores, so a match does not depend on the database collation (`EmailFilterStrategy.cs:23-24`, `ToStoredCase` at `EmailFilterStrategy.cs:125-132`), and it is wrapped in the private [`Needle`](#needle) record (`EmailFilterStrategy.cs:139`) and read through a member access (`EmailFilterStrategy.cs:104`), which EF Core turns into a query parameter instead of an inlined literal (`EmailFilterStrategy.cs:134-137`): the same plan-cache concern the next paragraph describes, settled here without Dynamic LINQ.
+The one built-in keyed to a value object rather than a primitive is [`EmailFilterStrategy`](#emailfilterstrategy) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/ValueObjects/EmailFilterStrategy.cs:27`), registered against the Common [`Email`](group-02-domain-building-blocks.md#email) type (`QueryFilterService.cs:77`) so a grid's Email column filters on an entity that stores the value object. It speaks the string vocabulary minus `IN` (`EmailFilterStrategy.cs:35-39`) and, alone among the built-ins, builds its predicate as an expression tree rather than a Dynamic LINQ string (`EmailFilterStrategy.cs:42-71`), because the address has two translations. The value object is mapped through a value converter ([`EmailValueConverter`](group-07-persistence-ef-core.md#emailvalueconverter)) onto one string column, and EF Core cannot translate member access into a converted value, so `e.Email.Value.Contains(x)` fails at query time; against a database the predicate therefore reads the column as `(string)(object)e.Email`, whose two casts EF Core strips to compare the stored string itself, while LINQ to Objects, which cannot make that cast, reads `Email.Value` behind a null guard (`EmailFilterStrategy.cs:13-20`, the switch on `query.Provider is EnumerableQuery` at `EmailFilterStrategy.cs:56-59`, the guards at `EmailFilterStrategy.cs:95-100` and `EmailFilterStrategy.cs:116-118`). The choice follows the query's provider, never configuration. A dotted path is walked to its leaf and rejected unless that leaf is an `Email` (`EmailFilterStrategy.cs:74-89`). The needle is folded to lower case character by character with the invariant culture, the form `Email.Create` stores, so a match does not depend on the database collation (`EmailFilterStrategy.cs:23-24`, `ToStoredCase` at `EmailFilterStrategy.cs:125-132`), and it is wrapped in the private [`Needle`](#needle) record (`EmailFilterStrategy.cs:139`) and read through a member access (`EmailFilterStrategy.cs:104`), which EF Core turns into a query parameter instead of an inlined literal (`EmailFilterStrategy.cs:134-137`): the same plan-cache concern the next paragraph describes, settled here without Dynamic LINQ.
 
 Every other clause is built through **System.Linq.Dynamic.Core** string predicates with parameter placeholders (`@0`), never string-concatenated values, and every call site passes the one shared [`DynamicQueryConfig.Parameterized`](#dynamicqueryconfig) parsing config (`DynamicQueryConfig.cs:18`, the instance at `DynamicQueryConfig.cs:21-24`). That flag is not cosmetic: Dynamic LINQ defaults `UseParameterizedNamesInDynamicQuery` to `false`, which turns each `@0` into a `ConstantExpression` that EF inlines, so one filter value produces one distinct SQL string, one SQL Server plan-cache entry per value, and an EF compiled-query cache miss on every request (`DynamicQueryConfig.cs:8-16`). With the flag on the value is reached through a member access and EF parameterizes it, and `QueryParameterizationTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Specifications/QueryParameterizationTests.cs:26`) is the regression guard, the only test in the suite that inspects the emitted SQL. This is [Rubric §12, Performance & Scalability] hiding inside a one-property config object.
 
-The static [`QueryFilterService`](#queryfilterservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:25`) is the registry and dispatcher. It holds the built-ins in a `FrozenDictionary<Type, IFilterStrategy>` fixed at type initialization, both the value type and its `Nullable<>` form, plus the `Email` value object once (`QueryFilterService.cs:44-62`), keeps a dedicated string instance used whenever the resolved value type is `string`, a flat property or a dotted path whose leaf is one (`QueryFilterService.cs:70-74`), and keeps strongly-typed-identifier strategies apart in a `ConcurrentDictionary` keyed by the model's CLR types (`QueryFilterService.cs:64-68`). There is no runtime registration call: the filterable types are the built-ins plus whatever identifier wrappers the model declares. `ResolveStrategy` (`QueryFilterService.cs:425`) is the three-step dispatch behind both phases: the string instance for `string` (`QueryFilterService.cs:427-428`), the built-in table next (`QueryFilterService.cs:430-431`), and the strongly-typed-identifier fallback last, built on first use and memoized so that dictionary grows with the number of CLR types the model declares, never with client input (`QueryFilterService.cs:433-435`, rationale at `QueryFilterService.cs:418-424`). Ahead of both phases, `NormalizeOperator` puts every operator into the vocabulary the strategies speak: upper case, so a grid's lower-case `"contains"` matches, and the comparison symbols a grid's number column sends (`=`, `!=`, `>`, `>=`, `<`, `<=`) mapped onto their word forms, so every strategy accepts both spellings without a client translating (`QueryFilterService.cs:448-457`, rationale at `QueryFilterService.cs:438-445`). An aliased key such as `"Name~search"` resolves as its bare property and ANDs with that property's own filter (`QueryFilterService.cs:117-119`). Reflection is case-insensitive and memoized per (entity type, property name) but **hits only** (`QueryFilterService.cs:33`, `LookupProperty` at `QueryFilterService.cs:371`, the case-insensitive lookup at `QueryFilterService.cs:377-378`): the probed names come from the client's query string, so caching misses would let any caller grow a never-evicted static dictionary simply by filtering on names that do not exist, while the request still gets a clean 400; a miss costs one reflection lookup instead, which the `MaxFilters` cap bounds (`QueryFilterService.cs:350-357`). One shared resolver, `ResolvePropertyInfo` (`QueryFilterService.cs:359`), backs both phases so they cannot disagree about what resolves; when they did, a plain rename entry passed validation and was then silently dropped, returning an unfiltered 200 (`QueryFilterService.cs:344-349`). A dotted path like `"Category.Name"` is walked segment by segment to its leaf type by `ResolveFilterValueType` (`QueryFilterService.cs:397`), so the leaf's own strategy validates the operator instead of every nested path defaulting to the string strategy (`QueryFilterService.cs:276-281`). A path whose leaf cannot be reached is failed closed rather than guessed at: validation rejects it as an unknown property (`QueryFilterService.cs:286-294`) and application skips it (`QueryFilterService.cs:139-141`), because letting Dynamic LINQ meet an unexpressible filter turns a bad request into a 500 (`QueryFilterService.cs:390-396`).
+The static [`QueryFilterService`](#queryfilterservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:25`) is the registry and dispatcher. It holds the built-ins in a `FrozenDictionary<Type, IFilterStrategy>` fixed at type initialization, both the value type and its `Nullable<>` form, plus the `Email` value object once (`QueryFilterService.cs:60-78`), keeps a dedicated string instance used whenever the resolved value type is `string`, a flat property or a dotted path whose leaf is one (`QueryFilterService.cs:86-90`), and keeps strongly-typed-identifier strategies apart in a `ConcurrentDictionary` keyed by the model's CLR types (`QueryFilterService.cs:80-84`). There is no runtime registration call: the filterable types are the built-ins plus whatever identifier wrappers the model declares. `ResolveStrategy` (`QueryFilterService.cs:438`) is the three-step dispatch behind both phases: the string instance for `string` (`QueryFilterService.cs:440-441`), the built-in table next (`QueryFilterService.cs:443-444`), and the strongly-typed-identifier fallback last, built on first use and memoized so that dictionary grows with the number of CLR types the model declares, never with client input (`QueryFilterService.cs:446-448`, rationale at `QueryFilterService.cs:431-437`). Ahead of both phases, `NormalizeOperator` puts every operator into the vocabulary the strategies speak: upper case, so a grid's lower-case `"contains"` matches, and the comparison symbols a grid's number column sends (`=`, `!=`, `>`, `>=`, `<`, `<=`) mapped onto their word forms, so every strategy accepts both spellings without a client translating (`QueryFilterService.cs:461-470`, rationale at `QueryFilterService.cs:451-458`). An aliased key such as `"Name~search"` resolves as its bare property and ANDs with that property's own filter (`QueryFilterService.cs:120-122`). Reflection is case-insensitive and memoized per (entity type, property name) but **hits only** (the cache at `QueryFilterService.cs:57-58`, `LookupProperty` at `QueryFilterService.cs:367`, the case-insensitive lookup at `QueryFilterService.cs:372-373`): the probed names come from the client's query string, so caching misses would let any caller grow a never-evicted static dictionary simply by filtering on names that do not exist, while the request still gets a clean 400; a miss costs one reflection lookup instead, which the `MaxFilters` cap bounds (`QueryFilterService.cs:345-352`). A hit is stored under the property's canonical name (`QueryFilterService.cs:377`) and the key compares names ignoring case through the private [`TypeAndNameIgnoreCaseComparer`](#typeandnameignorecasecomparer) (`QueryFilterService.cs:386`, the comparison at `QueryFilterService.cs:390-395`), so every client casing of a real property lands on one entry; keyed by the probed spelling, each of the 2^N casings of an N-letter name minted its own entry (`QueryFilterService.cs:51-55`). What remains is capped at `MaxPropertyCacheEntries = 512`, past which a hit is resolved by reflection per request rather than admitted (`QueryFilterService.cs:42`, rationale at `QueryFilterService.cs:36-41`, the check at `QueryFilterService.cs:376`). One shared resolver, `ResolvePropertyInfo` (`QueryFilterService.cs:354`), backs both phases so they cannot disagree about what resolves; when they did, a plain rename entry passed validation and was then silently dropped, returning an unfiltered 200 (`QueryFilterService.cs:339-344`). A dotted path like `"Category.Name"` is walked segment by segment to its leaf type by `ResolveFilterValueType` (`QueryFilterService.cs:410`), so the leaf's own strategy validates the operator instead of every nested path defaulting to the string strategy (`QueryFilterService.cs:271-276`). A path whose leaf cannot be reached is failed closed rather than guessed at: validation rejects it as an unknown property (`QueryFilterService.cs:281-289`) and application skips it (`QueryFilterService.cs:142-144`), because letting Dynamic LINQ meet an unexpressible filter turns a bad request into a 500 (`QueryFilterService.cs:403-409`).
 
-What a client may name at all is decided before any of that, and the allow-list is the **response contract, not the entity**. [`QueryFieldContract`](#queryfieldcontract) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldContract.cs:34`) is a frozen, case-insensitive set of names: `For<TContract>()` reflects a DTO's public instance properties once per type and caches them (`QueryFieldContract.cs:56`, `QueryFieldContract.cs:64`, the cache at `QueryFieldContract.cs:44`, the set built at `QueryFieldContract.cs:70-73`), and `ForNames` narrows it to an explicit, server-authored list for a DTO that declares a field the response redacts per role (`QueryFieldContract.cs:83`). `AllowsClientKey` admits a name only when the contract declares it **and** it carries no dot, so a caller can neither address a column no DTO exposes nor walk the object graph (`QueryFieldContract.cs:103-106`), while the static `IsWithinNavigationDepth` caps any resolved path, server-authored ones included, at `MaxNavigationDepth = 3` segments (`QueryFieldContract.cs:42`, `QueryFieldContract.cs:115-137`). The reasoning is recorded on the type (`QueryFieldContract.cs:12-32`): an entity carries columns the response never does (audit fields, credential material, columns a mapper redacts per role), ordering a public list by one of them leaks its total order and a `STARTS WITH` filter over one turns a list endpoint into a character-by-character oracle, and an unbounded dotted path is another `LEFT JOIN` per segment in the emitted SQL. Map entries stay the escape hatch, because the server wrote them. In the filter service that gate is `IsAdmissibleKey` (`QueryFilterService.cs:229`): depth first, then map-authored or contract-declared (`QueryFilterService.cs:235-238`, rationale at `QueryFilterService.cs:215-227`). This is [Rubric §11, Security] in one small type.
+What a client may name at all is decided before any of that, and the allow-list is the **response contract, not the entity**. [`QueryFieldContract`](#queryfieldcontract) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldContract.cs:34`) is a frozen, case-insensitive set of names: `For<TContract>()` reflects a DTO's public instance properties once per type and caches them (`QueryFieldContract.cs:56`, `QueryFieldContract.cs:64`, the cache at `QueryFieldContract.cs:44`, the set built at `QueryFieldContract.cs:70-73`), and `ForNames` narrows it to an explicit, server-authored list for a DTO that declares a field the response redacts per role (`QueryFieldContract.cs:83`). `AllowsClientKey` admits a name only when the contract declares it **and** it carries no dot, so a caller can neither address a column no DTO exposes nor walk the object graph (`QueryFieldContract.cs:103-106`), while the static `IsWithinNavigationDepth` caps any resolved path, server-authored ones included, at `MaxNavigationDepth = 3` segments (`QueryFieldContract.cs:42`, `QueryFieldContract.cs:115-137`). The reasoning is recorded on the type (`QueryFieldContract.cs:12-32`): an entity carries columns the response never does (audit fields, credential material, columns a mapper redacts per role), ordering a public list by one of them leaks its total order and a `STARTS WITH` filter over one turns a list endpoint into a character-by-character oracle, and an unbounded dotted path is another `LEFT JOIN` per segment in the emitted SQL. Map entries stay the escape hatch, because the server wrote them. In the filter service that gate is `IsAdmissibleKey` (`QueryFilterService.cs:224`): depth first, then map-authored or contract-declared (`QueryFilterService.cs:230-233`, rationale at `QueryFilterService.cs:210-222`). This is [Rubric §11, Security] in one small type.
 
-The two phases and their ordering are the rest of the security story. `ValidateFilters` (the contract-aware overload at `QueryFilterService.cs:186`, with the contract-less signature kept for callers whose filter keys are server-authored at `QueryFilterService.cs:170`) runs before the query. Past the whole-request `Filter.TooMany` check (`QueryFilterService.cs:196-203`) it returns a [`Result`](group-01-result-error-handling.md#result) carrying every [`Error`](group-01-result-error-handling.md#error) it found: `Filter.Property.NotFound` three times over, for a key the contract refuses (`QueryFilterService.cs:254-260`), a property the entity does not have (`QueryFilterService.cs:266-271`), and a dotted path whose leaf does not resolve (`QueryFilterService.cs:288-294`); then `Filter.Type.NotSupported` (`QueryFilterService.cs:300-305`), `Filter.Operator.NotSupported` (`QueryFilterService.cs:469-474`), and `Filter.Value.Invalid` (`QueryFilterService.cs:333-337`), the last suppressed when the operator itself was already rejected so one mistake does not produce two errors (`QueryFilterService.cs:326-329`). A bad filter is therefore a validation failure, not a SQL exception and not a silently widened result set. `ApplyFilters` (`QueryFilterService.cs:106`, the contract-less overload at `QueryFilterService.cs:85`) then builds the actual `.Where()` chain, resolving the DTO name through the property map first (`QueryFilterService.cs:122-123`), running the **same** admissibility gate so a caller that skipped validation cannot reach the Dynamic LINQ builder with a refused key (`QueryFilterService.cs:128-129`, the note at `QueryFilterService.cs:125-127`), and skipping any property it cannot resolve (`QueryFilterService.cs:133-134`). Strategy dispatch plus allow-listing untrusted input against the response contract is [Rubric §2, Design Patterns] and [Rubric §11, Security] together.
+The two phases and their ordering are the rest of the security story. `ValidateFilters` (`QueryFilterService.cs:181`, one signature whose `fieldContract` argument is always passed, `null` being the explicit opt-out to the entity-only check that is correct only for server-authored keys, `QueryFilterService.cs:176-179`) runs before the query. Past the whole-request `Filter.TooMany` check (`QueryFilterService.cs:191-198`) it returns a [`Result`](group-01-result-error-handling.md#result) carrying every [`Error`](group-01-result-error-handling.md#error) it found: `Filter.Property.NotFound` three times over, for a key the contract refuses (`QueryFilterService.cs:249-255`), a property the entity does not have (`QueryFilterService.cs:261-266`), and a dotted path whose leaf does not resolve (`QueryFilterService.cs:283-289`); then `Filter.Type.NotSupported` (`QueryFilterService.cs:295-300`), `Filter.Operator.NotSupported` (`QueryFilterService.cs:482-487`), and `Filter.Value.Invalid` (`QueryFilterService.cs:328-332`), the last suppressed when the operator itself was already rejected so one mistake does not produce two errors (`QueryFilterService.cs:321-324`). A bad filter is therefore a validation failure, not a SQL exception and not a silently widened result set. `ApplyFilters` (`QueryFilterService.cs:109`, likewise with deliberately no overload that omits the contract, so the choice is visible at every call, `QueryFilterService.cs:103-107`) then builds the actual `.Where()` chain, resolving the DTO name through the property map first (`QueryFilterService.cs:125-126`), running the **same** admissibility gate so a caller that skipped validation cannot reach the Dynamic LINQ builder with a refused key (`QueryFilterService.cs:131-132`, the note at `QueryFilterService.cs:128-130`), and skipping any property it cannot resolve (`QueryFilterService.cs:136-137`). A flat client key is applied under the property's declared name, so the Dynamic LINQ member access never depends on how the client cased it, while a server-authored map entry is applied verbatim because it may be an expression rather than a member name (`QueryFilterService.cs:148-155`). Strategy dispatch plus allow-listing untrusted input against the response contract is [Rubric §2, Design Patterns] and [Rubric §11, Security] together.
 
 ## Sorting, sparse fieldsets, and paging arithmetic
 
-[`QueryFieldService`](#queryfieldservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:16`) owns the rest of read shaping. `ApplySorting` (`QueryFieldService.cs:191`, with a contract-less overload that passes `fieldContract: null` for server-authored callers at `QueryFieldService.cs:162-169`) resolves a DTO sort name through the server-authored map, and for a name the map does not cover it consults the response contract **before** the entity is reflected over at all: a column the DTO does not declare resolves to nothing (`ResolveSortExpression` at `QueryFieldService.cs:329`, the contract gate at `QueryFieldService.cs:346-349`, the entity lookup that only runs past it at `QueryFieldService.cs:352-354`), and the query falls back to the optional default sort instead (`QueryFieldService.cs:209-215`). Whatever the source, the resolved path is refused past `QueryFieldContract.MaxNavigationDepth` (`QueryFieldService.cs:357`). That guard is deliberate and documented on the overload (`QueryFieldService.cs:322-327`): a client-supplied string can never reach Dynamic LINQ to order by nested paths, nor order a public page by a column the response never carries. The same contract gates `fields`: `ValidateSingleField` checks the server-authored map first, capping its depth, then the response contract, and only then the entity's own property set (`QueryFieldService.cs:619`, the map branch at `QueryFieldService.cs:628-640`, the contract branch at `QueryFieldService.cs:642-655`), reached through a third `Validate<TEntity>` overload that takes the contract (`QueryFieldService.cs:542`). Map entries, being server-authored, may be expressions: ADC sorts speakers by `FullName` through an entry that concatenates first and last name (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs:30`, wired in by overriding the map at `SpeakerEntityQueryService.cs:51`). The method also takes an optional `tieBreakProperty` appended as a final ascending key (`QueryFieldService.cs:198`, applied by `BuildOrdering` at `QueryFieldService.cs:365`, and used alone when no valid sort column was given at `QueryFieldService.cs:217-219`). It exists because `Skip`/`Take` over a non-total `ORDER BY` is undefined: rows sharing a sort value can come back in a different order per statement, so the same row appears on two consecutive pages while another appears on neither, from data that never changed (`QueryFieldService.cs:146-160`). The append is repeated-key aware, skipped when the caller already sorted by that very column (`QueryFieldService.cs:370-371`, rationale at `QueryFieldService.cs:361-363`). The list read sorts through one more entry, the internal `ApplyListSorting` (`QueryFieldService.cs:237`): the request's sort column when it resolves, otherwise a server-authored default ordering (a specification's `OrderBy`, applied key by key as typed expressions), otherwise the tie-break alone, so a specification's ordering is a default and never a second key layered under the client's (`QueryFieldService.cs:222-227`, the branch at `QueryFieldService.cs:246-253`). The tie-break is again skipped when the default ordering already sorts by that key, because SQL Server rejects a column repeated in an `ORDER BY` (`QueryFieldService.cs:255-261`).
+[`QueryFieldService`](#queryfieldservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:16`) owns the rest of read shaping. `ApplySorting` (`QueryFieldService.cs:168`, one signature that always takes the `fieldContract`, at `QueryFieldService.cs:173`, a `null` being the explicit opt-out for server-authored names) resolves a DTO sort name through the server-authored map, and for a name the map does not cover it consults the response contract **before** the entity is reflected over at all: a column the DTO does not declare resolves to nothing (`ResolveSortExpression` at `QueryFieldService.cs:306`, the contract gate at `QueryFieldService.cs:323-326`, the entity lookup that only runs past it at `QueryFieldService.cs:329-331`), and the query falls back to the optional default sort instead (`QueryFieldService.cs:186-192`). Whatever the source, the resolved path is refused past `QueryFieldContract.MaxNavigationDepth` (`QueryFieldService.cs:334`). That guard is deliberate and documented on the overload (`QueryFieldService.cs:299-304`): a client-supplied string can never reach Dynamic LINQ to order by nested paths, nor order a public page by a column the response never carries. The same contract gates `fields`: `ValidateSingleField` checks the server-authored map first, capping its depth, then the response contract, and only then the entity's own property set (`QueryFieldService.cs:580`, the map branch at `QueryFieldService.cs:589-601`, the contract branch at `QueryFieldService.cs:603-616`), reached through a third `Validate<TEntity>` overload that takes the contract (`QueryFieldService.cs:503`). The sort column is validated by `ValidateSortColumn` (`QueryFieldService.cs:523`) with exactly the rules `ApplySorting` applies: a comma-separated list is refused because sorting honors one column, and the single trimmed name then goes through the same map, contract, and entity check (`QueryFieldService.cs:531-541`, rationale at `QueryFieldService.cs:511-516`). Map entries, being server-authored, may be expressions: ADC sorts speakers by `FullName` through an entry that concatenates first and last name (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs:30`, wired in by overriding the map at `SpeakerEntityQueryService.cs:51`). The method also takes an optional `tieBreakProperty` appended as a final ascending key (`QueryFieldService.cs:175`, applied by `BuildOrdering` at `QueryFieldService.cs:342`, and used alone when no valid sort column was given at `QueryFieldService.cs:194-196`). It exists because `Skip`/`Take` over a non-total `ORDER BY` is undefined: rows sharing a sort value can come back in a different order per statement, so the same row appears on two consecutive pages while another appears on neither, from data that never changed (`QueryFieldService.cs:152-166`). The append is repeated-key aware, skipped when the caller already sorted by that very column (`QueryFieldService.cs:347-348`, rationale at `QueryFieldService.cs:338-340`). The list read sorts through one more entry, the internal `ApplyListSorting` (`QueryFieldService.cs:214`): the request's sort column when it resolves, otherwise a server-authored default ordering (a specification's `OrderBy`, applied key by key as typed expressions), otherwise the tie-break alone, so a specification's ordering is a default and never a second key layered under the client's (`QueryFieldService.cs:199-204`, the branch at `QueryFieldService.cs:223-230`). The tie-break is again skipped when the default ordering already sorts by that key, because SQL Server rejects a column repeated in an `ORDER BY` (`QueryFieldService.cs:232-238`).
 
-`ApplyFieldSelection` (`QueryFieldService.cs:385`) builds a `MemberInit` `Select` expression so a `fields=name,bio` request pulls only those columns from the database ([Rubric §12, Performance & Scalability]), restricted to writable properties because the projection needs setters (`QueryFieldService.cs:448-457`, the `CanWrite` filter at `QueryFieldService.cs:453`). The compiled lambda is cached per (entity type, normalized field set) (`QueryFieldService.cs:393`, cache at `QueryFieldService.cs:446`), and a `null` is cached on purpose to record "this field set projects nothing writable" so the miss is not recomputed per request (`QueryFieldService.cs:435-437`). `ShapeData` and `ShapeCollectionData` (`QueryFieldService.cs:82`, `QueryFieldService.cs:103`) produce the wire shape: an `ExpandoObject` (or a list of them) holding only the requested fields under camelCase keys. To make that cheap on large result sets the service caches a per-type array of [`PropertyAccessor`](#propertyaccessor) (`QueryFieldService.cs:49`), a private `readonly record struct` bundling each property's name, its precomputed camelCase key, and a compiled `Func<object, object?>` getter built with `Expression.Lambda(...).Compile()` rather than `PropertyInfo.GetValue` (`QueryFieldService.cs:53`, built at `QueryFieldService.cs:55-72`); the field-filtered subset is cached again per field set (`QueryFieldService.cs:736`, `QueryFieldService.cs:742`), under an order- and case-insensitive key so `name,id` and `Id, Name` share one entry (`QueryFieldService.cs:783-784`).
+`ApplyFieldSelection` (`QueryFieldService.cs:362`) builds a `MemberInit` `Select` expression so a `fields=name,bio` request pulls only those columns from the database ([Rubric §12, Performance & Scalability]), restricted to writable properties because the projection needs setters (`QueryFieldService.cs:425-434`, the `CanWrite` filter at `QueryFieldService.cs:430`). The compiled lambda is cached per (entity type, normalized field set) (`QueryFieldService.cs:370`, cache at `QueryFieldService.cs:423`), and a `null` is cached on purpose to record "this field set projects nothing writable" so the miss is not recomputed per request (`QueryFieldService.cs:412-414`). `ShapeData` and `ShapeCollectionData` (`QueryFieldService.cs:82`, `QueryFieldService.cs:103`) produce the wire shape: an `ExpandoObject` (or a list of them) holding only the requested fields under camelCase keys. To make that cheap on large result sets the service caches a per-type array of [`PropertyAccessor`](#propertyaccessor) (`QueryFieldService.cs:49`), a private `readonly record struct` bundling each property's name, its precomputed camelCase key, and a compiled `Func<object, object?>` getter built with `Expression.Lambda(...).Compile()` rather than `PropertyInfo.GetValue` (`QueryFieldService.cs:53`, built at `QueryFieldService.cs:55-72`); the field-filtered subset is cached again per field set (`QueryFieldService.cs:697`, `QueryFieldService.cs:703`), under an order- and case-insensitive key so `name,id` and `Id, Name` share one entry (`QueryFieldService.cs:744-745`).
 
-Both field-set caches are bounded, and the reason is the same one that shapes the filter cache. Their key is half client-supplied, so an entity with N properties admits up to 2^N distinct subsets and a caller could grow either dictionary by permuting the list (`QueryFieldService.cs:18-38`). The cap is a `const int MaxCacheEntries = 512` per cache (`QueryFieldService.cs:39`), with deliberately no LRU: past the cap `ApplyFieldSelection` skips server-side projection rather than admitting another key (`QueryFieldService.cs:405-406`, and the response is unchanged because shaping still trims the payload), and `GetShapedAccessors` filters per request instead (`QueryFieldService.cs:761-762`), which is a scan over an already-compiled accessor array rather than an expression rebuild. Validation mirrors the filter side: `Validate<TEntity>` rejects unknown field names and (when shaping) read-only properties (`QueryFieldService.cs:484` and the map-aware overload at `QueryFieldService.cs:520`, shared body at `QueryFieldService.cs:591`), and `ValidateSortDirection` accepts only `asc` or `desc` (`QueryFieldService.cs:686`). Paging arithmetic is small enough to look trivial and is not, which is why it has its own type: [`PagingMath.Clamp`](#pagingmath) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PagingMath.cs:33`) clamps the page size into `[1, maxPageSize]` and the page number to at least 1 (`PagingMath.cs:38-39`), computes the offset in 64-bit (`PagingMath.cs:41`), and for a page beyond the reachable offset range returns `Skip = 0, Take = 0`, materializing the empty page that page genuinely holds (`PagingMath.cs:43-45`). A 32-bit `(pageNumber - 1) * pageSize` overflows and wraps negative near `int.MaxValue`, and SQL Server rejects a negative `OFFSET` outright, so the request would surface as a 500 instead of an empty page (`PagingMath.cs:8-12`). The result is a [`PageWindow`](#pagewindow) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PageWindow.cs:23`), a `readonly record struct` of the page number and page size actually served plus the `Skip`/`Take` pair that reads them. One record carries both halves so a caller reports exactly the page it read: the pagination metadata takes the page number and size, the query takes `Skip` and `Take`, and neither re-derives the clamp (`PageWindow.cs:10-12`). On the unreachable-page sentinel the window's `PageSize` stays the clamped request while `Take` is 0, so the metadata never advertises a zero page size (`PageWindow.cs:17-20`). The pipeline, the handlers that paginate their own queryable (the notification inbox and history reads), and the view-as grant stores all page through it, and callers must route through here rather than open-coding the multiply (`PagingMath.cs:14-18`).
+Both field-set caches are bounded, and the reason is the same one that shapes the filter cache. Their key is half client-supplied, so an entity with N properties admits up to 2^N distinct subsets and a caller could grow either dictionary by permuting the list (`QueryFieldService.cs:18-38`). The cap is a `const int MaxCacheEntries = 512` per cache (`QueryFieldService.cs:39`), with deliberately no LRU: past the cap `ApplyFieldSelection` skips server-side projection rather than admitting another key (`QueryFieldService.cs:382-383`, and the response is unchanged because shaping still trims the payload), and `GetShapedAccessors` filters per request instead (`QueryFieldService.cs:722-723`), which is a scan over an already-compiled accessor array rather than an expression rebuild. Validation mirrors the filter side: `Validate<TEntity>` rejects unknown field names and (when shaping) read-only properties (`QueryFieldService.cs:461` and the map-aware overload at `QueryFieldService.cs:503`, shared body at `QueryFieldService.cs:552`), and `ValidateSortDirection` accepts only `asc` or `desc` (`QueryFieldService.cs:647`). Paging arithmetic is small enough to look trivial and is not, which is why it has its own type: [`PagingMath.Clamp`](#pagingmath) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PagingMath.cs:33`) clamps the page size into `[1, maxPageSize]` and the page number to at least 1 (`PagingMath.cs:38-39`), computes the offset in 64-bit (`PagingMath.cs:41`), and for a page beyond the reachable offset range returns `Skip = 0, Take = 0`, materializing the empty page that page genuinely holds (`PagingMath.cs:43-45`). A 32-bit `(pageNumber - 1) * pageSize` overflows and wraps negative near `int.MaxValue`, and SQL Server rejects a negative `OFFSET` outright, so the request would surface as a 500 instead of an empty page (`PagingMath.cs:8-12`). The result is a [`PageWindow`](#pagewindow) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PageWindow.cs:23`), a `readonly record struct` of the page number and page size actually served plus the `Skip`/`Take` pair that reads them. One record carries both halves so a caller reports exactly the page it read: the pagination metadata takes the page number and size, the query takes `Skip` and `Take`, and neither re-derives the clamp (`PageWindow.cs:10-12`). On the unreachable-page sentinel the window's `PageSize` stays the clamped request while `Take` is 0, so the metadata never advertises a zero page size (`PageWindow.cs:17-20`). The pipeline, the handlers that paginate their own queryable (the notification inbox and history reads), and the view-as grant stores all page through it, and callers must route through here rather than open-coding the multiply (`PagingMath.cs:14-18`).
 
 ## The pipeline: two entity paths plus projection pushdown
 
@@ -62,13 +62,13 @@ All three paths share one [Rubric §12, Performance & Scalability] safety ceilin
 
 ## The query service, the public face
 
-[`IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#ientityqueryservicetentity-tentitydto-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:19`) and its concrete [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#entityqueryservicetentity-tentitydto-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:35`) are what controllers and handlers inject. The service is constructed from [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork), the metadata provider, the pipeline, an [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype) ([ADR-001](https://ivanball.github.io/docs/adr/001-manual-dto-mapping.html)), and an `INavigationPopulator<TEntity>` (`EntityQueryService.cs:35-40`), and it resolves its [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype) from the unit of work through a `virtual` property (`EntityQueryService.cs:91`). A second, six-argument constructor adds the optional `IEntityDTOProjector` (`EntityQueryService.cs:73-81`): it is a second constructor rather than an optional parameter because the Microsoft DI container has no notion of an optional dependency, so with two overloads it picks the longer one when a projector is registered and the shorter one when it is not (`EntityQueryService.cs:57-64`). Two `virtual` properties decide what a client may name against that service. `FieldContract` (`EntityQueryService.cs:166`) defaults to `QueryFieldContract.For<TEntityDTO>()`, so sort columns, filter keys, and `fields` resolve against the response contract rather than the entity; it is handed to the validators and packed into the pipeline parameters (`EntityQueryService.cs:350-352`, `EntityQueryService.cs:385`, `EntityQueryService.cs:801`). A subclass narrows it with `QueryFieldContract.ForNames` for a DTO that declares a field the mapper redacts per role, and returning `null` restores resolution against the entity as a deliberate, documented decision rather than a convenience (`EntityQueryService.cs:158-164`). `LookupNameContract` (`EntityQueryService.cs:178`) defaults to the same contract and gates `GetAllForLookupAsync`'s `nameProperty`, which projects the named column verbatim for every row, unpaginated: an existence check against the entity was enough to dump a column the DTO never exposes (`EntityQueryService.cs:447-458`, rationale at `EntityQueryService.cs:444-446` and `EntityQueryService.cs:168-177`). Two ADC services override them. `SpeakerEntityQueryService` narrows `FieldContract` to every `SpeakerDTO` field except the redacted `Email` and `LinkedUserId` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs:42-45`, the override at `SpeakerEntityQueryService.cs:54`) and pins `LookupNameContract` back to the full DTO contract (`SpeakerEntityQueryService.cs:60`), and `UserListEntityQueryService` overrides `FieldContract` with its own roster contract (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:68`); every other ADC read runs on the DTO-derived default.
+[`IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#ientityqueryservicetentity-tentitydto-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:19`) and its concrete [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#entityqueryservicetentity-tentitydto-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:35`) are what controllers and handlers inject. The service is constructed from [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork), the metadata provider, the pipeline, an [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype) ([ADR-001](https://ivanball.github.io/docs/adr/001-manual-dto-mapping.html)), and an `INavigationPopulator<TEntity>` (`EntityQueryService.cs:35-40`), and it resolves its [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype) from the unit of work through a `virtual` property (`EntityQueryService.cs:91`). A second, six-argument constructor adds the optional `IEntityDTOProjector` (`EntityQueryService.cs:73-81`): it is a second constructor rather than an optional parameter because the Microsoft DI container has no notion of an optional dependency, so with two overloads it picks the longer one when a projector is registered and the shorter one when it is not (`EntityQueryService.cs:57-64`). Two `virtual` properties decide what a client may name against that service. `FieldContract` (`EntityQueryService.cs:166`) defaults to `QueryFieldContract.For<TEntityDTO>()`, so sort columns, filter keys, and `fields` resolve against the response contract rather than the entity; it is handed to the validators and packed into the pipeline parameters (`EntityQueryService.cs:350-352`, `EntityQueryService.cs:385`, `EntityQueryService.cs:801`). A subclass narrows it with `QueryFieldContract.ForNames` for a DTO that declares a field the mapper redacts per role, and returning `null` restores resolution against the entity as a deliberate, documented decision rather than a convenience (`EntityQueryService.cs:158-164`). `LookupNameContract` (`EntityQueryService.cs:178`) defaults to the same contract and gates `GetAllForLookupAsync`'s `nameProperty`, which projects the named column verbatim for every row, unpaginated: an existence check against the entity was enough to dump a column the DTO never exposes (`EntityQueryService.cs:447-458`, rationale at `EntityQueryService.cs:444-446` and `EntityQueryService.cs:168-177`). Two ADC services override them. `SpeakerEntityQueryService` narrows `FieldContract` to every `SpeakerDTO` field except the redacted `Email` and `LinkedUserId` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs:42-45`, the override at `SpeakerEntityQueryService.cs:54`) and pins `LookupNameContract` back to the full DTO contract (`SpeakerEntityQueryService.cs:60`), and `UserListEntityQueryService` overrides `FieldContract` with its own roster contract (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:69`); every other ADC read runs on the DTO-derived default.
 
 `GetAllAsync` (`EntityQueryService.cs:330`, with a six-parameter convenience overload at `EntityQueryService.cs:309`) is the four-step orchestration. It first asks the metadata provider which includes are supported and decides, through `CanProject` (`EntityQueryService.cs:717-720`), whether the read will be projected (`EntityQueryService.cs:344-346`), because field validation depends on that answer; a `QuerySpecification` that asks for tracking disqualifies projection exactly as the `asTracking` flag does (`EntityQueryService.cs:345-346`). **(1) Validate** every parameter up front with `Result.Combine` over the fields, sort-column, sort-direction, and filter validators, so a bad `fields` fails before any database hit (`EntityQueryService.cs:348-353`), re-stamping each error with the operation and entity name (`EntityQueryService.cs:356-362`). `ValidateFields` (`EntityQueryService.cs:691`) checks every name against what shaping will actually reflect over, the DTO, resolved through the map, the field contract, and the DTO's own properties exactly as sort and filter keys are, so an entity-only name that would shape every row into an empty object is refused; on the non-projected path it also requires a writable entity property, because the pipeline narrows the entity with a `MemberInit` before mapping (`EntityQueryService.cs:693-698`, rationale at `EntityQueryService.cs:675-690`). **(2) Build the query**: pack everything into `EntityQueryParameters` (`EntityQueryService.cs:373-386`), with the specification's `OrderBy` as the `DefaultOrdering` (`EntityQueryService.cs:375`), and take the base query from `ListBaseQuery` (`EntityQueryService.cs:388`, method at `EntityQueryService.cs:727`): `Repository.Table` or `TableNoTracking` from the `asTracking` flag when there is no specification (`EntityQueryService.cs:729-730`), otherwise the repository's `QueryFor` view of it, so the specification's criteria, soft-delete scope, includes, and tracking all scope the base query and none of its shape is lost; its own `Skip`/`Take` is never applied, because the request pages the list and the total counts the filtered set before that page is taken (`EntityQueryService.cs:367-372`). When the caller asks for tracking and the specification does not, the request wins through `TrackedView` (`EntityQueryService.cs:745`, chosen at `EntityQueryService.cs:732-736`), a private nested `QuerySpecification` that copies the scope's criteria, include paths, and soft-delete scope and adds `WithTracking()` (`EntityQueryService.cs:747-761`); ordering and paging are not copied, since `QueryFor` applies neither and the default ordering is read from the original specification (`EntityQueryService.cs:739-744`). **(3) Execute** on one of two branches: a registered projector, no tracking request, and no cross-source includes routes to `ExecuteProjectedAsync` and the mapper is never involved (`EntityQueryService.cs:393-403`); otherwise `ExecuteAsync` runs and `DTOMapper.MapToDTOs` converts the materialized entities (`EntityQueryService.cs:404-415`). Field shaping deliberately does not disqualify projection, because shaping runs after materialization over whatever object the pipeline produced (`EntityQueryService.cs:712-715`). **(4) Shape and wrap**: shape **only when a field subset was requested**, otherwise return the typed DTOs as-is to avoid a per-row `ExpandoObject` allocation and boxing (`EntityQueryService.cs:424-426`); both forms serialize to the same camelCase JSON, which is why the return type is `PagedCollectionResult<object>` rather than a typed collection ([`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt), and the contract note at `IEntityQueryService.cs:12-14`). The [`PaginationMetadata`](group-01-result-error-handling.md#paginationmetadata) comes from `BuildPaginationMetadata` (`EntityQueryService.cs:422`, method at `EntityQueryService.cs:829`), whose job is to describe what the pipeline actually did rather than what the caller asked for: an unpaginated call reports the true total with the page size floored to the rows actually returnable, `Math.Min(total, MaxUnboundedResultLimit)`, on page 1 (`EntityQueryService.cs:843-846`), and a paginated call reports the page number and page size of the same `PageWindow` that `PagingMath.Clamp` hands the pipeline, at the same `MaxUnboundedResultLimit` ceiling (`EntityQueryService.cs:853-858`), so the metadata cannot drift from the page actually read; because the window keeps the clamped page size even when its `Take` is the 0 sentinel for an unreachable offset, the metadata never advertises `PageSize = 0` for a valid request (`EntityQueryService.cs:822-826`).
 
 The by-id path has a fast lane worth knowing. `GetEntityByIdAsync` (`EntityQueryService.cs:482`) validates the fields as a non-projected read, since it always materializes the entity (`EntityQueryService.cs:492-494`), then tries `TryGetByIdFastPathAsync` (`EntityQueryService.cs:201`), which issues a single keyed `TOP 1 WHERE Id = @id` through the repository's include overload (`EntityQueryService.cs:217`). `TryGetFastPathIncludes` (`EntityQueryService.cs:243`) decides eligibility: a field projection, a specification, or a non-default `idField` disqualifies the request (`EntityQueryService.cs:253-258`), and so do unsupported (cross-source) navigations, since only the pipeline's populator can batch-load those (`EntityQueryService.cs:265-269`, rationale at `EntityQueryService.cs:237-241`). Requested includes do **not** disqualify it: the repository's include overload applies the same `Include` calls and auto-applies `AsSplitQuery` for a child collection (`EFReadRepository.cs:418-431`, delegating the split decision to `SpecificationEvaluator.cs:103`), and disqualifying on includes left the fast path unreachable for every entity that declares a navigation, because the REST by-id action defaults `includeFKs` to true (`EntityQueryService.cs:228-236`). The string id is converted with a `TypeConverter` cached per identifier type (`EntityQueryService.cs:283`, cache at `EntityQueryService.cs:185`), and the read runs on the filtered `TableNoTracking` (`EFReadRepository.cs:387`), so soft-delete query filters still apply, unlike `FindAsync` (`EntityQueryService.cs:196-198`, and the same trap documented at `EFReadRepository.cs:409-414`). Anything else falls through to the pipeline with a synthetic `Id EQUALS <value>` filter (`EntityQueryService.cs:516-519`) and returns `Error.NotFound` when the page comes back empty (`EntityQueryService.cs:532-539`). That fallback, `BuildQueryAsync` (`EntityQueryService.cs:773`), starts from the same `ListBaseQuery` the list read does (`EntityQueryService.cs:786`), so a specification scopes both reads alike and a `WithSoftDeleted()` scope is not silently lost on the by-id read alone (`EntityQueryService.cs:766-772`). `GetByIdAsync` (`EntityQueryService.cs:545`) layers DTO mapping and the same shape-only-if-fields rule on top; `GetAllForLookupAsync` (`EntityQueryService.cs:438`) returns lightweight [`BaseLookup<TIdentifierType>`](group-12-api-hosting-mapping.md#baselookuptidentifiertype) id/name pairs for dropdowns; `ExistsAsync` (`EntityQueryService.cs:575`) delegates straight to the repository. The class is built for extension over modification ([Rubric §1, SOLID]): `Repository` (`EntityQueryService.cs:91`), `DTOToEntityPropertyMap` (`EntityQueryService.cs:112`), and every query method are `virtual`, so a module subclass such as [`SpeakerEntityQueryService`](group-18-conference-application.md#speakerentityqueryservice) (`SpeakerEntityQueryService.cs:15`) overrides one behavior (`SpeakerEntityQueryService.cs:51`) without reimplementing the engine.
 
-Two keyset reads sit beside the offset-paged list. `GetPageByCursorAsync` (`EntityQueryService.cs:589`) validates the single sort column exactly as the list read does (`EntityQueryService.cs:596`), swaps a mapped DTO name for its entity column (`EntityQueryService.cs:608-613`), and hands the [`KeysetPageRequest`](group-01-result-error-handling.md#keysetpagerequest) to the repository's own `GetPageByCursorAsync`, mapping the rows into a [`KeysetCollectionResult<T>`](group-01-result-error-handling.md#keysetcollectionresultt) (`EntityQueryService.cs:615-619`). `GetChangesSinceAsync` (`EntityQueryService.cs:630`) is the change feed built on that read, and its scope is one object, [`ChangeFeedSpecification<TEntity, TIdentifierType>`](#changefeedspecificationtentity-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/ChangeFeedSpecification.cs:15`), an `internal sealed` `QuerySpecification` constrained to `AuditableBaseEntity<TIdentifierType>` (`ChangeFeedSpecification.cs:16`). Its constructor builds the criteria and calls `WithSoftDeleted()` (`ChangeFeedSpecification.cs:27-31`), so a deleted row stays visible to be reported as a tombstone while every other global filter, the tenant filter included, stays in force (`ChangeFeedSpecification.cs:8-12`). `BuildCriteria` (`ChangeFeedSpecification.cs:36`) turns the optional lower bound into an inclusive `LastModifiedOn >= since` `InlineSpecification` (`ChangeFeedSpecification.cs:39-42`), wraps the caller's scope by its `Criteria` alone so a scope that is itself a shaped `QuerySpecification` is accepted (`ChangeFeedSpecification.cs:44-46`, rationale at `ChangeFeedSpecification.cs:23-26`), and ANDs whichever halves exist through `AndSpecification`, falling back to an always-true predicate when neither does (`ChangeFeedSpecification.cs:48-54`). The service normalizes the bound first, converting a local value to UTC and taking an unspecified one as UTC (`ToUtc` at `EntityQueryService.cs:667-673`), runs one keyset read ordered by `LastModifiedOn` ascending with `Id` as tie-break (`EntityQueryService.cs:637-644`, `EntityQueryService.cs:624`), maps only the live rows (`EntityQueryService.cs:651`), and emits one [`EntityChange<TEntityDTO, TIdentifierType>`](group-01-result-error-handling.md#entitychangetentitydto-tidentifiertype) per row: a soft-deleted row becomes a tombstone with no `Item`, so none of its fields leave the service, and `ChangedOn` is `LastModifiedOn`, else `CreatedOn` (`EntityQueryService.cs:653-661`, rationale at `EntityQueryService.cs:623-628`). Both members are default interface methods on `IEntityQueryService` whose bodies return an `Error.Unexpected` carrying `Query.CursorPagingNotSupported` or `Query.ChangeFeedNotSupported` (`IEntityQueryService.cs:28`, `IEntityQueryService.cs:34`, the bodies at `IEntityQueryService.cs:173-181` and `IEntityQueryService.cs:206-216`), so an implementation that predates them still compiles and answers with a 500 rather than a wrong page. The feed reaches HTTP through an opt-in `GET changes` action on `EntityControllerBase`, present only on a controller carrying `SupportsChangeFeedAttribute`, which clamps the page size to `MaxPageSize` and passes its `GetReadSpecificationAsync` scope through (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:469-490`). The client contract is written on the interface: page with the same `since` until the next cursor is null, then keep the largest `ChangedOn` as the next `since`; the bound is inclusive, so boundary rows come again and are applied idempotently, and a row that left the scope without being deleted yields no tombstone (`IEntityQueryService.cs:200-205`). This is [Rubric §9, API & Contract Design]: an incremental-sync contract every entity inherits without a bespoke endpoint.
+Two keyset reads sit beside the offset-paged list. `GetPageByCursorAsync` (`EntityQueryService.cs:589`) validates the single sort column exactly as the list read does (`EntityQueryService.cs:596`), swaps a mapped DTO name for its entity column (`EntityQueryService.cs:608-613`), and hands the [`KeysetPageRequest`](group-01-result-error-handling.md#keysetpagerequest) to the repository's own `GetPageByCursorAsync`, mapping the rows into a [`KeysetCollectionResult<T>`](group-01-result-error-handling.md#keysetcollectionresultt) (`EntityQueryService.cs:615-619`). `GetChangesSinceAsync` (`EntityQueryService.cs:630`) is the change feed built on that read, and its scope is one object, [`ChangeFeedSpecification<TEntity, TIdentifierType>`](#changefeedspecificationtentity-tidentifiertype) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/ChangeFeedSpecification.cs:15`), an `internal sealed` `QuerySpecification` constrained to `AuditableBaseEntity<TIdentifierType>` (`ChangeFeedSpecification.cs:16`). Its constructor builds the criteria and calls `WithSoftDeleted()` (`ChangeFeedSpecification.cs:27-31`), so a deleted row stays visible to be reported as a tombstone while every other global filter, the tenant filter included, stays in force (`ChangeFeedSpecification.cs:8-12`). `BuildCriteria` (`ChangeFeedSpecification.cs:36`) turns the optional lower bound into an inclusive `LastModifiedOn >= since` `InlineSpecification` (`ChangeFeedSpecification.cs:39-42`), wraps the caller's scope by its `Criteria` alone so a scope that is itself a shaped `QuerySpecification` is accepted (`ChangeFeedSpecification.cs:44-46`, rationale at `ChangeFeedSpecification.cs:23-26`), and ANDs whichever halves exist through `AndSpecification`, falling back to an always-true predicate when neither does (`ChangeFeedSpecification.cs:48-54`). The service normalizes the bound first, converting a local value to UTC and taking an unspecified one as UTC (`ToUtc` at `EntityQueryService.cs:667-673`), runs one keyset read ordered by `LastModifiedOn` ascending with `Id` as tie-break (`EntityQueryService.cs:637-644`, `EntityQueryService.cs:624`), maps only the live rows (`EntityQueryService.cs:651`), and emits one [`EntityChange<TEntityDTO, TIdentifierType>`](group-01-result-error-handling.md#entitychangetentitydto-tidentifiertype) per row: a soft-deleted row becomes a tombstone with no `Item`, so none of its fields leave the service, and `ChangedOn` is `LastModifiedOn`, else `CreatedOn` (`EntityQueryService.cs:653-661`, rationale at `EntityQueryService.cs:623-628`). Both are ordinary members of `IEntityQueryService` with no default body (`IEntityQueryService.cs:159`, `IEntityQueryService.cs:186`), so every implementation provides them; the keyset read takes a specification only, with no includes, field projection, or filter dictionary (`IEntityQueryService.cs:158`). The feed reaches HTTP through an opt-in `GET changes` action on `EntityControllerBase`, present only on a controller carrying `SupportsChangeFeedAttribute`, which clamps the page size to `MaxPageSize` and passes its `GetReadSpecificationAsync` scope through (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:469-490`). The client contract is written on the interface: page with the same `since` until the next cursor is null, then keep the largest `ChangedOn` as the next `since`; the bound is inclusive, so boundary rows come again and are applied idempotently, and a row that left the scope without being deleted yields no tombstone (`IEntityQueryService.cs:180-185`). This is [Rubric §9, API & Contract Design]: an incremental-sync contract every entity inherits without a bespoke endpoint.
 
 ## End to end, one list request
 
@@ -82,7 +82,7 @@ The two ends are the decorator pipeline and the EF repositories. The logging dec
 
 ## Also filed here: best-effort dispatch, domain event dispatch, and the upcaster registry
 
-Five types in this group are not part of the read path at all; they are co-located in `MMCA.Common.Application/Services` and are grouped by that folder. [`BestEffort`](#besteffort) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:25`) runs a side effect that must never fail its caller (cache eviction after a committed command, a fire-and-forget notification, an eviction broadcast onto the bus): `ExecuteAsync` awaits the action and turns any non-cancellation failure into exactly one Warning plus one metric increment instead of an exception that would roll back or 500 an operation whose real work already succeeded (`BestEffort.cs:45`, the swallow at `BestEffort.cs:66-73`). Cancellation is explicitly **not** swallowed: when the caller's own token is the reason the action stopped, the `OperationCanceledException` is rethrown so a host shutdown unwinds promptly (`BestEffort.cs:59-64`, rationale at `BestEffort.cs:11-17`). The two companions carry the telemetry: [`BestEffortLog`](#besteffortlog) (`BestEffort.cs:81`) is the source-generated Warning message, kept separate so the public helper need not be `partial` (`BestEffort.cs:77-80`), and [`BestEffortMetrics`](#besteffortmetrics) (`BestEffort.cs:101`) owns the `MMCA.Common.BestEffort` meter and its `besteffort.dispatch.failed` counter, tagged by a low-cardinality `operation` name (`BestEffort.cs:104-117`). It is its own meter rather than a counter folded into the CQRS metrics so an operator can drop or keep it independently of the RED metrics (`BestEffort.cs:94-99`). Callers span the framework and both apps: the framework's own output-cache eviction (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:86`) and ADC's live broadcasts and cache-eviction processors (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:62`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:125`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:208`). This is [Rubric §13, Observability & Operability] (a quietly broken side effect becomes a metric, not a line in a log nobody reads) and [Rubric §29, Resilience & Business Continuity] (a non-essential failure degrades instead of propagating).
+Five types in this group are not part of the read path at all; they are co-located in `MMCA.Common.Application/Services` and are grouped by that folder. [`BestEffort`](#besteffort) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:25`) runs a side effect that must never fail its caller (cache eviction after a committed command, a fire-and-forget notification, an eviction broadcast onto the bus): `ExecuteAsync` awaits the action and turns any non-cancellation failure into exactly one Warning plus one metric increment instead of an exception that would roll back or 500 an operation whose real work already succeeded (`BestEffort.cs:45`, the swallow at `BestEffort.cs:66-73`). Cancellation is explicitly **not** swallowed: when the caller's own token is the reason the action stopped, the `OperationCanceledException` is rethrown so a host shutdown unwinds promptly (`BestEffort.cs:59-64`, rationale at `BestEffort.cs:11-17`). The two companions carry the telemetry: [`BestEffortLog`](#besteffortlog) (`BestEffort.cs:81`) is the source-generated Warning message, kept separate so the public helper need not be `partial` (`BestEffort.cs:77-80`), and [`BestEffortMetrics`](#besteffortmetrics) (`BestEffort.cs:101`) owns the `MMCA.Common.BestEffort` meter and its `besteffort.dispatch.failed` counter, tagged by a low-cardinality `operation` name (`BestEffort.cs:104-117`). It is its own meter rather than a counter folded into the CQRS metrics so an operator can drop or keep it independently of the RED metrics (`BestEffort.cs:94-99`). Callers span the framework and both apps: the framework's own output-cache eviction (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:86`) and ADC's live broadcasts and cache-eviction processors (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:62`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:133`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:214`). This is [Rubric §13, Observability & Operability] (a quietly broken side effect becomes a metric, not a line in a log nobody reads) and [Rubric §29, Resilience & Business Continuity] (a non-essential failure degrades instead of propagating).
 
 [`DomainEventDispatcher`](#domaineventdispatcher) (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:23`) is the sealed default [`IDomainEventDispatcher`](group-04-events-outbox.md#idomaineventdispatcher), the in-process dispatcher for domain events. `DispatchAsync` (`DomainEventDispatcher.cs:60`) sends every event to each registered `IDomainEventHandler<T>` (`DomainEventDispatcher.cs:69`), and when the event is also an `IIntegrationEvent` it first runs it through the [`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry) to its terminal successor and dispatches that to each `IIntegrationEventHandler<T>` (`DomainEventDispatcher.cs:74-79`). A retired contract, including an outbox row written before an upgrade, therefore reaches the handlers written against the newest type, while intra-module domain handlers keep receiving the original type and instance (ADR-090, `DomainEventDispatcher.cs:15-21`). The registry is resolved lazily with `GetService` rather than `GetRequiredService`, so a dispatcher built directly in a test or in a bare provider that never called `AddApplication()` simply does no upcasting (`DomainEventDispatcher.cs:27-33`). Handler invocation avoids per-call reflection: a compiled expression tree per (event type, handler interface) is cached together with the closed handler type, which keeps `MakeGenericType` off the per-dispatch path (`DomainEventDispatcher.cs:49-57`, the builder at `DomainEventDispatcher.cs:136`), and a `null` handler resolved from DI is logged as a Warning and skipped rather than thrown on (`DomainEventDispatcher.cs:117-121`).
 
@@ -122,11 +122,11 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   static instance is both the cheapest and the only way to guarantee that no call site accidentally
   runs with the default (constant-folding) config. Keeping it `internal` means no consumer can pass a
   different config into the built-in strategies.
-- **Where it's used**: passed as the first argument to every `query.Where(...)` in all seven built-in
-  strategies (for example `IntFilterStrategy.cs:31`, `StringFilterStrategy.cs:32`,
+- **Where it's used**: passed as the first argument to every `query.Where(...)` in all five built-in
+  strategy classes (for example `NumericFilterStrategy.cs:42`, `StringFilterStrategy.cs:32`,
   `DateTimeFilterStrategy.cs:32`) and to every ordering call in
   [`QueryFieldService.ApplySorting`](#queryfieldservice)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:205`, `:177`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:182`, `:177`,
   `:182`, which qualify it as `Filtering.DynamicQueryConfig.Parameterized` because that class sits in
   the parent namespace).
 - **Caveats / not-in-source**: `internal`, so a consumer writing a custom
@@ -190,26 +190,25 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
     surviving pair as bounds the caller never asked for.
 - **Why it's built this way**: the `Func<string, T?>` shape lets each caller pass its own `TryParse`
   in a `static` lambda or a `static` method group, so no closure is allocated (see
-  [`IntFilterStrategy`](#intfilterstrategy)`.ParseInt`, `IntFilterStrategy.cs:69-70`). Returning a
+  [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber)`.Parse`, `NumericFilterStrategy.cs:80-81`). Returning a
   `List<T>` rather than an array matters downstream: LINQ Dynamic binds it as the receiver of a
   `Contains` call. Putting `CanParse` here rather than in each strategy is what keeps the *validation*
   rule and the *application* rule from drifting apart, which is exactly the class of bug
-  [`QueryFilterService`](#queryfilterservice) documents at `QueryFilterService.cs:313-317`.
+  [`QueryFilterService`](#queryfilterservice) documents at `QueryFilterService.cs:308-312`.
 - **Where it's used**: every value strategy that supports `IN` or `BETWEEN` routes through
   `ParseList`: [`DateTimeFilterStrategy`](#datetimefilterstrategy) (`DateTimeFilterStrategy.cs:59`,
-  `:66`), [`DecimalFilterStrategy`](#decimalfilterstrategy) (`DecimalFilterStrategy.cs:55`, `:62`),
-  [`GuidFilterStrategy`](#guidfilterstrategy) (`GuidFilterStrategy.cs:38`),
-  [`IntFilterStrategy`](#intfilterstrategy) (`IntFilterStrategy.cs:56`, `:63`), and
-  [`LongFilterStrategy`](#longfilterstrategy) (`LongFilterStrategy.cs:55`, `:62`);
+  `:66`), [`GuidFilterStrategy`](#guidfilterstrategy) (`GuidFilterStrategy.cs:38`), and
+  [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber) (`NumericFilterStrategy.cs:67`,
+  `:74`, serving `int`, `long` and `decimal`);
   [`StringFilterStrategy`](#stringfilterstrategy) (`StringFilterStrategy.cs:58`) calls
-  `ParseStringList`. `CanParse` backs the `CanParseValue` override on all six value strategies
-  (`BoolFilterStrategy.cs:21`, `DateTimeFilterStrategy.cs:26`, `DecimalFilterStrategy.cs:25`,
-  `GuidFilterStrategy.cs:22`, `IntFilterStrategy.cs:26`, `LongFilterStrategy.cs:25`).
+  `ParseStringList`. `CanParse` backs the `CanParseValue` override on all four value strategy
+  classes (`BoolFilterStrategy.cs:21`, `DateTimeFilterStrategy.cs:26`,
+  `GuidFilterStrategy.cs:22`, `NumericFilterStrategy.cs:35-36`).
 - **Caveats / not-in-source**: `internal`, so code outside this assembly cannot reuse it (and the
   strategy table in [`QueryFilterService`](#queryfilterservice) is fixed, so there is no public way
   to plug in an outside strategy anyway). There is no size cap on the parsed list in this class; the
   only bound on how many values an `IN` filter may carry comes from the request size. `MaxFilters =
-  50` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:42`,
+  50` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:34`,
   mirrored by
   [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder) at
   `MMCA.Common/Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:34`)
@@ -218,57 +217,65 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 ---
 
 ### IFilterStrategy
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs:6` · Level 0 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs:8` · Level 0 · interface (internal)
 
 - **What it is**: the Strategy-pattern contract for dynamic query filtering. Each implementation
-  handles one CLR property-type family (string, int, long, DateTime, bool, decimal, Guid) and turns
-  an operator key plus a raw string value into a `.Where()` clause on an `IQueryable<T>`.
+  handles one CLR property-type family (string, the numeric types, DateTime, bool, Guid, the `Email`
+  value object, a strongly typed identifier) and turns an operator key plus a raw string value into
+  a `.Where()` clause on an `IQueryable<T>`. It is `internal`: the summary (`IFilterStrategy.cs:3-7`)
+  states that the strategy table in [`QueryFilterService`](#queryfilterservice) is fixed, so only the
+  framework's own strategies implement it.
 - **Depends on**: nothing first-party. `System.Linq` (BCL).
-- **Concept introduced, the Strategy pattern for open-ended extensibility.** `[Rubric §2, Design
-  Patterns]` (assesses whether patterns are applied idiomatically to real problems): instead of one
-  growing `switch (propertyType)` inside a single filtering class, every filterable type gets its own
+- **Concept introduced, the Strategy pattern behind a fixed table.** `[Rubric §2, Design Patterns]`
+  (assesses whether patterns are applied idiomatically to real problems): instead of one growing
+  `switch (propertyType)` inside a single filtering class, every filterable type family gets its own
   strategy object and [`QueryFilterService`](#queryfilterservice) holds a `Type -> IFilterStrategy`
-  dictionary. Adding a filterable type means adding a class and registering it, with no edit to
-  existing code, the textbook Open/Closed shape (`[Rubric §1, SOLID]`). `[Rubric §9, API & Contract
-  Design]` (assesses consistent query conventions across the API surface): a single operator
-  vocabulary for every entity in both apps flows from this one contract.
+  table. Adding a filterable type inside the framework means adding a class and one table entry,
+  with no edit to the existing strategies (`[Rubric §1, SOLID]`, Open/Closed). `[Rubric §9, API &
+  Contract Design]` (assesses consistent query conventions across the API surface): a single
+  operator vocabulary for every entity in both apps flows from this one contract.
 - **Walkthrough**
   - `IQueryable<T> Apply<T>(IQueryable<T> query, string property, string op, string value)`
-    (`IFilterStrategy.cs:17`). `property` is the entity property name or dotted path, `op` is the
-    operator string **already uppercased by the caller** (stated in the doc comment, `:14`), and
-    `value` is the raw string. The documented return contract (`:16`) is to hand back the *original*
+    (`IFilterStrategy.cs:19`). `property` is the entity property name or dotted path, `op` is the
+    operator string **already uppercased by the caller** (stated in the doc comment, `:16`), and
+    `value` is the raw string. The documented return contract (`:18`) is to hand back the *original*
     query when the operator is unrecognized: application is best-effort and never throws.
-  - `IReadOnlySet<string>? SupportedOperators => null` (`:24`), a **default interface member**. A
-    default interface member supplies a body on the interface itself, so an implementer can ignore it
-    entirely. Returning `null` means "skip operator validation" (`:21-22`), the tolerant default for
-    a third-party strategy; the seven built-in strategies override it with a `FrozenSet` so
-    [`QueryFilterService`](#queryfilterservice) can reject an unknown operator up front as a
-    validation failure instead of letting it degrade into a silent no-op.
-  - `bool CanParseValue(string op, string value) => true` (`:44`), the second default interface
-    member and the fix for the failure mode the remarks spell out (`:32-43`). Because `Apply` fails
-    *open* (an unparseable value yields the query unfiltered), an unvalidated
-    `?filter=id:equals:abc` would return the **whole result set** instead of no matches. Validating
-    the value before execution turns that into a 400. `[Rubric §11, Security]` (assesses whether malformed input can widen a response
-    beyond what the caller is entitled to see): a filter that silently disappears is not a neutral
-    no-op, it is a broadened read. The default of `true` keeps a pre-existing custom strategy working
-    unchanged until it opts in (`:39-42`).
-- **Why it's built this way**: operators are plain strings rather than an enum, so a consumer can
-  extend the vocabulary without a framework change; splitting per type keeps each type's parsing and
-  comparison rules isolated and unit-testable. Both extension points are default interface members
-  rather than abstract ones precisely so that adding them was not a breaking change for an
-  out-of-tree implementer.
-- **Where it's used**: implemented by the seven built-in strategies below; the registry, the
-  dispatch, and the up-front validation all live in [`QueryFilterService`](#queryfilterservice)
-  (`QueryFilterService.cs:310`, `:196` for the two validation hooks).
+  - `IReadOnlySet<string> SupportedOperators { get; }` (`:25`), a required, non-nullable member.
+    Every strategy declares its operator set (the built-in ones as a `FrozenSet`), and the doc
+    comment (`:21-24`) names `QueryFilterService.ValidateFilters` as the check that runs before the
+    strategy is applied, so an unknown operator is rejected up front as a validation failure instead
+    of degrading into a silent no-op. There is no "skip validation" value: the service tests
+    membership directly (`QueryFilterService.cs:323`, `:480`).
+  - `bool CanParseValue(string op, string value) => true` (`:45`), a **default interface member**
+    (a body supplied on the interface itself, so an implementer may omit it) and the fix for the
+    failure mode the remarks spell out (`:33-44`). Because `Apply` fails *open* (an unparseable value
+    yields the query unfiltered), an unvalidated `?filter=id:equals:abc` would return the **whole
+    result set** instead of no matches. Validating the value before execution turns that into a 400.
+    `[Rubric §11, Security]` (assesses whether malformed input can widen a response beyond what the
+    caller is entitled to see): a filter that silently disappears is not a neutral no-op, it is a
+    broadened read. The default of `true` is documented (`:41-42`) as correct only for a strategy
+    whose `Apply` never parses the value into another type (the e-mail strategy compares the raw
+    text); every parsing strategy overrides it.
+- **Why it's built this way**: operators are plain strings rather than an enum, so the vocabulary
+  can grow without a contract change; splitting per type keeps each type's parsing and comparison
+  rules isolated and unit-testable. Keeping the interface `internal` and `SupportedOperators`
+  required means every strategy that can reach a query also takes part in operator validation.
+- **Where it's used**: implemented by the five built-in strategy classes below, by
+  [`EmailFilterStrategy`](#emailfilterstrategy), and by
+  [`StronglyTypedIdFilterStrategy<TSelf, TValue>`](#stronglytypedidfilterstrategytself-tvalue); the
+  table, the dispatch (`ResolveStrategy`, `QueryFilterService.cs:438`), and the up-front validation
+  (`:304-305` for the two validation hooks) all live in [`QueryFilterService`](#queryfilterservice).
 
 ---
 
-> The **seven built-in filter strategies** that follow share one shape: each is an `internal sealed`
-> class implementing [`IFilterStrategy`](#ifilterstrategy) for one CLR type family, declaring its
+> The **five built-in filter strategy classes** that follow share one shape: each is an
+> `internal sealed` class implementing [`IFilterStrategy`](#ifilterstrategy) for one CLR type family
+> (the generic [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber) is closed once per
+> numeric type, so five classes serve seven value types), declaring its
 > `SupportedOperators` as a `HashSet` built with `StringComparer.Ordinal` and frozen with
 > `.ToFrozenSet(StringComparer.Ordinal)` (a `FrozenSet` is the read-optimised immutable set the
 > framework reaches for whenever a lookup table is built once and read many times), then switching on
-> the operator to build a LINQ Dynamic `.Where()` string. Five rules hold across all seven and are
+> the operator to build a LINQ Dynamic `.Where()` string. Five rules hold across all five and are
 > not repeated in every section below.
 >
 > 1. **Bound parameters, never string concatenation, and never inlined constants.** Values are passed
@@ -282,7 +289,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 >    operator via the `_ =>` default arm) returns the **unfiltered** query rather than throwing,
 >    exactly the no-op the [`IFilterStrategy`](#ifilterstrategy) contract promises.
 > 3. **Validation closes the fail-open hole that rule 2 leaves.** Because an unfiltered query is a
->    *widened* response, the six value strategies override `CanParseValue` by delegating to
+>    *widened* response, the four value strategy classes override `CanParseValue` by delegating to
 >    [`FilterValueParser.CanParse`](#filtervalueparser) with their own parse function, so
 >    [`QueryFilterService`](#queryfilterservice) rejects the request before it executes.
 >    [`StringFilterStrategy`](#stringfilterstrategy) overrides it more narrowly: every raw string is
@@ -307,10 +314,8 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 > |----------|-----------|---------------------|
 > | `BoolFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/BoolFilterStrategy.cs:12` | `IS`, `IS EMPTY`, `IS NOT EMPTY` |
 > | `DateTimeFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/DateTimeFilterStrategy.cs:13` | `IS`, `IS NOT`, `IS AFTER`, `IS ON OR AFTER`, `IS BEFORE`, `IS ON OR BEFORE`, `IS EMPTY`, `IS NOT EMPTY`, `IN`, `BETWEEN` |
-> | `DecimalFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/DecimalFilterStrategy.cs:14` | `EQUALS`, `NOT EQUALS`, `GREATER THAN`, `LESS THAN`, `GREATER THAN OR EQUAL`, `LESS THAN OR EQUAL`, `IN`, `BETWEEN`, `IS EMPTY`, `IS NOT EMPTY` |
 > | `GuidFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/GuidFilterStrategy.cs:13` | `EQUALS`, `NOT EQUALS`, `IN`, `IS EMPTY`, `IS NOT EMPTY` |
-> | `IntFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IntFilterStrategy.cs:15` | `EQUALS`, `NOT EQUALS`, `GREATER THAN`, `LESS THAN`, `GREATER THAN OR EQUAL`, `LESS THAN OR EQUAL`, `IN`, `BETWEEN`, `IS EMPTY`, `IS NOT EMPTY` |
-> | `LongFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/LongFilterStrategy.cs:14` | `EQUALS`, `NOT EQUALS`, `GREATER THAN`, `LESS THAN`, `GREATER THAN OR EQUAL`, `LESS THAN OR EQUAL`, `IN`, `BETWEEN`, `IS EMPTY`, `IS NOT EMPTY` |
+> | `NumericFilterStrategy<TNumber>` (`int`, `long`, `decimal`) | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/NumericFilterStrategy.cs:23` | `EQUALS`, `NOT EQUALS`, `GREATER THAN`, `LESS THAN`, `GREATER THAN OR EQUAL`, `LESS THAN OR EQUAL`, `IN`, `BETWEEN`, `IS EMPTY`, `IS NOT EMPTY` |
 > | `StringFilterStrategy` | `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StringFilterStrategy.cs:12` | `CONTAINS`, `NOT CONTAINS`, `EQUALS`, `NOT EQUALS`, `STARTS WITH`, `ENDS WITH`, `IS EMPTY`, `IS NOT EMPTY`, `IN` |
 
 ### Needle
@@ -322,6 +327,44 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 - **Why it's built this way**: a bare `Expression.Constant(string)` would be inlined as a literal, losing both parameterization and plan reuse; routing it through a record property forces the member-access shape.
 - **Where it's used**: only inside `EmailFilterStrategy.BuildComparison` (`EmailFilterStrategy.cs:104`); no usage outside the defining file.
 - **Caveats / not-in-source**: private, so no test addresses it directly; it is exercised through the Email filter tests.
+
+---
+
+### TypeAndNameIgnoreCaseComparer
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:386` · Level 0 · class (private, sealed, nested in `QueryFilterService`)
+
+- **What it is**: the equality comparer for the `(Type EntityType, string PropertyName)` keys of the
+  `PropertyCache` inside [`QueryFilterService`](#queryfilterservice). Two keys are equal when the
+  entity type is the same and the property names match ignoring case (`QueryFilterService.cs:390-392`).
+- **Depends on**: nothing first-party. `IEqualityComparer<T>`, `StringComparison.OrdinalIgnoreCase`,
+  `StringComparer.OrdinalIgnoreCase`, `HashCode` (BCL).
+- **Concept introduced, a cache key that matches the lookup it memoizes.** `LookupProperty` resolves
+  a filter key with `BindingFlags.IgnoreCase` (`QueryFilterService.cs:373`), so `name`, `Name` and
+  `NAME` all reach one `PropertyInfo`. A cache keyed by the probed spelling would let each of the 2^N
+  casings of an N-letter name mint its own never-evicted entry, which is the growth the
+  `PropertyCache` remarks describe (`:51-55`, the SEC-Store-14 fix also carried by the
+  lookup-selector cache in `EFReadRepository`). This comparer makes the dictionary compare names the
+  way reflection does, and `LookupProperty` stores the property's canonical `resolved.Name`
+  (`:377`), so every client casing of a real property lands on one entry. `[Rubric §11, Security]`
+  (assesses whether a caller can grow server state at will) and `[Rubric §12, Performance &
+  Scalability]`.
+- **Walkthrough**
+  - `Instance` (`:388`): a single shared instance, passed to the `PropertyCache` constructor
+    (`:57-58`).
+  - `Equals` (`:390-392`): reference equality on the `Type`, then `string.Equals` with
+    `StringComparison.OrdinalIgnoreCase` on the name.
+  - `GetHashCode` (`:394-395`): `HashCode.Combine` of the type and
+    `StringComparer.OrdinalIgnoreCase.GetHashCode(name)`, so two casings that compare equal also hash
+    equal, the invariant a hashed collection needs.
+- **Why it's built this way**: canonicalizing the key bounds the cache to the real properties of the
+  filtered entity types; the separate `MaxPropertyCacheEntries` cap of 512 (`:42`) bounds what
+  remains, and a hit past the cap is resolved by reflection per request rather than admitted
+  (`:37-40`).
+- **Where it's used**: only as the comparer of `PropertyCache` in
+  [`QueryFilterService`](#queryfilterservice) (`:57-58`); it has no usage outside the defining file.
+- **Caveats / not-in-source**: ordinal case-folding, not culture-aware; it compares exactly as the
+  `BindingFlags.IgnoreCase` lookup is expected to resolve, and whether those two agree for every
+  non-ASCII identifier is not determinable from source.
 
 ---
 
@@ -348,7 +391,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   filter, and a boolean has no ordering, so no comparison operators exist to support; the null checks
   are the meaningful extra for a `bool?` column.
 - **Where it's used**: registered against both `typeof(bool)` and `typeof(bool?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:49-50`). Note that the two keys
+  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:65-66`). Note that the two keys
   get **two separate instances**, not one shared instance. Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/BoolFilterStrategyTests.cs`.
 - **Caveats / not-in-source**: there is no `IN` arm, since a boolean set is degenerate.
@@ -393,39 +436,13 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   styles; splitting `IN`/`BETWEEN` into a helper keeps the main switch under the analyzers'
   cyclomatic-complexity ceiling (the inline comment at `:45` records the reason).
 - **Where it's used**: registered against `typeof(DateTime)` and `typeof(DateTime?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:55-56`), as two instances.
+  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:71-72`), as two instances.
   Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/DateTimeFilterStrategyTests.cs`.
 - **Caveats / not-in-source**: a bare value is read as UTC, not as the caller's local time, so a
   client filtering on a local wall-clock time must send an explicit offset. Whether a given column
   actually holds UTC values depends on how the entity was written, which is not visible from this
   class.
-
----
-
-### DecimalFilterStrategy
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/DecimalFilterStrategy.cs:14` · Level 1 · class (internal, sealed)
-
-- **What it is**: the [`IFilterStrategy`](#ifilterstrategy) for `decimal` and `decimal?`, supporting
-  equality, the four ordering comparisons, set membership (`IN`), an inclusive `BETWEEN`, and the two
-  null checks.
-- **Depends on**: [`IFilterStrategy`](#ifilterstrategy), [`FilterValueParser`](#filtervalueparser),
-  [`DynamicQueryConfig`](#dynamicqueryconfig); `System.Globalization`, `System.Collections.Frozen`,
-  `System.Linq.Dynamic.Core`.
-- **Walkthrough**: `SupportedOperators` (`:16-21`) lists the ten operators. `CanParseValue` (`:24-25`)
-  delegates to [`FilterValueParser.CanParse`](#filtervalueparser) with `ParseDecimal`. `Apply<T>`
-  (`:27-40`) parses each single-value arm through the private `TryParse` helper
-  (`decimal.TryParse(value, CultureInfo.InvariantCulture, out result)`, `:42-43`) inside a `when`
-  guard, then the six `@0` comparisons (`:30-35`) and the two null checks (`:36-37`). The `_ =>` arm
-  routes to `ApplyInOrRange` (`:39`, `:45-51`); `ApplyIn` (`:53-57`) and `ApplyBetween` (`:59-66`)
-  parse through [`FilterValueParser.ParseList`](#filtervalueparser) with the `ParseDecimal` helper
-  (`:68-69`). The invariant culture is the load-bearing detail: it fixes `.` as the decimal separator,
-  so a price filter cannot silently change meaning on a host with a different locale.
-- **Why it's built this way**: `decimal` (not `double`) is the money/quantity type across the
-  codebase, so the filter type matches the storage type exactly and no precision is lost at the
-  boundary.
-- **Where it's used**: registered against `typeof(decimal)` and `typeof(decimal?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:57-58`).
 
 ---
 
@@ -449,7 +466,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 - **Why it's built this way**: GUIDs have no meaningful ordering, so no comparison or range operators
   are provided; equality, membership, and presence are the full useful set for an opaque identifier.
 - **Where it's used**: registered against `typeof(Guid)` and `typeof(Guid?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:59-60`). It is the strategy that
+  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:75-76`). It is the strategy that
   serves by-id filtering wherever an entity's identifier alias resolves to `Guid`, and it is what the
   class doc comment on [`QueryFilterService`](#queryfilterservice) points at when it says
   `"Category.Id"` now filters as a Guid rather than as a string (`QueryFilterService.cs:18-20`).
@@ -458,71 +475,63 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 
 ---
 
-### IntFilterStrategy
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/IntFilterStrategy.cs:15` · Level 1 · class (internal, sealed)
+### NumericFilterStrategy<TNumber>
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/NumericFilterStrategy.cs:23` · Level 1 · class (internal, sealed, generic)
 
-- **What it is**: the [`IFilterStrategy`](#ifilterstrategy) for `int` and `int?`, one of the four
-  widest surfaces: equality, the four ordering comparisons, `IN`, an inclusive `BETWEEN`, and the two
-  null checks.
+- **What it is**: the one [`IFilterStrategy`](#ifilterstrategy) for every numeric column: `int`,
+  `long` and `decimal`, each with its nullable twin (class summary, `NumericFilterStrategy.cs:8-13`).
+  It supports the widest operator surface in the family: equality, the four ordering comparisons,
+  set membership (`IN`), an inclusive `BETWEEN`, and the two null checks.
 - **Depends on**: [`IFilterStrategy`](#ifilterstrategy), [`FilterValueParser`](#filtervalueparser),
-  [`DynamicQueryConfig`](#dynamicqueryconfig); `System.Globalization`, `System.Collections.Frozen`,
-  `System.Linq.Dynamic.Core`.
-- **Walkthrough**: `SupportedOperators` (`:17-22`) holds the ten operators. `CanParseValue` (`:25-26`)
-  delegates to [`FilterValueParser.CanParse`](#filtervalueparser) with `ParseInt`. `Apply<T>`
-  (`:28-41`) handles the six single-value comparison arms through the private `TryParse` helper
-  inside a `when` guard (`:31-36`) and the two value-free null checks (`:37-38`), then falls to
-  `ApplyInOrRange` (`:40`, `:46-52`). `ApplyIn` (`:54-58`) parses through
-  [`FilterValueParser.ParseList`](#filtervalueparser) with the `ParseInt` method group (`:56`);
-  `ApplyBetween` (`:60-67`) requires exactly two bounds (`bounds.Count == 2`, `:64`) and emits
-  `{property} >= @0 && {property} <= @1` (`:65`). Both parse helpers pass
-  `NumberStyles.Integer` and `CultureInfo.InvariantCulture` explicitly (`:43-44`, `:69-70`), matching
-  the decimal, long and date strategies so the filter DSL means the same thing under every request
-  culture (the class doc says so at `:10-13`).
-- **Why it's built this way**: `int` is the default identifier alias across most modules, so this
-  strategy carries the by-id and by-parent-id filtering for the majority of entities, which is why it
-  gets the full comparison/`IN`/`BETWEEN` surface.
-- **Where it's used**: registered against `typeof(int)` and `typeof(int?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:51-52`); reached indirectly by
+  [`DynamicQueryConfig`](#dynamicqueryconfig); `System.Numerics` (`INumber<TSelf>`),
+  `System.Globalization`, `System.Collections.Frozen`, `System.Linq.Dynamic.Core`.
+- **Concept introduced, one generic strategy over generic math.** The constraint
+  `where TNumber : struct, INumber<TNumber>` (`:24`) lets a single class parse and compare any of
+  the three numeric types through the static abstract members .NET's generic math interfaces carry,
+  so the operator switch exists once rather than once per numeric type; the summary states the
+  payoff directly: "a new operator is written once" (`:12`). `[Rubric §15, Best Practices & Code
+  Quality]` (assesses duplication and maintainability): three structurally identical classes
+  collapse into one, and the three numeric types cannot drift apart in what they accept.
+- **Walkthrough**
+  - `SupportedOperators` (`:27-32`): the ten operators, frozen with `StringComparer.Ordinal`.
+  - `CanParseValue` (`:35-36`): delegates to [`FilterValueParser.CanParse`](#filtervalueparser) with
+    the private `Parse` helper.
+  - `Apply<T>` (`:39-52`): the six single-value comparison arms (`:42-47`) each parse through the
+    private `TryParse` helper inside a `when` guard and bind the value as `@0`; the two value-free
+    null checks follow (`:48-49`); the `_ =>` arm (`:51`, with the comment at `:50` explaining that
+    `IN` and `BETWEEN` parse a list rather than a scalar) routes to `ApplyInOrRange` (`:57-63`),
+    whose own `_ => query` default is the no-op for an unknown operator.
+  - `TryParse` (`:54-55`): `TNumber.TryParse(value, CultureInfo.InvariantCulture, out result)`, the
+    `IParsable<TSelf>` overload. The class remarks (`:14-20`) record why no explicit `NumberStyles`
+    is passed: each type keeps its own default style (`NumberStyles.Integer` for `int` and `long`,
+    `NumberStyles.Number` for `decimal`), and the invariant culture fixes `.` as the decimal
+    separator, so the filter DSL means the same thing under every request culture.
+  - `ApplyIn` (`:65-69`) parses through [`FilterValueParser.ParseList`](#filtervalueparser) (`:67`)
+    and emits the receiver-inverted `@0.Contains({property})` (`:68`), short-circuiting an empty list
+    to the unfiltered query.
+  - `ApplyBetween` (`:71-78`) requires exactly two bounds (`bounds.Count == 2`, `:75`) and emits
+    `{property} >= @0 && {property} <= @1` (`:76`), inclusive on both ends (comment, `:73`).
+  - `Parse` (`:80-81`): the `TNumber?` wrapper `ParseList` and `CanParse` take.
+- **Why it's built this way**: `int` is the default identifier alias across most modules and
+  `decimal` (not `double`) is the money and quantity type, so these columns carry most by-id,
+  by-parent-id and range filtering; giving all three the identical comparison/`IN`/`BETWEEN` surface
+  means a client never has to know the underlying width or precision.
+- **Where it's used**: closed per type in the built-in table of
+  [`QueryFilterService`](#queryfilterservice): `NumericFilterStrategy<int>` for `int` and `int?`
+  (`QueryFilterService.cs:67-68`), `NumericFilterStrategy<long>` for `long` and `long?` (`:69-70`),
+  and `NumericFilterStrategy<decimal>` for `decimal` and `decimal?` (`:73-74`). Reached indirectly by
   [`EntityQueryService`](#entityqueryservicetentity-tentitydto-tidentifiertype)'s synthetic
-  `Id EQUALS` filter (`EntityQueryService.cs:516-519`) whenever the identifier alias is `int` and the
-  by-id fast path did not apply.
-
----
-
-### LongFilterStrategy
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/LongFilterStrategy.cs:14` · Level 1 · class (internal, sealed)
-
-- **What it is**: the [`IFilterStrategy`](#ifilterstrategy) for `long` and `long?`, a structural twin
-  of [`IntFilterStrategy`](#intfilterstrategy): equality, the four ordering comparisons, `IN`, an
-  inclusive `BETWEEN`, and the two null checks, over 64-bit integers.
-- **Depends on**: [`IFilterStrategy`](#ifilterstrategy), [`FilterValueParser`](#filtervalueparser),
-  [`DynamicQueryConfig`](#dynamicqueryconfig); `System.Globalization`, `System.Collections.Frozen`,
-  `System.Linq.Dynamic.Core`.
-- **Concept, filling a type gap without a startup call.** The class doc comment (`:11-12`) states the
-  reason this type exists: it is "registered by default so long-keyed entities filter without a
-  startup [`QueryFilterService`](#queryfilterservice)`.RegisterStrategy` call." Earlier editions of
-  the framework had no built-in `long` strategy, so a `bigint`-keyed entity had to call
-  `RegisterStrategy` at composition time; making it a default entry closes that gap
-  (`[Rubric §15, Best Practices & Code Quality]`, which assesses whether a common case works with zero
-  configuration).
-- **Walkthrough**: `SupportedOperators` (`:16-21`) holds the ten operators. `CanParseValue` (`:24-25`)
-  delegates to [`FilterValueParser.CanParse`](#filtervalueparser) with `ParseLong`. `Apply<T>`
-  (`:27-40`) parses each single-value arm through the private `TryParse` helper
-  (`long.TryParse(value, CultureInfo.InvariantCulture, out result)`, `:42-43`) inside a `when` guard,
-  then the two null checks (`:36-37`), then `ApplyInOrRange` (`:39`, `:45-51`). `ApplyIn` (`:53-57`)
-  and `ApplyBetween` (`:59-66`) parse through [`FilterValueParser.ParseList`](#filtervalueparser) with
-  the `ParseLong` helper (`:68-69`), the same shape as the `int` and `decimal` strategies.
-- **Why it's built this way**: mirroring the `int` strategy keeps the numeric operator vocabulary
-  identical whether a key is 32-bit or 64-bit, so a client never has to know the underlying width.
-- **Where it's used**: registered against `typeof(long)` and `typeof(long?)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:53-54`).
-- **Caveats / not-in-source**: `TryParse` and `ParseLong` here pass only
-  `CultureInfo.InvariantCulture` and no explicit `NumberStyles` (`:42-43`, `:68-69`), matching
-  [`DecimalFilterStrategy`](#decimalfilterstrategy) (`DecimalFilterStrategy.cs:42-43`, `:68-69`) but
-  not [`IntFilterStrategy`](#intfilterstrategy), which spells out `NumberStyles.Integer`
-  (`IntFilterStrategy.cs:43-44`, `:69-70`). Whether that difference in the call produces any
-  difference in what a 64-bit filter accepts is not determinable from source: it depends on the BCL
-  overload's own default style, which is not visible here.
+  `Id EQUALS` filter
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:516-519`)
+  whenever the identifier alias is numeric and the by-id fast path did not apply. The
+  `IntFilterStrategyTests`, `LongFilterStrategyTests` and `DecimalFilterStrategyTests` suites remain
+  under `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/`; none of them
+  names `NumericFilterStrategy<` directly, so how they reach this class is not determinable from the
+  file list alone.
+- **Caveats / not-in-source**: the nullable registrations reuse the non-nullable closed type
+  (`QueryFilterService.cs:68`, `:70`, `:74`: `NumericFilterStrategy<int>` serves `int?`), so the
+  bound parameter is the non-nullable `TNumber` even when the column is nullable; whether every
+  provider translates that comparison identically is not determinable from source.
 
 ---
 
@@ -569,17 +578,17 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   LINQ Dynamic evaluates the full path as a string expression." **Trust the code, not that doc
   comment**: it describes an arrangement the code no longer has.
   [`QueryFilterService.ResolveFilterValueType`](#queryfilterservice)
-  (`QueryFilterService.cs:397-416`) walks a dotted path to its leaf and returns the leaf's own type,
-  and `ResolveStrategy` (`QueryFilterService.cs:427-428`) hands back this strategy only when that
+  (`QueryFilterService.cs:410-429`) walks a dotted path to its leaf and returns the leaf's own type,
+  and `ResolveStrategy` (`QueryFilterService.cs:440-441`) hands back this strategy only when that
   resolved type is `typeof(string)`. A path whose leaf cannot be walked does not fall back here at
   all: it fails closed (`ResolveFilterValueType` returns `null`, and both callers reject or skip the
-  filter, `QueryFilterService.cs:286-294` and `:129-130`). So `"Category.Id"` on a Guid key gets
+  filter, `QueryFilterService.cs:281-289` and `:129-130`). So `"Category.Id"` on a Guid key gets
   [`GuidFilterStrategy`](#guidfilterstrategy)'s operator set, and `"Category.Nonexistent"` gets a 400
   rather than this strategy's operator set.
 - **Where it's used**: registered against `typeof(string)` in
-  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:48`), and held a second time as
-  the dedicated `StringStrategy` field (`QueryFilterService.cs:74`) that `ResolveStrategy` returns for
-  any resolved value type equal to `typeof(string)` (`QueryFilterService.cs:427-428`). Behavior is
+  [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:64`), and held a second time as
+  the dedicated `StringStrategy` field (`QueryFilterService.cs:90`) that `ResolveStrategy` returns for
+  any resolved value type equal to `typeof(string)` (`QueryFilterService.cs:440-441`). Behavior is
   pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/StringFilterStrategyTests.cs`.
 - **Caveats / not-in-source**: nothing here escapes LIKE wildcards, so a `%` inside a `CONTAINS`
@@ -628,11 +637,11 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   `Activator.CreateInstance(typeof(StronglyTypedIdFilterStrategy<,>).MakeGenericType(identifierType,
   valueType))` (`:81-84`). [`QueryFilterService.ResolveStrategy`](#queryfilterservice) calls
   `TryCreate` only after its own `Strategies` table misses, and memoizes the result with
-  `Strategies.GetOrAdd` (`QueryFilterService.cs:433-435`), so the reflection cost is paid once per
+  `Strategies.GetOrAdd` (`QueryFilterService.cs:446-448`), so the reflection cost is paid once per
   identifier type, not once per request. That is what lets a consumer adopt
   `services.AddStronglyTypedIds(...)` without a startup `RegisterStrategy` call per identifier.
 - **Where it's used**: created on demand inside
-  [`QueryFilterService.ResolveStrategy`](#queryfilterservice) (`QueryFilterService.cs:425-436`)
+  [`QueryFilterService.ResolveStrategy`](#queryfilterservice) (`QueryFilterService.cs:438-449`)
   whenever a filter's resolved value type is a strongly typed identifier with no explicitly
   registered strategy. Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Filtering/StronglyTypedIdFilterStrategyTests.cs`.
@@ -647,12 +656,12 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 ### EmailFilterStrategy
 > MMCA.Common.Application · `MMCA.Common.Application.Services.Filtering.ValueObjects` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/ValueObjects/EmailFilterStrategy.cs:27` · Level 5 · class (internal, sealed)
 
-- **What it is**: the [`IFilterStrategy`](#ifilterstrategy) for the `Email` value object (`MMCA.Common.Shared.ValueObjects.Contact`), so a grid's Email column filters on an entity that stores the value object rather than a string. It is registered against `typeof(Email)` in [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:61`). The doc comment (`:8-26`) lists the eight operators.
+- **What it is**: the [`IFilterStrategy`](#ifilterstrategy) for the `Email` value object (`MMCA.Common.Shared.ValueObjects.Contact`), so a grid's Email column filters on an entity that stores the value object rather than a string. It is registered against `typeof(Email)` in [`QueryFilterService`](#queryfilterservice) (`QueryFilterService.cs:77`). The doc comment (`:8-26`) lists the eight operators.
 - **Depends on**: [`IFilterStrategy`](#ifilterstrategy), [`Needle`](#needle); `System.Linq.Expressions`, `System.Reflection`, `System.Collections.Frozen`.
 - **Concept introduced, two translations of "the address text", chosen by query provider.** The value object is mapped with a value converter onto one string column, and EF Core cannot translate member access into a converted value, so `e.Email.Value.Contains(x)` fails at query time (`:13-17`). Against a database the predicate reads the column through `(string)(object)e.Email` (`:56-59`, `:220`): EF Core strips the two casts and compares the stored string. LINQ to Objects cannot do that cast, so an in-memory query (`query.Provider is EnumerableQuery`, `:56`) reads `Email.Value` behind a null guard instead (`:102-119`). The choice is made on the provider, never on configuration. Unlike its siblings it builds an `Expression` tree by hand rather than a LINQ Dynamic string.
 - **Walkthrough**: `SupportedOperators` (`:35-39`) is the eight-entry frozen set (the string set without `IN`). `Apply<T>` (`:42-71`) returns the query unchanged for an unsupported operator (`:44-47`) or a path that does not resolve to an `Email` (`:50-54`), then switches on the operator (`:61-68`): `NOT CONTAINS` and `NOT EQUALS` wrap the positive comparison in `Expression.Not`, and `IS NOT EMPTY` negates `BuildIsEmpty`. `BuildMemberAccess` (`:74-89`) walks a dotted path case-insensitively and returns `null` unless the leaf type is `Email` (`:88`). `BuildIsEmpty` (`:95-100`) is `IsNullOrEmpty(address)` against a database and adds a null-`Email` check in memory. `BuildComparison` (`:102-119`) folds the value with `ToStoredCase(value.Trim())` (`:104`), wraps it in a [`Needle`](#needle), and emits `Contains`, `StartsWith`, `EndsWith` or equality. `ToStoredCase` (`:125-132`) lowers each character with `char.ToLowerInvariant`, the form `Email.Create` stores, so a match is case-insensitive on every database collation (`:22-25`).
 - **Why it's built this way**: a value-object column cannot go through the LINQ Dynamic string path the other strategies share, and a hand-built tree lets the strategy pick the translatable shape per provider while still parameterizing the needle (`[Rubric §11, Security]`). Folding to the stored case makes the match independent of the database collation.
-- **Where it's used**: seeded into the `Strategies` table at `QueryFilterService.cs:61`. Behaviour is pinned by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EmailFilterTranslationTests.cs` (database translation). ADR-034 mentions it.
+- **Where it's used**: seeded into the `Strategies` table at `QueryFilterService.cs:77`. Behaviour is pinned by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/EmailFilterTranslationTests.cs` (database translation). ADR-034 mentions it.
 - **Caveats / not-in-source**: it does not override `CanParseValue`, since every raw string is a valid needle. It does not support `IN`. Like the string strategy, `CONTAINS` becomes a leading-wildcard `LIKE`.
 
 ---
@@ -664,12 +673,13 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   filters. It owns the fixed `Type -> IFilterStrategy` table, a memo of strategies built for
   strongly typed identifier columns, a `PropertyInfo` cache and the per-request filter cap, and it
   is the single point where a parsed URL filter meets an `IQueryable`.
-- **Depends on**: [`IFilterStrategy`](#ifilterstrategy) and the eight built-in strategies
+- **Depends on**: [`IFilterStrategy`](#ifilterstrategy) and the six built-in strategy classes
   ([`BoolFilterStrategy`](#boolfilterstrategy), [`DateTimeFilterStrategy`](#datetimefilterstrategy),
-  [`DecimalFilterStrategy`](#decimalfilterstrategy), [`GuidFilterStrategy`](#guidfilterstrategy),
-  [`IntFilterStrategy`](#intfilterstrategy), [`LongFilterStrategy`](#longfilterstrategy),
+  [`GuidFilterStrategy`](#guidfilterstrategy),
+  [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber),
   [`StringFilterStrategy`](#stringfilterstrategy),
-  [`EmailFilterStrategy`](#emailfilterstrategy)),
+  [`EmailFilterStrategy`](#emailfilterstrategy)), the nested
+  [`TypeAndNameIgnoreCaseComparer`](#typeandnameignorecasecomparer),
   [`StronglyTypedIdFilterStrategy<TSelf, TValue>`](#stronglytypedidfilterstrategytself-tvalue) (built
   on demand, ADR-115),
   [`QueryFieldContract`](group-03-querying-specifications.md#queryfieldcontract),
@@ -677,23 +687,25 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   [`Error`](group-01-result-error-handling.md#error); `System.Reflection`,
   `System.Collections.Concurrent`, `System.Collections.Frozen`.
 - **Concept introduced, a fixed strategy table plus a validate-before-execute boundary.** `[Rubric
-  §2, Design Patterns]` (Strategy): `BuiltInStrategies` (`QueryFilterService.cs:44-62`) is a
+  §2, Design Patterns]` (Strategy): `BuiltInStrategies` (`QueryFilterService.cs:60-78`) is a
   `FrozenDictionary` built once at type initialization with fourteen entries, one per supported CLR
   type including each nullable variant (string, bool/bool?, int/int?, long/long?,
-  DateTime/DateTime?, decimal/decimal?, Guid/Guid?) plus the `Email` value object (`:61`,
-  [`EmailFilterStrategy`](#emailfilterstrategy)). There is no public registration method: the
+  DateTime/DateTime?, decimal/decimal?, Guid/Guid?) plus the `Email` value object (`:77`,
+  [`EmailFilterStrategy`](#emailfilterstrategy)); the three numeric pairs share the generic
+  [`NumericFilterStrategy<TNumber>`](#numericfilterstrategytnumber), closed per type (`:67-70`,
+  `:73-74`). There is no public registration method: the
   class doc comment (`:15-16`) states that the built-in table is fixed, and the only types resolved
   beyond it are strongly typed identifier columns, whose strategies are built on first use into the
-  separate `IdentifierStrategies` `ConcurrentDictionary` (`:64-68`, ADR-115), keyed by the model's
+  separate `IdentifierStrategies` `ConcurrentDictionary` (`:80-84`, ADR-115), keyed by the model's
   CLR types and never by client input. `[Rubric §9, API & Contract Design]` (assesses validation at
   the right boundary): `ValidateFilters` runs the count, property, path, type, operator, and value
   checks *before* the query is built, so a bad filter becomes a precise validation failure rather
   than a LINQ Dynamic parse exception at execution time or, worse, a silently widened result set.
 - **Concept introduced, a per-request filter cap that refuses rather than truncates.** `MaxFilters`
-  (`:42`, a `public const int` of 50) bounds how many filters one request may carry. Its doc
-  comment (`:35-41`) gives the two reasons: an unknown name is resolved by reflection rather than
+  (`:34`, a `public const int` of 50) bounds how many filters one request may carry. Its doc
+  comment (`:27-33`) gives the two reasons: an unknown name is resolved by reflection rather than
   memoized (see `PropertyCache` below), so the cap bounds the reflection work a caller can demand,
-  and a request over the cap is refused with `Filter.TooMany` (`:197-203`) before any key is
+  and a request over the cap is refused with `Filter.TooMany` (`:192-198`) before any key is
   resolved, because dropping the surplus would silently widen the result set past what the caller
   asked for. `[Rubric §11, Security]` and `[Rubric §12, Performance & Scalability]`.
   [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder) re-exports the
@@ -710,28 +722,29 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   disappear, returning an unfiltered 200. `[Rubric §9, API & Contract Design]`: the alternative
   failure, letting Dynamic LINQ blow up at query-build time, turns a bad request into a 500.
 - **Concept introduced, gating an unmapped filter key against the response contract rather than the
-  entity (SEC-Common-25, SEC-ADC-09, SEC-Store-13).** Both public entry points come in a pair: the
-  two-argument `ApplyFilters`/`ValidateFilters` overloads forward to the three-argument ones with
-  `fieldContract: null` (`:85-89`, `:170-173`), preserving the historical entity-reflection behaviour
-  for a caller whose filter keys are all server-authored. The three-argument overloads
-  (`:106-110`, `:186-189`) accept a [`QueryFieldContract`](group-03-querying-specifications.md#queryfieldcontract)`?`
-  and route every key through `IsAdmissibleKey` (`:229-239`) before it reaches reflection: a
+  entity (SEC-Common-25, SEC-ADC-09, SEC-Store-13).** Each public entry point has exactly one
+  overload, and it takes a [`QueryFieldContract`](group-03-querying-specifications.md#queryfieldcontract)`?`
+  (`ApplyFilters`, `:109-113`; `ValidateFilters`, `:181-184`). Passing `null` is an explicit opt-out
+  to entity-wide reflection, correct only for a caller whose filter keys are all server-authored, and
+  the parameter doc (`:103-107`, `:176-179`) records that there is deliberately no overload omitting
+  the argument, so the choice is always visible at the call. Every key is routed through
+  `IsAdmissibleKey` (`:224-234`) before it reaches reflection: a
   server-mapped key is trusted for *what* it names but is still capped at
-  `QueryFieldContract.IsWithinNavigationDepth` (`:235`), since every extra dotted segment past
+  `QueryFieldContract.IsWithinNavigationDepth` (`:230`), since every extra dotted segment past
   `MaxNavigationDepth` is another LEFT JOIN, the join-explosion load a self-referencing navigation
   repeated hundreds of times produces; a key the map did **not** author is client input and must both
-  pass that depth check and be declared filterable by `fieldContract.AllowsClientKey` (`:238`), so a
+  pass that depth check and be declared filterable by `fieldContract.AllowsClientKey` (`:233`), so a
   caller can neither walk the object graph nor address a column no DTO exposes. `ApplyFilters` drops a
-  key that fails the gate (`:128-129`); `ValidateFilters`, through `ValidateSingleFilter` (`:252-260`),
+  key that fails the gate (`:131-132`); `ValidateFilters`, through `ValidateSingleFilter` (`:247-255`),
   turns it into the same `Filter.Property.NotFound` error an unknown property gets, so the two paths
   agree on what a caller may reach. `[Rubric §11, Security]`: this closes a hole the entity-reflection
   path left open, an unmapped key could address any public entity property, including one the response
   DTO never carries.
 - **Concept introduced, case-insensitive key resolution with a canonical member name.** A filter key
   resolves against the entity case-insensitively: `LookupProperty` passes `BindingFlags.IgnoreCase`
-  (`:377-378`, the comment naming the sort column, the field contract and the filter dictionary as
+  (`:372-373`, the comment naming the sort column, the field contract and the filter dictionary as
   the precedents). Resolving loosely is only half of it: the Dynamic LINQ expression must then name a
-  member that actually exists, so `ApplyFilters` picks a `memberPath` (`:145-152`). A flat client key
+  member that actually exists, so `ApplyFilters` picks a `memberPath` (`:148-155`). A flat client key
   is applied under the property's declared name (`propertyInfo.Name`), so the emitted member access
   never depends on how the client cased it; a server-authored map entry, or any dotted path, is
   applied verbatim. The comment records why the server-authored case must not be substituted: an
@@ -740,93 +753,100 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   replacing it with the property name produces a query EF cannot translate.
 - **Concept introduced, aliased keys and one operator vocabulary.** Both `ApplyFilters` and
   `ValidateFilters` first reduce each dictionary key through `QueryFilterKeys.PropertyOf(key)`
-  (`:117-119`, `:208`): an aliased key such as `"Name~search"` is a second filter on the same property,
+  (`:120-122`, `:203`): an aliased key such as `"Name~search"` is a second filter on the same property,
   resolved as the bare key so it ANDs with that key's own filter. The operator then passes through
-  `NormalizeOperator` (`:143`, `:274`, defined `:448-457`) once, ahead of both validation and
+  `NormalizeOperator` (`:146`, `:269`, defined `:461-470`) once, ahead of both validation and
   application: it trims, upper-cases (so MudBlazor's lower-case `"contains"` and `"is empty"` match)
   and maps the comparison symbols a grid's number column sends (`=`/`==`, `!=`/`<>`, `>`, `>=`, `<`,
   `<=`) onto their word forms (`EQUALS`, `NOT EQUALS`, `GREATER THAN`, `GREATER THAN OR EQUAL`,
   `LESS THAN`, `LESS THAN OR EQUAL`), so every strategy accepts both spellings with identical
-  meaning and no client translates. (The doc comment at `:443-444` says "and any registered one";
-  the class exposes no registration method, so that phrase has no current referent.)
+  meaning and no client translates (the doc comment at `:455-457` names the numeric strategy's three
+  types, `int`, `long` and `decimal`, as the beneficiaries).
 - **Walkthrough**
-  - `PropertyCache` (`:33`): `ConcurrentDictionary<(Type EntityType, string PropertyName),
-    PropertyInfo>`, so a reflected lookup is paid once per entity/property pair. Read the doc comment
-    (`:27-32`) and `LookupProperty<TEntity>` (`:371-383`) together: **only successful lookups are
-    memoized** (`if (resolved is not null) PropertyCache[key] = resolved;`, `:379-380`). Caching
-    misses too would let any caller grow a process-lifetime static dictionary without bound simply by
-    filtering on names that do not exist, and because the request still gets a clean 400 the growth
-    would be invisible in error metrics. A miss costs one reflection lookup, bounded per request
-    by this class's own `MaxFilters` (`:42`, cited as the bound in the `ResolvePropertyInfo` doc
-    comment at `:355-356`). This is an unbounded-memory-growth defense, `[Rubric §11, Security]`
-    and `[Rubric §12, Performance & Scalability]`. The cache key is the name as probed (`:373`), so
-    two casings of one property are two entries pointing at the same `PropertyInfo`.
-  - `BuiltInStrategies` (`:44-62`) and `IdentifierStrategies` (`:64-68`): the frozen built-in table
+  - `PropertyCache` (`:57-58`): `ConcurrentDictionary<(Type EntityType, string PropertyName),
+    PropertyInfo>` constructed with
+    [`TypeAndNameIgnoreCaseComparer`](#typeandnameignorecasecomparer)`.Instance`, so a reflected
+    lookup is paid once per entity/property pair. Read the doc comment (`:44-56`) and
+    `LookupProperty<TEntity>` (`:367-380`) together: **only successful lookups are memoized**
+    (`if (resolved is not null && PropertyCache.Count < MaxPropertyCacheEntries)`, `:376-377`).
+    Caching misses too would let any caller grow a process-lifetime static dictionary without bound
+    simply by filtering on names that do not exist, and because the request still gets a clean 400
+    the growth would be invisible in error metrics. A miss costs one reflection lookup, bounded per
+    request by this class's own `MaxFilters` (`:34`, cited as the bound in the `ResolvePropertyInfo`
+    doc comment at `:350-351`). This is an unbounded-memory-growth defense, `[Rubric §11, Security]`
+    and `[Rubric §12, Performance & Scalability]`. A hit is stored under the property's canonical
+    name (`TryAdd((typeof(TEntity), resolved.Name), resolved)`, `:377`) and the comparer folds case,
+    so every client casing of one property lands on one entry (the SEC-Store-14 fix, remarks
+    `:51-55`). `MaxPropertyCacheEntries` (`:42`, 512) bounds what remains: past the cap a hit is
+    resolved by reflection per request rather than admitted (`:37-40`), and the `Count` check, which
+    takes every bucket lock, runs only on a cache miss (comment, `:375`).
+  - `BuiltInStrategies` (`:61-78`) and `IdentifierStrategies` (`:84`): the frozen built-in table
     and the on-demand identifier memo described above, kept as two dictionaries so the
     client-independent built-ins are immutable after type initialization while only the
     model-bounded identifier entries are ever added at run time.
-  - `StringStrategy` (`:74`): a dedicated [`StringFilterStrategy`](#stringfilterstrategy) instance
+  - `StringStrategy` (`:90`): a dedicated [`StringFilterStrategy`](#stringfilterstrategy) instance
     held apart from the table, returned by `ResolveStrategy` whenever the resolved value type is
-    `typeof(string)` (its doc comment at `:70-73` names both cases: a flat string property, or a
+    `typeof(string)` (its doc comment at `:86-89` names both cases: a flat string property, or a
     nested path whose leaf is one).
-  - `ApplyFilters<TEntity>` (`:106-160`, the `fieldContract`-accepting overload; `:85-89` is the
-    two-argument forwarder): for each `(key, (op, value))` it reduces the key to its bare property (`:117-119`) and translates the DTO name through
-    `dtoToEntityPropertyMap` (`:121-123`), gates the resolved key through `IsAdmissibleKey`
-    (`:128-129`), resolves the `PropertyInfo` through `ResolvePropertyInfo` (`:131`) and **silently
-    skips** an unresolvable property (`:133-134`), then resolves the *value* type through
-    `ResolveFilterValueType` and skips again when the path leaf cannot be reached (`:139-141`). The
-    comment above that second skip (`:136-138`) is explicit about the reasoning: `ValidateFilters`
+  - `ApplyFilters<TEntity>` (`:109-163`): for each `(key, (op, value))` it reduces the key to its
+    bare property (`:120-122`) and translates the DTO name through
+    `dtoToEntityPropertyMap` (`:124-126`), gates the resolved key through `IsAdmissibleKey`
+    (`:131-132`), resolves the `PropertyInfo` through `ResolvePropertyInfo` (`:134`) and **silently
+    skips** an unresolvable property (`:136-137`), then resolves the *value* type through
+    `ResolveFilterValueType` and skips again when the path leaf cannot be reached (`:142-144`). The
+    comment above that second skip (`:139-141`) is explicit about the reasoning: `ValidateFilters`
     rejects all of these cases, so reaching here means the caller never validated, and applying a
     filter the query cannot express is worse than dropping it. Only then does it normalize the
-    operator once (`:143` via `NormalizeOperator`, the caller-side half of the [`IFilterStrategy`](#ifilterstrategy)
-    contract), choose the `memberPath` (`:150-152`), resolve the strategy from the value type
-    (`:154`), and apply it under that member path when one exists (`:155-156`). It does not enforce
+    operator once (`:146` via `NormalizeOperator`, the caller-side half of the [`IFilterStrategy`](#ifilterstrategy)
+    contract), choose the `memberPath` (`:153-155`), resolve the strategy from the value type
+    (`:157`), and apply it under that member path when one exists (`:158-159`). It does not enforce
     `MaxFilters`: the cap is a validation-time refusal.
-  - `ValidateFilters<TEntity>` (`:186-213`, the `fieldContract`-accepting overload; `:170-173` is the
-    two-argument forwarder): returns success for a null/empty filter map (`:193-194`), refuses a map
-    over `MaxFilters` as a whole with a single `Filter.TooMany` error before resolving any key
-    (`:196-203`), otherwise runs `ValidateSingleFilter` per entry with `fieldContract` threaded
-    through (`:207-208`) and collects **all** errors into one
-    [`Result`](group-01-result-error-handling.md#result) (`:210-212`), so a client sees every problem
+  - `ValidateFilters<TEntity>` (`:181-208`): returns success for a null/empty filter map
+    (`:188-189`), refuses a map over `MaxFilters` as a whole with a single `Filter.TooMany` error
+    before resolving any key (`:191-198`), otherwise runs `ValidateSingleFilter` per entry with
+    `fieldContract` threaded through (`:202-203`) and collects **all** errors into one
+    [`Result`](group-01-result-error-handling.md#result) (`:205-207`), so a client sees every problem
     at once rather than one per round trip.
-  - `ValidateSingleFilter<TEntity>` (`:241-311`) is a five-gate ladder, each gate returning early so
+  - `ValidateSingleFilter<TEntity>` (`:236-306`) is a five-gate ladder, each gate returning early so
     one filter never yields two errors about the same mistake. Gate zero: `IsAdmissibleKey` fails,
-    `Filter.Property.NotFound` naming the key as not filterable (`:252-260`). Gate one: reflection
-    cannot resolve the property at all (`:264`), the same code, a different message. Gate two: the
-    property resolves but the dotted path's leaf does not (`:286-294`), again
+    `Filter.Property.NotFound` naming the key as not filterable (`:247-255`). Gate one: reflection
+    cannot resolve the property at all (`:259`), the same code, a different message. Gate two: the
+    property resolves but the dotted path's leaf does not (`:281-289`), again
     `Filter.Property.NotFound` naming the path. Gate three: no strategy resolves for the value type
-    (`:298`), `Filter.Type.NotSupported`. Gate four: it delegates to
-    `ValidateOperatorSupported` for `Filter.Operator.NotSupported` and `ValidateValueParseable` for
-    `Filter.Value.Invalid` (`:309-310`). Every error carries `source: nameof(ValidateFilters)` so the
-    origin is identifiable in a problem-details payload.
-  - `ValidateValueParseable` (`:318-339`) is the guard behind rule 3 of the family preamble: without
+    (`:293`), `Filter.Type.NotSupported`. Gate four: it delegates to
+    `ValidateOperatorSupported` for `Filter.Operator.NotSupported` (`:480`) and
+    `ValidateValueParseable` for `Filter.Value.Invalid` (`:304-305`). Every error carries
+    `source: nameof(ValidateFilters)` so the origin is identifiable in a problem-details payload.
+  - `ValidateValueParseable` (`:313-334`) is the guard behind rule 3 of the family preamble: without
     it the strategy would return the query unfiltered, so a malformed value would **widen** the
     response to the full result set instead of narrowing it to no matches. It deliberately stays
-    silent when the operator itself is already invalid (`:326-329`), so one bad filter does not
-    produce two errors describing the same mistake; otherwise it asks `strategy.CanParseValue`
-    (`:331`), which for an `IN` list means every item must parse (see
+    silent when the operator itself is already invalid (`:321-324`, a direct
+    `SupportedOperators.Contains` test, since every strategy must declare its set), so one bad
+    filter does not produce two errors describing the same mistake; otherwise it asks
+    `strategy.CanParseValue` (`:326`), which for an `IN` list means every item must parse (see
     [`FilterValueParser`](#filtervalueparser)).
-  - `ResolvePropertyInfo` (`:359-366`): probes the DTO-facing name first, then the mapped entity name
-    (its root segment for a dotted path, `:361-363`). The doc comment (`:345-348`) records why both
+  - `ResolvePropertyInfo` (`:354-361`): probes the DTO-facing name first, then the mapped entity name
+    (its root segment for a dotted path, `:356-358`). The doc comment (`:340-343`) records why both
     the apply path and the validate path share it: were the two to fall back in a different order, a
     plain rename entry such as `["Name"] = "Title"` could pass validation and then be **silently
     dropped**, returning an unfiltered result set with a 200.
-  - `ResolveFilterValueType<TEntity>` (`:397-416`): for a flat property this is the property's own
-    type (`:399-400`); for a dotted path it walks each segment to the **leaf's** type (`:402-415`),
-    starting from the path's own root rather than from the already-resolved property (`:404-406`,
+  - `ResolveFilterValueType<TEntity>` (`:410-429`): for a flat property this is the property's own
+    type (`:412-413`); for a dotted path it walks each segment to the **leaf's** type (`:415-428`),
+    starting from the path's own root rather than from the already-resolved property (`:417-419`,
     because for a nested path the DTO-facing name and the path root need not agree). The walk stops
     the moment a segment is not a public instance property of the preceding segment's type
-    (`:408-413`), and the remarks (`:390-396`) spell out that the `null` result is a *fail-closed*
+    (`:421-426`), and the remarks (`:403-409`) spell out that the `null` result is a *fail-closed*
     signal, not a fallback: validation rejects it as an unknown property and application skips it.
-  - `ResolveStrategy` (`:425-436`): `typeof(string)` maps to `StringStrategy` (`:427-428`), a
-    built-in type is a `TryGetValue` hit on `BuiltInStrategies` (`:430-431`); otherwise it asks
+  - `ResolveStrategy` (`:438-449`): `typeof(string)` maps to `StringStrategy` (`:440-441`), a
+    built-in type is a `TryGetValue` hit on `BuiltInStrategies` (`:443-444`); otherwise it asks
     [`StronglyTypedIdFilterStrategy.TryCreate`](#stronglytypedidfilterstrategytself-tvalue) to build a
     strategy for a strongly typed identifier column and, when that succeeds, memoizes it into
-    `IdentifierStrategies` with `GetOrAdd` (`:433-435`), so a non-built-in, non-identifier type is
+    `IdentifierStrategies` with `GetOrAdd` (`:446-448`), so a non-built-in, non-identifier type is
     the only case that yields `null` and fires gate three of the validation ladder.
 - **Why it's built this way**: validating up front converts would-be runtime exceptions and silently
   widened responses into precise validation errors at the API boundary; the property cache amortises
-  resolution to first use per process while refusing to memoize client-controlled misses, and the
+  resolution to first use per process while refusing to memoize client-controlled misses, keying
+  every casing of a real property to one entry and capping the total, and the
   filter cap refuses rather than truncates so the reflection bound never costs a silently widened
   result; freezing the built-in table removes process-global mutable state from the request path;
   gating an
@@ -842,7 +862,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   `ApplyFilters` is called inside [`EntityQueryPipeline`](#entityquerypipeline) on both of its paths,
   before materialization
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:79` and
-  `:144`). All three calls use the three-argument overload with the caller's `FieldContract`. The
+  `:144`). All three calls pass the caller's `FieldContract` to the single overload. The
   filter map itself is produced at the API edge by
   [`QueryFilterModelBinder`](group-12-api-hosting-mapping.md#queryfiltermodelbinder). Its own behavior
   is pinned by five test classes under
@@ -853,18 +873,18 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   `QueryFilterAliasedKeyTests.cs`, on top of the
   seven per-strategy suites in the same folder. Downstream, ADC pins its public schedule's Room filter
   through the same two calls
-  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.Application.Tests/Sessions/SessionRoomFilterTests.cs:16`),
+  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.Application.Tests/Sessions/SessionRoomFilterTests.cs:18`),
   so a renamed or retyped `Session.RoomId` fails a test rather than silently dropping the filter.
 - **Caveats / not-in-source**: this is a **static class**, not a DI-resolved service, and its
   built-in table is frozen, so a host cannot add a filter type: a custom value object column is not
   filterable unless it is a strongly typed identifier (ADR-115), and there is no per-tenant table.
-  Nullable variants are separate instances rather than a shared one (`:48-61`), which costs a few
+  Nullable variants are separate instances rather than a shared one (`:64-77`), which costs a few
   extra objects but keeps the table declaration flat. `ResolveFilterValueType` walks only public
   instance properties (`BindingFlags.Public | BindingFlags.Instance`), so a path through a
   non-public member is unreachable by design. The case-insensitive lookup covers the root segment
-  only: the segment walk past it (`:411`) does not pass `BindingFlags.IgnoreCase`, so a dotted path
+  only: the segment walk past it (`:424`) does not pass `BindingFlags.IgnoreCase`, so a dotted path
   needs every segment after the first cased as declared, and because a dotted path is applied
-  verbatim (`:150-151`) its casing reaches the Dynamic LINQ expression unchanged. `MaxFilters` is
+  verbatim (`:153-154`) its casing reaches the Dynamic LINQ expression unchanged. `MaxFilters` is
   enforced only by `ValidateFilters`; a caller that applies without validating gets no cap.
 
 ### BestEffortLog
@@ -927,7 +947,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
     low-cardinality constant: a tag value per request would multiply the time series.
 - **Why it's built this way**: a host exports the counter by registering the meter name, and the
   Aspire service defaults do that already (`AddMeter("MMCA.Common.BestEffort")` at
-  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:316`). Note the meter name is
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:338`). Note the meter name is
   duplicated there as a string literal rather than referenced, because the Aspire package has no
   reference to Application; the class doc (`BestEffort.cs:92-93`) records that duplication as
   deliberate.
@@ -1140,19 +1160,19 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   is the other obligation, because it becomes a metric tag (`BestEffort.cs:20-22`).
 - **Where it's used**: in the framework, the `TryEvictTagsAsync` extension
   (`OutputCacheEvictionExtensions.cs:78-92`, the helper call at `:86`) and
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1011`. In ADC,
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1013`. In ADC,
   the Engagement real-time, points and cache-eviction paths, all of which broadcast, award, or evict
   after the aggregate has already been saved. Under `MMCA.ADC/Source/Modules/Engagement/`:
-  `MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:208`,
+  `MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:214`,
   `MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:146`,
   `MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:53`,
   `MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:51`,
   `MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:81`,
   the bookmark eviction drain
   `MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:62`, and the SignalR
-  publish processor `MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:125`.
+  publish processor `MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:133`.
   The Conference module's user integration-event handlers use it too
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserRegisteredHandler.cs:127`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserRegisteredHandler.cs:124`,
   `UserDeletedSpeakerErasureHandler.cs:100`). Its own behavior is
   pinned by [`BestEffortTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
   (`BestEffortTests.cs:13`).
@@ -1319,7 +1339,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 ---
 
 ### QueryFieldService
-> MMCA.Common.Application · `MMCA.Common.Application.Services` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:16` · Level 3 · class (sealed, all members static)
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Query` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:16` · Level 3 · class (sealed, all members static)
 
 - **What it is**: the read-side utility that owns four jobs: **field validation**, **data shaping**
   (sparse-fieldset projection onto `ExpandoObject`), **dynamic sorting** (including the pagination
@@ -1342,18 +1362,18 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
     `GetAccessors<TEntity>` (`:55-72`), which compiles one
     `Expression.Lambda<Func<object, object?>>` per property (`:63-67`) and pre-computes the camelCase
     name (`:68`).
-  - `ProjectionCache` (`(Type, string Fields) -> LambdaExpression?`, `:351`) so the `MemberInit`
-    tree is built once per (entity, field set) instead of per request. Its remarks (`:336-350`)
+  - `ProjectionCache` (`(Type, string Fields) -> LambdaExpression?`, `:423`) so the `MemberInit`
+    tree is built once per (entity, field set) instead of per request. Its remarks (`:408-422`)
     explain that a `null` value is cached **deliberately**: it records "this field set projects
     nothing writable", so the miss is not recomputed on every subsequent request.
-  - `ShapedAccessorCache` (`(Type, string Fields) -> PropertyAccessor[]`, `:641`) so a repeated
+  - `ShapedAccessorCache` (`(Type, string Fields) -> PropertyAccessor[]`, `:697`) so a repeated
     `fields=` request reuses the filtered accessor array instead of re-filtering per call.
 
-  The keys of the last two are normalized by `NormalizeFieldsKey` (`:688-689`), which uppercases and
+  The keys of the last two are normalized by `NormalizeFieldsKey` (`:744-745`), which uppercases and
   sorts the field names so `"name,id"` and `"Id, Name"` share one entry rather than multiplying the
   cache by however many spellings callers happen to send. The hot-path `GetOrAdd` calls pass `static`
-  lambdas and thread state through the overload's extra argument (`:56`, `:58`, `:320-323`,
-  `:677-680`), so no closure is allocated per call.
+  lambdas and thread state through the overload's extra argument (`:56`, `:58`, `:392-395`,
+  `:733-736`), so no closure is allocated per call.
 - **Concept introduced, the client-keyed cache cap.** `[Rubric §11, Security]` (assesses whether a
   caller can grow process-lifetime state at will) and `[Rubric §12]` both apply to
   `private const int MaxCacheEntries = 512` (`:39`). The two field-set caches are keyed partly by the
@@ -1368,72 +1388,73 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   approximate. `private static readonly Lock CacheAdmissionLock` (`:46`, doc at `:41-45`) serializes
   admission to both field-set caches, making the count check and the add one step so `MaxCacheEntries`
   is an exact bound. The lock is taken on a miss only, in a double-checked shape: a lock-free
-  `TryGetValue` hit returns first (`:302`, `:659-660`); a cache already at the cap answers without the
-  lock, since nothing will be admitted (`:310-311`, `:666-667`); otherwise, inside the lock, the key is
-  re-read and the cap re-checked before the `GetOrAdd` (`:313-325`, `:669-681`). `[Rubric §12]`
+  `TryGetValue` hit returns first (`:374`, `:715-716`); a cache already at the cap answers without the
+  lock, since nothing will be admitted (`:382-383`, `:722-723`); otherwise, inside the lock, the key is
+  re-read and the cap re-checked before the `GetOrAdd` (`:385-397`, `:725-737`). `[Rubric §12]`
   (hits stay contention-free) and `[Rubric §11]` (the bound a client cannot exceed is now exact).
 - **Walkthrough** (members in teaching order)
   - `ShapeData<TEntity>(entity, fields)` (`:82-94`) and
     `ShapeCollectionData<TEntity>(entities, fields)` (`:103-124`): resolve accessors through
     `GetShapedAccessors` (`:84`, `:107`), then fill an `ExpandoObject` keyed by `CamelCaseName`
-    (`:90`, `:117`). An empty field list means all properties (`GetShapedAccessors`, `:652-653`).
-  - `ApplySorting<TEntity>` has two overloads (`:162-169`, `:191-220`). The six-parameter overload is
-    a thin wrapper that calls the seven-parameter one with `fieldContract: null` (`:169`), which resolves
-    the sort column through `ResolveSortExpression` (`:200`), then emits
-    `query.OrderBy(Filtering.DynamicQueryConfig.Parameterized, BuildOrdering(...))` (`:204-206`). When
-    no valid sort column survives it falls back to the optional `defaultSort` lambda (`:209-215`) and,
-    failing that, to the tie-break key alone (`:217-219`).
-  - `ResolveSortExpression<TEntity>` (`:234-263`) is the security-relevant half, hardened by a
+    (`:90`, `:117`). An empty field list means all properties (`GetShapedAccessors`, `:708-709`).
+  - `ApplySorting<TEntity>` (`:168-197`) is a single public overload whose `fieldContract` parameter
+    is required: its doc comment states there is deliberately no overload that omits the argument, so
+    the choice is always visible at the call (`:140-145`). It resolves the sort column through
+    `ResolveSortExpression` (`:177`), then emits
+    `query.OrderBy(Filtering.DynamicQueryConfig.Parameterized, BuildOrdering(...))` (`:181-183`). When
+    no valid sort column survives it falls back to the optional `defaultSort` lambda (`:186-192`) and,
+    failing that, to the tie-break key alone (`:194-196`).
+  - `ResolveSortExpression<TEntity>` (`:306-335`) is the security-relevant half, hardened by a
     [`QueryFieldContract`](#queryfieldcontract) parameter (SEC-ADC-09). It first trims the column
-    (`:242-244`), so a padded name that passed `ValidateSortColumn` is not silently ignored here. A
-    server-authored map entry then wins outright (`:247-250`); an unmapped name is refused immediately
-    when a `fieldContract` was supplied and does not declare it (`:251-254`, `AllowsClientKey`), and
-    otherwise (no contract, the pre-hardening path) is accepted only when reflection finds a real
-    public property of the entity, matched with `BindingFlags.IgnoreCase` (`:255-260`). Either way the
-    resolved path is then refused past `QueryFieldContract.MaxNavigationDepth` segments (`:262`,
-    SEC-Store-13). Anything refused returns `null` and never reaches Dynamic LINQ.
-  - `BuildOrdering` (`:270-279`) turns the resolved expression plus `"asc"`/`"desc"` into the Dynamic
+    (`:314-316`), so a padded name that passed `ValidateSortColumn` is not silently ignored here. A
+    server-authored map entry then wins outright (`:319-322`); an unmapped name is refused immediately
+    when a `fieldContract` was supplied and does not declare it (`:323-326`, `AllowsClientKey`), and
+    otherwise (a `null` contract, the explicit entity-only opt-out) is accepted only when reflection
+    finds a real public property of the entity, matched with `BindingFlags.IgnoreCase` (`:327-332`).
+    Either way the resolved path is then refused past `QueryFieldContract.MaxNavigationDepth` segments
+    (`:334`, SEC-Store-13). Anything refused returns `null` and never reaches Dynamic LINQ.
+  - `BuildOrdering` (`:342-351`) turns the resolved expression plus `"asc"`/`"desc"` into the Dynamic
     LINQ clause and appends `", {tieBreakProperty} ascending"` unless the caller already
     sorted by that very column, because repeating a key in an `ORDER BY` is redundant and
     some providers reject it outright.
-  - `ApplyFieldSelection<TEntity>` (`:290-331`): returns the query untouched for an empty field list,
+  - `ApplyFieldSelection<TEntity>` (`:362-403`): returns the query untouched for an empty field list,
     otherwise pulls the compiled projection out of `ProjectionCache` on the lock-free
     `TryGetValue` hit path, skips projection entirely once the cache is at its cap, admits a new
-    entry under `CacheAdmissionLock` on a miss below the cap (`:313-325`),
-    and applies the lambda as `query.Select(...)` (`:328-330`). `BuildProjection<TEntity>` (`:353-375`)
+    entry under `CacheAdmissionLock` on a miss below the cap (`:385-397`),
+    and applies the lambda as `query.Select(...)` (`:400-402`). `BuildProjection<TEntity>` (`:425-447`)
     is the builder: it keeps only **writable** properties that match the field set (`p.CanWrite`),
     since EF cannot translate a `MemberInit` that assigns a read-only member, returns `null`
     when nothing survives, and otherwise builds `new TEntity { Prop = e.Prop, ... }`
     so the projection is pushed into the SQL `SELECT`.
-  - Three `Validate` overloads, each thinner than the next: `Validate<TEntity>(fields,
-    allowWriteableFields)` (`:389-390`), the map-aware `Validate<TEntity>(fields,
-    dtoToEntityPropertyMap, allowWriteableFields = false)` (`:425-429`, calls the shared body with
-    `fieldContract: null`), and the fully hardened `Validate<TEntity>(fields, dtoToEntityPropertyMap,
-    allowWriteableFields, fieldContract)` (`:447-452`, SEC-ADC-09). All three delegate to the shared
-    `ValidateFields` (`:496-518`), which loops the requested field set through
-    `ValidateSingleField` (`:524-584`) per name. `ValidateSingleField` checks, in order: a
-    **map entry wins unconditionally** and is never reflected over (`:532-545`), except that a mapped
+  - Two `Validate` overloads. `Validate<TEntity>(fields, allowWriteableFields = false)` (`:461-462`)
+    consults no DTO-to-entity map and no response contract; its doc comment points any name that is
+    client input later resolved through a map at the other overload (`:453-454`). The fully hardened
+    `Validate<TEntity>(fields, dtoToEntityPropertyMap, allowWriteableFields, fieldContract)`
+    (`:503-508`, SEC-ADC-09) takes every argument with no default. Both delegate to the shared
+    `ValidateFields` (`:552-574`), which loops the requested field set through
+    `ValidateSingleField` (`:580-640`) per name. `ValidateSingleField` checks, in order: a
+    **map entry wins unconditionally** and is never reflected over (`:589-601`), except that a mapped
     path deeper than `QueryFieldContract.MaxNavigationDepth` is rejected too
-    (`:535-542`, SEC-Store-13); an unmapped name is refused when a `fieldContract` was supplied and
-    does not declare it (`:551-560`, the RESPONSE contract, not the entity, decides what a client may
+    (`:591-598`, SEC-Store-13); an unmapped name is refused when a `fieldContract` was supplied and
+    does not declare it (`:607-616`, the RESPONSE contract, not the entity, decides what a client may
     name); and only then does it fall through to the entity-reflection check, existence
-    (`:562-574`) plus, when `allowWriteableFields` is false, not read-only (`:576-583`). All
+    (`:618-630`) plus, when `allowWriteableFields` is false, not read-only (`:632-639`). All
     offenders accumulate into one aggregate [`Result`](group-01-result-error-handling.md#result).
-  - `ValidateSortColumn<TEntity>(sortColumn, dtoToEntityPropertyMap, fieldContract)` (`:467-490`) is
+  - `ValidateSortColumn<TEntity>(sortColumn, dtoToEntityPropertyMap, fieldContract)` (`:523-546`) is
     the dedicated sort-column validator, so validation applies exactly the rules `ApplySorting` does.
-    Null or blank is a success (`:472-473`, default order). A comma-separated list is refused with
-    `Error.InvalidEntityField` and the message "Only one sort column is accepted." (`:475-482`),
+    Null or blank is a success (`:528-529`, default order). A comma-separated list is refused with
+    `Error.InvalidEntityField` and the message "Only one sort column is accepted." (`:531-538`),
     because sorting honors one column and the field-list validator would split and trim a list the
     sort then ignores. Otherwise the trimmed name goes through `ValidateSingleField` with
-    `allowWriteableFields: true` (`:485`), since a computed column may still be sortable, and any
-    errors become one failure (`:487-489`).
-  - `ValidateSortDirection` (`:591-610`): accepts only `"asc"`, `"desc"`, or null/empty, and returns
+    `allowWriteableFields: true` (`:541`), since a computed column may still be sortable, and any
+    errors become one failure (`:543-545`).
+  - `ValidateSortDirection` (`:647-666`): accepts only `"asc"`, `"desc"`, or null/empty, and returns
     an `Error.Validation("Error.InvalidSortDirection", ...)` failure otherwise.
-  - Private helpers: `ParseFields` (`:612-616`) splits the comma list into a case-insensitive
-    `HashSet`; `GetProperties<TEntity>` (`:618-621`) reads through `PropertiesCache`;
-    `FilterAccessorsByFields` (`:623-629`) narrows an accessor array; `GetShapedAccessors`
-    (`:647-682`) is the cached front door to it, filtering per request instead of caching once
-    `ShapedAccessorCache` is at its cap (`:666-667`, re-checked under the lock at `:674-675`).
+  - Private helpers: `ParseFields` (`:668-672`) splits the comma list into a case-insensitive
+    `HashSet`; `GetProperties<TEntity>` (`:674-677`) reads through `PropertiesCache`;
+    `FilterAccessorsByFields` (`:679-685`) narrows an accessor array; `GetShapedAccessors`
+    (`:703-738`) is the cached front door to it, filtering per request instead of caching once
+    `ShapedAccessorCache` is at its cap (`:722-723`, re-checked under the lock at `:730-731`).
 - **Concept introduced, gating client-named sort/filter/lookup columns on the response contract, not
   the entity.** `[Rubric §11, Security]`: `QueryFieldContract` (SEC-ADC-09, SEC-Common-24,
   SEC-Common-25, SEC-Store-13) is the allow-list a client-supplied name must clear before an unmapped
@@ -1441,9 +1462,10 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   the response never carries (a redacted or audit-only field) just because it happens to exist on
   `TEntity`. A server-authored map entry is still the escape hatch for a navigation path or Dynamic
   LINQ expression no DTO property names, capped instead at `MaxNavigationDepth`. `fieldContract: null`
-  throughout is a deliberate opt-out that restores the pre-hardening, entity-only behavior; every
-  hardened parameter defaults to `null` so an existing caller compiles unchanged and only widens its
-  exposure if it explicitly opts in.
+  is an explicit opt-out to the entity-only check, correct only for server-authored names
+  (`:140-145`, `:495-501`). On `ApplySorting`, the hardened `Validate` and `ValidateSortColumn` the
+  parameter has no default and no overload omits it, so every caller states its choice at the call
+  site; only the two-argument `Validate`, which takes no map either, skips the contract.
 - **Why it's built this way**: the sort path carries the security argument. The doc comment on
   `ApplySorting` names the three risks the property (and now contract) check closes: inferring
   hidden-column data through a nested path, forcing an unindexed sort, and turning a Dynamic LINQ parse
@@ -1464,17 +1486,21 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   `ApplyFieldSelection` is called inside
   [`EntityQueryPipeline`](#entityquerypipeline)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:196`, `:234`),
-  and `ApplySorting` is reached through the internal `ApplyListSorting` (`QueryFieldService.cs:237-249`),
+  and `ApplySorting` is reached through the internal `ApplyListSorting` (`QueryFieldService.cs:214-243`),
   which the pipeline's private sort helper calls (`EntityQueryPipeline.cs:254`, invoked at `:83`, `:168`,
-  `:215`). `ApplyListSorting` lets a resolvable request sort win and otherwise applies the
-  specification's server-authored `DefaultOrdering` (`QueryFieldService.cs:222-227`, `:246-253`).
+  `:215`). `ApplyListSorting` lets a resolvable request sort win (`QueryFieldService.cs:223-227`) and
+  otherwise applies the specification's server-authored `DefaultOrdering` one typed step at a time
+  (`:229-230`, `ApplyOrderingStep` at `:259-275`), appending the tie-break key unless that ordering
+  already sorts by it (`:234-242`). Outside the query layer,
+  `EntityControllerBase` checks `ValidateSortDirection`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:428`) and the
+  CSV exporter shapes rows with `ShapeData`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Export/EntityCsvExporter.cs:326`).
 - **Caveats / not-in-source**: the class is `sealed` but every member is `static`, so it is never
-  instantiated or injected; treat it as a static utility despite the shape. Three public overloads
-  carry a `SuppressMessage` for the public-API analyzer's optional-parameter rules: the seven-parameter
-  `ApplySorting` for RS0026 (`:190`) and the two older `Validate` overloads for RS0027 (`:483`,
-  `:519`). Each justification records a grandfathered overload whose signature cannot change
-  without a breaking change (the RS0026/RS0027 baseline), so the overload set is frozen as shipped
-  rather than collapsed.
+  instantiated or injected; treat it as a static utility despite the shape. One public overload
+  carries a `SuppressMessage` for the public-API analyzer's optional-parameter rules: the
+  two-argument `Validate` for RS0027 (`:460`), whose justification records a grandfathered overload
+  whose signature cannot change without a breaking change (the RS0026/RS0027 baseline).
 
 ---
 
@@ -1743,7 +1769,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   list path, the wide `GetAllAsync` overload (`:330-435`), is four steps:
   1. **Validate before touching the database** (`:343-365`). The navigation classification (`BuildIncludes`, `:344`) and the `CanProject` decision (`:346`) run first, because the `fields` rule depends on which path will serve the read; a `QuerySpecification` that asks for tracking (`shape?.AsTracking`, `:345-346`) keeps the read on the entity path just as `asTracking` does. `Result.Combine` (`:348-353`) of the private `ValidateFields(fields, project)` (`:349`, defined `:691-699`), then
      `QueryFieldService.ValidateSortColumn` for `sortColumn` (`:350`, passing the instance's
-     `PropertyMap` and `FieldContract`; it refuses a comma-separated list (`QueryFieldService.cs:570`) and validates one
+     `PropertyMap` and `FieldContract`; it refuses a comma-separated list (`QueryFieldService.cs:531`) and validates one
      trimmed name with the same rules `ApplySorting` applies, where a computed column may still be
      sortable), `ValidateSortDirection` (`:351`), and
      [`QueryFilterService.ValidateFilters`](#queryfilterservice) (also passed `FieldContract`, `:352`).
@@ -1933,6 +1959,36 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   stamping in the by-id path always uses `Source = nameof(GetByIdAsync)` (`:447`, `:484`) even when
   `GetEntityByIdAsync` is called directly, a cosmetic label, not a behavior difference.
 
+### KeyCarrier<TPrincipalId>
+> MMCA.Common.Application · `MMCA.Common.Application.Specifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:105` · Level 0 · class (private, sealed, nested in CrossSourceSpecification)
+
+- **What it is**: a private holder nested inside [`CrossSourceSpecification`](#crosssourcespecification)
+  that carries the materialized principal key list, so the criteria it builds reads the keys through a
+  property access instead of embedding the list itself as an expression-tree constant.
+- **Depends on**: nothing first-party. BCL only (`IReadOnlyList<T>`, `IEnumerable<T>`).
+- **Concept introduced, a parameterized versus an inlined collection in EF Core.**
+  `[Rubric §8, Data Architecture]` assesses whether queries reach the database in a shape the engine
+  can execute and reuse efficiently. When EF Core translates an expression tree, a value read through a
+  member access on a constant (the shape the C# compiler emits for a captured local: a field on a
+  closure object) is extracted as a query parameter, while a bare constant collection is inlined as
+  literal values; the type's doc comment states that rule (`CrossSourceSpecification.cs:99-104`).
+  Inlined literals mean one distinct SQL text, query plan and compiled-query cache entry per distinct
+  key set, and the key set changes whenever the principal set does (the class doc at `:20-23`). A tree
+  built by hand with `Expression` factory calls has no closure to capture, so the carrier object
+  reproduces the captured-local shape explicitly.
+- **Walkthrough**: a primary-constructor sealed class `KeyCarrier<TPrincipalId>(IReadOnlyList<TPrincipalId>
+  keys)` (`:105`) with one get-only property, `IEnumerable<TPrincipalId> Keys` (`:108`), initialized
+  from the constructor argument. The property is typed `IEnumerable<TPrincipalId>` so it binds directly
+  as the source argument of the `Enumerable.Contains` call.
+- **Where it's used**: only `CrossSourceSpecification.BuildCriteria`, which passes
+  `Expression.Property(Expression.Constant(new KeyCarrier<TPrincipalId>(keys)), nameof(KeyCarrier<>.Keys))`
+  as the first argument of `Enumerable.Contains` (`CrossSourceSpecification.cs:84`, the reason recorded
+  in the comment at `:78-79`). The resulting SQL shape is pinned by
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Specifications/SqlServerQueryShapeTests.cs:35`
+  and `:46`; the caveats are under [`CrossSourceSpecification`](#crosssourcespecification).
+
+---
+
 ### OrderExpression
 > MMCA.Common.Domain · `MMCA.Common.Domain.Specifications` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:155` · Level 0 · record (sealed)
 
@@ -2009,7 +2065,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   path every [`AndSpecification`](#andspecificationtentity-tidentifiertype) and
   [`OrSpecification`](#orspecificationtentity-tidentifiertype) takes; and
   [`CrossSourceSpecification`](#crosssourcespecification)`.BuildCriteria`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:86`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:92`),
   which rebinds an optional local predicate onto the foreign-key selector's parameter before ANDing
   the two bodies.
 
@@ -2055,7 +2111,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   [`SpecificationExtensions`](#specificationextensions), and of the optional `specification` argument
   on every scoped read method of
   [`IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#ientityqueryservicetentity-tentitydto-tidentifiertype)
-  (for example `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:52`),
+  (for example `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:40`),
   and of the repository's specification-driven reads
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:599`).
 
@@ -2107,7 +2163,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   [`OwnedByUserSpecification`](#ownedbyuserspecificationtentity-tidentifiertype), and every
   module-specific access-control specification. It is also the declared return type of ADC's
   specification-building query handlers (for example
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:56-57`,
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:54-55`,
   where the handler contracts are `Result<Specification<Session, SessionIdentifierType>>`). Behavior is
   pinned by `MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Specifications/SpecificationTests.cs:42`.
 
@@ -2212,18 +2268,18 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   additionally type-tests for the concrete `DomainEventDispatcher` in `NeedsOutboxRow` and calls
   `HasDomainEventHandlers`, so a local (non-integration) event that no handler in this host handles
   gets no outbox row, while any other `IDomainEventDispatcher` keeps a row for every local event
-  (`DomainEventSaveChangesInterceptor.cs:317-320`, doc at `:309-316`). It then hands the dispatcher
+  (`DomainEventSaveChangesInterceptor.cs:332-335`, doc at `:309-316`). It then hands the dispatcher
   to the internal `InProcessDispatch` loop after the outbox rows are written (`:399` for
   the unbacked path, `:405-406` for the outbox-backed path), and that loop calls `DispatchAsync` one
   event at a time
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:60`,
   `:100`); the background [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) resolves it
   per row and re-dispatches a persisted domain event
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:843-844`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:945-946`);
   [`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus) forwards to it directly
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:24`, `:31`),
   and [`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus) takes it as a constructor
-  dependency (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:50`).
+  dependency (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:53`).
   Behavior is pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Events/DomainEventDispatcherTests.cs:11`.
 
@@ -2379,7 +2435,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 - **Where it's used**: returned by
   [`CrossSourceSpecification`](#crosssourcespecification)`.BuildAsync` to wrap the
   `localPredicate AND principalKeys.Contains(fk)` expression it assembles
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:62-63`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:66-67`);
   and, across ADC Conference, by every filter handler that resolves ids first (over gRPC or from a
   sibling source) and then wraps the resulting `ids.Contains(x.Id)` predicate, for example
   [`GetSessionsBySpeakerFilterHandler`](group-18-conference-application.md#getsessionsbyspeakerfilterhandler)
@@ -2624,7 +2680,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   through the fluent [`SpecificationExtensions`](#specificationextensions)`.And` rather than the
   constructor. ADC's [`SessionsController`](group-20-conference-api-grpc.md#sessionscontroller) ANDs the
   public-session filter with the speaker-scoped filter when a `SpeakerId` filter is present
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:139-141`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:137-139`,
   the composite then passed as the `specification` argument at `:187`) and
   [`SpeakersController`](group-20-conference-api-grpc.md#speakerscontroller) does the same for its own
   public/filtered pair (`.../Controllers/SpeakersController.cs:171-173`); ADC's
@@ -2690,125 +2746,6 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 
 ---
 
-### IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Mapping` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:19` · Level 5 · interface (generic)
-
-- **What it is**: the central read-query contract of the framework: generic operations for
-  `GetAllAsync` (with filter/sort/pagination/projection), `GetAllForLookupAsync`, `GetEntityByIdAsync`,
-  `GetByIdAsync`, and `ExistsAsync` over any entity/DTO pair, plus two opt-in keyset reads with default
-  bodies, `GetPageByCursorAsync` (cursor paging) and `GetChangesSinceAsync` (the change feed). It is the
-  read half of the application's CQRS split (the write half flows through command handlers).
-- **Depends on**: [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
-  (the `TEntity` constraint, `IEntityQueryService.cs:20`),
-  [`IBaseDTO<TIdentifierType>`](group-12-api-hosting-mapping.md#ibasedtotidentifiertype)
-  (the `TEntityDTO` constraint, `IEntityQueryService.cs:21`),
-  [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype)
-  (the `DTOMapper` property), [`ISpecification<TEntity, TIdentifierType>`](#ispecificationtentity-tidentifiertype)
-  (the optional scoping argument), [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt),
-  [`Result`](group-01-result-error-handling.md#result),
-  [`BaseLookup<TIdentifierType>`](group-12-api-hosting-mapping.md#baselookuptidentifiertype),
-  [`KeysetPageRequest`](group-01-result-error-handling.md#keysetpagerequest),
-  [`KeysetCollectionResult<T>`](group-01-result-error-handling.md#keysetcollectionresultt),
-  [`EntityChange<TEntityDTO, TIdentifierType>`](group-01-result-error-handling.md#entitychangetentitydto-tidentifiertype),
-  [`Error`](group-01-result-error-handling.md#error) (the default-body failures);
-  `System.Linq.Expressions` (BCL).
-- **Concept introduced, the entity query service contract.** `[Rubric §5, Vertical Slice]` assesses
-  whether a feature's read logic is encapsulated in one place; here the API controller delegates to this
-  service and never touches `IQueryable` directly. `[Rubric §12, Performance & Scalability]` assesses
-  whether result sets are bounded; explicit `pageNumber`/`pageSize` parameters and a `fields` projection
-  prevent returning unbounded rows or over-fetching columns. `[Rubric §9, API & Contract Design]`
-  assesses whether one contract can serve varied response shapes without proliferating types, and the
-  most distinctive design choice here answers exactly that: the read methods return
-  `Result<...<object>>`. The interface doc (`IEntityQueryService.cs:9-15`) explains it: when **no**
-  `fields` subset is requested the typed `TEntityDTO`s are returned as-is (no per-row shaping cost); when
-  an explicit `fields` list is supplied, dynamically shaped objects carrying only the requested fields
-  are returned. Both serialize to the same camelCase JSON, so one contract serves full-detail and
-  sparse-field responses alike, without one DTO per projection.
-- **Walkthrough**: constraints `where TEntity : AuditableBaseEntity<TIdentifierType>`,
-  `where TEntityDTO : IBaseDTO<TIdentifierType>`, `where TIdentifierType : notnull`
-  (`IEntityQueryService.cs:20-22`):
-  - Two error-code constants, `CursorPagingNotSupportedErrorCode = "Query.CursorPagingNotSupported"`
-    (`IEntityQueryService.cs:28`) and `ChangeFeedNotSupportedErrorCode = "Query.ChangeFeedNotSupported"`
-    (`IEntityQueryService.cs:34`), name the failures the two default bodies below return.
-  - `IEntityDTOMapper<...> DTOMapper { get; }` (`IEntityQueryService.cs:37`), exposes the mapper so
-    callers can do manual entity-to-DTO mapping outside the pipeline when needed (e.g. a custom join
-    result).
-  - `GetAllAsync(...)` (`IEntityQueryService.cs:49-55`), the **simple** overload: navigate FKs and/or
-    children (`includeFKs`/`includeChildren`), optionally scope by an
-    [`ISpecification`](#ispecificationtentity-tidentifiertype), optionally project `fields`, optionally
-    track; returns `Task<Result<PagedCollectionResult<object>>>`.
-  - `GetAllAsync(...)` (`IEntityQueryService.cs:72-83`), the **full** overload: adds `filters`
-    (`Dictionary<string, (string Operator, string Value)>`, a dynamic filter map), `sortColumn`,
-    `sortDirection` ("asc"/"desc"), `pageNumber`, `pageSize`. Callers pick the minimal overload for
-    their use case.
-  - `GetAllForLookupAsync(string nameProperty, ...)` (`IEntityQueryService.cs:98-102`), returns
-    lightweight `IReadOnlyCollection<BaseLookup<TIdentifierType>>` id/name pairs for dropdowns, with an
-    optional `where` expression. There is deliberately no ordering parameter: results are always ordered
-    by the projected display name, and the remarks (`IEntityQueryService.cs:93-97`) state there is no
-    ordering parameter because the repository's lookup read has no ordering hook. Not offering a
-    parameter that could not be honored is the contract choice, `[Rubric §9, API & Contract Design]`.
-  - `GetEntityByIdAsync(string idValue, ...)` (`IEntityQueryService.cs:116-124`), returns the raw
-    `Result<TEntity>` (the entity itself) for command handlers that need to mutate it; takes the id as a
-    string plus an optional `idField` (defaulting to `"Id"`) so non-`Id` lookups are possible.
-  - `GetByIdAsync(TIdentifierType id, ...)` (`IEntityQueryService.cs:138-145`), returns a projected
-    `Result<object>` (typed DTO, or shaped object when a field subset was requested) for read-only detail
-    responses. On both single-row reads the `specification` parameter doc
-    (`IEntityQueryService.cs:111`, `:133`) pins what a specification contributes: its criteria,
-    soft-delete scope, includes and tracking apply exactly as on the list read, while its ordering and
-    paging do not (a single row has nothing to order or page).
-  - `ExistsAsync(Expression<Func<TEntity, bool>> where, bool ignoreQueryFilters = false, ...)`
-    (`IEntityQueryService.cs:154-157`), a cheap existence check. Note it returns a bare `Task<bool>`, not
-    a `Result`: absence is an answer, not a failure. `ignoreQueryFilters` bypasses the global query
-    filters (soft-delete), which is how a uniqueness check can still see a soft-deleted row.
-  - `GetPageByCursorAsync(KeysetPageRequest request, ...)` (`IEntityQueryService.cs:173-181`), one
-    keyset ("seek") page of typed `TEntityDTO`s as `Result<KeysetCollectionResult<TEntityDTO>>`: the rows
-    after the request's cursor, ordered by a single DTO-named sort column with `Id` as tie-break, plus
-    the next page's cursor. The remarks (`IEntityQueryService.cs:172`) note that no includes, field
-    projection or filter dictionary apply: only a specification scopes it.
-  - `GetChangesSinceAsync(DateTime? since, string? cursor, int pageSize, ...)`
-    (`IEntityQueryService.cs:206-216`), one page of the change feed as
-    `Result<KeysetCollectionResult<EntityChange<TEntityDTO, TIdentifierType>>>`: every row whose
-    `LastModifiedOn` is at or after `since` (soft-deleted rows included), ordered by
-    `(LastModifiedOn, Id)` ascending, each an upsert carrying the DTO or a tombstone carrying no item.
-    The remarks (`IEntityQueryService.cs:200-205`) give the client protocol: page with the same `since`
-    until the next cursor is null, then keep the largest `ChangedOn`; the inclusive bound replays
-    boundary rows, which are applied idempotently, and a row that left the scope without being deleted
-    yields no tombstone.
-  Both keyset members are C# default interface members whose bodies return
-  `Error.Unexpected(...)` with the matching constant (`IEntityQueryService.cs:176-181`, `:211-216`), so an
-  implementation that predates them still compiles and answers with a 500-class failure instead of
-  breaking. `[Rubric §9, API & Contract Design]` assesses whether a contract can grow without breaking
-  implementers, and this is the mechanism.
-  All six scoped reads take the **interface** `ISpecification<TEntity, TIdentifierType>`, not the
-  abstract base class (`:52`, `:75`, `:121`, `:142`, `:175`, `:210`), so any implementation (including a
-  hand-rolled one that does not derive from [`Specification`](#specificationtentity-tidentifiertype)) can
-  scope a read.
-- **Why it's built this way**: a single generic read contract over every entity lets the generic
-  controller base (G12) expose uniform list/detail/lookup/exists endpoints without per-entity query
-  code, while the `object` return plus `fields` shaping keeps the wire payload caller-controlled without
-  paying a shaping cost when no projection is asked for. Splitting `GetEntityByIdAsync` (raw entity) from
-  `GetByIdAsync` (shaped DTO) cleanly separates the command-side need (an aggregate to mutate) from the
-  query-side need (a projected response).
-  [ADR-034](https://ivanball.github.io/docs/adr/034-generic-entity-query-layer.html) records the
-  trade-offs of the generic read layer;
-  [ADR-145](https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html) covers the opt-in cursor
-  read and [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html) the
-  delta (change-feed) read.
-- **Where it's used**: implemented by
-  [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#entityqueryservicetentity-tentitydto-tidentifiertype)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:35`), which takes
-  [`INavigationMetadataProvider`](group-11-navigation-populators.md#inavigationmetadataprovider) and
-  [`IEntityQueryPipeline`](#ientityquerypipeline) as constructor dependencies (`:37-38`) and delegates
-  navigation classification and query execution to them, and overrides both keyset reads
-  (`EntityQueryService.cs:589`, `:630`); consumed by every read endpoint through the
-  generic controller base (G12), for example ADC's
-  [`SessionsController`](group-20-conference-api-grpc.md#sessionscontroller), which passes its
-  specification as the `specification` argument at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:159`
-  and `:196`.
-
----
-
 ### SpecificationExtensions
 > MMCA.Common.Domain · `MMCA.Common.Domain.Specifications` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/SpecificationExtensions.cs:36` · Level 4 · class (public, static)
 
@@ -2845,7 +2782,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 - **Where it's used**: `And` is the spelling every production composition in the workspace uses.
   ADC's [`SessionsController`](group-20-conference-api-grpc.md#sessionscontroller) writes
   `publicSpecification.And(speakerResult.Value!)`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:141`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:139`),
   [`SpeakersController`](group-20-conference-api-grpc.md#speakerscontroller) writes
   `publicSpecification.And(filterResult.Value!)` (`.../Controllers/SpeakersController.cs:173`), and
   [`PublicConferenceVisibility`](group-18-conference-application.md#publicconferencevisibility) chains
@@ -2859,7 +2796,7 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
 ---
 
 ### CrossSourceSpecification
-> MMCA.Common.Application · `MMCA.Common.Application.Specifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:22` · Level 8 · class (public, static)
+> MMCA.Common.Application · `MMCA.Common.Application.Specifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:26` · Level 8 · class (public, static)
 
 - **What it is**: a static helper that builds a specification filtering a *dependent* entity by a
   condition on a **cross-source principal** it references by foreign key. Its single public method,
@@ -2900,21 +2837,25 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   - `BuildAsync<TDependent, TDependentId, TPrincipal, TPrincipalId>(IUnitOfWork unitOfWork,
     Expression<Func<TPrincipal, bool>> principalPredicate, Expression<Func<TDependent, TPrincipalId>>
     dependentForeignKey, Expression<Func<TDependent, bool>>? localPredicate = null, CancellationToken =
-    default)` (`CrossSourceSpecification.cs:39-64`), four type parameters: the dependent plus its id, and
+    default)` (`CrossSourceSpecification.cs:43-68`), four type parameters: the dependent plus its id, and
     the principal plus its id (which is also the dependent's FK type). Constraints require
-    `TPrincipal : AuditableBaseEntity<TPrincipalId>` (`:47`), and the three reference arguments are
-    null-guarded up front (`:50-52`).
-  - Resolves keys: `unitOfWork.GetReadRepository<TPrincipal, TPrincipalId>()` (`:54`) then
-    `GetProjectedAsync(p => p.Id, principalPredicate, asTracking: false, cancellationToken)` (`:55-57`),
-    materialized once into a list (`:60`) so the predicate embeds a stable collection EF can translate;
-    the result is wrapped as an `InlineSpecification` (`:62-63`).
-  - `BuildCriteria` (`:66-91`) reuses the FK selector's own parameter (`:71`) and builds
-    `Enumerable.Contains(keys, fk)` via `Expression.Call` (`:74-79`); if a `localPredicate` is supplied
-    it is rebound onto that same parameter via [`ParameterReplacer`](#parameterreplacer) (`:86`) and
-    ANDed with `Expression.AndAlso` (`:87`), deliberately **not** `Expression.Invoke`, so the combined
-    predicate stays translatable on every provider. The comment there (`:83-85`) also records that the
-    visitor is the one the Domain composers use, shared rather than duplicated here. The finished body
-    is wrapped as a lambda over that parameter (`:90`).
+    `TPrincipal : AuditableBaseEntity<TPrincipalId>` (`:51`), and the three reference arguments are
+    null-guarded up front (`:54-56`).
+  - Resolves keys: `unitOfWork.GetReadRepository<TPrincipal, TPrincipalId>()` (`:58`) then
+    `GetProjectedAsync(p => p.Id, principalPredicate, asTracking: false, cancellationToken)` (`:59-61`),
+    materialized once into a list (`:64`, comment at `:63`) so the predicate carries a stable collection
+    EF can translate; the result is wrapped as an `InlineSpecification` (`:66-67`).
+  - `BuildCriteria` (`:70-97`) reuses the FK selector's own parameter (`:75`) and builds
+    `Enumerable.Contains(keys, fk)` via `Expression.Call` (`:80-85`). The keys argument is not the list
+    as a constant: it is a property read on a private
+    [`KeyCarrier<TPrincipalId>`](#keycarriertprincipalid) wrapped in a constant (`:84`), the shape a
+    captured local has, so EF extracts the keys as a query parameter instead of inlining them as
+    literals (the comment at `:77-79`). If a `localPredicate` is supplied it is rebound onto that same
+    parameter via [`ParameterReplacer`](#parameterreplacer) (`:92`) and ANDed with
+    `Expression.AndAlso` (`:93`), deliberately **not** `Expression.Invoke`, so the combined predicate
+    stays translatable on every provider. The comment there (`:89-91`) also records that the visitor is
+    the one the Domain composers use, shared rather than duplicated here. The finished body is wrapped
+    as a lambda over that parameter (`:96`).
 - **Why it's built this way**: it makes a module's storage engine a movable choice
   ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)): a
   session-by-published-event filter written this way keeps working whether `Session` is in SQL Server,
@@ -2934,12 +2875,134 @@ The last co-located type is [`EventUpcasterRegistry`](#eventupcasterregistry) (`
   `:68`), which uses the identical criteria to resolve the visible session ids so a session hidden from
   the session list cannot stay reachable through a speaker or junction read (the comment at `:61-62`
   says exactly that).
-- **Caveats / not-in-source**: the matching keys are materialized and embedded in the predicate, so this
-  fits **small/bounded** principal sets (the common "published events", "active tenants" shape); an
-  unbounded principal set would inline a very large `IN` list. The class doc
-  (`CrossSourceSpecification.cs:17-20`) states this explicitly. It is also a point-in-time snapshot: the
-  keys are read before the dependent query runs, so a principal that changes state in between is not
-  reflected until the specification is rebuilt.
+- **Caveats / not-in-source**: the matching keys are materialized and carried in the predicate, so this
+  fits **small/bounded** principal sets (the common "published events", "active tenants" shape). The
+  class doc (`CrossSourceSpecification.cs:17-24`) states this explicitly, and adds that the key list
+  reaches the database as a query parameter rather than inlined literals, because a literal list meant
+  one SQL text, query plan and compiled-query cache entry per distinct key set (`:20-23`). That is
+  pinned against the SQL Server provider by
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Specifications/SqlServerQueryShapeTests.cs:35`
+  (the keys must render as `@` parameters inside the `IN`, never as `IN (1, 2)`, at `:41-42`) and `:46` (two different key sets of the same size
+  render identical SQL). The SQL Server rendering still uses one parameter per key (`:42`), so an
+  unbounded principal set yields a very long parameter list, and key sets of different sizes still
+  render different SQL text; the behavior on the other providers is not determinable from that test,
+  which renders SQL Server only (`:13-17`). It is also a point-in-time snapshot: the keys are read
+  before the dependent query runs, so a principal that changes state in between is not reflected until
+  the specification is rebuilt.
+
+### IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Mapping` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:19` · Level 5 · interface (generic)
+
+- **What it is**: the central read-query contract of the framework: generic operations for
+  `GetAllAsync` (with filter/sort/pagination/projection), `GetAllForLookupAsync`, `GetEntityByIdAsync`,
+  `GetByIdAsync`, and `ExistsAsync` over any entity/DTO pair, plus two keyset reads,
+  `GetPageByCursorAsync` (cursor paging) and `GetChangesSinceAsync` (the change feed). It is the
+  read half of the application's CQRS split (the write half flows through command handlers).
+- **Depends on**: [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
+  (the `TEntity` constraint, `IEntityQueryService.cs:20`),
+  [`IBaseDTO<TIdentifierType>`](group-12-api-hosting-mapping.md#ibasedtotidentifiertype)
+  (the `TEntityDTO` constraint, `IEntityQueryService.cs:21`),
+  [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype)
+  (the `DTOMapper` property), [`ISpecification<TEntity, TIdentifierType>`](#ispecificationtentity-tidentifiertype)
+  (the optional scoping argument), [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt),
+  [`Result`](group-01-result-error-handling.md#result),
+  [`BaseLookup<TIdentifierType>`](group-12-api-hosting-mapping.md#baselookuptidentifiertype),
+  [`KeysetPageRequest`](group-01-result-error-handling.md#keysetpagerequest),
+  [`KeysetCollectionResult<T>`](group-01-result-error-handling.md#keysetcollectionresultt),
+  [`EntityChange<TEntityDTO, TIdentifierType>`](group-01-result-error-handling.md#entitychangetentitydto-tidentifiertype);
+  `System.Linq.Expressions` (BCL).
+- **Concept introduced, the entity query service contract.** `[Rubric §5, Vertical Slice]` assesses
+  whether a feature's read logic is encapsulated in one place; here the API controller delegates to this
+  service and never touches `IQueryable` directly. `[Rubric §12, Performance & Scalability]` assesses
+  whether result sets are bounded; explicit `pageNumber`/`pageSize` parameters and a `fields` projection
+  prevent returning unbounded rows or over-fetching columns. `[Rubric §9, API & Contract Design]`
+  assesses whether one contract can serve varied response shapes without proliferating types, and the
+  most distinctive design choice here answers exactly that: the read methods return
+  `Result<...<object>>`. The interface doc (`IEntityQueryService.cs:9-15`) explains it: when **no**
+  `fields` subset is requested the typed `TEntityDTO`s are returned as-is (no per-row shaping cost); when
+  an explicit `fields` list is supplied, dynamically shaped objects carrying only the requested fields
+  are returned. Both serialize to the same camelCase JSON, so one contract serves full-detail and
+  sparse-field responses alike, without one DTO per projection.
+- **Walkthrough**: constraints `where TEntity : AuditableBaseEntity<TIdentifierType>`,
+  `where TEntityDTO : IBaseDTO<TIdentifierType>`, `where TIdentifierType : notnull`
+  (`IEntityQueryService.cs:20-22`):
+  - `IEntityDTOMapper<...> DTOMapper { get; }` (`IEntityQueryService.cs:25`), exposes the mapper so
+    callers can do manual entity-to-DTO mapping outside the pipeline when needed (e.g. a custom join
+    result).
+  - `GetAllAsync(...)` (`IEntityQueryService.cs:37-43`), the **simple** overload: navigate FKs and/or
+    children (`includeFKs`/`includeChildren`), optionally scope by an
+    [`ISpecification`](#ispecificationtentity-tidentifiertype), optionally project `fields`, optionally
+    track; returns `Task<Result<PagedCollectionResult<object>>>`.
+  - `GetAllAsync(...)` (`IEntityQueryService.cs:60-71`), the **full** overload: adds `filters`
+    (`Dictionary<string, (string Operator, string Value)>`, a dynamic filter map), `sortColumn`,
+    `sortDirection` ("asc"/"desc"), `pageNumber`, `pageSize`. Callers pick the minimal overload for
+    their use case.
+  - `GetAllForLookupAsync(string nameProperty, ...)` (`IEntityQueryService.cs:86-90`), returns
+    lightweight `IReadOnlyCollection<BaseLookup<TIdentifierType>>` id/name pairs for dropdowns, with an
+    optional `where` expression. There is deliberately no ordering parameter: results are always ordered
+    by the projected display name, and the remarks (`IEntityQueryService.cs:81-85`) state there is no
+    ordering parameter because the repository's lookup read has no ordering hook. Not offering a
+    parameter that could not be honored is the contract choice, `[Rubric §9, API & Contract Design]`.
+  - `GetEntityByIdAsync(string idValue, ...)` (`IEntityQueryService.cs:104-112`), returns the raw
+    `Result<TEntity>` (the entity itself) for command handlers that need to mutate it; takes the id as a
+    string plus an optional `idField` (defaulting to `"Id"`) so non-`Id` lookups are possible.
+  - `GetByIdAsync(TIdentifierType id, ...)` (`IEntityQueryService.cs:126-133`), returns a projected
+    `Result<object>` (typed DTO, or shaped object when a field subset was requested) for read-only detail
+    responses. On both single-row reads the `specification` parameter doc
+    (`IEntityQueryService.cs:99`, `:121`) pins what a specification contributes: its criteria,
+    soft-delete scope, includes and tracking apply exactly as on the list read, while its ordering and
+    paging do not (a single row has nothing to order or page).
+  - `ExistsAsync(Expression<Func<TEntity, bool>> where, bool ignoreQueryFilters = false, ...)`
+    (`IEntityQueryService.cs:142-145`), a cheap existence check. Note it returns a bare `Task<bool>`, not
+    a `Result`: absence is an answer, not a failure. `ignoreQueryFilters` bypasses the global query
+    filters (soft-delete), which is how a uniqueness check can still see a soft-deleted row.
+  - `GetPageByCursorAsync(KeysetPageRequest request, ...)` (`IEntityQueryService.cs:159-162`), one
+    keyset ("seek") page of typed `TEntityDTO`s as `Result<KeysetCollectionResult<TEntityDTO>>`: the rows
+    after the request's cursor, ordered by a single DTO-named sort column with `Id` as tie-break, plus
+    the next page's cursor. The remarks (`IEntityQueryService.cs:158`) note that no includes, field
+    projection or filter dictionary apply: only a specification scopes it.
+  - `GetChangesSinceAsync(DateTime? since, string? cursor, int pageSize, ...)`
+    (`IEntityQueryService.cs:186-191`), one page of the change feed as
+    `Result<KeysetCollectionResult<EntityChange<TEntityDTO, TIdentifierType>>>`: every row whose
+    `LastModifiedOn` is at or after `since` (soft-deleted rows included), ordered by
+    `(LastModifiedOn, Id)` ascending, each an upsert carrying the DTO or a tombstone carrying no item.
+    The remarks (`IEntityQueryService.cs:180-185`) give the client protocol: page with the same `since`
+    until the next cursor is null, then keep the largest `ChangedOn`; the inclusive bound replays
+    boundary rows, which are applied idempotently, and a row that left the scope without being deleted
+    yields no tombstone.
+  Both keyset members are plain abstract members with no default body (`IEntityQueryService.cs:162`,
+  `:191`), so every implementation of the interface must serve them; their documented failures are
+  validation failures only (an unknown sort column or a malformed cursor, `IEntityQueryService.cs:156`,
+  `:178`).
+  All six scoped reads take the **interface** `ISpecification<TEntity, TIdentifierType>`, not the
+  abstract base class (`:40`, `:63`, `:109`, `:130`, `:161`, `:190`), so any implementation (including a
+  hand-rolled one that does not derive from [`Specification`](#specificationtentity-tidentifiertype)) can
+  scope a read.
+- **Why it's built this way**: a single generic read contract over every entity lets the generic
+  controller base (G12) expose uniform list/detail/lookup/exists endpoints without per-entity query
+  code, while the `object` return plus `fields` shaping keeps the wire payload caller-controlled without
+  paying a shaping cost when no projection is asked for. Splitting `GetEntityByIdAsync` (raw entity) from
+  `GetByIdAsync` (shaped DTO) cleanly separates the command-side need (an aggregate to mutate) from the
+  query-side need (a projected response).
+  [ADR-034](https://ivanball.github.io/docs/adr/034-generic-entity-query-layer.html) records the
+  trade-offs of the generic read layer;
+  [ADR-145](https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html) covers the opt-in cursor
+  read and [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html) the
+  delta (change-feed) read.
+- **Where it's used**: implemented by
+  [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](#entityqueryservicetentity-tentitydto-tidentifiertype)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:35`), which takes
+  [`INavigationMetadataProvider`](group-11-navigation-populators.md#inavigationmetadataprovider) and
+  [`IEntityQueryPipeline`](#ientityquerypipeline) as constructor dependencies (`:37-38`) and delegates
+  navigation classification and query execution to them, and implements both keyset reads as
+  `public virtual` methods (`EntityQueryService.cs:589`, `:630`); consumed by every read endpoint through the
+  generic controller base (G12), for example ADC's
+  [`SessionsController`](group-20-conference-api-grpc.md#sessionscontroller), which passes its
+  specification as the `specification` argument at
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:157`
+  and `:194`.
+
+---
 
 
 ---

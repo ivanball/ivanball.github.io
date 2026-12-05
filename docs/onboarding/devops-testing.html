@@ -151,7 +151,7 @@
           <blockquote>
           <p><strong>Chapter scope note.</strong> The tier chapters (<code>tier-00</code> through the sweep) document every type
           in the production codebase one by one. Test types are the logged exception: this chapter covers
-          the <strong>4,816</strong> types that live in test projects, grouped by project purpose and foundational
+          the <strong>5,068</strong> types that live in test projects, grouped by project purpose and foundational
           infrastructure, not written as one section per <code>[Fact]</code>. Individual test methods are cited only
           as worked examples. Cross-reference the tier chapters for the production types being tested.
           The counts come from the Roslyn inventory<span class="cite"><span> (<code>00-inventory.md:24-160</code>)</span></span>, which scans
@@ -222,17 +222,17 @@
           the full Aspire stack running. None of that is available in the fast build job, so each is gated by
           its own job with its own prerequisites.</p>
           <p><strong>Read the gating carefully, it is easy to state wrongly.</strong> ADC&#39;s <code>integration-tests</code> job is
-          <strong>pull-request-only</strong> (<span class="cite"><span><code>MMCA.ADC/.github/workflows/deploy.yml:941</code></span></span>, with the reasoning at
-          <span class="cite"><span><code>deploy.yml:936-940</code></span></span>) and is <strong>not</strong> in the <code>deploy</code> job&#39;s <code>needs</code> list<span class="cite"><span> (<code>deploy.yml:1613</code>)</span></span>. Its
+          <strong>pull-request-only</strong> (<span class="cite"><span><code>MMCA.ADC/.github/workflows/deploy.yml:943</code></span></span>, with the reasoning at
+          <span class="cite"><span><code>deploy.yml:938-942</code></span></span>) and is <strong>not</strong> in the <code>deploy</code> job&#39;s <code>needs</code> list<span class="cite"><span> (<code>deploy.yml:1655</code>)</span></span>. Its
           sibling <code>build-and-test</code> is pull-request-only for the same stated reason<span class="cite"><span> (<code>deploy.yml:316-319</code>)</span></span>. The
-          comment under the <code>needs</code> list spells it out<span class="cite"><span> (<code>deploy.yml:1614-1616</code>)</span></span>: with strict branch protection
+          comment under the <code>needs</code> list spells it out<span class="cite"><span> (<code>deploy.yml:1656-1658</code>)</span></span>: with strict branch protection
           the PR validated the exact merge tree, so those jobs are required PR checks rather than push-time
           deploy gates, and they are not re-run on the merge push. The required contexts are seven:
           <code>build-and-test</code>, <code>build-and-test-net10</code>, <code>supply-chain</code>, <code>integration-tests</code>, <code>coverage</code> and
           <code>wasm-payload-budget</code> from <code>deploy.yml</code>, plus <code>gitleaks</code> from <code>secret-scan.yml</code>, as the repo&#39;s own
           contributing guide records twice<span class="cite"><span> (<code>MMCA.ADC/CONTRIBUTING.md:37-46</code> and <code>CONTRIBUTING.md:85-87</code>)</span></span>.
           <code>coverage</code> is required but report-only: it merges the tiers into one report and enforces no floor<span class="cite"><span>
-          (<code>deploy.yml:1106-1108</code>)</span></span>; the floors run inside <code>build-and-test</code> and <code>integration-tests</code> (see Coverage
+          (<code>deploy.yml:1108-1110</code>)</span></span>; the floors run inside <code>build-and-test</code> and <code>integration-tests</code> (see Coverage
           floors in section 7). <code>build-and-test-net10</code> (<span class="cite"><span><code>deploy.yml:581</code></span></span>, <code>MmcaNet: net10.0</code> at <span class="cite"><span><code>deploy.yml:587</code></span></span>)
           repeats the build and the <code>CI.slnf</code> tests on the permanent .NET 10 line from its own lock files<span class="cite"><span>
           (<code>deploy.yml:603-633</code>, <code>MMCA.ADC/CONTRIBUTING.md:39</code>)</span></span>. The integration tier and the E2E runs execute
@@ -242,11 +242,11 @@
           steps (<code>dr-freshness</code>, <code>load-freshness</code>, <code>cross-service-freshness</code>, <code>cross-browser-freshness</code>),
           <code>foundation</code>, <code>build-images</code>, and two conditional gates: the chromium <code>e2e-gate</code> on a UI diff and
           <code>ai-eval-gate</code>, the paid live judge of the AI session scorer, on a scoring-code diff
-          (<span class="cite"><span><code>MMCA.ADC/.github/workflows/deploy.yml:1613</code></span></span>, condition at <span class="cite"><span><code>deploy.yml:1640-1651</code></span></span>). A backend-only
+          (<span class="cite"><span><code>MMCA.ADC/.github/workflows/deploy.yml:1655</code></span></span>, condition at <span class="cite"><span><code>deploy.yml:1683-1694</code></span></span>). A backend-only
           deploy runs no test job on the push, and that is safe by construction: the PR&#39;s <code>build-and-test</code> is the
           test gate, because branch protection enforces admins and requires an up-to-date branch, so the PR run
-          covers the exact tree that merges and no post-merge job re-runs those tiers (<span class="cite"><span><code>deploy.yml:1614-1616</code></span></span>,
-          and the <code>e2e-gate</code> comment at <span class="cite"><span><code>deploy.yml:1236-1240</code></span></span>). The post-deploy smoke gate is the post-rollout
+          covers the exact tree that merges and no post-merge job re-runs those tiers (<span class="cite"><span><code>deploy.yml:1656-1658</code></span></span>,
+          and the <code>e2e-gate</code> comment at <span class="cite"><span><code>deploy.yml:1238-1242</code></span></span>). The post-deploy smoke gate is the post-rollout
           backstop behind it.
           [Rubric §17, DevOps &amp; Deployment]: §17 assesses how consistently CI/CD enforces quality gates; the
           two-filter pattern is how the build stays fast on every push while the SQL-dependent tier still has
@@ -273,14 +273,14 @@
           <code>.Testing.E2E</code>, <code>.Testing.UI</code>, lines 31-45), plus <strong>twenty-five</strong> test projects (lines 49-79). The MAUI package, <code>MMCA.Common.UI.Maui</code>, sits <strong>outside the
           <code>.slnx</code></strong> on purpose: its four MAUI target frameworks cannot build on the ubuntu runners the
           solution&#39;s CI uses, so it is built and packed by a dedicated windows job
-          (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:269</code></span></span>, rationale in the comment above the job,
-          <span class="cite"><span><code>ci.yml:265</code></span></span>,
+          (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:273</code></span></span>, rationale in the comment above the job,
+          <span class="cite"><span><code>ci.yml:269</code></span></span>,
           <a href="https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html" target="_blank" rel="noopener">ADR-042</a>). Twelve test
           projects are <strong>also intentionally absent from the <code>.slnx</code></strong>:</p>
           <ul>
           <li><code>Tests/Presentation/MMCA.Common.UI.Gallery</code>, a backend-less Blazor host that renders the real
           login and register pages, a UI-primitives showcase and the notification pages; it exists solely to
-          give Playwright something to hit<span class="cite"><span> (<code>ci.yml:335-337</code>)</span></span>.</li>
+          give Playwright something to hit<span class="cite"><span> (<code>ci.yml:339-341</code>)</span></span>.</li>
           <li><code>Tests/Presentation/MMCA.Common.UI.E2E.Tests</code>, the axe-core + render-smoke suite that hits
           the Gallery.</li>
           <li><code>Tests/Core/MMCA.Common.Infrastructure.Redis.Tests</code>, which runs <code>DistributedCacheService</code> against a
@@ -289,38 +289,38 @@
           performance gate (see section 7).</li>
           <li><code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests</code>, which runs the shipped
           <code>PostgreSQLDbContext</code> against a real PostgreSQL via Testcontainers, together with the built-in PostgreSql broker transport
-          (the framework&#39;s own Npgsql transport) over the same container (<span class="cite"><span><code>ci.yml:1077-1080</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1117</code></span></span>).</li>
+          (the framework&#39;s own Npgsql transport) over the same container (<span class="cite"><span><code>ci.yml:1105-1108</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1145</code></span></span>).</li>
           <li><code>Tests/Core/MMCA.Common.Infrastructure.SQLServer.Tests</code>, which runs the shipped
           <code>SQLServerDbContext</code> and <code>DbContextFactory</code> against a real SQL Server via Testcontainers
-          (<span class="cite"><span><code>ci.yml:1181</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1228</code></span></span>).</li>
+          (<span class="cite"><span><code>ci.yml:1209</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1256</code></span></span>).</li>
           <li><code>Tests/Core/MMCA.Common.Infrastructure.RabbitMq.Tests</code>, which runs the shared broker conformance
-          scenarios against the built-in RabbitMQ broker transport on a real RabbitMQ (<span class="cite"><span><code>ci.yml:1134-1139</code></span></span>, run
-          step at <span class="cite"><span><code>ci.yml:1169</code></span></span>).</li>
+          scenarios against the built-in RabbitMQ broker transport on a real RabbitMQ (<span class="cite"><span><code>ci.yml:1162-1167</code></span></span>, run
+          step at <span class="cite"><span><code>ci.yml:1197</code></span></span>).</li>
           <li><code>Tests/Hosting/MMCA.Common.Azure.ServiceBusEmulator.Tests</code>, which runs the native Service Bus
           transport of <code>MMCA.Common.Azure</code> against the official emulator through <code>ServiceBusEmulatorFixtureBase</code>
-          (<span class="cite"><span><code>ci.yml:1373-1380</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1414</code></span></span>).</li>
+          (<span class="cite"><span><code>ci.yml:1401-1408</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1442</code></span></span>).</li>
           <li><code>Tests/Hosting/MMCA.Common.Aws.LocalStack.Tests</code>, which runs the <code>MMCA.Common.Aws</code> adapter against
           LocalStack: the S3-compatible store, the SQS/SNS broker transport, Secrets Manager configuration, the
-          DataProtection key ring and SNS push (<span class="cite"><span><code>ci.yml:1240</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1288</code></span></span>).</li>
+          DataProtection key ring and SNS push (<span class="cite"><span><code>ci.yml:1268</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1316</code></span></span>).</li>
           <li><code>Tests/Hosting/MMCA.Common.Gcp.Emulator.Tests</code>, which runs the <code>MMCA.Common.Gcp</code> adapter against
           fake-gcs-server (Cloud Storage and the DataProtection key ring) and the Firestore emulator (the FCM
-          installation registry) (<span class="cite"><span><code>ci.yml:1300</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1354</code></span></span>).</li>
+          installation registry) (<span class="cite"><span><code>ci.yml:1328</code></span></span>, run step at <span class="cite"><span><code>ci.yml:1382</code></span></span>).</li>
           <li><code>Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests</code>, which boots a sample AppHost through
           <code>Aspire.Hosting.Testing</code>; its two companion sample projects are out of the <code>.slnx</code> with it<span class="cite"><span>
-          (<code>ci.yml:1485-1487</code>)</span></span>.</li>
+          (<code>ci.yml:1513-1515</code>)</span></span>.</li>
           <li><code>Tests/Performance/MMCA.Common.LoadTests</code>, the weekly load tier, which runs from its own workflow
           rather than from <code>ci.yml</code> (<span class="cite"><span><code>MMCA.Common/.github/workflows/load-tests.yml:10-12</code></span></span>, section 7).</li>
           </ul>
           <p>The exclusions are not all for the same reason, and the comments say which is which. The gallery pair
           and the benchmark suite are out so <code>dotnet test --solution MMCA.Common.slnx</code> stays fast (no browser
-          install, no benchmark wall clock: <span class="cite"><span><code>ci.yml:337-338</code></span></span> and <span class="cite"><span><code>ci.yml:513</code></span></span>); the Redis, PostgreSQL, RabbitMQ, SQL Server,
+          install, no benchmark wall clock: <span class="cite"><span><code>ci.yml:341-342</code></span></span> and <span class="cite"><span><code>ci.yml:517</code></span></span>); the Redis, PostgreSQL, RabbitMQ, SQL Server,
           AWS LocalStack, Google Cloud emulator, Azure Service Bus emulator and AppHost projects are out because they need a <strong>Docker daemon</strong> or a real orchestrator that the
-          fast unit loop must not require<span class="cite"><span> (<code>ci.yml:1046</code>, <code>ci.yml:1104</code>, <code>ci.yml:1218</code>,
-          <code>ci.yml:1277</code>, <code>ci.yml:1343</code>, <code>ci.yml:1485</code>)</span></span>, and the load tier is out because a timing tier on shared runners is a trend
+          fast unit loop must not require<span class="cite"><span> (<code>ci.yml:1074</code>, <code>ci.yml:1132</code>, <code>ci.yml:1246</code>,
+          <code>ci.yml:1305</code>, <code>ci.yml:1371</code>, <code>ci.yml:1513</code>)</span></span>, and the load tier is out because a timing tier on shared runners is a trend
           signal rather than a merge gate<span class="cite"><span> (<code>load-tests.yml:10-12</code>)</span></span>. Each runs in its own CI job or workflow,
           built by csproj path, for example
           <code>dotnet test --project Tests/Presentation/MMCA.Common.UI.E2E.Tests/MMCA.Common.UI.E2E.Tests.csproj</code><span class="cite"><span>
-          (<code>ci.yml:496</code>)</span></span> and the Redis tier at <span class="cite"><span><code>ci.yml:1057</code></span></span>.
+          (<code>ci.yml:500</code>)</span></span> and the Redis tier at <span class="cite"><span><code>ci.yml:1085</code></span></span>.
           [Rubric §28, Front-End Testing &amp; Quality]: §28 assesses whether UI components have automated
           tests; the Gallery + E2E split is the mechanism that adds browser-level coverage without slowing
           the primary test loop.</p>
@@ -340,27 +340,27 @@
           <code>dotnet test</code> call passes <code>--minimum-expected-tests</code> with a floor sized to the tier it runs, so
           a discovery regression is a visible failure rather than a silent skip: <code>11250</code> for the whole
           MMCA.Common solution, run once per target framework by the <code>build-and-test-tfm</code> matrix<span class="cite"><span>
-          (<code>MMCA.Common/.github/workflows/ci.yml:109-110</code>, <code>ci.yml:185</code>)</span></span>, <code>1</code> for the browser tier<span class="cite"><span>
-          (<code>ci.yml:496</code>)</span></span>, <code>1</code> for the AppHost tier<span class="cite"><span> (<code>ci.yml:1487</code>)</span></span>, <code>40</code> for the cross-repo Helpdesk canary<span class="cite"><span>
-          (<code>ci.yml:801</code>)</span></span>, a floor sized to each Testcontainers tier (<code>14</code> for Redis at
-          <span class="cite"><span><code>ci.yml:1057</code></span></span>, <code>20</code> for PostgreSQL at <span class="cite"><span><code>ci.yml:1117</code></span></span>, <code>8</code> for RabbitMQ at <span class="cite"><span><code>ci.yml:1169</code></span></span>, <code>5</code> for SQL Server
-          at <span class="cite"><span><code>ci.yml:1228</code></span></span>,
-          <code>18</code> for AWS LocalStack at <span class="cite"><span><code>ci.yml:1288</code></span></span>, <code>14</code> for the Google Cloud emulator at <span class="cite"><span><code>ci.yml:1354</code></span></span> and <code>6</code>
-          for the Azure Service Bus emulator at <span class="cite"><span><code>ci.yml:1414</code></span></span>),
+          (<code>MMCA.Common/.github/workflows/ci.yml:113-114</code>, <code>ci.yml:189</code>)</span></span>, <code>1</code> for the browser tier<span class="cite"><span>
+          (<code>ci.yml:500</code>)</span></span>, <code>1</code> for the AppHost tier<span class="cite"><span> (<code>ci.yml:1515</code>)</span></span>, <code>40</code> for the cross-repo Helpdesk canary<span class="cite"><span>
+          (<code>ci.yml:805</code>)</span></span>, a floor sized to each Testcontainers tier (<code>14</code> for Redis at
+          <span class="cite"><span><code>ci.yml:1085</code></span></span>, <code>20</code> for PostgreSQL at <span class="cite"><span><code>ci.yml:1145</code></span></span>, <code>8</code> for RabbitMQ at <span class="cite"><span><code>ci.yml:1197</code></span></span>, <code>5</code> for SQL Server
+          at <span class="cite"><span><code>ci.yml:1256</code></span></span>,
+          <code>18</code> for AWS LocalStack at <span class="cite"><span><code>ci.yml:1316</code></span></span>, <code>14</code> for the Google Cloud emulator at <span class="cite"><span><code>ci.yml:1382</code></span></span> and <code>6</code>
+          for the Azure Service Bus emulator at <span class="cite"><span><code>ci.yml:1442</code></span></span>),
           and on the ADC side a solution-wide <code>5000</code> for the <code>CI.slnf</code> pass
           (<span class="cite"><span><code>MMCA.ADC/.github/workflows/deploy.yml:468</code></span></span>: the measured total rounded down, so a few deleted
           tests do not trip it while a breakage that drops a whole project does, <span class="cite"><span><code>deploy.yml:458-462</code></span></span>), <code>450</code>
-          for the <code>Integration.slnf</code> pass<span class="cite"><span> (<code>deploy.yml:1063</code>)</span></span> and <code>1</code> for the
+          for the <code>Integration.slnf</code> pass<span class="cite"><span> (<code>deploy.yml:1065</code>)</span></span> and <code>1</code> for the
           <code>ai-eval-gate</code> replay step, whose comment states the reasoning in one line: a filter or discovery
           breakage that runs zero tests must fail here, not report a vacuous pass<span class="cite"><span> (<code>deploy.yml:732-738</code>)</span></span>; the ADC AppHost outage tier carries the same <code>1</code><span class="cite"><span>
           (<code>MMCA.ADC/.github/workflows/apphost-tests.yml:83</code>)</span></span>. The nightly Testcontainers tiers hold floors equal to
           their measured counts (<code>11</code> and <code>3</code> in ADC, <span class="cite"><span><code>MMCA.ADC/.github/workflows/cross-service-tests.yml:120</code></span></span>,
           <span class="cite"><span><code>:185</code></span></span>; <code>6</code> and <code>2</code> in Store, <span class="cite"><span><code>MMCA.Store/.github/workflows/cross-service-tests.yml:135</code></span></span>, <span class="cite"><span><code>:197</code></span></span>), the
-          full-stack E2E runs hold <code>223</code> in ADC<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/e2e.yml:481</code>)</span></span> and <code>165</code> in Store<span class="cite"><span>
+          full-stack E2E runs hold <code>223</code> in ADC<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/e2e.yml:482</code>)</span></span> and <code>165</code> in Store<span class="cite"><span>
           (<code>MMCA.Store/.github/workflows/e2e.yml:511</code>)</span></span>, each the measured total less the tests that can skip
           themselves at run time, and MMCA.Helpdesk&#39;s whole seed solution holds <code>235</code><span class="cite"><span>
           (<code>MMCA.Helpdesk/.github/workflows/ci.yml:151</code>)</span></span>. Two MTP behaviours shape those numbers: a skipped
-          test counts toward the floor<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/e2e.yml:459-461</code>)</span></span>, and with the retry
+          test counts toward the floor<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/e2e.yml:460-462</code>)</span></span>, and with the retry
           extension the floor is enforced on the first attempt only, because a retry re-runs just the failed
           tests<span class="cite"><span> (<code>MMCA.Store/.github/workflows/e2e.yml:501-502</code>)</span></span>. The one invocation deliberately
           without a floor is the paid live judge of <code>ai-eval-gate</code><span class="cite"><span> (<code>deploy.yml:740-748</code>)</span></span>: without <code>AI_API_KEY</code>
@@ -395,7 +395,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>The inventory below is drawn from <span class="cite"><span><code>00-inventory.md:24-160</code></span></span> (test-assembly counts) and the solution
           files above. Counts are distinct types per project as reported by the Roslyn inventory scan, not
           <code>[Fact]</code> counts.</p>
-          <h3 id="mmcacommon-3438-test-types-across-25-in-solution-projects--161-across-12-out-of-solution">MMCA.Common, 3,438 test types across 25 in-solution projects + 161 across 12 out-of-solution</h3>
+          <h3 id="mmcacommon-3614-test-types-across-25-in-solution-projects--165-across-12-out-of-solution">MMCA.Common, 3,614 test types across 25 in-solution projects + 165 across 12 out-of-solution</h3>
           <p><strong>Unit, Core layer</strong></p>
           <div class="table-wrap"><table>
           <thead>
@@ -412,17 +412,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Domain.Tests</code></td>
-          <td>80</td>
+          <td>79</td>
           <td>Unit tests for entity hierarchy, aggregate root, domain events, specifications, soft-delete, PII redaction</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Application.Tests</code></td>
-          <td>597</td>
+          <td>622</td>
           <td>Unit tests for CQRS dispatcher, decorator pipeline, module loader, <code>IMessageBus</code>, validators, query pipeline, the exportable-user-data handler base, tenant-scoped cache keys and <code>ICacheService.GetOrCreate</code></td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.Tests</code></td>
-          <td>820</td>
+          <td>864</td>
           <td>Unit/integration tests for EF base contexts, outbox processor, repository, caching, JWT generation, JWKS provider, data-source resolver, two-factor and email-confirmation token services, plus the <code>Scheduling/</code>, <code>Persistence/Tenancy/</code>, <code>Persistence/AuditTrail/</code>, <code>Persistence/InternalCommands/</code> and hybrid-cache subtrees</td>
           </tr>
           <tr>
@@ -432,12 +432,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.AI.Tests</code></td>
-          <td>41</td>
+          <td>44</td>
           <td>The <code>MMCA.Common.AI</code> package&#39;s decorator chain over <code>IChatClient</code>: <code>BoundedChatClientTests</code>, <code>GuardrailChatClientTests</code>, <code>PromptTaggingChatClientTests</code>, <code>UsageRecordingChatClientTests</code>, <code>PromptContractTests</code>, <code>AiSettingsTests</code>, <code>AiProviderSelectionTests</code> and <code>AiServiceCollectionExtensionsTests</code>, plus three subtrees: <code>Providers/</code> (<code>AdapterFactoryTests</code>, <code>ProviderTagTests</code>), <code>Guardrails/</code> (request redaction, content policy, tool policy, streamed guardrails and their registration) and <code>Evaluation/</code> (<code>ReplayChatClientTests</code>, <code>RecordedResponsesTests</code> and the reference golden-replay and prompt-contract suites), driven by a <code>StubChatClient</code>/<code>StubGuardrail</code> pair in <code>Fixtures/</code> (<code>MMCA.Common/MMCA.Common.slnx:49</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Passkeys.Tests</code></td>
-          <td>12</td>
+          <td>13</td>
           <td>The tests of the <code>MMCA.Common.Passkeys</code> package (<code>MMCA.Common/MMCA.Common.slnx:55</code>)</td>
           </tr>
           </tbody></table></div>
@@ -452,7 +452,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.Common.API.Tests</code></td>
-          <td>388</td>
+          <td>420</td>
           <td>Tests for <code>ApiControllerBase</code>, exception handlers, idempotency filter, the shared middleware pipeline, JWKS endpoint (also the consolidated home of the ADC/Store middleware coverage), session-cookie auth, CSV export and tenant resolution</td>
           </tr>
           <tr>
@@ -462,17 +462,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Grpc.Tests</code></td>
-          <td>35</td>
+          <td>38</td>
           <td>Tests for <code>GrpcResultExceptionInterceptor</code>, <code>JwtForwardingClientInterceptor</code>, Result to <code>RpcException</code> mapping, the wire format and resilience handler (<code>GrpcWireFormatTests</code>, <code>ResilienceHandlerTests</code>, <code>ResilienceCircuitBreakerFaultInjectionTests</code>), and the service-token pair: <code>ServiceTokenClientInterceptorTests</code> plus the <code>Authentication/</code> subtree (provider, settings, client registration, default-scheme guard and the server-side authentication handler)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Tests</code></td>
-          <td>451</td>
+          <td>459</td>
           <td>bUnit component tests for shared Blazor components (login/register forms, nav, theming, notification pages)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.Web.Tests</code></td>
-          <td>58</td>
+          <td>60</td>
           <td>The Blazor Web host layer: <code>ServerTokenStorageService</code>, <code>BlazorCspPolicyProvider</code>, <code>WebFormFactor</code>, the client-config endpoint (<code>ClientConfig/ClientConfigEndpointTests</code>), the trusted-caller header (<code>Security/TrustedCaller*Tests</code>) and the UI-host hardening kit (<code>Hardening/BoundedCircuitHandlerTests</code>, <code>Hardening/UiRateLimitingTests</code>)</td>
           </tr>
           </tbody></table></div>
@@ -487,17 +487,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.Common.Aspire.Tests</code></td>
-          <td>65</td>
+          <td>67</td>
           <td>Tests for <code>AddServiceDefaults</code>, health-check registration, <code>OutboxPollFilterProcessor</code> telemetry suppression, the warmup readiness gate, metrics/trace-ratio toggles, security headers, the Kestrel endpoint extensions and the <code>Integrations/HostIntegrationTripwireTests</code> suite (the Key Vault and data-protection extension tests live with the vendor adapters in <code>MMCA.Common.Azure.Tests</code> and its AWS and Google Cloud siblings)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aspire.Hosting.Tests</code></td>
-          <td>16</td>
+          <td>17</td>
           <td>The AppHost-side resource builders the framework ships for consumer AppHosts</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.Startup.Tests</code></td>
-          <td>8</td>
+          <td>9</td>
           <td>The tests of the <code>MMCA.Common.Azure.Startup</code> package (<code>MMCA.Common/MMCA.Common.slnx:69</code>)</td>
           </tr>
           <tr>
@@ -507,13 +507,13 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Gateway.Tests</code></td>
-          <td>20</td>
+          <td>21</td>
           <td>The shared YARP gateway kit: the rate-limit partitioning, correlation and downstream-readiness behavior the two app gateways inherit</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Tests</code></td>
-          <td>60</td>
-          <td>The framework dogfooding its own shipped test bases and helpers: <code>DecoratorPipelineOrderTests</code> and <code>MiddlewarePipelineOrderTests</code>, <code>MmcaGatewayHardeningTestsBaseTests</code>, <code>HandlerTestBaseTests</code>, <code>CrossServiceFixtureBaseTests</code>, <code>DependencyInjectionAssertTests</code>, <code>FeatureManagementTestExtensionsTests</code>, <code>JwtTokenGeneratorTests</code>, <code>RateLimiterTestExtensionsTests</code>, <code>RecordingHttpForwarderTests</code> and <code>TestPollingTests</code>, plus <code>CrossServiceHostIsolationTests</code>, the OpenAPI breaking-change detector (<code>OpenApiBreakingChangeDetectorTests</code>, <code>OpenApiBreakingChangeDetectorParameterTests</code>, <code>OpenApiContractTestsBaseBaselineTests</code>) and the tenant-resolution conformance pair (<code>TenantResolutionConformanceTests</code>, <code>TenantResolutionTestsBaseTests</code>)</td>
+          <td>62</td>
+          <td>The framework dogfooding its own shipped test bases and helpers: <code>DecoratorPipelineOrderTests</code> and <code>MiddlewarePipelineOrderTests</code>, <code>MmcaGatewayHardeningTestsBaseTests</code>, <code>HandlerTestBaseTests</code>, <code>CrossServiceFixtureBaseTests</code>, <code>DependencyInjectionAssertTests</code>, <code>JwtTokenGeneratorTests</code>, <code>RateLimiterTestExtensionsTests</code>, <code>RecordingHttpForwarderTests</code> and <code>TestPollingTests</code>, plus <code>CrossServiceHostIsolationTests</code>, the OpenAPI breaking-change detector (<code>OpenApiBreakingChangeDetectorTests</code>, <code>OpenApiBreakingChangeDetectorParameterTests</code>, <code>OpenApiContractTestsBaseBaselineTests</code>) and the tenant-resolution conformance pair (<code>TenantResolutionConformanceTests</code>, <code>TenantResolutionTestsBaseTests</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Aspire.Tests</code></td>
@@ -537,12 +537,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.Tests</code></td>
-          <td>39</td>
+          <td>40</td>
           <td>The AWS adapter package with no AWS account: the SQS transport, S3 storage, SNS push and device registration, RDS IAM authentication, Secrets Manager configuration and the DataProtection key ring; the same surface runs against LocalStack in <code>MMCA.Common.Aws.LocalStack.Tests</code> (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aws.Tests/Messaging/AmazonSqsTransportTests.cs:19</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Gcp.Tests</code></td>
-          <td>31</td>
+          <td>32</td>
           <td>The Google Cloud adapter package with no project: Cloud Storage, the KMS-encrypted GCS key ring, FCM push and device registration, Secret Manager configuration, Cloud SQL IAM authentication and the telemetry token source; the emulator tier is <code>MMCA.Common.Gcp.Emulator.Tests</code> (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/Storage/GcsFileStorageServiceTests.cs:25</code>)</td>
           </tr>
           </tbody></table></div>
@@ -557,7 +557,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.Common.Architecture.Tests</code></td>
-          <td>561</td>
+          <td>611</td>
           <td>Thin subclasses of the shared bases plus the Common-only <code>*FitnessTests</code> family, alongside <code>CommonArchitectureMap</code> and the fake modules, drifted probes and fixtures the adversarial suites drive (see section 4)</td>
           </tr>
           </tbody></table></div>
@@ -577,7 +577,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.UI.E2E.Tests</code></td>
-          <td>42</td>
+          <td>43</td>
           <td>Playwright axe-core WCAG 2.1 AA scans, render smoke, dark mode, web vitals, pseudo-localization and mobile top row against the Gallery</td>
           </tr>
           <tr>
@@ -587,43 +587,43 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.Common.Benchmarks</code></td>
-          <td>6</td>
+          <td>7</td>
           <td>BenchmarkDotNet hot-path suite behind the ADR-060 performance gate (section 7)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.PostgreSQL.Tests</code></td>
           <td>21</td>
-          <td><code>PostgreSQLPersistenceTests</code> drives the shipped <code>PostgreSQLDbContext</code> against a real PostgreSQL container, with its own <code>PgThing</code> fixture aggregate, events and a recording dispatcher, and <code>PostgreSqlBrokerTransportTests</code> runs the built-in PostgreSql broker transport over the same container (header round trip, delayed redelivery, shared data-source authentication) (<code>MMCA.Common/.github/workflows/ci.yml:1077-1080</code>)</td>
+          <td><code>PostgreSQLPersistenceTests</code> drives the shipped <code>PostgreSQLDbContext</code> against a real PostgreSQL container, with its own <code>PgThing</code> fixture aggregate, events and a recording dispatcher, and <code>PostgreSqlBrokerTransportTests</code> runs the built-in PostgreSql broker transport over the same container (header round trip, delayed redelivery, shared data-source authentication) (<code>MMCA.Common/.github/workflows/ci.yml:1105-1108</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Testing.Aspire.AppHostTests</code></td>
           <td>6</td>
-          <td><code>SampleAppHostFixture</code>, <code>SampleAppHostCollection</code> and <code>SampleAppHostTests</code>: a sample AppHost booted through the shipped <code>MMCA.Common.Testing.Aspire</code> fixtures, plus the outage scenario <code>SampleOutageAppHostFixture</code>, <code>SampleOutageCollection</code> and <code>SampleOutageTests</code> over <code>DependencyOutageTestBase</code> (<code>ci.yml:1440-1448</code>, run at <code>ci.yml:1487</code>)</td>
+          <td><code>SampleAppHostFixture</code>, <code>SampleAppHostCollection</code> and <code>SampleAppHostTests</code>: a sample AppHost booted through the shipped <code>MMCA.Common.Testing.Aspire</code> fixtures, plus the outage scenario <code>SampleOutageAppHostFixture</code>, <code>SampleOutageCollection</code> and <code>SampleOutageTests</code> over <code>DependencyOutageTestBase</code> (<code>ci.yml:1468-1476</code>, run at <code>ci.yml:1515</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.SQLServer.Tests</code></td>
           <td>16</td>
-          <td>The shipped <code>SQLServerDbContext</code> and <code>DbContextFactory</code> against a real SQL Server container: session-scoped <code>SET IDENTITY_INSERT</code>, server-issued rowversions and the outbox row landing in the same <code>SaveChanges</code> as its aggregate (<code>ci.yml:1190-1192</code>)</td>
+          <td>The shipped <code>SQLServerDbContext</code> and <code>DbContextFactory</code> against a real SQL Server container: session-scoped <code>SET IDENTITY_INSERT</code>, server-issued rowversions and the outbox row landing in the same <code>SaveChanges</code> as its aggregate (<code>ci.yml:1218-1220</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Infrastructure.RabbitMq.Tests</code></td>
           <td>2</td>
-          <td>The built-in RabbitMQ broker transport against a real RabbitMQ container: fanout, delay-queue redelivery, the error queue and competing consumers (<code>ci.yml:1134-1139</code>, run at <code>ci.yml:1169</code>)</td>
+          <td>The built-in RabbitMQ broker transport against a real RabbitMQ container: fanout, delay-queue redelivery, the error queue and competing consumers (<code>ci.yml:1162-1167</code>, run at <code>ci.yml:1197</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Azure.ServiceBusEmulator.Tests</code></td>
-          <td>9</td>
-          <td>The native Service Bus transport of <code>MMCA.Common.Azure</code> against the official emulator through <code>ServiceBusEmulatorFixtureBase</code>: topology acceptance, subscription forwarding, scheduled redelivery and native dead-lettering (<code>ci.yml:1373-1380</code>, run at <code>ci.yml:1414</code>)</td>
+          <td>10</td>
+          <td>The native Service Bus transport of <code>MMCA.Common.Azure</code> against the official emulator through <code>ServiceBusEmulatorFixtureBase</code>: topology acceptance, subscription forwarding, scheduled redelivery and native dead-lettering (<code>ci.yml:1401-1408</code>, run at <code>ci.yml:1442</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Aws.LocalStack.Tests</code></td>
-          <td>18</td>
-          <td>The <code>MMCA.Common.Aws</code> adapter against LocalStack over a shared <code>LocalStackFixture</code>: S3 file storage, the SQS/SNS broker transport, Secrets Manager configuration, the DataProtection key ring and SNS push (<code>ci.yml:1240</code>, floor at <code>ci.yml:1288</code>)</td>
+          <td>19</td>
+          <td>The <code>MMCA.Common.Aws</code> adapter against LocalStack over a shared <code>LocalStackFixture</code>: S3 file storage, the SQS/SNS broker transport, Secrets Manager configuration, the DataProtection key ring and SNS push (<code>ci.yml:1268</code>, floor at <code>ci.yml:1316</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.Gcp.Emulator.Tests</code></td>
           <td>7</td>
-          <td>The <code>MMCA.Common.Gcp</code> adapter against fake-gcs-server (Cloud Storage file storage and the DataProtection key ring) and the Firestore emulator (the FCM installation registry, with <code>RecordingFcmMessagingClient</code> standing in for FCM, which has no emulator) (<code>ci.yml:1300</code>, floor at <code>ci.yml:1354</code>)</td>
+          <td>The <code>MMCA.Common.Gcp</code> adapter against fake-gcs-server (Cloud Storage file storage and the DataProtection key ring) and the Firestore emulator (the FCM installation registry, with <code>RecordingFcmMessagingClient</code> standing in for FCM, which has no emulator) (<code>ci.yml:1328</code>, floor at <code>ci.yml:1382</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.Common.LoadTests</code></td>
@@ -637,7 +637,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           deliberate: a tier that needs Docker, a trusted development certificate or a wall-clock budget must
           not be able to break or slow a plain <code>dotnet build</code> of the solution for an engineer who has none of
           those.</p>
-          <h3 id="mmcaadc-1252-test-types-across-32-in-solution-projects--3-in-one-out-of-solution-project">MMCA.ADC, 1,252 test types across 32 in-solution projects + 3 in one out-of-solution project</h3>
+          <h3 id="mmcaadc-1286-test-types-across-32-in-solution-projects--3-in-one-out-of-solution-project">MMCA.ADC, 1,286 test types across 32 in-solution projects + 3 in one out-of-solution project</h3>
           <p><strong>Unit, per-module, per-layer (Identity module)</strong></p>
           <div class="table-wrap"><table>
           <thead>
@@ -654,17 +654,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.Application.Tests</code></td>
-          <td>43</td>
+          <td>42</td>
           <td>Command/query handler tests for register, login, external OAuth, profile management, plus the GDPR export path and the per-module export sections</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.Shared.Tests</code></td>
-          <td>3</td>
-          <td>The module&#39;s permission grants (<code>IdentityPermissionGrantsTests</code>) and the disabled attendee-query service (<code>DisabledAttendeeQueryServiceTests</code>)</td>
+          <td>1</td>
+          <td>The module&#39;s permission grants (<code>IdentityPermissionGrantsTests</code>, <code>MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Shared.Tests/Authorization/IdentityPermissionGrantsTests.cs</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Identity.API.Tests</code></td>
-          <td>19</td>
+          <td>18</td>
           <td>Controller helper tests, rate-limit bypass</td>
           </tr>
           <tr>
@@ -694,32 +694,32 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Application.Tests</code></td>
-          <td>193</td>
+          <td>190</td>
           <td>Handler tests for the Conference controllers&#39; use cases (bulk), including the <code>Sponsors/</code> create, update, public-filter and mapper tests, the <code>Partners/</code> and <code>SessionAssets/</code> subtrees, and the batch event question-answer handler and validator</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Shared.Tests</code></td>
-          <td>9</td>
+          <td>8</td>
           <td>DTO tests (category, event, session, speaker), the current-event defaults and selector, the Sessionize code format and the disabled event-live validation service</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.API.Tests</code></td>
-          <td>39</td>
+          <td>40</td>
           <td>Controller registration, route tests, <code>SponsorsControllerTests</code>, <code>PartnersControllerTests</code>, <code>SessionAssetsControllerTests</code>, the split event and speaker controllers (<code>EventLifecycleControllerTests</code>, <code>SpeakerLinksControllerTests</code>, <code>SpeakerSessionsControllerTests</code>), <code>ConferencePermissionGrantsTests</code> and <code>EntityExportAuthorizationTests</code></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Infrastructure.Tests</code></td>
-          <td>16</td>
+          <td>14</td>
           <td>EF entity configuration, module seeding, the Sessionize import, the AI session-scoring services, the score-response guardrail and its registration (<code>SessionScoreResponseGuardrailTests</code>, <code>ConferenceAiGuardrailsRegistrationTests</code>) and the session-scores cache evictor</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.Scoring.Evaluation.Tests</code></td>
           <td>10</td>
-          <td>The AI session scorer&#39;s behavioural suite: <code>GoldenReplayTests</code>, <code>PromptContractTests</code> and the opt-in <code>LiveJudgeTests</code> (<code>MMCA.ADC/MMCA.ADC.slnx:77</code>, in <code>CI.slnf:52</code>). Its 10 types are inside the 1,252 below (<code>00-inventory.md</code>, current scan); the gate that runs it is in section 7</td>
+          <td>The AI session scorer&#39;s behavioural suite: <code>GoldenReplayTests</code>, <code>PromptContractTests</code> and the opt-in <code>LiveJudgeTests</code> (<code>MMCA.ADC/MMCA.ADC.slnx:77</code>, in <code>CI.slnf:52</code>). Its 10 types are inside the 1,286 below (<code>00-inventory.md</code>, current scan); the gate that runs it is in section 7</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.UI.Tests</code></td>
-          <td>155</td>
+          <td>174</td>
           <td>bUnit tests for session/speaker components and dashboards, the sponsor create/detail pages and the public sponsor list</td>
           </tr>
           </tbody></table></div>
@@ -739,17 +739,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.Application.Tests</code></td>
-          <td>91</td>
+          <td>98</td>
           <td>Bookmark, feedback and live-layer handlers, plus the <code>CheckIns/</code> subtree (attendee, manual, room and sponsor-visit check-in, badge issue, attendance stats) and the <code>Points/</code> subtree (awarder, leaderboard, my-points, organizer overview, and the domain/integration-event points handlers)</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.Shared.Tests</code></td>
-          <td>8</td>
+          <td>7</td>
           <td>The badge payload, check-in scope names and settings, the points settings and subject keys, and the disabled bookmark-count service (<code>DisabledBookmarkCountServiceTests</code>)</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.API.Tests</code></td>
-          <td>15</td>
+          <td>18</td>
           <td>Controller surface (bookmarks, live polls and live-poll voting, session questions, check-ins, points) and the module&#39;s permission grants</td>
           </tr>
           <tr>
@@ -759,7 +759,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.UI.Tests</code></td>
-          <td>78</td>
+          <td>82</td>
           <td>bUnit tests for the conference-day live surfaces (Happening Now, session Live, presenter UI), the QR check-in pages, the points pages, and <code>CurrentEventNotificationScopeProviderTests</code></td>
           </tr>
           </tbody></table></div>
@@ -794,7 +794,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Architecture.Tests</code></td>
-          <td>89</td>
+          <td>92</td>
           <td>Fitness-function classes plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture (see section 4)</td>
           </tr>
           </tbody></table></div>
@@ -814,12 +814,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>MMCA.ADC.Services.Tests</code></td>
-          <td>34</td>
+          <td>37</td>
           <td>The gRPC export services and their adapters, with a <code>FakeServerCallContext</code></td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.UI.Web.Tests</code></td>
-          <td>11</td>
+          <td>12</td>
           <td>The Blazor Web head itself: <code>SecurityHeadersTests</code> and <code>UiRateLimitingTests</code> against a <code>ConferenceUiHostApplicationFactory</code>, plus <code>BoundedCircuitHandlerTests</code>, <code>FallbackAuthorizationTests</code>, <code>ClientConfigEndpointTests</code> and <code>SerilogBootstrapTests</code> (<code>MMCA.ADC/MMCA.ADC.slnx:105</code>, in <code>CI.slnf:64</code>)</td>
           </tr>
           </tbody></table></div>
@@ -834,17 +834,17 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </thead>
           <tbody><tr>
           <td><code>MMCA.ADC.Identity.IntegrationTests</code></td>
-          <td>57</td>
+          <td>58</td>
           <td>Full HTTP tests of the Identity service host against real SQL Server; auth flows, OAuth challenges, attendee/organizer access, outbox fidelity</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Conference.IntegrationTests</code></td>
-          <td>64</td>
+          <td>65</td>
           <td>Full HTTP tests of the Conference service host, plus its 409-conflict ProblemDetails extension and the versioning contract</td>
           </tr>
           <tr>
           <td><code>MMCA.ADC.Engagement.IntegrationTests</code></td>
-          <td>34</td>
+          <td>36</td>
           <td>Full HTTP tests of the Engagement service host, including the check-in authorization and scan, room-check-in and sponsor-visit round trips and the points award round trip</td>
           </tr>
           <tr>
@@ -905,16 +905,16 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tbody></table></div>
           <h3 id="test-type-totals">Test-type totals</h3>
           <ul>
-          <li><strong>MMCA.Common:</strong> the 25 in-solution projects sum to 69 + 80 + 597 + 820 + 1 + 41 + 12 (Core) + 388 +
-          9 + 35 + 451 + 58 (Presentation) + 65 + 16 + 20 + 39 + 34 + 8 + 31 + 10 + 60 + 15 + 6 + 12 (Hosting) +
-          561 (architecture) = <strong>3,438</strong>; the 12 out-of-solution projects add 15 + 42 + 5 + 6 + 21 + 6 + 16 + 18 +
-          7 + 14 + 2 + 9 = <strong>161</strong>, for <strong>3,599</strong>.</li>
-          <li><strong>MMCA.ADC:</strong> 114 (Identity) + 460 (Conference, incl. the 10-type scoring evaluation suite) + 217 (Engagement) + 5 (Notification) + 89
-          (architecture) + 169 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 34
-          (Services) + 11 (UI.Web) + 126 (E2E) = <strong>1,252</strong> in the solution. The one out-of-solution project,
+          <li><strong>MMCA.Common:</strong> the 25 in-solution projects sum to 69 + 79 + 622 + 864 + 1 + 44 + 13 (Core) + 420 +
+          9 + 38 + 459 + 60 (Presentation) + 67 + 17 + 21 + 40 + 34 + 9 + 32 + 10 + 62 + 15 + 6 + 12 (Hosting) +
+          611 (architecture) = <strong>3,614</strong>; the 12 out-of-solution projects add 15 + 43 + 5 + 7 + 21 + 6 + 16 + 19 +
+          7 + 14 + 2 + 10 = <strong>165</strong>, for <strong>3,779</strong>.</li>
+          <li><strong>MMCA.ADC:</strong> 110 (Identity) + 474 (Conference, incl. the 10-type scoring evaluation suite) + 230 (Engagement) + 5 (Notification) + 92
+          (architecture) + 173 (four integration projects) + 16 (two Testcontainers tiers) + 11 (Gateway) + 37
+          (Services) + 12 (UI.Web) + 126 (E2E) = <strong>1,286</strong> in the solution. The one out-of-solution project,
           <code>MMCA.ADC.AppHost.OutageTests</code> (3 types, run by <code>apphost-tests.yml</code>, section 5), brings MMCA.ADC to
-          <strong>1,255</strong>.</li>
-          <li><strong>Combined test projects: 4,816.</strong> Separately, the six shipped testing packages contribute
+          <strong>1,289</strong>.</li>
+          <li><strong>Combined test projects: 5,068.</strong> Separately, the six shipped testing packages contribute
           another <strong>253</strong> types (<code>MMCA.Common.Testing</code> 46, <code>.Testing.Architecture</code> 117, <code>.Testing.Aspire</code> 16,
           <code>.Testing.Azure</code> 2, <code>.Testing.E2E</code> 41, <code>.Testing.UI</code> 31; <span class="cite"><span><code>00-inventory.md:141-152</code></span></span>): those are shipped product, not tests, which is why they are
           counted apart. The inventory also lists <code>MMCA.Common.AI.Testing</code> (5 types,
@@ -1148,15 +1148,6 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           readable without exposing EF&#39;s parameterless constructor. [Rubric §14, Testability]: builder
           patterns are a classic indicator of testability investment; the shared base means every downstream
           module gets fluent builders &quot;for free&quot; by subclassing.</p>
-          <h4 id="featuremanagementtestextensions"><code>FeatureManagementTestExtensions</code></h4>
-          <p><span class="cite"><span><code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Support/FeatureManagementTestExtensions.cs:10</code></span></span></p>
-          <p>A C# preview <code>extension(IServiceCollection services)</code> block (line 12) exposing
-          <code>ConfigureTestFeatureFlags(...)</code> (line 35). Call it in a <code>WebApplicationFactory.ConfigureServices</code>
-          override to override feature flags from <code>appsettings.json</code>. The doc comment records the trap it was
-          written around (lines 18-24): the flags are <strong>layered on top of</strong> the <code>IConfiguration</code> the host
-          already registered and the resulting root is registered in its place, because .NET DI hands a
-          non-collection dependency the last registration, so building a flags-only root would silently give
-          every component constructed afterwards a configuration containing nothing but <code>FeatureManagement</code>.</p>
           <h4 id="the-cross-service-gateway-and-polling-helpers">The cross-service, gateway and polling helpers</h4>
           <p>Five more shipped types close out the package, all of them for the tiers above the unit loop:</p>
           <ul>
@@ -1497,7 +1488,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>MMCA.Common consumes the package from both sides: <code>MMCA.Common.Testing.Aspire.Tests</code> (15 types,
           in-solution) unit-tests the preconditions and probes, and the out-of-solution
           <code>MMCA.Common.Testing.Aspire.AppHostTests</code> (6 types) boots a sample AppHost through the fixtures in its
-          own CI job (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:1426</code></span></span>, section 7).</p>
+          own CI job (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:1454</code></span></span>, section 7).</p>
           <p>[Rubric §33, Developer Experience]: §33 assesses how much harness an engineer has to build before
           writing the test they actually wanted. Shipping the AppHost boot, the readiness wait and the
           environment gates as a referenced package means a consumer AppHost gets a composition test by
@@ -1563,11 +1554,11 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>The walkthroughs below describe <strong>what each rule enforces</strong> (and the count of facts it produces);
           the rule <em>implementations</em> live in the shared package&#39;s <code>ArchitectureRules.*</code> + <code>*TestsBase</code> files,
           not in the per-repo test class.</p>
-          <h3 id="mmcacommonarchitecturetests-561-types">MMCA.Common.Architecture.Tests, 561 types</h3>
+          <h3 id="mmcacommonarchitecturetests-611-types">MMCA.Common.Architecture.Tests, 611 types</h3>
           <p>Located at <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/</code>, filed into the same
           per-area folders as the rule library (<code>Api/</code>, <code>Contracts/</code>, <code>Cqrs/</code>, <code>Domain/</code>, <code>Governance/</code>,
           <code>Layering/</code>, <code>Ui/</code>) plus the <code>*Fixtures/</code> trees the adversarial suites drive. Beside the test
-          classes sit <code>CommonArchitectureMap</code>, <code>GlobalUsings.cs</code> and the fixture files; most of the 561
+          classes sit <code>CommonArchitectureMap</code>, <code>GlobalUsings.cs</code> and the fixture files; most of the 611
           inventoried types are those fakes, drifted probes and fixtures, which is why the type count runs so
           far ahead of the number of test classes. The project falls into two halves:</p>
           <p><strong>Thin subclasses of a shared mapped base</strong> (about half the files): <code>LayerDependencyTests</code>,
@@ -1757,8 +1748,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           Supply-Chain]: §32 assesses whether dependency versions are tracked, pinned, and protected against
           accidental bumps; this is the build-time gate for the most dangerous version upgrades in the codebase.
           (See the primer <code>00-primer.md#nuget-lock-files--pinned-audited-sources</code> for context.)</p>
-          <h3 id="mmcaadcarchitecturetests-89-types">MMCA.ADC.Architecture.Tests, 89 types</h3>
-          <p>Located at <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/</code>: 89 inventoried types, the fitness-function classes
+          <h3 id="mmcaadcarchitecturetests-92-types">MMCA.ADC.Architecture.Tests, 92 types</h3>
+          <p>Located at <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/</code>: 92 inventoried types, the fitness-function classes
           plus <code>AdcArchitectureMap</code> and the <code>ServiceModels</code> fixture<span class="cite"><span> (<code>Domain/DeleteBehaviorConventionTests.cs:70</code>)</span></span>. Like the Common project, most are thin subclasses of the shared
           <code>*TestsBase</code> classes from <code>MMCA.Common.Testing.Architecture</code>, referenced as a NuGet package
           (<span class="cite"><span><code>MMCA.ADC.Architecture.Tests.csproj:59</code></span></span>; the project also references <code>MMCA.Common.Testing</code> at line
@@ -2040,7 +2031,8 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <code>MiddlewarePipelineOrderTests.cs:19</code>)</span></span>. Store and Helpdesk also subclass <code>DependencyVersionTestsBase</code> and
           <code>FrameworkVersionConsistencyTestsBase</code>, the same pair ADC adopts (Store:
           <span class="cite"><span><code>Layering/DependencyVersionTests.cs:10</code></span></span> and <span class="cite"><span><code>Governance/FrameworkVersionConsistencyTests.cs:9</code></span></span>; Helpdesk:
-          <code>Governance/DependencyVersionTests.cs</code> and <span class="cite"><span><code>ArchitectureTests.cs:47</code></span></span>).</p>
+          <code>Governance/DependencyVersionTests.cs</code> and
+          <span class="cite"><span><code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:47</code></span></span>).</p>
           <p>MMCA.Helpdesk is the interesting case, because it is the reference app: the bulk of its architecture
           suite is <strong>one file</strong> of 28 one-line subclasses over <code>HelpdeskArchitectureMap</code>
           (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code>, 296 lines),
@@ -2066,15 +2058,15 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>The runtime rules above have a compile-time counterpart that ships inside the packages rather than in
           a test project. <code>MMCA.Common.Shared</code> carries a <code>buildTransitive</code> targets file that gives any consumer
           project named <code>{App}.{Module}.{Layer}</code> the layer rules at <code>ResolveProjectReferences</code>, with no opt-in<span class="cite"><span>
-          (<code>MMCA.Common/.github/workflows/ci.yml:970-972</code>)</span></span>: <code>MMCA0001</code> for a forbidden project reference and
-          <code>MMCA0002</code> for a forbidden package reference. The proof runs in <code>package-consumption</code><span class="cite"><span> (<code>ci.yml:914</code>)</span></span>,
+          (<code>MMCA.Common/.github/workflows/ci.yml:974-976</code>)</span></span>: <code>MMCA0001</code> for a forbidden project reference and
+          <code>MMCA0002</code> for a forbidden package reference. The proof runs in <code>package-consumption</code><span class="cite"><span> (<code>ci.yml:918</code>)</span></span>,
           the job that consumes the freshly packed local feed, in the step &quot;Layer rules ship with the packages
-          (compile-time probes)&quot;<span class="cite"><span> (<code>ci.yml:968</code>)</span></span>. Every step of that job calls one script,
+          (compile-time probes)&quot;<span class="cite"><span> (<code>ci.yml:972</code>)</span></span>. Every step of that job calls one script,
           <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1</code>, one stage per step (<code>Pack</code>, <code>Scaffold</code>,
           <code>Build</code>, <code>Probes</code>, dispatched at <span class="cite"><span><code>Invoke-ConsumerCheck.ps1:281-285</code></span></span>). The reason is stated above the
           first step: the script is the one implementation a contributor also runs locally, where
           <code>pwsh build/consumer-check/Invoke-ConsumerCheck.ps1</code> runs all four stages, while one stage per CI step
-          keeps each step&#39;s name and log<span class="cite"><span> (<code>ci.yml:946-950</code>)</span></span>. A non-<code>All</code> stage refuses to run without a pinned
+          keeps each step&#39;s name and log<span class="cite"><span> (<code>ci.yml:950-954</code>)</span></span>. A non-<code>All</code> stage refuses to run without a pinned
           version, so every stage builds against the same packed nupkgs<span class="cite"><span> (<code>Invoke-ConsumerCheck.ps1:117-118</code>)</span></span>.
           The <code>Probes</code> stage builds one positive probe and two negative ones<span class="cite"><span> (<code>Invoke-ConsumerCheck.ps1:262-278</code>)</span></span>,
           and each negative probe must both fail and fail for its named code: <code>Assert-ProbeFails</code> stops the check
@@ -2082,7 +2074,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           for <code>MMCA0002</code> on a domain probe that references the Infrastructure package (line 270) and <code>MMCA0001</code>
           on a domain probe that references an Application project (line 275). The negatives carry the weight: a
           passing probe on its own would also pass if the targets file were silently missing from the package, so
-          only a build refused with the expected code proves the rules arrived<span class="cite"><span> (<code>ci.yml:973-974</code>)</span></span>.</p>
+          only a build refused with the expected code proves the rules arrived<span class="cite"><span> (<code>ci.yml:977-978</code>)</span></span>.</p>
           <hr>
           <h2 id="5-integration-and-e2e-strategy">5. Integration and E2E strategy</h2>
           <h3 id="per-service-integration-tests-sql-gated">Per-service integration tests (SQL-gated)</h3>
@@ -2152,9 +2144,9 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>Neither is in <code>deploy.needs</code>, because the gating jobs have no Docker daemon. Both instead run on a
           weekday-nightly schedule (<span class="cite"><span><code>cross-service-tests.yml:28-32</code></span></span>, jobs <code>cross-service</code> at
           line 83 and <code>servicebus-emulator-smoke</code> at line 154) and their <strong>recency</strong> gates the deploy through
-          <code>cross-service-freshness</code><span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1315</code>)</span></span>: the deploy fails if the last
+          <code>cross-service-freshness</code><span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1317</code>)</span></span>: the deploy fails if the last
           successful nightly proving <strong>both</strong> tiers is stale, and it counts a run only when both required
-          broker jobs actually succeeded rather than skipped (<span class="cite"><span><code>deploy.yml:1324-1334</code></span></span>, through the shared <code>freshness-gate</code> action). The emulator smoke has been <strong>authoritative</strong> rather than advisory since
+          broker jobs actually succeeded rather than skipped (<span class="cite"><span><code>deploy.yml:1326-1336</code></span></span>, through the shared <code>freshness-gate</code> action). The emulator smoke has been <strong>authoritative</strong> rather than advisory since
           2026-08-31<span class="cite"><span> (<code>cross-service-tests.yml:128-138</code>)</span></span>, and the same comment records the standing rule: if it
           goes red, fix it or dispatch a green run, do not re-add <code>continue-on-error</code> to unblock a deploy. The
           window was widened from 3 to 5 days when the nightly moved to weekdays plus skip-if-unchanged, so a
@@ -2169,9 +2161,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           behind its own <code>cross-service-freshness</code> gate<span class="cite"><span> (<code>MMCA.Store/.github/workflows/deploy.yml:1101</code>)</span></span>, with
           floors of <code>6</code> and <code>2</code><span class="cite"><span> (<code>MMCA.Store/.github/workflows/cross-service-tests.yml:135</code>, <code>:197</code>)</span></span>.</p>
           <p>The full Aspire composition is booted where it is exercised end to end: <code>e2e.yml</code> starts the consumer
-          AppHost for every Playwright run<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/e2e.yml:249</code>)</span></span>, and the framework&#39;s own
+          AppHost for every Playwright run (<span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:249</code></span></span>; the step first mints an ephemeral
+          3072-bit RSA signing pair for the Identity service, <span class="cite"><span><code>e2e.yml:252-258</code></span></span>, because outside Development the
+          framework refuses a key below <code>Jwt:MinimumRsaKeySizeBits</code>, default 3072,
+          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:81</code></span></span>), and the framework&#39;s own
           AppHost tier, the blocking <code>apphost-testing</code> job in MMCA.Common&#39;s <code>ci.yml</code>, covers the shared
-          <code>Aspire.Hosting.Testing</code> base<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1426-1487</code>)</span></span>. The nightly
+          <code>Aspire.Hosting.Testing</code> base<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1454-1515</code>)</span></span>. The nightly
           <code>cross-service-tests.yml</code> carries no AppHost job: its two test jobs are the two the freshness gate
           requires<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:83</code>, <code>:154</code>)</span></span>.</p>
           <h3 id="the-apphost-outage-tier-apphost-testsyml">The AppHost outage tier (<code>apphost-tests.yml</code>)</h3>
@@ -2183,7 +2178,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           containers, stops Redis and then RabbitMQ, and asserts what Notification&#39;s <code>/health</code>, <code>/health/ready</code>
           and <code>/alive</code> answer while each dependency is down and after it is back<span class="cite"><span> (<code>apphost-tests.yml:3-6</code>)</span></span>. The
           assertions come from the shipped <code>DependencyOutageTestBase</code> in <code>MMCA.Common.Testing.Aspire</code>, the base
-          the framework&#39;s own sample outage scenario exercises in <code>apphost-testing</code><span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1440-1448</code>)</span></span>.
+          the framework&#39;s own sample outage scenario exercises in <code>apphost-testing</code><span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1468-1476</code>)</span></span>.
           There is deliberately no SQL Server scenario: a restarted SQL Server container comes back empty and the
           services migrate only at start, so the assertion would test the container, not the stack<span class="cite"><span>
           (<code>apphost-tests.yml:7-8</code>)</span></span>.</p>
@@ -2207,7 +2202,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           action&#39;s defaults hold the version (17.0.0, matching the Aspire packages) and the hash in one place<span class="cite"><span>
           (<code>apphost-tests.yml:71-74</code>)</span></span>. The same action installs the CLI in <code>e2e.yml</code><span class="cite"><span> (<code>e2e.yml:221-222</code>)</span></span>, in the
           <code>deploy.yml</code> integration job, in MMCA.Common&#39;s own <code>consumer-source-build</code> and <code>apphost-testing</code> jobs<span class="cite"><span>
-          (<code>MMCA.Common/.github/workflows/ci.yml:785-787</code>, <code>ci.yml:1470-1472</code>)</span></span> and in the three MMCA.Helpdesk
+          (<code>MMCA.Common/.github/workflows/ci.yml:789-791</code>, <code>ci.yml:1498-1500</code>)</span></span> and in the three MMCA.Helpdesk
           jobs that build an AppHost<span class="cite"><span> (<code>MMCA.Helpdesk/.github/workflows/ci.yml:136-137</code>, <code>:211-212</code>, <code>:281-282</code>)</span></span>.</li>
           <li><strong>Run the tier</strong><span class="cite"><span> (<code>apphost-tests.yml:78-86</code>)</span></span>: a plain (not locked) restore matching the AppHost&#39;s in
           <code>e2e.yml</code>, the opt-in <code>MMCA_APPHOST_TESTS: &#39;1&#39;</code> that <code>AppHostEnvironmentGate</code> reads, and
@@ -2241,50 +2236,50 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           is the thing under test, SQLite is not enough: <code>MMCA.Common.Infrastructure.Redis.Tests</code> exists
           precisely because a counter written as a string and read back as a hash round-trips fine against a
           mocked <code>IDistributedCache</code> and answers WRONGTYPE against a real server, so that one project runs Redis
-          via Testcontainers, out of the slnx, in its own CI job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1002-1016,1046</code>)</span></span>,
+          via Testcontainers, out of the slnx, in its own CI job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:1030-1044,1046</code>)</span></span>,
           which is a required merge check because the two-level cache is production-relevant to ADC and Store<span class="cite"><span>
-          (<code>ci.yml:1012-1015</code>, <code>MMCA.Common/CONTRIBUTING.md:72-74</code>)</span></span>; the other Testcontainers and emulator tiers
+          (<code>ci.yml:1040-1043</code>, <code>MMCA.Common/CONTRIBUTING.md:72-74</code>)</span></span>; the other Testcontainers and emulator tiers
           below stay advisory.
-          The same argument now has a second instance: <code>postgresql-integration</code><span class="cite"><span> (<code>ci.yml:1069</code>)</span></span> runs the shipped
+          The same argument now has a second instance: <code>postgresql-integration</code><span class="cite"><span> (<code>ci.yml:1097</code>)</span></span> runs the shipped
           <code>PostgreSQLDbContext</code> against a real PostgreSQL container because the SQL the framework <strong>emits</strong> is
           what matters there, and a model assertion cannot express it (a partial-index predicate written the SQL
           Server way, a soft-delete predicate comparing a boolean to <code>0</code>, or a non-UTC <code>DateTime</code> Kind all build
-          a valid EF model and are rejected by the server, <span class="cite"><span><code>ci.yml:1074-1077</code></span></span>). A third, <code>sqlserver-integration</code><span class="cite"><span>
-          (<code>ci.yml:1181</code>)</span></span>, runs the shipped <code>SQLServerDbContext</code> and <code>DbContextFactory</code> against a real SQL Server
+          a valid EF model and are rejected by the server, <span class="cite"><span><code>ci.yml:1102-1105</code></span></span>). A third, <code>sqlserver-integration</code><span class="cite"><span>
+          (<code>ci.yml:1209</code>)</span></span>, runs the shipped <code>SQLServerDbContext</code> and <code>DbContextFactory</code> against a real SQL Server
           because there the <strong>session</strong> state and server-generated values matter, and neither a mock nor SQLite
           can express them: <code>SET IDENTITY_INSERT</code> holds only on the session that ran it, a rowversion is issued
           by the server on every write, and the outbox row must reach the database in the same <code>SaveChanges</code> as
-          its aggregate<span class="cite"><span> (<code>ci.yml:1188-1192</code>)</span></span>. It is not a required check yet; promoting it is a branch-protection
-          setting<span class="cite"><span> (<code>ci.yml:1193-1194</code>)</span></span>. Two more apply the same argument to the cloud adapter packages.
-          <code>aws-integration</code><span class="cite"><span> (<code>ci.yml:1240</code>)</span></span> runs <code>MMCA.Common.Aws</code> against LocalStack, because only a real
+          its aggregate<span class="cite"><span> (<code>ci.yml:1216-1220</code>)</span></span>. It is not a required check yet; promoting it is a branch-protection
+          setting<span class="cite"><span> (<code>ci.yml:1221-1222</code>)</span></span>. Two more apply the same argument to the cloud adapter packages.
+          <code>aws-integration</code><span class="cite"><span> (<code>ci.yml:1268</code>)</span></span> runs <code>MMCA.Common.Aws</code> against LocalStack, because only a real
           endpoint settles whether the S3 API accepts the requests the adapter builds (checksum posture,
           path-style addressing) and whether the ambient <code>MMCA-*</code> headers survive SNS plus SQS, packed into one message attribute
-          under the 10-attribute cap<span class="cite"><span> (<code>ci.yml:1246-1251</code>)</span></span>. <code>gcp-integration</code><span class="cite"><span> (<code>ci.yml:1300</code>)</span></span> runs
+          under the 10-attribute cap<span class="cite"><span> (<code>ci.yml:1274-1279</code>)</span></span>. <code>gcp-integration</code><span class="cite"><span> (<code>ci.yml:1328</code>)</span></span> runs
           <code>MMCA.Common.Gcp</code> against fake-gcs-server and the Firestore emulator, because only a real endpoint
           settles whether a stale <code>IfGenerationMatch</code> key-ring write is rejected with 412 and whether the FCM
-          installation-ownership transaction lets exactly one of two racing claims win<span class="cite"><span> (<code>ci.yml:1307-1318</code>)</span></span>. Each
-          runs its project by path with a floor (<code>18</code> at <span class="cite"><span><code>ci.yml:1288</code></span></span>, <code>14</code> at <span class="cite"><span><code>ci.yml:1354</code></span></span>), and neither is a
-          required check<span class="cite"><span> (<code>ci.yml:1252-1253</code>, <code>ci.yml:1319</code>)</span></span>. Two broker tiers follow the same argument. <code>rabbitmq-integration</code><span class="cite"><span> (<code>ci.yml:1129</code>)</span></span> runs
+          installation-ownership transaction lets exactly one of two racing claims win<span class="cite"><span> (<code>ci.yml:1335-1346</code>)</span></span>. Each
+          runs its project by path with a floor (<code>18</code> at <span class="cite"><span><code>ci.yml:1316</code></span></span>, <code>14</code> at <span class="cite"><span><code>ci.yml:1382</code></span></span>), and neither is a
+          required check<span class="cite"><span> (<code>ci.yml:1280-1281</code>, <code>ci.yml:1347</code>)</span></span>. Two broker tiers follow the same argument. <code>rabbitmq-integration</code><span class="cite"><span> (<code>ci.yml:1157</code>)</span></span> runs
           the shared broker conformance scenarios against a real RabbitMQ, because only a broker settles that a
           fanout exchange fans out, that a delay queue&#39;s message TTL dead-letters the copy back for redelivery
-          and that competing consumers each get a message once<span class="cite"><span> (<code>ci.yml:1134-1139</code>)</span></span>. <code>azure-integration</code><span class="cite"><span>
-          (<code>ci.yml:1366</code>)</span></span> runs the native Service Bus transport of <code>MMCA.Common.Azure</code> against the official
+          and that competing consumers each get a message once<span class="cite"><span> (<code>ci.yml:1162-1167</code>)</span></span>. <code>azure-integration</code><span class="cite"><span>
+          (<code>ci.yml:1394</code>)</span></span> runs the native Service Bus transport of <code>MMCA.Common.Azure</code> against the official
           emulator through <code>ServiceBusEmulatorFixtureBase</code>, the base ADC and Store derive their broker-parity tiers
           from, because only a real broker settles whether the management plane accepts the topology and whether a
-          dead-lettered message lands in the native dead-letter queue<span class="cite"><span> (<code>ci.yml:1373-1380</code>)</span></span>; its 25-minute budget
-          covers two cold image pulls<span class="cite"><span> (<code>ci.yml:1370-1372</code>)</span></span>, and it is not a required check<span class="cite"><span> (<code>ci.yml:1379-1380</code>)</span></span>. An eighth, <code>apphost-testing</code><span class="cite"><span> (<code>ci.yml:1426</code>)</span></span>, boots a sample AppHost through <code>Aspire.Hosting.Testing</code> to execute the one layer
+          dead-lettered message lands in the native dead-letter queue<span class="cite"><span> (<code>ci.yml:1401-1408</code>)</span></span>; its 25-minute budget
+          covers two cold image pulls<span class="cite"><span> (<code>ci.yml:1398-1400</code>)</span></span>, and it is not a required check<span class="cite"><span> (<code>ci.yml:1407-1408</code>)</span></span>. An eighth, <code>apphost-testing</code><span class="cite"><span> (<code>ci.yml:1454</code>)</span></span>, boots a sample AppHost through <code>Aspire.Hosting.Testing</code> to execute the one layer
           nothing else runs, the AppHost wiring itself: the solution build never runs an AppHost and every
           in-process tier boots hosts directly through <code>WebApplicationFactory</code>, so a renamed resource, an
-          unresolvable reference or a <code>WaitFor</code> cycle is invisible everywhere else<span class="cite"><span> (<code>ci.yml:1434-1437</code>)</span></span>. It is
+          unresolvable reference or a <code>WaitFor</code> cycle is invisible everywhere else<span class="cite"><span> (<code>ci.yml:1462-1465</code>)</span></span>. It is
           <strong>blocking</strong> (a red fails the run) but not a required merge check, since it is the only tier that
-          starts a real orchestrator and the slowest thing in the repo per assertion<span class="cite"><span> (<code>ci.yml:1431-1432</code>)</span></span>. The
+          starts a real orchestrator and the slowest thing in the repo per assertion<span class="cite"><span> (<code>ci.yml:1459-1460</code>)</span></span>. The
           sample AppHost&#39;s default scenario declares two resources over one sample project, one with a SQLite
           file and one on the Http2-only h2c profile, and needs no container runtime; its outage scenario
           (<code>SampleOutageTests</code> over <code>DependencyOutageTestBase</code>) runs a SQL Server and a RabbitMQ container and
           stops and starts them, so the job needs Docker, and the pulls plus the stop-start cycles are why its
-          budget is 40 minutes<span class="cite"><span> (<code>ci.yml:1430</code>)</span></span>. Neither scenario needs a development certificate<span class="cite"><span>
-          (<code>ci.yml:1440-1448</code>)</span></span>. It gates on <code>MMCA_APPHOST_TESTS</code> with a <code>--minimum-expected-tests</code> floor so a
-          silently skipped tier is visible rather than a green no-op<span class="cite"><span> (<code>ci.yml:1478-1487</code>)</span></span>.</p>
+          budget is 40 minutes<span class="cite"><span> (<code>ci.yml:1458</code>)</span></span>. Neither scenario needs a development certificate<span class="cite"><span>
+          (<code>ci.yml:1468-1476</code>)</span></span>. It gates on <code>MMCA_APPHOST_TESTS</code> with a <code>--minimum-expected-tests</code> floor so a
+          silently skipped tier is visible rather than a green no-op<span class="cite"><span> (<code>ci.yml:1506-1515</code>)</span></span>.</p>
           <h3 id="e2e-tests">E2E tests</h3>
           <p><code>MMCA.ADC.E2E.Tests</code> (126 types) and <code>MMCA.Common.UI.E2E.Tests</code> (42 types) require either the
           full Aspire stack (<code>dotnet run --project Source/Hosting/MMCA.ADC.AppHost</code>) or the Gallery
@@ -2307,7 +2302,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>When a run does go red, the evidence is in the processes&#39; own logs, not the AppHost&#39;s. The
           <code>Collect service logs</code> step runs on <code>failure()</code> (the same condition as the upload below, its only consumer) and sweeps the working tree, <code>$HOME</code> and <code>/tmp</code> for
           every <code>MMCAADC*.txt</code> rolling Serilog file, then flattens them into <code>artifacts/service-logs/</code><span class="cite"><span>
-          (<code>e2e.yml:550-566</code>)</span></span>. The glob covers the four services and the UI host (<code>MMCAADCUIWeb&lt;date&gt;.txt</code>),
+          (<code>e2e.yml:551-567</code>)</span></span>. The glob covers the four services and the UI host (<code>MMCAADCUIWeb&lt;date&gt;.txt</code>),
           and the UI host is in the sweep because it runs the Blazor Server circuit (lines 553-554). The search
           is that broad because the directory each process writes to depends on the working directory Aspire
           launches it from, and it is needed at all because the AppHost orchestrator log carries only DCP and
@@ -2336,7 +2331,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <span class="cite"><span><code>MMCA.Store/.github/workflows/e2e.yml:91-101</code></span></span>, <span class="cite"><span><code>:136-147</code></span></span>). Both apps tee the test output to a log, and a report-only
           <code>Report retried tests</code> step lists every test that failed at least one attempt in the step summary, so a
           green run that passed only on retry still names its flaky tests<span class="cite"><span>
-          (<code>MMCA.ADC/.github/workflows/e2e.yml:489-526</code>, <code>MMCA.Store/.github/workflows/e2e.yml:516</code>)</span></span>.</p>
+          (<code>MMCA.ADC/.github/workflows/e2e.yml:490-527</code>, <code>MMCA.Store/.github/workflows/e2e.yml:516</code>)</span></span>.</p>
           <p>[Rubric §21, Accessibility]: the <code>AssertNoAccessibilityViolationsAsync</code> call in the shipped workflow
           bases, in each app&#39;s own <code>AccessibilityTests</code>, and in <code>MMCA.Common.UI.E2E.Tests</code> is the runtime
           axe-core gate for WCAG 2.1 AA. Coverage beyond the shared bases is hand-maintained: nothing forces a
@@ -2560,7 +2555,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <td>Real cache (Redis)</td>
           <td>Docker</td>
           <td>Common <code>redis-integration</code></td>
-          <td>Merge: a required check (<code>MMCA.Common/.github/workflows/ci.yml:1012-1015</code>)</td>
+          <td>Merge: a required check (<code>MMCA.Common/.github/workflows/ci.yml:1040-1043</code>)</td>
           </tr>
           <tr>
           <td>Real-engine persistence (PostgreSQL)</td>
@@ -2572,18 +2567,18 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <td>Real-engine persistence (SQL Server)</td>
           <td>Docker</td>
           <td>Common <code>sqlserver-integration</code></td>
-          <td>Nothing until it is added to branch protection (<code>MMCA.Common/.github/workflows/ci.yml:1193-1194</code>)</td>
+          <td>Nothing until it is added to branch protection (<code>MMCA.Common/.github/workflows/ci.yml:1221-1222</code>)</td>
           </tr>
           <tr>
           <td>Cloud adapters (AWS, Google Cloud)</td>
           <td>Docker (LocalStack; fake-gcs-server plus the Firestore emulator)</td>
           <td>Common <code>aws-integration</code>, <code>gcp-integration</code></td>
-          <td>Nothing until added to branch protection (<code>MMCA.Common/.github/workflows/ci.yml:1252-1253</code>, <code>ci.yml:1319</code>)</td>
+          <td>Nothing until added to branch protection (<code>MMCA.Common/.github/workflows/ci.yml:1280-1281</code>, <code>ci.yml:1347</code>)</td>
           </tr>
           <tr>
           <td>AppHost orchestration</td>
           <td><code>MMCA_APPHOST_TESTS</code> (no container runtime, no dev certificate)</td>
-          <td>Common <code>apphost-testing</code>, blocking (<code>MMCA.Common/.github/workflows/ci.yml:1431-1432</code>)</td>
+          <td>Common <code>apphost-testing</code>, blocking (<code>MMCA.Common/.github/workflows/ci.yml:1459-1460</code>)</td>
           <td>The CI run goes red; not a required merge check</td>
           </tr>
           <tr>
@@ -2630,43 +2625,43 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           </tbody></table></div>
           <h3 id="the-accessibility-gate-adr-063">The accessibility gate (ADR-063)</h3>
-          <p>MMCA.Common&#39;s <code>ui-e2e</code> job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:339</code>)</span></span> builds the out-of-slnx
-          gallery plus E2E project<span class="cite"><span> (<code>ci.yml:377-381</code>)</span></span> and runs the axe scans across a <code>chromium, firefox, webkit</code>
-          matrix<span class="cite"><span> (<code>ci.yml:347-348</code>)</span></span>, one engine per leg via <code>E2E_BROWSER</code><span class="cite"><span> (<code>ci.yml:495</code>)</span></span>, with
-          <code>fail-fast: false</code><span class="cite"><span> (<code>ci.yml:346</code>)</span></span> so each engine reports independently. <strong>All three are required merge
+          <p>MMCA.Common&#39;s <code>ui-e2e</code> job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:343</code>)</span></span> builds the out-of-slnx
+          gallery plus E2E project<span class="cite"><span> (<code>ci.yml:381-385</code>)</span></span> and runs the axe scans across a <code>chromium, firefox, webkit</code>
+          matrix<span class="cite"><span> (<code>ci.yml:351-352</code>)</span></span>, one engine per leg via <code>E2E_BROWSER</code><span class="cite"><span> (<code>ci.yml:499</code>)</span></span>, with
+          <code>fail-fast: false</code><span class="cite"><span> (<code>ci.yml:350</code>)</span></span> so each engine reports independently. <strong>All three are required merge
           checks</strong>, three of the nine enumerated in <span class="cite"><span><code>MMCA.Common/CONTRIBUTING.md:60-74</code></span></span> (firefox was promoted
-          2026-07-12 and webkit 2026-07-16 after 11 consecutive green main runs, <span class="cite"><span><code>ci.yml:349-351</code></span></span> and
+          2026-07-12 and webkit 2026-07-16 after 11 consecutive green main runs, <span class="cite"><span><code>ci.yml:353-355</code></span></span> and
           <span class="cite"><span><code>CONTRIBUTING.md:63-65</code></span></span>). No leg collects coverage: the <code>coverage</code> job reads only the unit tier<span class="cite"><span>
-          (<code>ci.yml:564-565</code>)</span></span>. <code>CONTRIBUTING.md</code> also names the live ruleset as authoritative over its own copy<span class="cite"><span>
+          (<code>ci.yml:568-569</code>)</span></span>. <code>CONTRIBUTING.md</code> also names the live ruleset as authoritative over its own copy<span class="cite"><span>
           (<code>CONTRIBUTING.md:78-80</code>)</span></span>, which is the right instinct for any list of gates.</p>
           <p>Because all three legs are required, a leg that cannot install its browser blocks every merge, so the
           install is hardened rather than left to the runner&#39;s defaults. The job&#39;s budget is 34 minutes<span class="cite"><span>
-          (<code>ci.yml:343</code>)</span></span>. The browser cache is keyed on the <code>Microsoft.Playwright</code> version read out of
-          <code>Directory.Packages.props</code> (<span class="cite"><span><code>ci.yml:385-395</code></span></span>, key at <span class="cite"><span><code>ci.yml:406</code></span></span>), since the browser builds are a
+          (<code>ci.yml:347</code>)</span></span>. The browser cache is keyed on the <code>Microsoft.Playwright</code> version read out of
+          <code>Directory.Packages.props</code> (<span class="cite"><span><code>ci.yml:389-399</code></span></span>, key at <span class="cite"><span><code>ci.yml:410</code></span></span>), since the browser builds are a
           function of that version alone and a hash of the whole props file changed on every unrelated bump. The
           engine&#39;s OS packages (for webkit, about 130 <code>.deb</code> files) are cached too, keyed on that version plus
-          the runner image, so a warm run installs offline<span class="cite"><span> (<code>ci.yml:408-419</code>)</span></span>. The install step carries its own
-          26-minute bound<span class="cite"><span> (<code>ci.yml:425-427</code>)</span></span>, reorders the runner&#39;s apt mirror list to put the fastest responder
+          the runner image, so a warm run installs offline<span class="cite"><span> (<code>ci.yml:412-423</code>)</span></span>. The install step carries its own
+          26-minute bound<span class="cite"><span> (<code>ci.yml:429-431</code>)</span></span>, reorders the runner&#39;s apt mirror list to put the fastest responder
           first, because apt moves to the next mirror only on an error and never on a slow transfer<span class="cite"><span>
-          (<code>ci.yml:438-443</code>)</span></span>, and retries each half of the install three times under <code>timeout</code>, with the OS half
+          (<code>ci.yml:442-447</code>)</span></span>, and retries each half of the install three times under <code>timeout</code>, with the OS half
           run as root so a timed-out <code>apt-get</code> dies with its process group instead of holding the dpkg lock
-          against the retry<span class="cite"><span> (<code>ci.yml:421-424</code>)</span></span>. [Rubric §29, Resilience &amp; Business Continuity]: §29 assesses
+          against the retry<span class="cite"><span> (<code>ci.yml:425-428</code>)</span></span>. [Rubric §29, Resilience &amp; Business Continuity]: §29 assesses
           whether a system degrades and recovers predictably; here the same thinking is applied to the delivery
           pipeline, so a slow package mirror costs minutes on one leg instead of a red required check.</p>
-          <p>The deployed apps gate the deploy instead: ADC&#39;s <code>e2e-gate</code><span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1230</code>)</span></span>
+          <p>The deployed apps gate the deploy instead: ADC&#39;s <code>e2e-gate</code><span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1232</code>)</span></span>
           calls the reusable <code>e2e.yml</code> (line 1242) with <code>browsers: &#39;[&quot;chromium&quot;]&#39;</code> (line 1244), and the <code>deploy</code>
-          job waits on it<span class="cite"><span> (<code>deploy.yml:1613,1230</code>)</span></span>. Store&#39;s is the same shape at
+          job waits on it<span class="cite"><span> (<code>deploy.yml:1655,1230</code>)</span></span>. Store&#39;s is the same shape at
           <span class="cite"><span><code>MMCA.Store/.github/workflows/deploy.yml:1019-1032,1381</code></span></span>.</p>
           <p><strong>The deploy gate is ui-scoped and may legitimately skip.</strong> Both apps gate <code>e2e-gate</code> on a <code>ui</code> change
-          filter<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1232-1241</code>)</span></span>, and the <code>deploy</code> job&#39;s condition accepts
+          filter<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1234-1243</code>)</span></span>, and the <code>deploy</code> job&#39;s condition accepts
           <code>success</code> <strong>or</strong> <code>skipped</code> for that need while requiring <code>success</code> from every unconditional one<span class="cite"><span>
-          (<code>deploy.yml:1640-1651</code>)</span></span>. That asymmetry is deliberate and was learned the hard way: under default
+          (<code>deploy.yml:1683-1694</code>)</span></span>. That asymmetry is deliberate and was learned the hard way: under default
           <code>success()</code> semantics a legitimately skipped <code>e2e-gate</code> cascaded into a skipped deploy, so a
-          green run shipped nothing<span class="cite"><span> (<code>deploy.yml:1632-1635</code>)</span></span>.</p>
+          green run shipped nothing<span class="cite"><span> (<code>deploy.yml:1675-1678</code>)</span></span>.</p>
           <p>On both apps the cost of that fix is bounded by branch protection rather than by a second deploy gate.
           Admins are enforced and an up-to-date branch is required, so the PR&#39;s <code>build-and-test</code> ran the unit,
           architecture and bUnit tiers against the exact tree that merges, and a skipped <code>e2e-gate</code> does not mean
-          an untested deploy<span class="cite"><span> (<code>deploy.yml:1236-1240</code>, <code>deploy.yml:1614-1616</code>)</span></span>. What a backend-only deploy still
+          an untested deploy<span class="cite"><span> (<code>deploy.yml:1238-1242</code>, <code>deploy.yml:1656-1658</code>)</span></span>. What a backend-only deploy still
           ships without is a <strong>browser scan</strong>: axe did not run on that commit, and the post-deploy smoke gate is
           the backstop for anything the unit tier cannot see.</p>
           <p>MMCA.Helpdesk adopts none of the browser tier: it pins the package version but no project references
@@ -2677,12 +2672,12 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           hole of the same shape the broker tier once had: the nightly <code>e2e.yml</code> matrix is <code>fail-fast: false</code>
           with <code>continue-on-error</code> on the non-chromium legs, so those legs could stay red for weeks without
           blocking a single deploy. The proof was produced and then discarded<span class="cite"><span>
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1338-1353</code>)</span></span>. <code>cross-browser-freshness</code><span class="cite"><span> (<code>deploy.yml:1354</code>)</span></span>
-          closes it the way <code>cross-service-freshness</code><span class="cite"><span> (<code>deploy.yml:1315</code>)</span></span> closes the broker one: it does not run
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1340-1355</code>)</span></span>. <code>cross-browser-freshness</code><span class="cite"><span> (<code>deploy.yml:1356</code>)</span></span>
+          closes it the way <code>cross-service-freshness</code><span class="cite"><span> (<code>deploy.yml:1317</code>)</span></span> closes the broker one: it does not run
           the engines, it refuses to deploy unless a recent run passed on <strong>each</strong> of them.</p>
           <ul>
-          <li><strong>Push-only</strong> (the <code>freshness</code> job condition, <span class="cite"><span><code>deploy.yml:1260</code></span></span>), like every other freshness gate: a PR is not a rollout.</li>
-          <li><strong>A 10-day window</strong><span class="cite"><span> (<code>deploy.yml:1367</code>)</span></span>. The two engines alternate on separate weekly crons
+          <li><strong>Push-only</strong> (the <code>freshness</code> job condition, <span class="cite"><span><code>deploy.yml:1262</code></span></span>), like every other freshness gate: a PR is not a rollout.</li>
+          <li><strong>A 10-day window</strong><span class="cite"><span> (<code>deploy.yml:1369</code>)</span></span>. The two engines alternate on separate weekly crons
           (Monday firefox, Thursday webkit), so the window is a 7-day cadence plus slack for a skipped
           night (the nightly&#39;s should-run guard skips a night with no new commits) and for a manual re-run
           landing late.</li>
@@ -2692,7 +2687,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           an engine&#39;s red need not red the run, another job&#39;s red can red a run in which this engine passed,
           and the should-run guard can conclude a run <code>success</code> with every leg skipped. Each engine is
           resolved independently, because their proofs normally come from two different runs, and the older
-          of the two decides the gate (the step at <span class="cite"><span><code>deploy.yml:1354-1375</code></span></span> hands this to MMCA.Common&#39;s shared <code>freshness-gate</code>
+          of the two decides the gate (the step at <span class="cite"><span><code>deploy.yml:1356-1377</code></span></span> hands this to MMCA.Common&#39;s shared <code>freshness-gate</code>
           composite action, <span class="cite"><span><code>deploy.yml:1362</code></span></span>, in its <code>per-job</code> mode,
           <span class="cite"><span><code>MMCA.Common/.github/actions/freshness-gate/action.yml:20-24</code></span></span>, which fails when either engine is
           missing or stale).</li>
@@ -2701,7 +2696,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           step-summary entry<span class="cite"><span> (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:118-133</code>)</span></span>. That logic lives
           in the shared action rather than in this file, so ADC and Store run one copy of it<span class="cite"><span> (<code>action.yml:7-8</code>)</span></span>. The skip path exits <code>success</code>
           inside the step, which is why <code>deploy</code>&#39;s condition can demand <code>success</code> from this need
-          unconditionally<span class="cite"><span> (<code>deploy.yml:1647</code>)</span></span>.</li>
+          unconditionally<span class="cite"><span> (<code>deploy.yml:1690</code>)</span></span>.</li>
           </ul>
           <p>[Rubric §22, Responsive &amp; Cross-Browser]: §22 assesses whether the app is verified on more than one
           rendering engine; this gate is what makes the nightly cross-engine matrix <em>enforced</em> coverage rather
@@ -2773,7 +2768,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>Two choices are worth naming. The job itself runs only on a code deploy whose diff touches the
           scoring code, because it exists for the paid judge: the key-free replay already ran on the PR, and
           the job re-runs it first only as a cheap precondition for spending on the judge, so every other
-          deploy skips it and the <code>deploy</code> job accepts <code>skipped</code><span class="cite"><span> (<code>deploy.yml:700-703</code>, <code>deploy.yml:1650-1651</code>)</span></span>; and
+          deploy skips it and the <code>deploy</code> job accepts <code>skipped</code><span class="cite"><span> (<code>deploy.yml:700-703</code>, <code>deploy.yml:1693-1694</code>)</span></span>; and
           the live bands are wide on purpose, because a judge model is not deterministic and a flaky gate gets
           ignored<span class="cite"><span> (<code>deploy.yml:696-698</code>)</span></span>.
           [Rubric §14, Testability &amp; Test Strategy]: §14 assesses whether the suite meaningfully covers the
@@ -2791,13 +2786,13 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           (<a href="https://ivanball.github.io/docs/adr/060-performance-regression-gate.html" target="_blank" rel="noopener">ADR-060</a>). The answer
           splits the baseline by measurement stability.</p>
           <ul>
-          <li><strong>A dedicated job measures, then verifies.</strong> <code>performance-smoke</code><span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:514</code>)</span></span>,
-          named &quot;Performance gate (BenchmarkDotNet Short + baseline verify)&quot;<span class="cite"><span> (<code>ci.yml:515</code>)</span></span>, runs the
-          suite with <code>--filter &quot;*&quot; --job Short --exporters json</code><span class="cite"><span> (<code>ci.yml:550</code>)</span></span> and then runs <code>build/perfgate</code>
-          over the exported artifacts<span class="cite"><span> (<code>ci.yml:559</code>)</span></span>. <code>--job Short</code> is 3 warmup plus 3 iterations, chosen to
+          <li><strong>A dedicated job measures, then verifies.</strong> <code>performance-smoke</code><span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:518</code>)</span></span>,
+          named &quot;Performance gate (BenchmarkDotNet Short + baseline verify)&quot;<span class="cite"><span> (<code>ci.yml:519</code>)</span></span>, runs the
+          suite with <code>--filter &quot;*&quot; --job Short --exporters json</code><span class="cite"><span> (<code>ci.yml:554</code>)</span></span> and then runs <code>build/perfgate</code>
+          over the exported artifacts<span class="cite"><span> (<code>ci.yml:563</code>)</span></span>. <code>--job Short</code> is 3 warmup plus 3 iterations, chosen to
           produce real measurements inside a bounded budget; <code>--filter &quot;*&quot;</code> is required because
-          BenchmarkDotNet otherwise prompts for a selection and would hang the runner<span class="cite"><span> (<code>ci.yml:546-549</code>)</span></span>.</li>
-          <li><strong>The baseline is a committed JSON file</strong>, <code>Tests/Performance/perf-baseline.json</code><span class="cite"><span> (<code>ci.yml:559</code>)</span></span>,
+          BenchmarkDotNet otherwise prompts for a selection and would hang the runner<span class="cite"><span> (<code>ci.yml:550-553</code>)</span></span>.</li>
+          <li><strong>The baseline is a committed JSON file</strong>, <code>Tests/Performance/perf-baseline.json</code><span class="cite"><span> (<code>ci.yml:563</code>)</span></span>,
           not a stored previous run. A gate comparing against the previous run ratchets silently: every PR is
           only slightly worse than the last, and the sum is invisible. A committed number is a line a reviewer
           questions in the same PR as the code that spends it.</li>
@@ -2814,7 +2809,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           with an instruction to keep <code>[MemoryDiagnoser]</code> on the suite. Vacuity is the failure mode a
           benchmark gate actually has: a renamed method or a filter selecting nothing would leave a gate that
           passes while measuring nothing, which is worse than no gate because it reads as evidence
-          (the verifier invocation is <span class="cite"><span><code>ci.yml:559</code></span></span>; the rules it enforces live in <code>MMCA.Common/build/perfgate</code>).</li>
+          (the verifier invocation is <span class="cite"><span><code>ci.yml:563</code></span></span>; the rules it enforces live in <code>MMCA.Common/build/perfgate</code>).</li>
           </ul>
           <p>The job is a <strong>required merge gate</strong>, not advisory: it is one of the nine contexts listed in
           <span class="cite"><span><code>MMCA.Common/CONTRIBUTING.md:60-74</code></span></span> (its entry at lines 68-71), which also names raising a ceiling to silence a red gate as
@@ -2822,7 +2817,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p><strong>This gate is MMCA.Common only.</strong> The harness, the baseline and the verifier exist in that repo and
           nowhere else. ADC and Store have no benchmark suite and no perfgate; their performance artifact is a
           periodic k6 load test against deployed read endpoints whose recency is gated by <code>load-freshness</code><span class="cite"><span>
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1294</code>)</span></span>, not a pull-request gate. Helpdesk has neither.
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1296</code>)</span></span>, not a pull-request gate. Helpdesk has neither.
           Consumers inherit the framework&#39;s bounded hot paths through the released packages, not the gate over
           their own code.</p>
           <h3 id="the-weekly-load-tier-load-testsyml">The weekly load tier (<code>load-tests.yml</code>)</h3>
@@ -2879,18 +2874,18 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>Two gates run a <em>different repo&#39;s</em> code than the one being changed, and both exist because a green
           build in one repo has repeatedly proved nothing about the other.</p>
           <p><strong>MMCA.Common&#39;s consumer canary</strong> (<code>consumer-source-build</code>,
-          <span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:682</code></span></span>, named &quot;Consumer source build (Helpdesk)&quot; at <span class="cite"><span><code>ci.yml:683</code></span></span>)
-          checks MMCA.Helpdesk out as a sibling<span class="cite"><span> (<code>ci.yml:732</code>)</span></span> and builds it against <strong>this PR&#39;s</strong> framework
-          source<span class="cite"><span> (<code>ci.yml:794</code>)</span></span>, so a breaking public-API change reds here rather than after a release plus a
+          <span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:686</code></span></span>, named &quot;Consumer source build (Helpdesk)&quot; at <span class="cite"><span><code>ci.yml:687</code></span></span>)
+          checks MMCA.Helpdesk out as a sibling<span class="cite"><span> (<code>ci.yml:736</code>)</span></span> and builds it against <strong>this PR&#39;s</strong> framework
+          source<span class="cite"><span> (<code>ci.yml:798</code>)</span></span>, so a breaking public-API change reds here rather than after a release plus a
           lockstep sweep. Helpdesk is the right canary precisely because it is
           minimal: no database and no GitHub Packages token, and its committed <code>local.props</code> already swaps the
           <code>MMCA.Common.*</code> package references for project references into <code>../MMCA.Common/Source</code>. The job also
           proves the framework&#39;s <strong>migration</strong> path end to end, starting an ephemeral SQL Server<span class="cite"><span>
-          (<code>ci.yml:768</code>)</span></span>, applying the consumer&#39;s real EF migrations to it<span class="cite"><span> (<code>ci.yml:856</code>)</span></span> and then asserting the
-          migrations were recorded and the schema exists<span class="cite"><span> (<code>ci.yml:875</code>)</span></span>, and it runs the seed&#39;s suite with a
-          floor of <code>40</code><span class="cite"><span> (<code>ci.yml:801</code>)</span></span>, far below the <code>235</code> that Helpdesk&#39;s own CI holds over the same solution<span class="cite"><span>
+          (<code>ci.yml:772</code>)</span></span>, applying the consumer&#39;s real EF migrations to it<span class="cite"><span> (<code>ci.yml:860</code>)</span></span> and then asserting the
+          migrations were recorded and the schema exists<span class="cite"><span> (<code>ci.yml:879</code>)</span></span>, and it runs the seed&#39;s suite with a
+          floor of <code>40</code><span class="cite"><span> (<code>ci.yml:805</code>)</span></span>, far below the <code>235</code> that Helpdesk&#39;s own CI holds over the same solution<span class="cite"><span>
           (<code>MMCA.Helpdesk/.github/workflows/ci.yml:151</code>)</span></span>: the two floors are set independently. The same-name-branch resolution step described below has its Common-side
-          twin here<span class="cite"><span> (<code>ci.yml:715</code>)</span></span>.</p>
+          twin here<span class="cite"><span> (<code>ci.yml:719</code>)</span></span>.</p>
           <p><strong>MMCA.Helpdesk&#39;s own <code>ci.yml</code></strong> is the other half of that pair, and it is deliberately small. It runs
           on pull requests and pushes to <code>main</code><span class="cite"><span> (<code>MMCA.Helpdesk/.github/workflows/ci.yml:3-7</code>)</span></span>. A <code>changes</code>
           job (line 32) classifies the changed paths, and the <code>build-and-test</code> job (line 74) checks MMCA.Common
@@ -2931,19 +2926,19 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           <p>Coverage is enforced as floors inside the test jobs, not reported as a number, and every floor is
           scoped so it measures the code it claims to measure. A job named <code>coverage</code> is not by itself a floor:
           in ADC and Store the required <code>coverage</code> context is report-only, merging the tiers into one report
-          with no threshold step<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1108-1152</code>,
+          with no threshold step<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1110-1154</code>,
           <code>MMCA.Store/.github/workflows/deploy.yml:896</code>)</span></span>, and the floors below run in <code>build-and-test</code> and
           <code>integration-tests</code>. MMCA.Common&#39;s <code>coverage</code> job is the one that carries a floor itself.</p>
           <ul>
-          <li><strong>MMCA.Common:</strong> the <code>coverage</code> job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:564</code>)</span></span> merges the tiers
-          with ReportGenerator<span class="cite"><span> (<code>ci.yml:588</code>)</span></span> and fails if the <strong>unit tier drops below 68.3% line coverage</strong><span class="cite"><span>
-          (<code>ci.yml:624</code>)</span></span>. It gates the
+          <li><strong>MMCA.Common:</strong> the <code>coverage</code> job<span class="cite"><span> (<code>MMCA.Common/.github/workflows/ci.yml:568</code>)</span></span> merges the tiers
+          with ReportGenerator<span class="cite"><span> (<code>ci.yml:592</code>)</span></span> and fails if the <strong>unit tier drops below 68.3% line coverage</strong><span class="cite"><span>
+          (<code>ci.yml:628</code>)</span></span>. It gates the
           unit tier rather than the merged report because the gallery E2E tier dilutes it, and it excludes
           generated code (<code>*.generated.cs</code> / <code>*.g.cs</code>) because source generators emit large uncovered files
           that otherwise tank the number: 45.3% raw versus 61.9% hand-written on the run that prompted the
-          filter (<span class="cite"><span><code>ci.yml:603-608</code></span></span>, assembly and file filters applied at <span class="cite"><span><code>ci.yml:621</code></span></span>). It runs only when
+          filter (<span class="cite"><span><code>ci.yml:607-612</code></span></span>, assembly and file filters applied at <span class="cite"><span><code>ci.yml:625</code></span></span>). It runs only when
           <code>build-and-test</code> succeeded, so an upstream failure does
-          not add a confusing secondary coverage failure<span class="cite"><span> (<code>ci.yml:610-612</code>)</span></span>.</li>
+          not add a confusing secondary coverage failure<span class="cite"><span> (<code>ci.yml:614-616</code>)</span></span>.</li>
           <li><strong>MMCA.ADC:</strong> two floors run inside <code>build-and-test</code>, both PR-only. The global unit-tier floor sits
           at <strong>55.5%</strong><span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:508</code>)</span></span>, measured over <strong>ADC&#39;s own code only</strong>.
           The comment above it is the part worth reading: the raw cobertura also
@@ -2962,11 +2957,11 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           Engagement, Identity, Notification) the step fails outright, on the grounds that a filter matching
           nothing would make the floor pass vacuously<span class="cite"><span> (<code>deploy.yml:537-541</code>)</span></span>. A third floor runs in
           <code>integration-tests</code>: the integration tier&#39;s line coverage must stay at or above <strong>42.5%</strong><span class="cite"><span>
-          (<code>deploy.yml:1092</code>)</span></span>.</li>
+          (<code>deploy.yml:1094</code>)</span></span>.</li>
           <li><strong>MMCA.Store:</strong> the same three floors. The unit-tier line floor sits at <strong>51.6%</strong><span class="cite"><span>
           (<code>MMCA.Store/.github/workflows/deploy.yml:428</code>)</span></span> and Application-layer branch coverage at <strong>72.8%</strong><span class="cite"><span>
           (<code>deploy.yml:461</code>)</span></span>, both in <code>build-and-test</code>, and an Infrastructure plus API integration line floor
-          of <strong>33.0%</strong> runs in <code>integration-tests</code><span class="cite"><span> (<code>deploy.yml:880</code>)</span></span>.</li>
+          of <strong>33.0%</strong> runs in <code>integration-tests</code><span class="cite"><span> (<code>deploy.yml:882</code>)</span></span>.</li>
           <li><strong>MMCA.Helpdesk has no coverage floor at all</strong>, and that is consistent with what it is. The seed&#39;s
           job is to be readable and adoptable, so its CI asserts that the suite builds and runs
           above a test-count floor of <code>235</code><span class="cite"><span> (<code>MMCA.Helpdesk/.github/workflows/ci.yml:151</code>)</span></span> rather than holding a percentage a reader would have

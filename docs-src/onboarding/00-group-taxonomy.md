@@ -1,6 +1,6 @@
 # Phase 1b - Functional Group Taxonomy
 
-This is the **primary axis** of the guide. Every one of the **8,336** distinct first-party type
+This is the **primary axis** of the guide. Every one of the **8,614** distinct first-party type
 nodes from [`00-inventory.md`](00-inventory.md) is assigned to **exactly one** functional group -
 its primary *home*: the capability or cross-cutting concern it most exists to serve. A type used
 across many groups (e.g. `Result<T>`, the entity base) lives in the one foundational group that
@@ -54,36 +54,36 @@ disclosure) and is cross-linked in the chapter.
 | # | Group (chapter) | Types | Levels | Charter |
 |---|-----------------|-------|--------|---------|
 | G01 | **Result & Error Handling**<br/>group-01-result-error-handling.md | 19 | L0-L5 | The Result/Error railway that every operation returns instead of throwing; pagination result shapes. |
-| G02 | **Domain Building Blocks (Entities, Value Objects, Aggregates)**<br/>group-02-domain-building-blocks.md | 34 | L0-L5 | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases. |
+| G02 | **Domain Building Blocks (Entities, Value Objects, Aggregates)**<br/>group-02-domain-building-blocks.md | 33 | L0-L5 | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases. |
 | G03 | **Querying: Specifications, Filtering & the Entity Query Service**<br/>group-03-querying-specifications.md | 46 | L0-L8 | Composable read-side: the Specification pattern, dynamic filtering/sorting/paging, and the generic entity query pipeline. |
-| G04 | **Domain & Integration Events + Outbox Dual-Dispatch**<br/>group-04-events-outbox.md | 98 | L0-L16 | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses. |
-| G05 | **CQRS: Commands, Queries & the Decorator Pipeline**<br/>group-05-cqrs-pipeline.md | 70 | L0-L11 | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it. |
-| G06 | **Validation**<br/>group-06-validation.md | 24 | L0-L9 | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute. |
-| G07 | **Persistence & EF Core**<br/>group-07-persistence-ef-core.md | 208 | L0-L14 | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time. |
-| G08 | **Authentication & Authorization**<br/>group-08-auth.md | 270 | L0-L10 | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing. |
-| G09 | **Caching**<br/>group-09-caching.md | 15 | L0-L4 | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline. |
-| G10 | **Notifications (Push + In-App Inbox + Email)**<br/>group-10-notifications.md | 61 | L0-L10 | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host. |
-| G11 | **Navigation Metadata & Populators (EF-decoupled eager loading)**<br/>group-11-navigation-populators.md | 14 | L0-L9 | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)). |
-| G12 | **API Hosting, Middleware, Idempotency & DTO/Contract Mapping**<br/>group-12-api-hosting-mapping.md | 151 | L0-L13 | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping. |
+| G04 | **Domain & Integration Events + Outbox Dual-Dispatch**<br/>group-04-events-outbox.md | 100 | L0-L16 | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses. |
+| G05 | **CQRS: Commands, Queries & the Decorator Pipeline**<br/>group-05-cqrs-pipeline.md | 71 | L0-L11 | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it. |
+| G06 | **Validation**<br/>group-06-validation.md | 23 | L0-L9 | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute. |
+| G07 | **Persistence & EF Core**<br/>group-07-persistence-ef-core.md | 205 | L0-L14 | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time. |
+| G08 | **Authentication & Authorization**<br/>group-08-auth.md | 282 | L0-L11 | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing. |
+| G09 | **Caching**<br/>group-09-caching.md | 16 | L0-L4 | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline. |
+| G10 | **Notifications (Push + In-App Inbox + Email)**<br/>group-10-notifications.md | 62 | L0-L10 | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host. |
+| G11 | **Navigation Metadata & Populators (EF-decoupled eager loading)**<br/>group-11-navigation-populators.md | 15 | L0-L9 | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)). |
+| G12 | **API Hosting, Middleware, Idempotency & DTO/Contract Mapping**<br/>group-12-api-hosting-mapping.md | 162 | L0-L13 | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping. |
 | G13 | **gRPC & Inter-Service Contracts**<br/>group-13-grpc-contracts.md | 20 | L0-L4 | Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)). |
-| G14 | **Module System, Composition & Configuration**<br/>group-14-module-system-composition.md | 147 | L0-L14 | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding. |
-| G15 | **Common UI Framework (MudBlazor components, theme, base pages)**<br/>group-15-common-ui-framework.md | 313 | L0-L10 | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app. |
+| G14 | **Module System, Composition & Configuration**<br/>group-14-module-system-composition.md | 155 | L0-L16 | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding. |
+| G15 | **Common UI Framework (MudBlazor components, theme, base pages)**<br/>group-15-common-ui-framework.md | 317 | L0-L10 | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app. |
 | G16 | **Aspire Orchestration & Service Defaults**<br/>group-16-aspire-orchestration.md | 89 | L0-L5 | The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose and run the distributed app locally and in Azure. |
-| G17 | **ADC Conference - Domain Model & Module Contracts**<br/>group-17-conference-domain.md | 121 | L0-L9 | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts. |
-| G18 | **ADC Conference - Application & Use Cases**<br/>group-18-conference-application.md | 359 | L0-L12 | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics. |
-| G19 | **ADC Conference - Infrastructure & Persistence**<br/>group-19-conference-infrastructure.md | 29 | L0-L11 | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services. |
+| G17 | **ADC Conference - Domain Model & Module Contracts**<br/>group-17-conference-domain.md | 117 | L0-L9 | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts. |
+| G18 | **ADC Conference - Application & Use Cases**<br/>group-18-conference-application.md | 364 | L0-L12 | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics. |
+| G19 | **ADC Conference - Infrastructure & Persistence**<br/>group-19-conference-infrastructure.md | 28 | L0-L11 | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services. |
 | G20 | **ADC Conference - API, gRPC Contracts & Service Host**<br/>group-20-conference-api-grpc.md | 72 | L0-L12 | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter. |
-| G21 | **ADC Conference - UI**<br/>group-21-conference-ui.md | 171 | L0-L11 | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services. |
-| G22 | **ADC Engagement Module (Session Bookmarks)**<br/>group-22-engagement-module.md | 341 | L0-L13 | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI. |
-| G26 | **ADC Engagement Live Layer (Real-Time Polls & Session Q&A)**<br/>group-23-engagement-live-layer.md | 86 | L0-L11 | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter. |
-| G23 | **ADC Identity Module (Users, Profiles, GDPR Export/Erasure)**<br/>group-24-identity-module.md | 148 | L0-L14 | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI. |
+| G21 | **ADC Conference - UI**<br/>group-21-conference-ui.md | 172 | L0-L11 | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services. |
+| G22 | **ADC Engagement Module (Session Bookmarks)**<br/>group-22-engagement-module.md | 363 | L0-L13 | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI. |
+| G26 | **ADC Engagement Live Layer (Real-Time Polls & Session Q&A)**<br/>group-23-engagement-live-layer.md | 83 | L0-L10 | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter. |
+| G23 | **ADC Identity Module (Users, Profiles, GDPR Export/Erasure)**<br/>group-24-identity-module.md | 143 | L0-L14 | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI. |
 | G24 | **ADC Application Host, UI Shell & Cross-Module Composition**<br/>group-25-adc-host-composition.md | 18 | L0-L13 | The ADC host: the Blazor Web/WASM/WinUI shells, host pages/services, security, and the cross-module application composition. |
-| G27 | **Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)**<br/>group-26-device-capability-layer.md | 120 | L0-L4 | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045). |
-| G28 | **Common AI Integration**<br/>group-27-common-ai-integration.md | 46 | L0-L6 | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps. |
-| G29 | **Common Cloud Provider Adapters (AWS, Azure, GCP)**<br/>group-28-common-cloud-provider-adapters.md | 119 | L0-L8 | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions. |
-| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 5127 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
+| G27 | **Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)**<br/>group-26-device-capability-layer.md | 123 | L0-L6 | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045). |
+| G28 | **Common AI Integration**<br/>group-27-common-ai-integration.md | 50 | L0-L8 | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps. |
+| G29 | **Common Cloud Provider Adapters (AWS, Azure, GCP)**<br/>group-28-common-cloud-provider-adapters.md | 121 | L0-L8 | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions. |
+| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 5345 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
 
-**Reconciliation:** 3209 production types across 28 groups + 5127 test/testing types in G25 = **8336** (matches the inventory's distinct-node count). No type appears twice; none dropped.
+**Reconciliation:** 3269 production types across 28 groups + 5345 test/testing types in G25 = **8614** (matches the inventory's distinct-node count). No type appears twice; none dropped.
 
 ---
 
@@ -117,12 +117,11 @@ disclosure) and is cross-linked in the chapter.
 
 ### G02 - Domain Building Blocks (Entities, Value Objects, Aggregates)
 
-> `group-02-domain-building-blocks.md` | 34 types | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases.
+> `group-02-domain-building-blocks.md` | 33 types | The DDD primitives: entity/aggregate base classes, audit fields, value objects + invariants, domain markers, attributes, identifier aliases.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
 | 0 | `DomainEntityState` | enum | MMCA.Common.Domain.Enums |
-| 0 | `DomainHelper` | class | MMCA.Common.Shared.Extensions |
 | 0 | `EventNameAttribute` | class | MMCA.Common.Domain.Attributes |
 | 0 | `IAuditableEntity` | interface | MMCA.Common.Domain.Interfaces |
 | 0 | `IAuditedEntity` | interface | MMCA.Common.Domain.Interfaces |
@@ -168,21 +167,21 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `DynamicQueryConfig` | class | MMCA.Common.Application.Services.Filtering |
 | 0 | `FilterValueParser` | class | MMCA.Common.Application.Services.Filtering |
 | 0 | `IFilterStrategy` | interface | MMCA.Common.Application.Services.Filtering |
+| 0 | `KeyCarrier<TPrincipalId>` | class | MMCA.Common.Application.Specifications |
 | 0 | `Needle` | record | MMCA.Common.Application.Services.Filtering.ValueObjects |
 | 0 | `OrderExpression` | record | MMCA.Common.Domain.Specifications |
 | 0 | `PageWindow` | record struct | MMCA.Common.Application.Services.Query |
 | 0 | `ParameterReplacer` | class | MMCA.Common.Domain.Specifications |
 | 0 | `PropertyAccessor` | record struct | MMCA.Common.Application.Services.Query |
 | 0 | `QueryFieldContract` | class | MMCA.Common.Application.Services.Query |
+| 0 | `TypeAndNameIgnoreCaseComparer` | class | MMCA.Common.Application.Services.Filtering |
 | 1 | `BestEffort` | class | MMCA.Common.Application.Services.Resilience |
 | 1 | `BoolFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
 | 1 | `DateTimeFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
-| 1 | `DecimalFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
 | 1 | `EntityQueryParameters<TEntity>` | record | MMCA.Common.Application.Services.Query |
 | 1 | `GuidFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
-| 1 | `IntFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
 | 1 | `ISpecification<TEntity, TIdentifierType>` | interface | MMCA.Common.Domain.Interfaces |
-| 1 | `LongFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
+| 1 | `NumericFilterStrategy<TNumber>` | class | MMCA.Common.Application.Services.Filtering |
 | 1 | `PagingMath` | class | MMCA.Common.Application.Services.Query |
 | 1 | `QueryTagScope` | class | MMCA.Common.Application.Services.Query |
 | 1 | `StringFilterStrategy` | class | MMCA.Common.Application.Services.Filtering |
@@ -211,7 +210,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G04 - Domain & Integration Events + Outbox Dual-Dispatch
 
-> `group-04-events-outbox.md` | 98 types | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses.
+> `group-04-events-outbox.md` | 100 types | Event contracts, the domain-event dispatcher, the transactional outbox/inbox, and the in-process + broker message buses.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -222,6 +221,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `InboxConsumerNameAttribute` | class | MMCA.Common.Application.DomainEvents |
 | 0 | `InboxDisabledWarningService` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
 | 0 | `InboxMessage` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
+| 0 | `InboxSettings` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
 | 0 | `IOutboxSignal` | interface | MMCA.Common.Infrastructure.Persistence.Outbox.Processing |
 | 0 | `IWebhookDnsResolver` | interface | MMCA.Common.Infrastructure.Webhooks |
 | 0 | `OutboxCycleResult` | record struct | MMCA.Common.Infrastructure.Persistence.Outbox.Processing |
@@ -262,6 +262,7 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `IIntegrationEventHandler<in TIntegrationEvent>` | interface | MMCA.Common.Application.Interfaces.Events |
 | 2 | `IMessageBus` | interface | MMCA.Common.Application.Messaging |
 | 2 | `InboxConsumeScope` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
+| 2 | `InboxPosture` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
 | 2 | `InsecureWebhookTargetsNoticeService` | class | MMCA.Common.Infrastructure.Webhooks |
 | 2 | `IWebhookSender` | interface | MMCA.Common.Application.Webhooks.Delivery |
 | 2 | `OutboxMessage` | class | MMCA.Common.Infrastructure.Persistence.Outbox |
@@ -294,7 +295,6 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `WebhookRegistrationValidator` | class | MMCA.Common.Application.Webhooks |
 | 6 | `WebhookSubscriptionsControllerBase` | class | MMCA.Common.API.Controllers.Webhooks |
 | 6 | `WebhookSubscriptionService` | class | MMCA.Common.Application.Webhooks.Subscriptions |
-| 7 | `IntegrationEventConsumer<TEvent>` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 8 | `InProcessDispatch` | class | MMCA.Common.Infrastructure.Persistence.Outbox.Processing |
 | 8 | `OutboxFinalizer` | class | MMCA.Common.Infrastructure.Persistence.Outbox.Processing |
 | 8 | `ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>` | class | MMCA.Common.Application.ProcessManagers |
@@ -304,10 +304,11 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `BrokerEventBus` | class | MMCA.Common.Infrastructure.Messaging |
 | 10 | `EfInboxRecorder` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
 | 10 | `EfInboxStore` | class | MMCA.Common.Infrastructure.Persistence.Inbox |
-| 10 | `EFWebhookSubscriptionStore` | class | MMCA.Common.Infrastructure.Persistence.Webhooks |
 | 10 | `InProcessEventBus` | class | MMCA.Common.Infrastructure.Messaging |
 | 11 | `ProcessStepContext` | class | MMCA.Common.Application.ProcessManagers |
+| 12 | `IntegrationEventConsumer<TEvent>` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 12 | `ProcessDomainEventHandlerBase<TDomainEvent, TProcess, TProcessId>` | class | MMCA.Common.Application.ProcessManagers |
+| 13 | `EFWebhookSubscriptionStore` | class | MMCA.Common.Infrastructure.Persistence.Webhooks |
 | 13 | `OutboxAdministration` | class | MMCA.Common.Infrastructure.Persistence.Outbox.Administration |
 | 13 | `OutboxCleanupService` | class | MMCA.Common.Infrastructure.Persistence.Outbox.Administration |
 | 13 | `OutboxProcessor` | class | MMCA.Common.Infrastructure.Persistence.Outbox.Processing |
@@ -316,7 +317,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G05 - CQRS: Commands, Queries & the Decorator Pipeline
 
-> `group-05-cqrs-pipeline.md` | 70 types | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.
+> `group-05-cqrs-pipeline.md` | 71 types | The command/query handler abstraction and the cross-cutting decorator pipeline (logging, transaction, caching, feature-gate, idempotency) wrapping it.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -348,6 +349,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ICacheInvalidating` | interface | MMCA.Common.Application.UseCases.Markers |
 | 1 | `ProfilingCommandDecorator<TCommand, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 1 | `ProfilingQueryDecorator<TQuery, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
+| 1 | `RequestShape<T>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 1 | `TenantCacheKey` | class | MMCA.Common.Application.UseCases.Decorators |
 | 1 | `UserCacheKey` | class | MMCA.Common.Application.UseCases.Decorators |
 | 2 | `CqrsContractInspector` | class | MMCA.Common.Application.UseCases |
@@ -356,12 +358,12 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `IEventUpcaster` | interface | MMCA.Common.Application.Interfaces.Events |
 | 2 | `IEventUpcasterRegistry` | interface | MMCA.Common.Application.Interfaces.Events |
 | 2 | `INavigationPopulatorCoverage` | interface | MMCA.Common.Application.Interfaces.Navigation |
-| 2 | `ValidationGate` | class | MMCA.Common.Application.UseCases.Decorators |
 | 3 | `CachingCommandDecorator<TCommand, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 3 | `LoggingCommandDecorator<TCommand, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 3 | `LoggingQueryDecorator<TQuery, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 3 | `QueryCacheKeyLocks` | class | MMCA.Common.Application.UseCases.Decorators |
 | 3 | `ResultFailureFactory` | class | MMCA.Common.Application.UseCases.Decorators |
+| 3 | `ValidationGate` | class | MMCA.Common.Application.UseCases.Decorators |
 | 4 | `CachingQueryDecorator<TQuery, TResult>` | class | MMCA.Common.Application.UseCases.Decorators |
 | 4 | `IEntityDTOProjector<TEntity, TEntityDTO, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Mapping |
 | 4 | `IEntityUpdateApplier<TEntity, TUpdateRequest, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Mapping |
@@ -393,7 +395,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G06 - Validation
 
-> `group-06-validation.md` | 24 types | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute.
+> `group-06-validation.md` | 23 types | The FluentValidation-based validation contracts and failure mapping that gate commands before they execute.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -404,7 +406,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `PositiveDecimalRules<T>` | class | MMCA.Common.Application.Validation |
 | 0 | `PositiveIntRules<T>` | class | MMCA.Common.Application.Validation |
 | 0 | `RequiredIdRules<T, TId>` | class | MMCA.Common.Application.Validation |
-| 0 | `UsCityRules<T>` | class | MMCA.Common.Application.Validation |
 | 1 | `CommandRequestValidator<TCommand, TRequest>` | class | MMCA.Common.Application.Validation |
 | 1 | `RequiredStringRules<T>` | class | MMCA.Common.Application.Validation |
 | 1 | `StrongPasswordRules<T>` | class | MMCA.Common.Application.Validation |
@@ -424,7 +425,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G07 - Persistence & EF Core
 
-> `group-07-persistence-ef-core.md` | 208 types | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.
+> `group-07-persistence-ef-core.md` | 205 types | The single SQLServerDbContext over the abstract ApplicationDbContext, interceptors, repositories, specifications evaluation, data-source routing (database-per-service), conventions, value generators, encryption, factories and design-time.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -448,7 +449,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `GroupedSum<TKey>` | record | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 0 | `IChannelJoinAuthorizer` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
 | 0 | `IConcurrencyConflictDetector` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
-| 0 | `IDbSeeder` | interface | MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding |
 | 0 | `IEntityConfigurationAssemblyProvider` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 0 | `IInternalCommandSignal` | interface | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 0 | `ImageContentSniffer` | class | MMCA.Common.Application.Interfaces.Infrastructure.Storage |
@@ -480,6 +480,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `TenantDataSourceOverrideSettings` | class | MMCA.Common.Infrastructure.Persistence.Tenancy |
 | 0 | `TenantResolutionStrategy` | enum | MMCA.Common.Infrastructure.Persistence.Tenancy |
 | 0 | `TransactionCommitAmbiguousException` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Factory |
+| 0 | `UnknownStoredValue` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
 | 0 | `UtcDateTimeConverter` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
 | 0 | `ValueHolder<T>` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 0 | `WakeUpSignal` | class | MMCA.Common.Infrastructure.Persistence.Polling |
@@ -498,11 +499,11 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `InternalCommandMetrics` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 1 | `InternalCommandNameResolver` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 1 | `InternalCommandSignal` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
+| 1 | `KeyFix` | record | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 1 | `NamespaceConventions` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `NativePushOutcome` | record | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
 | 1 | `NpgsqlDataSources` | class | MMCA.Common.Infrastructure.Persistence.DbContexts |
 | 1 | `PendingEntityKey` | record | MMCA.Common.Infrastructure.Persistence.AuditTrail |
-| 1 | `PermissionGrantRefreshService` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 1 | `SensitiveDataLoggingGate` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `SqlServerUniqueConstraintViolationDetector` | class | MMCA.Common.Infrastructure.Persistence |
 | 1 | `TenantEntrySettings` | class | MMCA.Common.Infrastructure.Persistence.Tenancy |
@@ -515,6 +516,7 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `InternalCommandsSettings` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration |
 | 2 | `NullDomainEventDispatcher` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Design |
 | 2 | `OwnedDependents` | class | MMCA.Common.Infrastructure.Persistence.Interceptors |
+| 2 | `PermissionGrantRefreshService` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 2 | `QueryTags` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 2 | `Snapshot` | record | MMCA.Common.Infrastructure.Persistence.DataSources |
 | 2 | `TenancySettings` | class | MMCA.Common.Infrastructure.Persistence.Tenancy |
@@ -523,7 +525,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `IFileStorageService` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Storage |
 | 3 | `IOutboxAdministration` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 3 | `IPushDeviceRegistrar` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Notifications |
-| 3 | `NullableStronglyTypedIdValueConverter<TSelf, TValue>` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
 | 3 | `PollingLoop` | class | MMCA.Common.Infrastructure.Persistence.Polling |
 | 3 | `StronglyTypedIdValueConverter<TSelf, TValue>` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
 | 4 | `EnumerationNameValueConverter<TEnumeration>` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
@@ -531,10 +532,8 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `IEntityQuerier<TEntity, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 4 | `IEntityReader<TEntity, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 4 | `IEntityTypeConfigurationBase<TEntity, TIdentifierType>` | interface | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
-| 4 | `InternalCommandDispatcher` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 4 | `InternalCommandLane` | record | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 4 | `InternalCommandMessage` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands |
-| 4 | `NullableEnumerationValueConverter<TEnumeration>` | class | MMCA.Common.Infrastructure.Persistence.Conversions |
 | 4 | `PasskeyCredentialModelBuilderExtensions` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 4 | `PermissionGrantModelBuilderExtensions` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 4 | `SpecificationEvaluator` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
@@ -546,6 +545,7 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `IEntityTypeConfigurationPostgreSQL<TEntity, TIdentifierType>` | interface | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
 | 5 | `IEntityTypeConfigurationSqlite<TEntity, TIdentifierType>` | interface | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
 | 5 | `IEntityTypeConfigurationSQLServer<TEntity, TIdentifierType>` | interface | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
+| 5 | `InternalCommandDispatcher` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 | 5 | `IReadRepository<TEntity, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 5 | `IWriteRepository<TEntity, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 5 | `KeysetQueryBuilder` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
@@ -557,7 +557,6 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `EFReadRepositoryDecorator<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 6 | `IRepository<TEntity, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
 | 6 | `LaneBatchState` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
-| 6 | `ReadRepositoryExtensions` | class | MMCA.Common.Application.Extensions |
 | 7 | `EFRepositoryDecorator<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
 | 7 | `IRepositoryFactory` | interface | MMCA.Common.Infrastructure.Persistence.Repositories.Factory |
 | 7 | `IUnitOfWork` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Persistence |
@@ -571,7 +570,6 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `DataSourceEngines` | class | MMCA.Common.Infrastructure.Persistence.DataSources.Engines |
 | 8 | `DataSourceModelCacheKeyFactory` | class | MMCA.Common.Infrastructure.Persistence.DbContexts |
 | 8 | `DbSeeder` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Seeding |
-| 8 | `DeferredDispatch` | record | MMCA.Common.Infrastructure.Persistence.Interceptors |
 | 8 | `DomainEventSaveChangesInterceptor` | class | MMCA.Common.Infrastructure.Persistence.Interceptors |
 | 8 | `IDataSourceEngine` | interface | MMCA.Common.Infrastructure.Persistence.DataSources.Engines |
 | 8 | `IModelContributor` | interface | MMCA.Common.Infrastructure.Persistence.DbContexts |
@@ -605,13 +603,8 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `AuditTrailReader` | class | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 10 | `AuditTrailWriter` | class | MMCA.Common.Infrastructure.Persistence.AuditTrail |
 | 10 | `DataSourceResolver` | class | MMCA.Common.Infrastructure.Persistence.DataSources |
-| 10 | `EFMachineClientStore` | class | MMCA.Common.Infrastructure.Persistence.MachineClients |
-| 10 | `EFPasskeyCredentialStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
-| 10 | `EFPermissionGrantStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 10 | `EFRawSqlQueryExecutor` | class | MMCA.Common.Infrastructure.Persistence |
-| 10 | `EFRefreshSessionStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 10 | `EFRepository<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Repositories |
-| 10 | `EFViewAsGrantStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 10 | `EntityDataSourceRegistry` | class | MMCA.Common.Infrastructure.Persistence.DataSources |
 | 10 | `EntityTypeConfigurationCosmos<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
 | 10 | `EntityTypeConfigurationPostgreSQL<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
@@ -619,7 +612,6 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `EntityTypeConfigurationSQLServer<TEntity, TIdentifierType>` | class | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration |
 | 10 | `InternalCommandScheduler` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands |
 | 10 | `PhysicalDbContextFactory` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Factory |
-| 10 | `RefreshSessionCleanupService` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 10 | `TenancySettingsValidator` | class | MMCA.Common.Infrastructure.Persistence.Tenancy |
 | 10 | `UnitOfWork` | class | MMCA.Common.Infrastructure.Persistence |
 | 11 | `DbContextFactory` | class | MMCA.Common.Infrastructure.Persistence.DbContexts.Factory |
@@ -632,14 +624,20 @@ disclosure) and is cross-linked in the chapter.
 | 11 | `UserNotificationConfiguration` | class | MMCA.Common.Infrastructure.Persistence.Configuration.EntityTypeConfiguration.Notifications |
 | 12 | `FrameworkTableTargets` | class | MMCA.Common.Infrastructure.Persistence.DataSources |
 | 13 | `AuditTrailCleanupJob` | class | MMCA.Common.Infrastructure.Persistence.AuditTrail |
+| 13 | `EFMachineClientStore` | class | MMCA.Common.Infrastructure.Persistence.MachineClients |
+| 13 | `EFPasskeyCredentialStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
+| 13 | `EFPermissionGrantStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
+| 13 | `EFRefreshSessionStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
+| 13 | `EFViewAsGrantStore` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 13 | `InternalCommandAdministration` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration |
 | 13 | `InternalCommandCleanupService` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Administration |
 | 13 | `InternalCommandProcessor` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
+| 13 | `RefreshSessionCleanupService` | class | MMCA.Common.Infrastructure.Persistence.Auth |
 | 14 | `InternalCommandLaneProcessor` | class | MMCA.Common.Infrastructure.Persistence.InternalCommands.Processing |
 
 ### G08 - Authentication & Authorization
 
-> `group-08-auth.md` | 270 types | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.
+> `group-08-auth.md` | 282 types | JWT/JWKS dual-fetch token validation, current-user/claims, password hashing, cookie sessions, and policy/authorization plumbing.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -660,10 +658,12 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `DeviceMetadata` | record | MMCA.Common.Shared.Auth |
 | 0 | `EmailConfirmationEntry` | record | MMCA.Common.Infrastructure.Auth |
 | 0 | `EmailConfirmationSettings` | class | MMCA.Common.Application.Auth.EmailConfirmation |
+| 0 | `EndSessionRequest` | record | MMCA.Common.Shared.Auth.Requests |
 | 0 | `FallbackAuthorizationOptions` | class | MMCA.Common.API.Authorization.Fallback |
 | 0 | `FallbackAuthorizationRequirement` | class | MMCA.Common.API.Authorization.Fallback |
 | 0 | `ForgotPasswordRequest` | record struct | MMCA.Common.Shared.Auth.Requests |
 | 0 | `IAuthUser` | interface | MMCA.Common.Domain.Auth |
+| 0 | `ICookieSessionEnder` | interface | MMCA.Common.API.SessionCookies |
 | 0 | `IcsEvent` | record | MMCA.Common.Shared.Calendars |
 | 0 | `IdempotencyHeaders` | class | MMCA.Common.Shared.Http |
 | 0 | `IJwksProvider` | interface | MMCA.Common.Infrastructure.Auth |
@@ -679,7 +679,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IssuedSession` | record | MMCA.Common.Application.Auth.Sessions |
 | 0 | `ITokenService` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Auth |
 | 0 | `ITwoFactorUserState` | interface | MMCA.Common.Domain.Auth |
-| 0 | `JwksKeyMaterial` | class | MMCA.Common.Infrastructure.Auth |
 | 0 | `JwtSigningAlgorithm` | enum | MMCA.Common.Infrastructure.Auth |
 | 0 | `LegalAcceptanceDTO` | record | MMCA.Common.Shared.Legal |
 | 0 | `LegalAcceptanceErrorCodes` | class | MMCA.Common.Shared.Legal |
@@ -697,6 +696,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `MultiFactorAuthorizationSettings` | class | MMCA.Common.API.Authorization.MultiFactor |
 | 0 | `OAuthCodeExchangeRequest` | record struct | MMCA.Common.Shared.Auth.Requests |
 | 0 | `OidcDiscoveryResponse` | record | MMCA.Common.Shared.Auth.ExternalProviders |
+| 0 | `OidcReservedProviderNames` | class | MMCA.Common.Shared.Auth.ExternalProviders |
 | 0 | `OwnerOrAdminFilterOptions` | class | MMCA.Common.API.Authorization |
 | 0 | `PasskeyAttestation` | record | MMCA.Common.Application.Auth.Passkeys |
 | 0 | `PasskeyChallenge` | record | MMCA.Common.Application.Auth.Passkeys |
@@ -731,6 +731,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `SessionRefreshStatus` | enum | MMCA.Common.API.SessionCookies |
 | 0 | `SessionTokenResponse` | record | MMCA.Common.API.SessionCookies |
 | 0 | `SessionTokenResult` | record struct | MMCA.Common.API.SessionCookies |
+| 0 | `SetRequest` | record | MMCA.Common.Infrastructure.Auth.Administration |
 | 0 | `SetRolePermissionsRequest` | record | MMCA.Common.Shared.Auth.Requests |
 | 0 | `SetUserRolesRequest` | record | MMCA.Common.Shared.Auth.Requests |
 | 0 | `SignInEndReasons` | class | MMCA.Common.Shared.Auth.Responses |
@@ -755,7 +756,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `ViewAsSettings` | class | MMCA.Common.Application.Auth.ViewAs |
 | 0 | `ViewAsSubject` | record | MMCA.Common.Application.Auth.ViewAs |
 | 1 | `ClaimsPrincipalExtensions` | class | MMCA.Common.Shared.Auth |
-| 1 | `ConfirmEmailRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 1 | `FallbackAuthorizationHandler` | class | MMCA.Common.API.Authorization.Fallback |
 | 1 | `ForgotPasswordRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 1 | `HasPermissionAttribute` | class | MMCA.Common.API.Authorization |
@@ -763,10 +763,9 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ITwoFactorService` | interface | MMCA.Common.Application.Auth.TwoFactor |
 | 1 | `IUserAdminDTO` | interface | MMCA.Common.Shared.Auth.Administration |
 | 1 | `IViewAsSubjectResolver` | interface | MMCA.Common.Application.Auth.ViewAs |
-| 1 | `JwksAdditionalKey` | class | MMCA.Common.Infrastructure.Auth |
+| 1 | `JwtAlgorithms` | class | MMCA.Common.Auth |
 | 1 | `JwtSettings` | class | MMCA.Common.Infrastructure.Auth |
 | 1 | `LayeredPermissionRegistry` | class | MMCA.Common.Application.Auth.Permissions |
-| 1 | `LoginRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 1 | `MachineClientSecretResponse` | record | MMCA.Common.Shared.Auth.MachineClients |
 | 1 | `MultiFactorRoleWithholding` | class | MMCA.Common.API.Authorization.MultiFactor |
 | 1 | `PasskeyChallenges` | class | MMCA.Common.Application.Auth.Passkeys |
@@ -803,7 +802,7 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `ICookieSessionRefresher` | interface | MMCA.Common.API.SessionCookies |
 | 2 | `ImportRowErrorDTO` | record | MMCA.Common.Shared.Imports |
 | 2 | `IStronglyTypedId<TSelf, TValue>` | interface | MMCA.Common.Shared.Identifiers |
-| 2 | `JwksSettings` | class | MMCA.Common.Infrastructure.Auth |
+| 2 | `JwtKeyMaterial` | class | MMCA.Common.Auth |
 | 2 | `KeyedSemaphoreStripe` | class | MMCA.Common.Shared.Concurrency |
 | 2 | `LegalAcceptanceErrors` | class | MMCA.Common.Application.Auth.Legal |
 | 2 | `MachineClientErrors` | class | MMCA.Common.Application.Auth.MachineClients |
@@ -818,6 +817,7 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `TotpTwoFactorService` | class | MMCA.Common.Infrastructure.Auth.TwoFactor |
 | 2 | `TwoFactorErrors` | class | MMCA.Common.Application.Auth.TwoFactor |
 | 3 | `AuthSignInMetrics` | class | MMCA.Common.Application.Auth |
+| 3 | `CommitOutcomeUnknown` | class | MMCA.Common.Shared.Http |
 | 3 | `CookieSessionRefreshMiddleware` | class | MMCA.Common.API.SessionCookies |
 | 3 | `IAuthSessionIssuer` | interface | MMCA.Common.Application.Auth.Sessions |
 | 3 | `IEmailConfirmableUser` | interface | MMCA.Common.Domain.Auth |
@@ -843,26 +843,28 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `IUserPreferences` | interface | MMCA.Common.Domain.Auth |
 | 3 | `IUserSessionsAdministrationService` | interface | MMCA.Common.Application.Auth.Administration |
 | 3 | `IViewAsService` | interface | MMCA.Common.Application.Auth.ViewAs |
+| 3 | `JwksKeyMaterial` | class | MMCA.Common.Infrastructure.Auth |
 | 3 | `LegalAcceptancePolicy` | class | MMCA.Common.Application.Auth.Legal |
 | 3 | `PasskeyCredential` | class | MMCA.Common.Domain.Auth |
 | 3 | `PermissionGrant` | class | MMCA.Common.Domain.Auth |
 | 3 | `ProblemDetailsResultReader` | class | MMCA.Common.Shared.Http |
 | 3 | `RoleValue` | class | MMCA.Common.Shared.Auth |
-| 3 | `RsaJwksProvider` | class | MMCA.Common.Infrastructure.Auth |
 | 3 | `SessionCookieEndpoints` | class | MMCA.Common.API.SessionCookies |
 | 3 | `SessionCookieJar` | class | MMCA.Common.API.SessionCookies |
 | 3 | `StronglyTypedIdConverter<TSelf, TValue>` | class | MMCA.Common.Shared.Identifiers |
 | 3 | `StronglyTypedIdMappings<TSelf, TValue>` | class | MMCA.Common.Shared.Identifiers |
 | 3 | `StronglyTypedIdTypeConverter<TSelf, TValue>` | class | MMCA.Common.Shared.Identifiers |
-| 3 | `TokenService` | class | MMCA.Common.Infrastructure.Auth |
 | 3 | `ViewAsGrant` | class | MMCA.Common.Domain.Auth |
+| 4 | `AuthSecurityMetrics` | class | MMCA.Common.Application.Auth |
 | 4 | `CookieSessionRefreshMiddlewareExtensions` | class | MMCA.Common.API.SessionCookies |
 | 4 | `CookieTokenReader` | class | MMCA.Common.API.SessionCookies |
 | 4 | `DataProtectionTwoFactorSecretProtector` | class | MMCA.Common.Infrastructure.Auth.TwoFactor |
+| 4 | `IAccountClaimService` | interface | MMCA.Common.Application.Auth.EmailConfirmation |
 | 4 | `IErasableUser` | interface | MMCA.Common.Domain.Auth |
 | 4 | `IPasskeyCredentialStore` | interface | MMCA.Common.Application.Auth.Passkeys |
 | 4 | `IPermissionGrantStore` | interface | MMCA.Common.Application.Auth.Permissions |
 | 4 | `IViewAsGrantStore` | interface | MMCA.Common.Application.Auth.ViewAs |
+| 4 | `JwksAdditionalKey` | class | MMCA.Common.Infrastructure.Auth |
 | 4 | `MachineClient` | class | MMCA.Common.Domain.Auth.MachineClients |
 | 4 | `MachineClientSettingsValidator` | class | MMCA.Common.Infrastructure.Auth.MachineClients |
 | 4 | `MultiFactorRefusalResultHandler` | class | MMCA.Common.API.Authorization.MultiFactor |
@@ -882,13 +884,14 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `IAuthenticationService` | interface | MMCA.Common.Application.Auth |
 | 5 | `IEmailIdentifiedUser` | interface | MMCA.Common.Domain.Auth.Credentials |
 | 5 | `IMachineClientStore` | interface | MMCA.Common.Application.Auth.MachineClients |
+| 5 | `JwksSettings` | class | MMCA.Common.Infrastructure.Auth |
 | 5 | `RefreshSessionDevice` | class | MMCA.Common.Application.Auth.Sessions |
 | 5 | `RefreshSessionSignIn` | record | MMCA.Common.Application.Auth |
 | 5 | `ResultHandlerWrapper` | class | MMCA.Common.API.Authorization |
 | 5 | `SessionCookieAuthenticationHandler` | class | MMCA.Common.API.SessionCookies |
-| 5 | `StoredPermissionRoleAdministrationService` | class | MMCA.Common.Infrastructure.Auth.Administration |
 | 5 | `StronglyTypedIdTypeConverters` | class | MMCA.Common.Shared.Identifiers |
 | 6 | `AuthorizationExtensions` | class | MMCA.Common.API.Authorization |
+| 6 | `CookieSessionEnder` | class | MMCA.Common.API.SessionCookies |
 | 6 | `EmailConfirmationTokenService` | class | MMCA.Common.Infrastructure.Auth |
 | 6 | `IRefreshSessionStore` | interface | MMCA.Common.Application.Auth |
 | 6 | `LoginProtectionService` | class | MMCA.Common.Infrastructure.Auth |
@@ -896,14 +899,19 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `PasskeyService` | class | MMCA.Common.Application.Auth.Passkeys |
 | 6 | `PasswordResetTokenService` | class | MMCA.Common.Infrastructure.Auth |
 | 6 | `RegisterRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
+| 6 | `RsaJwksProvider` | class | MMCA.Common.Infrastructure.Auth |
 | 6 | `SessionCookieAuthenticationExtensions` | class | MMCA.Common.API.SessionCookies |
 | 6 | `SignInLinkTokenService` | class | MMCA.Common.Infrastructure.Auth.SignInLinks |
 | 6 | `StronglyTypedIdRegistry` | class | MMCA.Common.Shared.Identifiers |
+| 6 | `TokenService` | class | MMCA.Common.Infrastructure.Auth |
+| 7 | `LoginRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 7 | `RefreshSessionRevocation` | class | MMCA.Common.Application.Auth |
 | 7 | `SignInHistory` | class | MMCA.Common.Application.Auth.Sessions |
+| 8 | `AccountClaimService` | class | MMCA.Common.Application.Auth.EmailConfirmation |
 | 8 | `AuthenticationServiceBase<TUser>` | class | MMCA.Common.Application.Auth |
 | 8 | `AuthSessionIssuer` | class | MMCA.Common.Application.Auth.Sessions |
 | 8 | `ClaimBasedUserIdProvider` | class | MMCA.Common.Infrastructure.Context |
+| 8 | `ConfirmEmailRequestValidator` | class | MMCA.Common.Application.Auth.Validation |
 | 8 | `Fido2PasskeyCeremony` | class | MMCA.Common.Passkeys |
 | 8 | `ICurrentUserService` | interface | MMCA.Common.Application.Interfaces.Infrastructure.Auth |
 | 8 | `UserAdministrationServiceBase<TUser, TUserDto>` | class | MMCA.Common.Application.Auth.Administration |
@@ -913,10 +921,12 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `PasskeysServiceCollectionExtensions` | class | MMCA.Common.Passkeys |
 | 9 | `ViewAsService` | class | MMCA.Common.Application.Auth.ViewAs |
 | 10 | `OwnerOrAdminFilter` | class | MMCA.Common.API.Authorization |
+| 10 | `PermissionRoleEditUnit` | class | MMCA.Common.Infrastructure.Auth.Administration |
+| 11 | `StoredPermissionRoleAdministrationService` | class | MMCA.Common.Infrastructure.Auth.Administration |
 
 ### G09 - Caching
 
-> `group-09-caching.md` | 15 types | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline.
+> `group-09-caching.md` | 16 types | The cache abstraction and its decorator-driven, invalidation-aware integration into the query pipeline.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -928,6 +938,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IRedisConfigurationOptionsConfigurator` | interface | MMCA.Common.Infrastructure.Caching |
 | 0 | `RememberedToken` | record struct | MMCA.Common.Infrastructure.Caching |
 | 1 | `CacheKeyNamespace` | class | MMCA.Common.Infrastructure.Caching |
+| 1 | `CacheKeyPrefixOptionsValidator` | class | MMCA.Common.Infrastructure.Caching |
 | 1 | `CacheSettings` | class | MMCA.Common.Infrastructure.Caching |
 | 1 | `InMemoryCounterStore` | class | MMCA.Common.Infrastructure.Caching |
 | 1 | `RedisConfigurationOptionsPostConfigure` | class | MMCA.Common.Infrastructure.Caching |
@@ -938,11 +949,12 @@ disclosure) and is cross-linked in the chapter.
 
 ### G10 - Notifications (Push + In-App Inbox + Email)
 
-> `group-10-notifications.md` | 61 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.
+> `group-10-notifications.md` | 62 types | The notification subsystem: push (SignalR), the in-app inbox, email sending, recipient providers, and the thin ADC Notification module host.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
 | 0 | `DeviceInstallationRequest` | record | MMCA.Common.Shared.Notifications.PushNotifications |
+| 0 | `Entry` | record | MMCA.ADC.Notification.Service.Live |
 | 0 | `GetMyNotificationsQuery` | record | MMCA.Common.Application.Notifications.UserNotifications.UseCases.GetInbox |
 | 0 | `GetNotificationHistoryQuery` | record | MMCA.Common.Application.Notifications.PushNotifications.UseCases.GetHistory |
 | 0 | `GetUnreadNotificationCountQuery` | record | MMCA.Common.Application.Notifications.UserNotifications.UseCases.GetUnreadCount |
@@ -963,26 +975,26 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `IUserNotificationExportService` | interface | MMCA.ADC.Notification.Shared.UserNotifications |
 | 1 | `LiveChannelGrpcService` | class | MMCA.ADC.Notification.Service.Grpc |
 | 1 | `LiveChannelPublisherGrpcAdapter` | class | MMCA.ADC.Notification.Contracts |
+| 1 | `LiveChannelVisibilityCache` | class | MMCA.ADC.Notification.Service.Live |
 | 1 | `NotificationFeatures` | class | MMCA.Common.Shared.Notifications |
 | 1 | `NotificationRecipientProviderValidator` | class | MMCA.Common.Application.Notifications |
 | 1 | `NullLiveChannelPublisher` | class | MMCA.Common.Infrastructure.Notifications.Live |
 | 1 | `NullPushNotificationSender` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 1 | `PushNotificationDTO` | record | MMCA.Common.Shared.Notifications.PushNotifications |
 | 1 | `SendPushNotificationCommand` | record | MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send |
-| 2 | `DisabledUserNotificationExportService` | class | MMCA.ADC.Notification.Shared.UserNotifications |
-| 2 | `NotificationHub` | class | MMCA.Common.Infrastructure.Notifications |
-| 2 | `PushNotificationCreated` | record | MMCA.Common.Domain.Notifications.PushNotifications.DomainEvents |
+| 2 | `NotificationModule` | class | MMCA.ADC.Notification.API |
 | 2 | `SmtpEmailSender` | class | MMCA.Common.Infrastructure.Mail |
-| 3 | `NotificationModule` | class | MMCA.ADC.Notification.API |
+| 3 | `NotificationHub` | class | MMCA.Common.Infrastructure.Notifications |
 | 3 | `NotificationPermissionGrants` | class | MMCA.ADC.Notification.Shared.Authorization |
-| 3 | `SignalRLiveChannelPublisher` | class | MMCA.Common.Infrastructure.Notifications.Live |
-| 3 | `SignalRPushNotificationSender` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 4 | `DeliverPushNotificationPageInternalCommand` | record | MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send |
 | 4 | `DependencyInjection` | class | MMCA.ADC.Notification.API |
 | 4 | `LiveChannelJoinAuthorizer` | class | MMCA.ADC.Notification.Service.Live |
+| 4 | `SignalRLiveChannelPublisher` | class | MMCA.Common.Infrastructure.Notifications.Live |
+| 4 | `SignalRPushNotificationSender` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 5 | `UserNotification` | class | MMCA.Common.Domain.Notifications.UserNotifications |
 | 6 | `PushNotificationInvariants` | class | MMCA.Common.Domain.Notifications.PushNotifications.Invariants |
 | 7 | `PushNotification` | class | MMCA.Common.Domain.Notifications.PushNotifications |
+| 8 | `DeliverPushNotificationPageDeadLetterHandler` | class | MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send |
 | 8 | `DeliverPushNotificationPageInternalCommandHandler` | class | MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send |
 | 8 | `GetMyNotificationsHandler` | class | MMCA.Common.Application.Notifications.UserNotifications.UseCases.GetInbox |
 | 8 | `GetUnreadNotificationCountHandler` | class | MMCA.Common.Application.Notifications.UserNotifications.UseCases.GetUnreadCount |
@@ -1000,13 +1012,13 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `SendPushNotificationHandler` | class | MMCA.Common.Application.Notifications.PushNotifications.UseCases.Send |
 | 9 | `UserNotificationExportGrpcService` | class | MMCA.ADC.Notification.Service.Grpc |
 | 9 | `UserNotificationExportServiceGrpcAdapter` | class | MMCA.ADC.Notification.Contracts |
-| 10 | `DependencyInjection` | class | MMCA.Common.API.Notifications |
 | 10 | `DependencyInjection` | class | MMCA.ADC.Notification.Contracts |
+| 10 | `DependencyInjection` | class | MMCA.Common.API.Notifications |
 | 10 | `DependencyInjection` | class | MMCA.Common.Application.Notifications |
 
 ### G11 - Navigation Metadata & Populators (EF-decoupled eager loading)
 
-> `group-11-navigation-populators.md` | 14 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)).
+> `group-11-navigation-populators.md` | 15 types | INavigationMetadata/INavigationPopulator and the loader that hydrate cross-container/cross-source relationships without EF Include coupling ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)).
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -1015,31 +1027,35 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `NavigationPropertyInfo` | record | MMCA.Common.Application.Interfaces.Navigation |
 | 2 | `INavigationMetadata` | interface | MMCA.Common.Application.Interfaces.Navigation |
 | 3 | `NavigationMetadata` | class | MMCA.Common.Application.Interfaces.Navigation |
+| 4 | `BoundedChildLoad<TChildEntity, TChildIdentifierType>` | class | MMCA.Common.Application.Services.Navigation |
 | 4 | `INavigationMetadataProvider` | interface | MMCA.Common.Application.Services.Navigation |
 | 4 | `INavigationPopulator<in TEntity>` | interface | MMCA.Common.Application.Interfaces.Navigation |
 | 5 | `NavigationMetadataProvider` | class | MMCA.Common.Application.Services.Navigation |
 | 5 | `NullNavigationPopulator<TEntity>` | class | MMCA.Common.Application.Services.Navigation |
-| 6 | `NavigationLoader` | class | MMCA.Common.Application.Services.Navigation |
 | 8 | `INavigationDescriptor<in TEntity>` | interface | MMCA.Common.Application.Services.Navigation |
+| 8 | `NavigationLoader` | class | MMCA.Common.Application.Services.Navigation |
 | 9 | `ChildNavigationDescriptor<TEntity, TParentId, TChild, TChildId>` | class | MMCA.Common.Application.Services.Navigation |
 | 9 | `DeclarativeNavigationPopulator<TEntity>` | class | MMCA.Common.Application.Services.Navigation |
 | 9 | `FKNavigationDescriptor<TEntity, TChild, TChildId>` | class | MMCA.Common.Application.Services.Navigation |
 
 ### G12 - API Hosting, Middleware, Idempotency & DTO/Contract Mapping
 
-> `group-12-api-hosting-mapping.md` | 151 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.
+> `group-12-api-hosting-mapping.md` | 162 types | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
+| 0 | `AdminActionMetrics` | class | MMCA.Common.API.Controllers.Administration |
 | 0 | `ApiParameterDescriptorBackfillProvider` | class | MMCA.Common.API.OpenApi |
 | 0 | `ApiVersionReportingResultFilter` | class | MMCA.Common.API.Caching |
 | 0 | `AppAssociationOptions` | class | MMCA.Common.API.Startup.Endpoints |
 | 0 | `AppleUserNameClaims` | class | MMCA.Common.API.Authentication |
 | 0 | `AssemblyReference` | class | MMCA.Common.API |
 | 0 | `ClassReference` | class | MMCA.Common.API |
+| 0 | `ClientAddressKey` | class | MMCA.Common.RateLimiting |
 | 0 | `CommonForwardedHeaders` | class | MMCA.Common.API.Startup |
 | 0 | `ConcurrencyConflictMetrics` | class | MMCA.Common.API.Concurrency |
 | 0 | `DisabledFeatureHandler` | class | MMCA.Common.API.FeatureManagement |
+| 0 | `Entry` | record | MMCA.Common.API.Startup.Endpoints |
 | 0 | `ErrorResources` | class | MMCA.Common.API.Resources |
 | 0 | `ErrorResourceSource` | class | MMCA.Common.API.Localization |
 | 0 | `EvictOutputCacheAttribute` | class | MMCA.Common.API.Caching |
@@ -1055,14 +1071,13 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IdempotencyRecord` | record | MMCA.Common.API.Idempotency |
 | 0 | `IdempotencySettings` | class | MMCA.Common.API.Idempotency |
 | 0 | `IErrorLocalizer` | interface | MMCA.Common.API.Localization |
+| 0 | `JsonRequestBodyLimitMiddleware` | class | MMCA.Common.API.Middleware |
 | 0 | `JwtAudience` | class | MMCA.Common.API.Startup.Auth |
 | 0 | `JwtAuthorityExtensions` | class | MMCA.Common.API.Startup.Auth |
-| 0 | `JwtForwardingDelegatingHandler` | class | MMCA.Common.Infrastructure.Http |
 | 0 | `MiddlewarePipelineStep` | record | MMCA.Common.API.Startup.Pipeline |
 | 0 | `MiddlewarePipelineStepNames` | class | MMCA.Common.API.Startup.Pipeline |
 | 0 | `NonIdempotentAttribute` | class | MMCA.Common.API.Idempotency |
 | 0 | `OidcClaimNormalizer` | class | MMCA.Common.API.Authentication |
-| 0 | `OidcProviderSettings` | record | MMCA.Common.API.Authentication |
 | 0 | `OpenApiEndpointExtensions` | class | MMCA.Common.API.Startup.Endpoints |
 | 0 | `OperationCanceledExceptionHandler` | class | MMCA.Common.API.Middleware |
 | 0 | `OptInActionAttribute` | class | MMCA.Common.API.Pagination |
@@ -1071,8 +1086,11 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `OversizeFormResourceFilter` | class | MMCA.Common.API.Uploads |
 | 0 | `RateLimitAlgorithm` | enum | MMCA.Common.API.RateLimiting |
 | 0 | `RedisCounterScript` | class | MMCA.Common.Redis |
+| 0 | `RedisOutageCircuit` | class | MMCA.Common.Redis |
 | 0 | `RedisRateLimitLease` | class | MMCA.Common.API.RateLimiting |
 | 0 | `RejectedLease` | class | MMCA.Common.RateLimiting |
+| 0 | `RequestFingerprint` | record struct | MMCA.Common.API.Idempotency |
+| 0 | `RetryAfterRejection` | class | MMCA.Common.RateLimiting |
 | 0 | `ServiceHostAuthentication` | enum | MMCA.Common.ServiceHost |
 | 0 | `ServiceHostOpenApi` | class | MMCA.Common.ServiceHost |
 | 0 | `ServiceInfoResponse` | record | MMCA.Common.API.Controllers |
@@ -1092,23 +1110,24 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `FeatureFlagAttribute` | class | MMCA.Common.Shared.FeatureFlags |
 | 1 | `FeatureFlagDescriptor` | record | MMCA.Common.Shared.FeatureFlags |
 | 1 | `FeatureFlagOverrideResponse` | record | MMCA.Common.Shared.FeatureFlags |
-| 1 | `GlobalExceptionHandler` | class | MMCA.Common.API.Middleware |
-| 1 | `JwksEndpointExtensions` | class | MMCA.Common.API.Startup.Endpoints |
+| 1 | `McpCallerKey` | class | MMCA.Common.API.RateLimiting |
 | 1 | `MiniProfilerExtensions` | class | MMCA.Common.API.Startup |
-| 1 | `OidcProviderRegistry` | class | MMCA.Common.API.Authentication |
+| 1 | `OidcProviderSettings` | record | MMCA.Common.API.Authentication |
 | 1 | `PaginationHeaderExtensions` | class | MMCA.Common.API.Pagination |
 | 1 | `RateLimitingSettings` | class | MMCA.Common.API.RateLimiting |
 | 1 | `RedisFixedWindowRateLimiter` | class | MMCA.Common.API.RateLimiting |
 | 1 | `RemainingWindowFixedWindowRateLimiter` | class | MMCA.Common.RateLimiting |
+| 1 | `SerializedKeySetCache` | class | MMCA.Common.API.Startup.Endpoints |
 | 1 | `ServiceInfoControllerBase` | class | MMCA.Common.API.Controllers |
 | 1 | `SetFeatureFlagOverrideRequest` | record | MMCA.Common.Shared.FeatureFlags |
+| 2 | `CorrelationContext` | class | MMCA.Common.Infrastructure.Context |
 | 2 | `CsvUpload` | record | MMCA.Common.API.Uploads |
 | 2 | `FeatureFlagDefinitions` | class | MMCA.Common.Infrastructure.FeatureFlags |
 | 2 | `FeatureFlagRegistry` | class | MMCA.Common.Shared.FeatureFlags |
 | 2 | `FeatureFlagStatusResponse` | record | MMCA.Common.Shared.FeatureFlags |
 | 2 | `IFeatureFlagOverrideSnapshot` | interface | MMCA.Common.Application.FeatureFlags |
 | 2 | `ModuleControllerFeatureProvider` | class | MMCA.Common.API |
-| 2 | `OidcDiscoveryEndpointExtensions` | class | MMCA.Common.API.Startup.Endpoints |
+| 2 | `OidcProviderRegistry` | class | MMCA.Common.API.Authentication |
 | 2 | `PublicEndpointOutputCachePolicy` | class | MMCA.Common.API.Caching |
 | 2 | `RateLimitPartitions` | class | MMCA.Common.API.RateLimiting |
 | 3 | `ErrorHttpMapping` | class | MMCA.Common.API.Middleware |
@@ -1116,9 +1135,9 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `IdempotencyFilter` | class | MMCA.Common.API.Idempotency |
 | 3 | `IFeatureFlagAdministrationService` | interface | MMCA.Common.Application.FeatureFlags |
 | 3 | `IFeatureFlagOverrideStore` | interface | MMCA.Common.Application.FeatureFlags |
+| 3 | `JwtKeyStrengthValidator` | class | MMCA.Common.API.Startup.Auth |
 | 3 | `ModuleHostContext` | class | MMCA.Common.API.Startup |
 | 3 | `OutputCacheOptionsExtensions` | class | MMCA.Common.API.Caching |
-| 3 | `SignalRExtensions` | class | MMCA.Common.API.Startup |
 | 3 | `StoredOverrideFeatureDefinitionProvider` | class | MMCA.Common.Infrastructure.FeatureFlags |
 | 3 | `StronglyTypedIdSchemaTransformer` | class | MMCA.Common.API.OpenApi |
 | 3 | `TenantResolutionMiddleware` | class | MMCA.Common.API.Middleware |
@@ -1126,6 +1145,7 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `FeatureFlagOverride` | class | MMCA.Common.Domain.FeatureFlags |
 | 4 | `FeatureFlagOverrideSnapshot` | class | MMCA.Common.Infrastructure.FeatureFlags |
 | 4 | `FormFileUploadExtensions` | class | MMCA.Common.API.Uploads |
+| 4 | `GlobalExceptionHandler` | class | MMCA.Common.API.Middleware |
 | 4 | `IdempotentAttribute` | class | MMCA.Common.API.Idempotency |
 | 4 | `IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Mapping |
 | 4 | `IEntityRequestMapper<TEntity, TCreateRequest, TIdentifierType>` | interface | MMCA.Common.Application.Interfaces.Mapping |
@@ -1133,54 +1153,58 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `MmcaServiceHostOptions` | class | MMCA.Common.ServiceHost |
 | 4 | `ModuleHostExtensions` | class | MMCA.Common.API.Startup |
 | 4 | `OutputCacheEvictionHandler` | class | MMCA.Common.API.Caching |
+| 4 | `SignalRExtensions` | class | MMCA.Common.API.Startup |
 | 4 | `StronglyTypedIdParameterTransformer` | class | MMCA.Common.API.OpenApi |
 | 4 | `SupportsIfMatchAttribute` | class | MMCA.Common.API.Concurrency |
 | 4 | `UnhandledResultFailureFilter` | class | MMCA.Common.API.Middleware |
 | 4 | `ViewAsEndedMarker` | class | MMCA.Common.API.Middleware |
 | 5 | `ApiControllerBase` | class | MMCA.Common.API.Controllers |
 | 5 | `FeatureFlagOverrideModelBuilderExtensions` | class | MMCA.Common.Infrastructure.Persistence.FeatureFlags |
-| 5 | `InsecureJwtMetadataWarningStartupFilter` | class | MMCA.Common.API.Startup.Auth |
 | 5 | `OutputCacheEvictionExtensions` | class | MMCA.Common.API.Caching |
 | 5 | `ServiceHostBuilderExtensions` | class | MMCA.Common.ServiceHost |
 | 5 | `ViewAsGuardMiddleware` | class | MMCA.Common.API.Middleware |
-| 5 | `WebApplicationBuilderExtensions` | class | MMCA.Common.API.Startup |
 | 6 | `AuditHistoryControllerBase` | class | MMCA.Common.API.Controllers.Administration |
-| 6 | `CorrelationContext` | class | MMCA.Common.Infrastructure.Context |
-| 6 | `EmailConfirmationControllerBase<TSendCommand, TConfirmCommand>` | class | MMCA.Common.API.Controllers |
 | 6 | `EntityCsvExporter<TEntityDTO>` | class | MMCA.Common.API.Export |
-| 6 | `ExternalAuthExtensions` | class | MMCA.Common.API.Authentication |
 | 6 | `FeatureFlagsControllerBase` | class | MMCA.Common.API.Controllers.Administration |
-| 6 | `MachineClientsControllerBase` | class | MMCA.Common.API.Controllers.MachineClients |
-| 6 | `MachineTokenControllerBase` | class | MMCA.Common.API.Controllers.MachineClients |
-| 6 | `OAuthControllerBase` | class | MMCA.Common.API.Controllers |
-| 6 | `OAuthReturnUrls` | class | MMCA.Common.API.Authentication |
-| 6 | `SignInLinkControllerBase<TSendCommand, TRedeemCommand>` | class | MMCA.Common.API.Controllers.SignInLinks |
+| 6 | `JwksKeyStrengthValidator` | class | MMCA.Common.API.Startup.Auth |
 | 6 | `ViewAsGrantsAdminControllerBase` | class | MMCA.Common.API.Controllers.Administration |
+| 7 | `InsecureJwtMetadataWarningStartupFilter` | class | MMCA.Common.API.Startup.Auth |
 | 7 | `QueryFilterModelBinder` | class | MMCA.Common.API.ModelBinders |
+| 7 | `WebApplicationBuilderExtensions` | class | MMCA.Common.API.Startup |
 | 8 | `CurrentUserTargetingContextAccessor` | class | MMCA.Common.API.FeatureManagement |
+| 8 | `EmailConfirmationControllerBase<TSendCommand, TConfirmCommand>` | class | MMCA.Common.API.Controllers |
+| 8 | `ExternalAuthExtensions` | class | MMCA.Common.API.Authentication |
 | 8 | `IEntityControllerBase<TEntityDTO, TIdentifierType>` | interface | MMCA.Common.API.Controllers |
+| 8 | `JwksEndpointExtensions` | class | MMCA.Common.API.Startup.Endpoints |
+| 8 | `MachineClientsControllerBase` | class | MMCA.Common.API.Controllers.MachineClients |
+| 8 | `MachineTokenControllerBase` | class | MMCA.Common.API.Controllers.MachineClients |
+| 8 | `OAuthControllerBase` | class | MMCA.Common.API.Controllers |
+| 8 | `OAuthReturnUrls` | class | MMCA.Common.API.Authentication |
 | 8 | `PasskeysControllerBase` | class | MMCA.Common.API.Controllers.Passkeys |
+| 8 | `SignInLinkControllerBase<TSendCommand, TRedeemCommand>` | class | MMCA.Common.API.Controllers.SignInLinks |
 | 8 | `TwoFactorControllerBase<TBeginCommand, TConfirmCommand, TDisableCommand, TRegenerateCommand>` | class | MMCA.Common.API.Controllers.TwoFactor |
 | 8 | `UsersAdminControllerBase<TUserDto>` | class | MMCA.Common.API.Controllers.Administration |
 | 9 | `EntityControllerBase<TEntity, TEntityDTO, TIdentifierType>` | class | MMCA.Common.API.Controllers |
 | 9 | `FeatureFlagOverrideModelContributor` | class | MMCA.Common.Infrastructure.Persistence.FeatureFlags |
 | 9 | `IAggregateRootEntityControllerBase<TEntityDTO, TIdentifierType, TCreateRequest>` | interface | MMCA.Common.API.Controllers |
+| 9 | `SerializedDocumentCache` | class | MMCA.Common.API.Startup.Endpoints |
 | 9 | `SoftDeletedUserMiddleware` | class | MMCA.Common.API.Middleware |
 | 10 | `AggregateRootEntityControllerBase<TEntity, TEntityDTO, TIdentifierType, TCreateRequest>` | class | MMCA.Common.API.Controllers |
 | 10 | `DataExportControllerBase<TQuery>` | class | MMCA.Common.API.Controllers.Privacy |
-| 10 | `EFFeatureFlagOverrideStore` | class | MMCA.Common.Infrastructure.Persistence.FeatureFlags |
 | 10 | `LegalAcceptanceControllerBase` | class | MMCA.Common.API.Controllers.Legal |
 | 10 | `MiddlewarePipelineBuilder` | class | MMCA.Common.API.Startup.Pipeline |
+| 10 | `OidcDiscoveryEndpointExtensions` | class | MMCA.Common.API.Startup.Endpoints |
+| 10 | `PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>` | class | MMCA.Common.API.Controllers |
 | 10 | `PublicCachedReadsAttribute` | class | MMCA.Common.API.Caching |
 | 10 | `RolesAdminControllerBase` | class | MMCA.Common.API.Controllers.Administration |
-| 10 | `WebApplicationExtensions` | class | MMCA.Common.API.Startup |
 | 11 | `CrudEntityControllerBase<TEntity, TEntityDTO, TIdentifierType, TCreateRequest, TUpdateRequest>` | class | MMCA.Common.API.Controllers |
 | 11 | `DependencyInjection` | class | MMCA.Common.API |
 | 11 | `ServiceHostProfiling` | class | MMCA.Common.ServiceHost |
+| 11 | `WebApplicationExtensions` | class | MMCA.Common.API.Startup |
 | 12 | `AuthControllerBase` | class | MMCA.Common.API.Controllers |
 | 12 | `DatabaseInitializationExtensions` | class | MMCA.Common.API.Startup |
-| 12 | `PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>` | class | MMCA.Common.API.Controllers |
 | 12 | `ServiceHostApplicationExtensions` | class | MMCA.Common.ServiceHost |
+| 13 | `EFFeatureFlagOverrideStore` | class | MMCA.Common.Infrastructure.Persistence.FeatureFlags |
 | 13 | `UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>` | class | MMCA.Common.API.Controllers |
 
 ### G13 - gRPC & Inter-Service Contracts
@@ -1212,10 +1236,11 @@ disclosure) and is cross-linked in the chapter.
 
 ### G14 - Module System, Composition & Configuration
 
-> `group-14-module-system-composition.md` | 147 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.
+> `group-14-module-system-composition.md` | 155 types | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
+| 0 | `AccountProof` | enum | MMCA.Common.Application.Users.UseCases.EmailConfirmation |
 | 0 | `ApplicationNamespace` | class | MMCA.Common.Infrastructure.Configuration |
 | 0 | `ApplicationSettings` | class | MMCA.Common.Application.Settings |
 | 0 | `AssemblyReference` | class | MMCA.Common.Infrastructure |
@@ -1224,9 +1249,8 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `BrokerDisposition` | record | MMCA.Common.Infrastructure.Messaging.Broker |
 | 0 | `BrokerHeaders` | class | MMCA.Common.Infrastructure.Messaging.Broker |
 | 0 | `BrokerMetrics` | class | MMCA.Common.Infrastructure.Messaging |
-| 0 | `BrokerWire` | class | MMCA.Common.Infrastructure.Messaging |
-| 0 | `ClassReference` | class | MMCA.Common.Application |
 | 0 | `ClassReference` | class | MMCA.Common.Infrastructure |
+| 0 | `ClassReference` | class | MMCA.Common.Application |
 | 0 | `CloudAdapterTripwireOptions` | class | MMCA.Common.Infrastructure.Configuration |
 | 0 | `Completed` | record | MMCA.Common.Infrastructure.Messaging.Broker |
 | 0 | `DecorationKey` | record | MMCA.Common.DependencyInjection |
@@ -1235,6 +1259,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IModuleSeeder` | interface | MMCA.Common.Application.Modules |
 | 0 | `InProcessLockHandle` | class | MMCA.Common.Infrastructure.Concurrency |
 | 0 | `InternalCommandDeadLetter` | record | MMCA.Common.Application.InternalCommands |
+| 0 | `InternalCommandDeadLetterNotice` | record | MMCA.Common.Application.InternalCommands |
 | 0 | `InternalCommandNameAttribute` | class | MMCA.Common.Application.InternalCommands |
 | 0 | `IRabbitMqOperations` | interface | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 0 | `IUserScopedRequest` | interface | MMCA.Common.Application.Users |
@@ -1244,11 +1269,11 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `ModuleSettings` | class | MMCA.Common.Application.Settings |
 | 0 | `NativePushPayloads` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 0 | `OutgoingBrokerMessage` | record | MMCA.Common.Infrastructure.Messaging.Broker |
-| 0 | `PeriodicBackgroundService` | class | MMCA.Common.Infrastructure.Hosting.Background |
 | 0 | `PostgreSqlClaimedMessage` | record | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 0 | `PostgreSqlTransportSettings` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 0 | `QueryCachePipelineSettings` | class | MMCA.Common.Application.Settings |
 | 0 | `QueryCachingOptIn` | class | MMCA.Common.Application |
+| 0 | `RabbitMqConnectionSecurityNoticeService` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 0 | `RabbitMqConnectionSource` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 0 | `RabbitMqHeaders` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 0 | `RedisLockHandle` | class | MMCA.Common.Infrastructure.Concurrency |
@@ -1259,11 +1284,14 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `SchedulerMetrics` | class | MMCA.Common.Infrastructure.Scheduling |
 | 0 | `Scope` | class | MMCA.Common.Application.InternalCommands |
 | 0 | `SmtpSettings` | class | MMCA.Common.Infrastructure.Mail |
+| 0 | `TransportFailure` | class | MMCA.Common.Infrastructure.Diagnostics |
 | 0 | `TwoFactorAttemptKey` | class | MMCA.Common.Application.Users.UseCases.TwoFactor |
 | 0 | `UseDatabaseAttribute` | class | MMCA.Common.Infrastructure |
 | 0 | `UserDataExportSectionDefaults` | class | MMCA.Common.Application.Users.UseCases.ExportUserData |
+| 1 | `AmbientOrigin` | class | MMCA.Common.Infrastructure.Context |
 | 1 | `BrokerSubscription` | record | MMCA.Common.Infrastructure.Messaging.Broker |
 | 1 | `ChannelJoinAuthorizerMissingWarningService` | class | MMCA.Common.Infrastructure.Notifications |
+| 1 | `CycleTurn` | class | MMCA.Common.Infrastructure.Hosting.Background |
 | 1 | `DeadLetter` | record | MMCA.Common.Infrastructure.Messaging.Broker |
 | 1 | `GetUserPreferencesQuery` | record | MMCA.Common.Application.Users.UseCases.GetPreferences |
 | 1 | `IBrokerPublisher` | interface | MMCA.Common.Infrastructure.Messaging.Broker |
@@ -1277,32 +1305,40 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `IUserScopedCommand<out TRequest>` | interface | MMCA.Common.Application.Users |
 | 1 | `MessageBusSettings` | class | MMCA.Common.Infrastructure.Messaging |
 | 1 | `ModulesSettings` | class | MMCA.Common.Application.Settings |
+| 1 | `OriginSnapshot` | record | MMCA.Common.Infrastructure.Context |
+| 1 | `PeriodicBackgroundService` | class | MMCA.Common.Infrastructure.Hosting.Background |
 | 1 | `PushNotificationSettings` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 1 | `RabbitMqChannelOperations` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 1 | `Redeliver` | record | MMCA.Common.Infrastructure.Messaging.Broker |
+| 1 | `RestoreHandle` | class | MMCA.Common.Infrastructure.Context |
 | 1 | `SchedulerSettings` | class | MMCA.Common.Infrastructure.Scheduling |
+| 1 | `ScopedUserOverride` | class | MMCA.Common.Infrastructure.Context |
 | 1 | `ServiceCollectionDecoration` | class | MMCA.Common.DependencyInjection |
 | 1 | `SmtpTransportSecurity` | class | MMCA.Common.Infrastructure.Mail |
 | 1 | `UseDataSourceAttribute` | class | MMCA.Common.Infrastructure |
 | 1 | `UserDataExportSectionResult` | record | MMCA.Common.Application.Users.UseCases.ExportUserData |
 | 2 | `BrokerNaming` | class | MMCA.Common.Infrastructure.Messaging.Broker |
 | 2 | `BrokerTransportPolicies` | class | MMCA.Common.Infrastructure.Messaging.Transports |
+| 2 | `ConnectionChannels` | class | MMCA.Common.Infrastructure.Notifications |
+| 2 | `ConsumerOriginRestore` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 2 | `IBrokerConsumerBuilder` | interface | MMCA.Common.Infrastructure.Messaging.Broker |
 | 2 | `IBrokerMessageConsumer` | interface | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 2 | `IBrokerReceivePipeline` | interface | MMCA.Common.Infrastructure.Messaging.Broker |
 | 2 | `IUserDataExportSection` | interface | MMCA.Common.Application.Users.UseCases.ExportUserData |
 | 2 | `ModuleLoader` | class | MMCA.Common.Application.Modules |
+| 2 | `PostgreSqlDeadLetterCleanupService` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 2 | `PostgreSqlDispositionApplier` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 2 | `PostgreSqlPublisher` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 2 | `PostgreSqlReceiverOptions` | record | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 2 | `PostgreSqlSchemaMigrator` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 2 | `RedisDistributedLock` | class | MMCA.Common.Infrastructure.Concurrency |
+| 2 | `TenantContext` | class | MMCA.Common.Infrastructure.Context |
 | 2 | `UserOwnershipRule` | class | MMCA.Common.Application.Users |
 | 3 | `BrokerTopology` | class | MMCA.Common.Infrastructure.Messaging.Broker |
+| 3 | `BrokerWire` | class | MMCA.Common.Infrastructure.Messaging |
 | 3 | `EventUpcasterStartupValidator` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 3 | `IInternalCommand` | interface | MMCA.Common.Application.InternalCommands |
 | 3 | `IInternalCommandAdministration` | interface | MMCA.Common.Application.InternalCommands |
-| 3 | `InboxHandlerLoop` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 3 | `NullNativePushSender` | class | MMCA.Common.Infrastructure.Notifications.Push |
 | 3 | `PostgreSqlTransportSql` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 3 | `RabbitMqNames` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
@@ -1314,6 +1350,7 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `DeleteUserPushInstallationsInternalCommand` | record | MMCA.Common.Application.Users.UseCases.DeleteUser |
 | 4 | `DisableTwoFactorHandlerBase<TCommand>` | class | MMCA.Common.Application.Users.UseCases.TwoFactor |
 | 4 | `IDeleteBlobInternalCommand` | interface | MMCA.Common.Application.InternalCommands |
+| 4 | `IInternalCommandDeadLetterHandler<in TCommand>` | interface | MMCA.Common.Application.InternalCommands |
 | 4 | `IInternalCommandScheduler` | interface | MMCA.Common.Application.InternalCommands |
 | 4 | `NullFileStorageService` | class | MMCA.Common.Infrastructure.Storage |
 | 4 | `NullPushDeviceRegistrar` | class | MMCA.Common.Infrastructure.Notifications.Push |
@@ -1322,27 +1359,20 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `RabbitMqProvisioner` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 4 | `RegenerateRecoveryCodesHandlerBase<TCommand>` | class | MMCA.Common.Application.Users.UseCases.TwoFactor |
 | 4 | `UserEmailResources` | class | MMCA.Common.Application.Users.Emails |
-| 5 | `AmbientOrigin` | class | MMCA.Common.Infrastructure.Context |
 | 5 | `DeleteBlobInternalCommandHandlerBase<TCommand>` | class | MMCA.Common.Application.InternalCommands |
 | 5 | `DeleteUserPushInstallationsInternalCommandHandler` | class | MMCA.Common.Application.Users.UseCases.DeleteUser |
 | 5 | `IBrokerTransport` | interface | MMCA.Common.Infrastructure.Messaging.Transports |
-| 5 | `OriginSnapshot` | record | MMCA.Common.Infrastructure.Context |
 | 5 | `RabbitMqDispositionApplier` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 5 | `RabbitMqPublisher` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
-| 5 | `RestoreHandle` | class | MMCA.Common.Infrastructure.Context |
-| 5 | `ScopedUserOverride` | class | MMCA.Common.Infrastructure.Context |
 | 5 | `UserSessionExportDTO` | record | MMCA.Common.Application.Users.UseCases.ExportUserData |
 | 6 | `ChangePreferencesCommandValidatorBase<TCommand>` | class | MMCA.Common.Application.Users.UseCases.ChangePreferences |
-| 6 | `ConsumerOriginRestore` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 6 | `PostgreSqlBrokerTransport` | class | MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql |
 | 6 | `RabbitMqReceiver` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
-| 6 | `TenantContext` | class | MMCA.Common.Infrastructure.Context |
 | 6 | `UserEmailLookup` | class | MMCA.Common.Application.Users |
 | 7 | `RabbitMqBrokerTransport` | class | MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq |
 | 7 | `RefreshSessionUserDataExportSection` | class | MMCA.Common.Application.Users.UseCases.ExportUserData |
 | 8 | `ChangePasswordHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.ChangePassword |
 | 8 | `ChangePreferencesHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.ChangePreferences |
-| 8 | `ConfirmEmailHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.EmailConfirmation |
 | 8 | `DeleteUserHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.DeleteUser |
 | 8 | `ExportUserDataHandlerBase<TUser, TQuery>` | class | MMCA.Common.Application.Users.UseCases.ExportUserData |
 | 8 | `ForgotPasswordHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.ForgotPassword |
@@ -1352,26 +1382,29 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `SendEmailConfirmationHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.EmailConfirmation |
 | 8 | `SendSignInLinkHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.SignInLinks |
 | 8 | `SoftDeletedUserValidator<TUser>` | class | MMCA.Common.Application.Users |
-| 8 | `UpcastingIntegrationEventConsumer<TEvent>` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
-| 9 | `BrokerConsumerBuilder` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
+| 9 | `ConfirmEmailHandlerBase<TUser, TCommand>` | class | MMCA.Common.Application.Users.UseCases.EmailConfirmation |
 | 9 | `CreateMigrationProofTable` | class | MMCA.Common.Infrastructure.Tests.MigrationsFixture |
 | 9 | `ImpersonatingCurrentUserService` | class | MMCA.Common.Infrastructure.Context |
 | 9 | `ScheduledJobModelContributor` | class | MMCA.Common.Infrastructure.Scheduling |
-| 10 | `BrokerReceivePipeline` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 10 | `NotificationCleanupService` | class | MMCA.Common.Infrastructure.Notifications |
 | 10 | `ScheduledJobRunner` | class | MMCA.Common.Infrastructure.Scheduling |
 | 11 | `DependencyInjection` | class | MMCA.Common.Application |
+| 11 | `InboxHandlerLoop` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
 | 11 | `StartupConfigurationSummaryService` | class | MMCA.Common.Infrastructure.Configuration |
-| 14 | `DependencyInjection` | class | MMCA.Common.Infrastructure |
+| 13 | `UpcastingIntegrationEventConsumer<TEvent>` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
+| 14 | `BrokerConsumerBuilder` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
+| 15 | `BrokerReceivePipeline` | class | MMCA.Common.Infrastructure.Messaging.Consumers |
+| 16 | `DependencyInjection` | class | MMCA.Common.Infrastructure |
 
 ### G15 - Common UI Framework (MudBlazor components, theme, base pages)
 
-> `group-15-common-ui-framework.md` | 313 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.
+> `group-15-common-ui-framework.md` | 317 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
 | 0 | `AbsoluteUrlAttribute` | class | MMCA.Common.UI.Validation |
 | 0 | `ApiEndpointUrl` | class | MMCA.Common.UI.Web.Security |
+| 0 | `ApiSettings` | class | MMCA.Common.UI.Common.Settings |
 | 0 | `AppUserAgent` | class | MMCA.Common.UI.Services.Auth.Devices |
 | 0 | `AuthEmailPrefill` | class | MMCA.Common.UI.Services.Navigation |
 | 0 | `AuthenticatedNoStoreExtensions` | class | MMCA.Common.UI.Web.Hosting |
@@ -1400,7 +1433,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `FilePickerButton` | class | MMCA.Common.UI.Components.Forms |
 | 0 | `FocusOnInAppNavigate` | class | MMCA.Common.UI.Layout |
 | 0 | `HandoffBody` | record | MMCA.Common.UI.Web.SameOriginProxy |
-| 0 | `IApiSettings` | interface | MMCA.Common.UI.Common.Settings |
 | 0 | `IAppDialogService` | interface | MMCA.Common.UI.Common.Interfaces |
 | 0 | `ICultureApplier` | interface | MMCA.Common.UI.Services.Culture |
 | 0 | `IDeviceMetadataReporter` | interface | MMCA.Common.UI.Services.Auth.Devices |
@@ -1433,10 +1465,12 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `NotificationBellOptions` | class | MMCA.Common.UI.Common.Settings |
 | 0 | `NotificationPageNotFoundStatus` | class | MMCA.Common.UI.Notifications |
 | 0 | `NotificationPageRequirement` | class | MMCA.Common.UI.Notifications |
+| 0 | `NotificationRoutePaths` | class | MMCA.Common.UI.Common |
 | 0 | `NotificationState` | class | MMCA.Common.UI.Services.Notifications |
 | 0 | `OfflineWriteOptions` | record | MMCA.Common.UI.Services.Offline |
 | 0 | `OfflineWriteOutcome` | enum | MMCA.Common.UI.Services.Offline |
 | 0 | `OfflineWriteQueueOptions` | class | MMCA.Common.UI.Services.Offline |
+| 0 | `OidcProviderFlags` | record | MMCA.Common.UI.Web.ClientConfig |
 | 0 | `OidcProviderOption` | record | MMCA.Common.UI.Services.Auth.OAuth |
 | 0 | `PagePermissionPolicy` | class | MMCA.Common.UI.Authorization |
 | 0 | `PagePermissionRequirement` | record | MMCA.Common.UI.Authorization |
@@ -1480,7 +1514,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `UserPreferences` | record | MMCA.Common.UI.Services.Preferences |
 | 0 | `UserPreferencesRequest` | record | MMCA.Common.UI.Services.Preferences |
 | 0 | `ViewAsOverlayTreatment` | record struct | MMCA.Common.UI.Web.SameOriginProxy |
-| 1 | `ApiSettings` | class | MMCA.Common.UI.Common.Settings |
+| 1 | `ApiSettingsValidator` | class | MMCA.Common.UI.Common.Settings |
 | 1 | `AppLockInertBackground` | class | MMCA.Common.UI.Components.Capabilities |
 | 1 | `AuthFieldMessages` | class | MMCA.Common.UI.Resources |
 | 1 | `BlazorCspSettingsValidator` | class | MMCA.Common.UI.Web.Security |
@@ -1506,6 +1540,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ListPageState` | record | MMCA.Common.UI.Services |
 | 1 | `MauiBackNavigationBridge` | class | MMCA.Common.UI.Services.Navigation |
 | 1 | `MmcaBlazorWebHostOptions` | class | MMCA.Common.UI.Web.Hosting |
+| 1 | `MmcaClientConfigBootstrap` | class | MMCA.Common.UI.Common.Settings |
 | 1 | `MmcaCultureBootstrap` | class | MMCA.Common.UI.Services.Culture |
 | 1 | `MudAppDialogService` | class | MMCA.Common.UI.Services |
 | 1 | `NavigationPublicLinkBuilder` | class | MMCA.Common.UI.Services.Navigation |
@@ -1514,15 +1549,17 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `NotificationSendModel` | class | MMCA.Common.UI.Pages.Notifications |
 | 1 | `NullDeviceMetadataReporter` | class | MMCA.Common.UI.Services.Auth.Devices |
 | 1 | `NullNotificationScopeProvider` | class | MMCA.Common.UI.Services.Notifications |
-| 1 | `OAuthFlowStateStore` | class | MMCA.Common.UI.Services.Auth.OAuth |
+| 1 | `OAuthFlags` | record | MMCA.Common.UI.Web.ClientConfig |
 | 1 | `OfflineFirstPageSnapshot<TItem>` | class | MMCA.Common.UI.Pages.Common |
 | 1 | `PagePermissionAuthorizationHandler` | class | MMCA.Common.UI.Authorization |
 | 1 | `PasswordComplexityAttribute` | class | MMCA.Common.UI.Pages.Auth |
+| 1 | `PendingAttempts` | record | MMCA.Common.UI.Services.Auth.OAuth |
 | 1 | `PendingToast` | record | MMCA.Common.UI.Services |
 | 1 | `PendingWrite` | record | MMCA.Common.UI.Services.Offline |
 | 1 | `PrerenderStateBudget` | class | MMCA.Common.UI.Common |
 | 1 | `PseudoStringLocalizer` | class | MMCA.Common.UI.Globalization |
 | 1 | `RatingInput` | class | MMCA.Common.UI.Components.Ratings |
+| 1 | `ReplayVerdict` | record struct | MMCA.Common.UI.Services.Offline |
 | 1 | `ResxMudLocalizer` | class | MMCA.Common.UI.Globalization |
 | 1 | `SameOriginApiProxySettingsValidator` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 1 | `SameOriginProxyRequestHandler` | class | MMCA.Common.UI.Services.Auth |
@@ -1535,11 +1572,9 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ViewAsBanner` | class | MMCA.Common.UI.Components.Auth |
 | 1 | `ViewAsButton` | class | MMCA.Common.UI.Components.Auth |
 | 1 | `ViewerTimeZone` | class | MMCA.Common.UI.Services.Culture |
-| 2 | `ApiSettingsValidator` | class | MMCA.Common.UI.Common.Settings |
 | 2 | `BlazorCircuitLimitExtensions` | class | MMCA.Common.UI.Web.Hardening |
 | 2 | `BlazorCspPolicyProvider` | class | MMCA.Common.UI.Web.Security |
-| 2 | `ClientConfigBuilder` | class | MMCA.Common.UI.Web.ClientConfig |
-| 2 | `ClientConfigEndpointExtensions` | class | MMCA.Common.UI.Web.ClientConfig |
+| 2 | `ClientConfigOAuthSection` | class | MMCA.Common.UI.Web.ClientConfig |
 | 2 | `ConfigurationOAuthUISettings` | class | MMCA.Common.UI.Services.Auth.OAuth |
 | 2 | `ForgotPasswordModel` | class | MMCA.Common.UI.Pages.Auth |
 | 2 | `HandoffSessionCookieSync` | class | MMCA.Common.UI.Web.SameOriginProxy |
@@ -1550,12 +1585,12 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `ListPageStateService` | class | MMCA.Common.UI.Services |
 | 2 | `LocalizedDataAnnotationsValidator` | class | MMCA.Common.UI.Validation |
 | 2 | `LoginModel` | class | MMCA.Common.UI.Pages.Auth |
-| 2 | `MmcaClientConfigBootstrap` | class | MMCA.Common.UI.Common.Settings |
 | 2 | `MMCATheme` | class | MMCA.Common.UI.Theme |
 | 2 | `ModelValidation` | class | MMCA.Common.UI.Validation |
 | 2 | `MudToastService` | class | MMCA.Common.UI.Services |
 | 2 | `MultiFactorRequiredSignal` | class | MMCA.Common.UI.Services.Auth.TwoFactor |
 | 2 | `NavUnit` | record | MMCA.Common.UI.Layout |
+| 2 | `OAuthFlowStateStore` | class | MMCA.Common.UI.Services.Auth.OAuth |
 | 2 | `OidcDiscoveryUIService` | class | MMCA.Common.UI.Services.Auth.OAuth |
 | 2 | `PendingToastService` | class | MMCA.Common.UI.Services |
 | 2 | `PseudoStringLocalizerFactory` | class | MMCA.Common.UI.Globalization |
@@ -1571,6 +1606,8 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `UserSessionsTable` | class | MMCA.Common.UI.Components.Auth |
 | 2 | `WasmTokenStorageService` | class | MMCA.Common.UI.Services.Auth.Tokens |
 | 3 | `AuditHistoryPanel` | class | MMCA.Common.UI.Components.Auditing |
+| 3 | `ClientConfigBuilder` | class | MMCA.Common.UI.Web.ClientConfig |
+| 3 | `ClientConfigEndpointExtensions` | class | MMCA.Common.UI.Web.ClientConfig |
 | 3 | `CreatePageBase` | class | MMCA.Common.UI.Pages.Common |
 | 3 | `DetailPageBase` | class | MMCA.Common.UI.Pages.Common |
 | 3 | `FieldRefusal` | record struct | MMCA.Common.UI.Components.Auth |
@@ -1595,7 +1632,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `JwtAuthenticationStateProvider` | class | MMCA.Common.UI.Services.Auth |
 | 3 | `ListPageActions` | class | MMCA.Common.UI.Pages.Common |
 | 3 | `LoginRefusals` | class | MMCA.Common.UI.Services.Auth.TwoFactor |
-| 3 | `MmcaBlazorWebPipelineOptions` | class | MMCA.Common.UI.Web.Hosting |
 | 3 | `MobileInfiniteScrollList<TItem>` | class | MMCA.Common.UI.Components.Lists |
 | 3 | `MultiFactorRequiredListener` | class | MMCA.Common.UI.Components.Auth |
 | 3 | `OfflineWriteSettledEventArgs` | class | MMCA.Common.UI.Services.Offline |
@@ -1616,7 +1652,11 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `ListPageShell<TItem>` | class | MMCA.Common.UI.Components.Lists |
 | 4 | `Login` | class | MMCA.Common.UI.Pages.Auth |
 | 4 | `MachineClientAdmin` | class | MMCA.Common.UI.Pages.Administration |
+| 4 | `MmcaBlazorWebPipelineOptions` | class | MMCA.Common.UI.Web.Hosting |
+| 4 | `NotificationBell` | class | MMCA.Common.UI.Components.Notifications |
 | 4 | `NotificationInbox` | class | MMCA.Common.UI.Pages.Notifications |
+| 4 | `NotificationList` | class | MMCA.Common.UI.Pages.Notifications |
+| 4 | `NotificationSend` | class | MMCA.Common.UI.Pages.Notifications |
 | 4 | `OptionalEmailAttribute` | class | MMCA.Common.UI.Validation |
 | 4 | `PasskeySignInButton` | class | MMCA.Common.UI.Components.Auth |
 | 4 | `PasskeysPanel` | class | MMCA.Common.UI.Components.Auth |
@@ -1642,7 +1682,7 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `MachineClientAdminService` | class | MMCA.Common.UI.Services.Administration |
 | 5 | `MoneyExtensions` | class | MMCA.Common.UI.Extensions |
 | 5 | `NotificationInboxService` | class | MMCA.Common.UI.Services.Notifications |
-| 5 | `NotificationRoutePaths` | class | MMCA.Common.UI.Common |
+| 5 | `NotificationUIModule` | class | MMCA.Common.UI.Notifications |
 | 5 | `OfflineWriteQueue` | class | MMCA.Common.UI.Services.Offline |
 | 5 | `RoleAdminService` | class | MMCA.Common.UI.Services.Administration |
 | 5 | `SameOriginApiProxyEndpoint` | class | MMCA.Common.UI.Web.SameOriginProxy |
@@ -1660,27 +1700,23 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `DependencyInjection` | class | MMCA.Common.UI.Web |
 | 6 | `DependencyInjection` | class | MMCA.Common.UI.TwoFactor |
 | 6 | `DirectApiTokenRefresher` | class | MMCA.Common.UI.Services.Auth.Tokens |
-| 6 | `NotificationBell` | class | MMCA.Common.UI.Components.Notifications |
 | 6 | `NotificationHubService` | class | MMCA.Common.UI.Services.Notifications |
-| 6 | `NotificationList` | class | MMCA.Common.UI.Pages.Notifications |
-| 6 | `NotificationSend` | class | MMCA.Common.UI.Pages.Notifications |
+| 6 | `NotificationPageGate` | class | MMCA.Common.UI.Notifications |
 | 6 | `PushNotificationService` | class | MMCA.Common.UI.Services.Notifications |
 | 6 | `SameOriginApiProxyServiceExtensions` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 6 | `SessionHandoffEndpoints` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 6 | `SignOutNavigator` | class | MMCA.Common.UI.Services.Navigation |
 | 7 | `AuthUIService` | class | MMCA.Common.UI.Services.Auth |
 | 7 | `BiometricGate` | class | MMCA.Common.UI.Components.Capabilities |
+| 7 | `DependencyInjection` | class | MMCA.Common.UI.Notifications |
 | 7 | `EmailConfirmationUIService` | class | MMCA.Common.UI.Services.Auth |
-| 7 | `NotificationUIModule` | class | MMCA.Common.UI.Notifications |
+| 7 | `NotificationPageAuthorizationHandler` | class | MMCA.Common.UI.Notifications |
 | 7 | `SameOriginApiProxyEndpointExtensions` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 7 | `Sessions` | class | MMCA.Common.UI.Pages.Auth |
 | 7 | `TermsAcceptanceGate` | class | MMCA.Common.UI.Components.Legal |
 | 7 | `TwoFactorAccount` | class | MMCA.Common.UI.Pages.Auth.TwoFactor |
-| 8 | `DependencyInjection` | class | MMCA.Common.UI.Notifications |
 | 8 | `NavMenu` | class | MMCA.Common.UI.Layout |
-| 8 | `NotificationPageGate` | class | MMCA.Common.UI.Notifications |
 | 8 | `TwoFactorPageGate` | class | MMCA.Common.UI.TwoFactor |
-| 9 | `NotificationPageAuthorizationHandler` | class | MMCA.Common.UI.Notifications |
 | 9 | `TwoFactorPageAuthorizationHandler` | class | MMCA.Common.UI.TwoFactor |
 | 10 | `DependencyInjection` | class | MMCA.Common.UI |
 
@@ -1690,6 +1726,7 @@ disclosure) and is cross-linked in the chapter.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
+| 0 | `AccessTokenQueryRedactionProcessor` | class | MMCA.Common.Aspire.Telemetry |
 | 0 | `BrokerResilienceDefaults` | class | MMCA.Common.Shared.Resilience |
 | 0 | `BrokerSelection` | class | MMCA.Common.Aspire.Hosting |
 | 0 | `CspNonce` | class | MMCA.Common.Aspire.Security |
@@ -1705,7 +1742,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `GatewayDownstreamRegistry` | class | MMCA.Common.Aspire.Gateway |
 | 0 | `GatewayHeaderEncoding` | class | MMCA.Common.Gateway |
 | 0 | `GatewayPassiveHealthCheckDefaults` | class | MMCA.Common.Gateway |
-| 0 | `GatewayRetryAfter` | class | MMCA.Common.Gateway.RateLimiting |
 | 0 | `GatewayRetrySettings` | class | MMCA.Common.Gateway |
 | 0 | `GatewayRoutePolicyPartition` | enum | MMCA.Common.Gateway |
 | 0 | `GatewayTraceHeaderSettings` | class | MMCA.Common.Gateway |
@@ -1766,7 +1802,6 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `ServiceInfrastructureExtensions` | class | MMCA.Common.Aspire.Hosting |
 | 2 | `StaticCspPolicyProvider` | class | MMCA.Common.Aspire.Security |
 | 3 | `AdcOutageAppHostFixture` | class | MMCA.ADC.AppHost.OutageTests |
-| 3 | `Extensions` | class | MMCA.Common.Aspire |
 | 3 | `GatewayClusterProfileConfigFilter` | class | MMCA.Common.Gateway.Configuration |
 | 3 | `GatewayHealthCheckDefaultsConfigFilter` | class | MMCA.Common.Gateway.Configuration |
 | 3 | `GatewayRetryForwarderHttpClientFactory` | class | MMCA.Common.Gateway.Forwarding |
@@ -1775,14 +1810,15 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `GatewayTraceHeaderTransformProvider` | class | MMCA.Common.Gateway.Transforms |
 | 3 | `SecurityHeadersExtensions` | class | MMCA.Common.Aspire.Security |
 | 4 | `AdcOutageCollection` | class | MMCA.ADC.AppHost.OutageTests |
+| 4 | `Extensions` | class | MMCA.Common.Aspire |
 | 4 | `GatewayReverseProxyExtensions` | class | MMCA.Common.Gateway |
-| 4 | `MmcaReplicas` | class | MMCA.Common.Aspire.Hosting |
 | 5 | `AdcDependencyOutageTests` | class | MMCA.ADC.AppHost.OutageTests |
 | 5 | `GatewayHealthCheckExtensions` | class | MMCA.Common.Aspire.Gateway |
+| 5 | `MmcaReplicas` | class | MMCA.Common.Aspire.Hosting |
 
 ### G17 - ADC Conference - Domain Model & Module Contracts
 
-> `group-17-conference-domain.md` | 121 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.
+> `group-17-conference-domain.md` | 117 types | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -1808,8 +1844,8 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `SessionAssetLimits` | class | MMCA.ADC.Conference.Shared.SessionAssets |
 | 0 | `SessionizeCodeFormat` | class | MMCA.ADC.Conference.Shared.Events |
 | 0 | `SessionStatuses` | class | MMCA.ADC.Conference.Shared.Sessions |
-| 0 | `SimilarSessionPair` | record | MMCA.ADC.Conference.Shared.Sessions.DecisionSupport |
 | 0 | `SpeakerLocalitySummary` | record | MMCA.ADC.Conference.Shared.Sessions.DecisionSupport |
+| 0 | `SpeakerPhotoSettings` | class | MMCA.ADC.Conference.Shared.Speakers |
 | 0 | `SpeakerSessionSummary` | record | MMCA.ADC.Conference.Shared.Sessions.DecisionSupport |
 | 0 | `SponsorLiveInfo` | record | MMCA.ADC.Conference.Shared.Events.Live |
 | 0 | `SponsorTier` | enum | MMCA.ADC.Conference.Shared.Sponsors |
@@ -1821,7 +1857,6 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `CategoryItemDTO` | record | MMCA.ADC.Conference.Shared.Categories |
 | 1 | `ConferenceFeatures` | class | MMCA.ADC.Conference.Shared |
 | 1 | `ConferenceReadAudience` | class | MMCA.ADC.Conference.Shared.Authorization |
-| 1 | `ContentSimilarityDTO` | record | MMCA.ADC.Conference.Shared.Sessions.DecisionSupport |
 | 1 | `EventQuestionAnswerDTO` | record | MMCA.ADC.Conference.Shared.Events |
 | 1 | `EventSpeakerDTO` | record | MMCA.ADC.Conference.Shared.Events |
 | 1 | `MultiSessionSpeaker` | record | MMCA.ADC.Conference.Shared.Sessions.DecisionSupport |
@@ -1858,7 +1893,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `ActivityChanged` | record | MMCA.ADC.Conference.Domain.Activities.DomainEvents |
 | 3 | `CategoryChanged` | record | MMCA.ADC.Conference.Domain.Categories.DomainEvents |
 | 3 | `ConferencePermissionGrants` | class | MMCA.ADC.Conference.Shared.Authorization |
-| 3 | `DisabledUserConferenceExportService` | class | MMCA.ADC.Conference.Shared.Exports |
 | 3 | `EventChanged` | record | MMCA.ADC.Conference.Domain.Events.DomainEvents |
 | 3 | `EventFeedbackSubmitted` | record | MMCA.ADC.Conference.Shared.Events.IntegrationEvents |
 | 3 | `IEventLiveValidationService` | interface | MMCA.ADC.Conference.Shared.Events.Live |
@@ -1874,8 +1908,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `SpeakerLinkedToUser` | record | MMCA.ADC.Conference.Shared.Speakers.IntegrationEvents |
 | 3 | `SpeakerUnlinkedFromUser` | record | MMCA.ADC.Conference.Shared.Speakers.IntegrationEvents |
 | 3 | `SponsorChanged` | record | MMCA.ADC.Conference.Domain.Sponsors.DomainEvents |
-| 4 | `DisabledEventLiveValidationService` | class | MMCA.ADC.Conference.Shared.Events.Live |
-| 4 | `DisabledSessionBookmarkValidationService` | class | MMCA.ADC.Conference.Shared.Sessions |
 | 5 | `SessionAiScore` | class | MMCA.ADC.Conference.Domain.Sessions |
 | 6 | `ActivityInvariants` | class | MMCA.ADC.Conference.Domain.Activities |
 | 6 | `Category` | class | MMCA.ADC.Conference.Domain.Categories |
@@ -1910,7 +1942,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G18 - ADC Conference - Application & Use Cases
 
-> `group-18-conference-application.md` | 359 types | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics.
+> `group-18-conference-application.md` | 364 types | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -1918,7 +1950,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `AddCategoryItemCommand` | record | MMCA.ADC.Conference.Application.Categories.UseCases.AddCategoryItem |
 | 0 | `AddEventQuestionAnswerCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.AddEventQuestionAnswer |
 | 0 | `AddEventSpeakerCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.AddEventSpeaker |
-| 0 | `AddRoomCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.AddRoom |
 | 0 | `AddSessionCategoryItemCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionCategoryItem |
 | 0 | `AddSessionQuestionAnswerCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionQuestionAnswer |
 | 0 | `AddSessionSpeakerCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionSpeaker |
@@ -1931,8 +1962,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `EventDateRangeRules<T>` | class | MMCA.ADC.Conference.Application.Events.Validation |
 | 0 | `ExportEventCalendarQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.ExportCalendar |
 | 0 | `ExportSessionCalendarQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.ExportCalendar |
-| 0 | `GetCategoryDistributionQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution |
-| 0 | `GetContentSimilarityQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity |
 | 0 | `GetNowNextQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.NowNext |
 | 0 | `GetPublicActivityFilterQuery` | record | MMCA.ADC.Conference.Application.Activities.UseCases.GetPublicActivityFilter |
 | 0 | `GetPublicEventSpeakerFilterQuery` | record | MMCA.ADC.Conference.Application.Events.UseCases.GetPublicEventSpeakerFilter |
@@ -1946,20 +1975,19 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `GetPublicSponsorFilterQuery` | record | MMCA.ADC.Conference.Application.Sponsors.UseCases.GetPublicSponsorFilter |
 | 0 | `GetRoomCheckInCodeQuery` | record | MMCA.ADC.Conference.Application.Events.UseCases.GetRoomCheckInCode |
 | 0 | `GetSessionAssetsQuery` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.GetBySession |
-| 0 | `GetSessionBookmarkCountQuery` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCount |
 | 0 | `GetSessionBookmarkCountsQuery` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCounts |
 | 0 | `GetSessionFeedbackQuery` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionFeedback |
 | 0 | `GetSessionsBySpeakerFilterQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.GetSessionsBySpeakerFilter |
 | 0 | `GetSessionSelectionDashboardQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSessionSelectionDashboard |
 | 0 | `GetSpeakersByEventFilterQuery` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSpeakersByEventFilter |
-| 0 | `GetSpeakerSessionOverlapQuery` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSpeakerSessionOverlap |
 | 0 | `IActivityFieldsRequest` | interface | MMCA.ADC.Conference.Application.Activities.Validation |
 | 0 | `IEventFieldsRequest` | interface | MMCA.ADC.Conference.Application.Events.Validation |
+| 0 | `IRoomFieldsRequest` | interface | MMCA.ADC.Conference.Application.Events.Validation |
 | 0 | `ISessionAssetFieldsRequest` | interface | MMCA.ADC.Conference.Application.SessionAssets.Validation |
 | 0 | `ISessionFieldsRequest` | interface | MMCA.ADC.Conference.Application.Sessions.Validation |
-| 0 | `ISessionScoresCacheEvictor` | interface | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
 | 0 | `ISpeakerFieldsRequest` | interface | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 0 | `LocalityLookupEntry` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport |
+| 0 | `NowNextSessionRow` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.NowNext |
 | 0 | `PublishEventCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.Publish |
 | 0 | `QuestionUpdateRequest` | record | MMCA.ADC.Conference.Application.Questions.UseCases.Update |
 | 0 | `RemoveCategoryItemCommand` | record | MMCA.ADC.Conference.Application.Categories.UseCases.RemoveCategoryItem |
@@ -1972,22 +2000,21 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `RemoveSpeakerCategoryItemCommand` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.RemoveSpeakerCategoryItem |
 | 0 | `RoomCapacityRules<T>` | class | MMCA.ADC.Conference.Application.Events.Validation |
 | 0 | `RotateRoomCheckInCodeCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.RotateRoomCheckInCode |
+| 0 | `SessionDateRangeAdvisory` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.Create |
+| 0 | `SessionEventDateRange` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
 | 0 | `SessionizeCategoryItem` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 0 | `SessionizeLink` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 0 | `SessionizeQuestion` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 0 | `SessionizeQuestionAnswer` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 0 | `SessionizeRoom` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 0 | `SessionizeSessionIdConverter` | class | MMCA.ADC.Conference.Application.Events.Sessionize |
-| 0 | `SessionizeSyncResult` | record | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
+| 0 | `SessionizeSyncKind` | enum | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 0 | `SessionScoringResult` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
-| 0 | `SessionSimilarityCalculator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity |
 | 0 | `SpeakerInfo` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
 | 0 | `StatusBucket` | enum | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSessionSelectionDashboard |
-| 0 | `StatusBucket` | enum | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution |
 | 0 | `UnpublishEventCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.Unpublish |
 | 0 | `UpdateCategoryItemCommand` | record | MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem |
 | 0 | `UpdateEventQuestionAnswerCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.UpdateEventQuestionAnswer |
-| 0 | `UpdateRoomCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 0 | `UpdateSessionQuestionAnswerCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.UpdateSessionQuestionAnswer |
 | 1 | `ActivityCreateRequest` | record | MMCA.ADC.Conference.Application.Activities.UseCases.Create |
 | 1 | `ActivityEventIdRules<T>` | class | MMCA.ADC.Conference.Application.Activities.Validation |
@@ -1995,6 +2022,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ActivityUpdateRequest` | record | MMCA.ADC.Conference.Application.Activities.UseCases.Update |
 | 1 | `AddEventQuestionAnswerCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddEventQuestionAnswer |
 | 1 | `AddEventSpeakerCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddEventSpeaker |
+| 1 | `AddRoomCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.AddRoom |
 | 1 | `AddSessionCategoryItemCommandValidator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionCategoryItem |
 | 1 | `AddSessionQuestionAnswerCommandValidator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionQuestionAnswer |
 | 1 | `AddSessionSpeakerCommandValidator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionSpeaker |
@@ -2003,6 +2031,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `BatchAddSessionQuestionAnswersCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.BatchAddSessionQuestionAnswers |
 | 1 | `CategoryItemSortRules<T>` | class | MMCA.ADC.Conference.Application.Categories.Validation |
 | 1 | `ConferenceCategoryCreateRequest` | record | MMCA.ADC.Conference.Application.Categories.UseCases.Create |
+| 1 | `ConferenceCategorySortRules<T>` | class | MMCA.ADC.Conference.Application.Categories.Validation |
 | 1 | `DeleteSessionAssetCommand` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.Delete |
 | 1 | `EventCreateRequest` | record | MMCA.ADC.Conference.Application.Events.UseCases.Create |
 | 1 | `EventSessionizeCodeRules<T>` | class | MMCA.ADC.Conference.Application.Events.Validation |
@@ -2024,6 +2053,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `SessionizeCategory` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 1 | `SessionizeSession` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 1 | `SessionizeSpeaker` | record | MMCA.ADC.Conference.Application.Events.Sessionize |
+| 1 | `SessionizeSyncResult` | record | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 1 | `SessionScoringInput` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
 | 1 | `SessionUpdateRequest` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.Update |
 | 1 | `SpeakerCreateRequest` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.Create |
@@ -2033,6 +2063,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `SponsorTierRules<T>` | class | MMCA.ADC.Conference.Application.Sponsors.Validation |
 | 1 | `UnlinkUserFromSpeakerCommand` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.UnlinkUser |
 | 1 | `UpdateQuestionCommand` | record | MMCA.ADC.Conference.Application.Questions.UseCases.Update |
+| 1 | `UpdateRoomCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 1 | `UploadSessionAssetCommand` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.UploadFile |
 | 2 | `AddSessionAssetLinkCommand` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.AddLink |
 | 2 | `BatchAddEventQuestionAnswersCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.BatchAddEventQuestionAnswers |
@@ -2047,17 +2078,21 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `UpdateEventCommand` | record | MMCA.ADC.Conference.Application.Events.UseCases.Update |
 | 2 | `UpdateSessionAssetCommand` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.Update |
 | 2 | `UpdateSessionCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.Update |
+| 3 | `IFeedbackParticipantGate` | interface | MMCA.ADC.Conference.Application.Participants |
 | 3 | `ISessionAssetAccessService` | interface | MMCA.ADC.Conference.Application.SessionAssets |
 | 3 | `ISessionScoringRunner` | interface | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
+| 3 | `ISpeakerPhotoHostPolicy` | interface | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 3 | `SessionizeSyncWarnings` | class | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 3 | `UpdateEventResult` | record | MMCA.ADC.Conference.Application.Events.UseCases.Update |
 | 3 | `UpdateSessionResult` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.Update |
+| 4 | `HighestIdInRangeSpecification<TEntity>` | class | MMCA.ADC.Conference.Application.Common |
 | 4 | `ScoreEventSessionsInternalCommand` | record | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
-| 4 | `SpeakerDeletedHandler` | class | MMCA.ADC.Conference.Application.Speakers.DomainEventHandlers |
+| 4 | `SpeakerPhotoHostPolicy` | class | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 5 | `DeleteSessionAssetBlobInternalCommand` | record | MMCA.ADC.Conference.Application.SessionAssets.UseCases.DeleteSessionAssetBlob |
 | 5 | `ScoreEventSessionsInternalCommandHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
 | 6 | `DeleteSessionAssetBlobInternalCommandHandler` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.DeleteSessionAssetBlob |
 | 6 | `DeleteSessionAssetBlobInternalCommandValidator` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.DeleteSessionAssetBlob |
+| 6 | `SessionAssetUrl` | class | MMCA.ADC.Conference.Application.SessionAssets.Validation |
 | 7 | `ActivityDescriptionRules<T>` | class | MMCA.ADC.Conference.Application.Activities.Validation |
 | 7 | `ActivityNameRules<T>` | class | MMCA.ADC.Conference.Application.Activities.Validation |
 | 7 | `ActivityVenueAddressRules<T>` | class | MMCA.ADC.Conference.Application.Activities.Validation |
@@ -2095,6 +2130,7 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `SessionResourceLinksRules<T>` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
 | 7 | `SessionStatusRules<T>` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
 | 7 | `SessionTitleRules<T>` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
+| 7 | `SpeakerBioRules<T>` | class | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 7 | `SpeakerEmailRules<T>` | class | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 7 | `SpeakerFirstNameRules<T>` | class | MMCA.ADC.Conference.Application.Speakers.Validation |
 | 7 | `SpeakerGitHubUrlRules<T>` | class | MMCA.ADC.Conference.Application.Speakers.Validation |
@@ -2114,7 +2150,6 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `UpdateSessionQuestionAnswerCommandValidator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.UpdateSessionQuestionAnswer |
 | 8 | `ActivityFieldRules<T>` | class | MMCA.ADC.Conference.Application.Activities.Validation |
 | 8 | `AddCategoryItemCommandValidator` | class | MMCA.ADC.Conference.Application.Categories.UseCases.AddCategoryItem |
-| 8 | `AddRoomCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddRoom |
 | 8 | `ConferenceCategoryCreateRequestValidator` | class | MMCA.ADC.Conference.Application.Categories.UseCases.Create |
 | 8 | `ConferenceCategoryDTOMapper` | class | MMCA.ADC.Conference.Application.Categories.DTOs |
 | 8 | `ConferenceCategoryUpdateRequestValidator` | class | MMCA.ADC.Conference.Application.Categories.UseCases.Update |
@@ -2122,10 +2157,12 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `EventCreateRequestMapper` | class | MMCA.ADC.Conference.Application.Events.UseCases.Create |
 | 8 | `EventFieldRules<T>` | class | MMCA.ADC.Conference.Application.Events.Validation |
 | 8 | `EventQuestionAnswerDTOMapper` | class | MMCA.ADC.Conference.Application.Events.DTOs |
+| 8 | `EventQuestionAnswerLoader` | class | MMCA.ADC.Conference.Application.Events |
 | 8 | `EventQuestionAnswerRules` | class | MMCA.ADC.Conference.Application.Events |
 | 8 | `EventSessionizeCodeUniqueness` | class | MMCA.ADC.Conference.Application.Events.Validation |
 | 8 | `EventSpeakerDTOMapper` | class | MMCA.ADC.Conference.Application.Events.DTOs |
 | 8 | `GetRoomCheckInCodeHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.GetRoomCheckInCode |
+| 8 | `ManualIdAllocator` | class | MMCA.ADC.Conference.Application.Common |
 | 8 | `PartnerFieldRules<T>` | class | MMCA.ADC.Conference.Application.Partners.Validation |
 | 8 | `PublishedEventSpecification` | class | MMCA.ADC.Conference.Application.Events.Specifications |
 | 8 | `QuestionCreateRequestMapper` | class | MMCA.ADC.Conference.Application.Questions.UseCases.Create |
@@ -2133,6 +2170,7 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `QuestionDTOMapper` | class | MMCA.ADC.Conference.Application.Questions.DTOs |
 | 8 | `QuestionUpdateRequestValidator` | class | MMCA.ADC.Conference.Application.Questions.UseCases.Update |
 | 8 | `RoomDTOMapper` | class | MMCA.ADC.Conference.Application.Events.DTOs |
+| 8 | `RoomFieldRules<T>` | class | MMCA.ADC.Conference.Application.Events.Validation |
 | 8 | `SessionAssetDTOMapper` | class | MMCA.ADC.Conference.Application.SessionAssets.DTOs |
 | 8 | `SessionAssetFieldRules<T>` | class | MMCA.ADC.Conference.Application.SessionAssets.Validation |
 | 8 | `SessionFieldRules<T>` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
@@ -2144,7 +2182,6 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `SpeakerQuestionAnswerDTOMapper` | class | MMCA.ADC.Conference.Application.Speakers.DTOs |
 | 8 | `SponsorFieldRules<T>` | class | MMCA.ADC.Conference.Application.Sponsors.Validation |
 | 8 | `UpdateCategoryItemCommandValidator` | class | MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem |
-| 8 | `UpdateRoomCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 8 | `UpdateSpeakerCommand` | record | MMCA.ADC.Conference.Application.Speakers.UseCases.Update |
 | 8 | `UserDeletedSpeakerErasureHandler` | class | MMCA.ADC.Conference.Application.Users.IntegrationEventHandlers |
 | 8 | `UserRegisteredHandler` | class | MMCA.ADC.Conference.Application.Users.IntegrationEventHandlers |
@@ -2155,6 +2192,7 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `ActivityUpdateRequestValidator` | class | MMCA.ADC.Conference.Application.Activities.UseCases.Update |
 | 9 | `AddCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Categories.UseCases.AddCategoryItem |
 | 9 | `AddEventQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddEventQuestionAnswer |
+| 9 | `AddRoomCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddRoom |
 | 9 | `AddSessionAssetLinkHandler` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.AddLink |
 | 9 | `BatchAddEventQuestionAnswersHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.BatchAddEventQuestionAnswers |
 | 9 | `CalendarExportMapper` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.ExportCalendar |
@@ -2164,16 +2202,13 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `EventCreateRequestValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.Create |
 | 9 | `EventDTOMapper` | class | MMCA.ADC.Conference.Application.Events.DTOs |
 | 9 | `EventUpdateRequestValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.Update |
-| 9 | `GetCategoryDistributionHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetCategoryDistribution |
-| 9 | `GetContentSimilarityHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetContentSimilarity |
+| 9 | `FeedbackParticipantGate` | class | MMCA.ADC.Conference.Application.Participants |
 | 9 | `GetSessionAssetsHandler` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.GetBySession |
-| 9 | `GetSessionBookmarkCountHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCount |
 | 9 | `GetSessionBookmarkCountsHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionBookmarkCounts |
 | 9 | `GetSessionFeedbackHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSessionFeedback |
 | 9 | `GetSessionsBySpeakerFilterHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.GetSessionsBySpeakerFilter |
 | 9 | `GetSessionSelectionDashboardHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSessionSelectionDashboard |
 | 9 | `GetSpeakersByEventFilterHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.GetSpeakersByEventFilter |
-| 9 | `GetSpeakerSessionOverlapHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.GetSpeakerSessionOverlap |
 | 9 | `ISessionizeService` | interface | MMCA.ADC.Conference.Application.Events.Sessionize |
 | 9 | `PartnerCreateRequestMapper` | class | MMCA.ADC.Conference.Application.Partners.UseCases.Create |
 | 9 | `PartnerCreateRequestValidator` | class | MMCA.ADC.Conference.Application.Partners.UseCases.Create |
@@ -2191,6 +2226,7 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `SessionCreateRequestValidator` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.Create |
 | 9 | `SessionizeSyncContext` | record | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 9 | `SessionQuestionAnswerDTOMapper` | class | MMCA.ADC.Conference.Application.Sessions.DTOs |
+| 9 | `SessionQuestionAnswerLoader` | class | MMCA.ADC.Conference.Application.Sessions |
 | 9 | `SessionQuestionAnswerRules` | class | MMCA.ADC.Conference.Application.Sessions |
 | 9 | `SessionRoomScheduling` | class | MMCA.ADC.Conference.Application.Sessions.Validation |
 | 9 | `SessionScoringRunner` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.DecisionSupport.ScoreEventSessions |
@@ -2205,6 +2241,7 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `SponsorDTOMapper` | class | MMCA.ADC.Conference.Application.Sponsors.DTOs |
 | 9 | `SponsorUpdateApplier` | class | MMCA.ADC.Conference.Application.Sponsors.UseCases.Update |
 | 9 | `SponsorUpdateRequestValidator` | class | MMCA.ADC.Conference.Application.Sponsors.UseCases.Update |
+| 9 | `UpdateRoomCommandValidator` | class | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 9 | `UploadSessionAssetCommandValidator` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.UploadFile |
 | 9 | `UploadSessionAssetHandler` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.UploadFile |
 | 9 | `UserConferenceExportService` | class | MMCA.ADC.Conference.Application.Exports |
@@ -2225,14 +2262,10 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `ISessionizeSyncStrategy` | interface | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 10 | `PublicConferenceVisibility` | class | MMCA.ADC.Conference.Application.Common |
 | 10 | `PublishEventHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.Publish |
-| 10 | `RemoveEventQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventQuestionAnswer |
-| 10 | `RemoveSessionQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionQuestionAnswer |
 | 10 | `SessionDTOMapper` | class | MMCA.ADC.Conference.Application.Sessions.DTOs |
 | 10 | `SpeakerEntityQueryService` | class | MMCA.ADC.Conference.Application.Speakers |
 | 10 | `UnlinkUserFromSpeakerHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.UnlinkUser |
 | 10 | `UnpublishEventHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.Unpublish |
-| 10 | `UpdateCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem |
-| 10 | `UpdateRoomHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 10 | `UpdateSessionAssetHandler` | class | MMCA.ADC.Conference.Application.SessionAssets.UseCases.Update |
 | 11 | `AddEventSpeakerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddEventSpeaker |
 | 11 | `AddSessionCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.AddSessionCategoryItem |
@@ -2254,17 +2287,21 @@ disclosure) and is cross-linked in the chapter.
 | 11 | `LinkUserToSpeakerHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.LinkUser |
 | 11 | `QuestionSyncStrategy` | class | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 11 | `RemoveCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Categories.UseCases.RemoveCategoryItem |
+| 11 | `RemoveEventQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventQuestionAnswer |
 | 11 | `RemoveEventSpeakerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.RemoveEventSpeaker |
 | 11 | `RemoveRoomHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.RemoveRoom |
 | 11 | `RemoveSessionCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionCategoryItem |
+| 11 | `RemoveSessionQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionQuestionAnswer |
 | 11 | `RemoveSessionSpeakerHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.RemoveSessionSpeaker |
 | 11 | `RemoveSpeakerCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.RemoveSpeakerCategoryItem |
 | 11 | `RoomSyncStrategy` | class | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 11 | `SessionEntityQueryService` | class | MMCA.ADC.Conference.Application.Sessions |
 | 11 | `SessionSyncStrategy` | class | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
 | 11 | `SpeakerSyncStrategy` | class | MMCA.ADC.Conference.Application.Events.UseCases.RefreshFromSessionize |
+| 11 | `UpdateCategoryItemHandler` | class | MMCA.ADC.Conference.Application.Categories.UseCases.UpdateCategoryItem |
 | 11 | `UpdateEventQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.UpdateEventQuestionAnswer |
 | 11 | `UpdateQuestionHandler` | class | MMCA.ADC.Conference.Application.Questions.UseCases.Update |
+| 11 | `UpdateRoomHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.UpdateRoom |
 | 11 | `UpdateSessionQuestionAnswerHandler` | class | MMCA.ADC.Conference.Application.Sessions.UseCases.UpdateSessionQuestionAnswer |
 | 11 | `UpdateSpeakerHandler` | class | MMCA.ADC.Conference.Application.Speakers.UseCases.Update |
 | 12 | `AddRoomHandler` | class | MMCA.ADC.Conference.Application.Events.UseCases.AddRoom |
@@ -2276,7 +2313,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G19 - ADC Conference - Infrastructure & Persistence
 
-> `group-19-conference-infrastructure.md` | 29 types | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services.
+> `group-19-conference-infrastructure.md` | 28 types | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2284,14 +2321,13 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `AssemblyReference` | class | MMCA.ADC.Conference.Infrastructure |
 | 0 | `ClassReference` | class | MMCA.ADC.Conference.Infrastructure |
 | 0 | `SessionizeSettings` | class | MMCA.ADC.Conference.Infrastructure.Events.Sessionize |
-| 1 | `OutputCacheSessionScoresCacheEvictor` | class | MMCA.ADC.Conference.Infrastructure.Sessions.Scoring |
 | 3 | `SessionScoringService` | class | MMCA.ADC.Conference.Infrastructure.Sessions.Scoring |
 | 4 | `SessionScoreResponseGuardrail` | class | MMCA.ADC.Conference.Infrastructure.Sessions.Scoring |
 | 9 | `ConferenceModuleDbSeeder` | class | MMCA.ADC.Conference.Infrastructure.Persistence.DbContexts.Seeding |
 | 10 | `SessionizeService` | class | MMCA.ADC.Conference.Infrastructure.Events.Sessionize |
 | 11 | `ActivityConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Activities |
+| 11 | `CategoryConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Categories |
 | 11 | `CategoryItemConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Categories |
-| 11 | `ConferenceCategoryConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Categories |
 | 11 | `DependencyInjection` | class | MMCA.ADC.Conference.Infrastructure |
 | 11 | `EventConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Events |
 | 11 | `EventQuestionAnswerConfiguration` | class | MMCA.ADC.Conference.Infrastructure.Persistence.EntityConfiguration.Events |
@@ -2336,21 +2372,21 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `UpdateSessionQuestionAnswerRequest` | record | MMCA.ADC.Conference.API.Controllers.Sessions |
 | 1 | `BatchAddEventQuestionAnswersRequest` | record | MMCA.ADC.Conference.API.Controllers.Events |
 | 1 | `BatchAddSessionQuestionAnswersRequest` | record | MMCA.ADC.Conference.API.Controllers.Sessions |
-| 1 | `McpUntrustedText` | record | MMCA.ADC.Conference.API.Mcp |
-| 2 | `McpNowNextSession` | record | MMCA.ADC.Conference.API.Mcp |
-| 2 | `McpSessionSummary` | record | MMCA.ADC.Conference.API.Mcp |
-| 2 | `McpSpeakerSummary` | record | MMCA.ADC.Conference.API.Mcp |
+| 2 | `ConferenceModule` | class | MMCA.ADC.Conference.API |
 | 2 | `SelfHttpOutputCacheWarmupTask` | class | MMCA.ADC.Conference.Service |
 | 2 | `ServiceInfoController` | class | MMCA.ADC.Conference.API.Controllers |
 | 3 | `EventScope` | record | MMCA.ADC.Conference.API.Mcp |
-| 3 | `Lookups` | record | MMCA.ADC.Conference.API.Mcp |
-| 3 | `McpNowNext` | record | MMCA.ADC.Conference.API.Mcp |
-| 3 | `McpSessionDetail` | record | MMCA.ADC.Conference.API.Mcp |
-| 3 | `McpSpeakerDetail` | record | MMCA.ADC.Conference.API.Mcp |
 | 4 | `ConferenceBrokerConsumers` | class | MMCA.ADC.Conference.Service |
+| 4 | `McpUntrustedText` | record | MMCA.ADC.Conference.API.Mcp |
 | 4 | `PublicReadScope` | class | MMCA.ADC.Conference.API.Authorization |
-| 5 | `ConferenceModule` | class | MMCA.ADC.Conference.API |
+| 5 | `McpNowNextSession` | record | MMCA.ADC.Conference.API.Mcp |
+| 5 | `McpSessionSummary` | record | MMCA.ADC.Conference.API.Mcp |
+| 5 | `McpSpeakerSummary` | record | MMCA.ADC.Conference.API.Mcp |
 | 6 | `EventLifecycleController` | class | MMCA.ADC.Conference.API.Controllers.Events |
+| 6 | `Lookups` | record | MMCA.ADC.Conference.API.Mcp |
+| 6 | `McpNowNext` | record | MMCA.ADC.Conference.API.Mcp |
+| 6 | `McpSessionDetail` | record | MMCA.ADC.Conference.API.Mcp |
+| 6 | `McpSpeakerDetail` | record | MMCA.ADC.Conference.API.Mcp |
 | 6 | `RoomCheckInCodesController` | class | MMCA.ADC.Conference.API.Controllers.Events |
 | 6 | `SessionCalendarController` | class | MMCA.ADC.Conference.API.Controllers.Sessions |
 | 6 | `SpeakerLinksController` | class | MMCA.ADC.Conference.API.Controllers.Speakers |
@@ -2391,7 +2427,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G21 - ADC Conference - UI
 
-> `group-21-conference-ui.md` | 171 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.
+> `group-21-conference-ui.md` | 172 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2437,7 +2473,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `EventFormModel` | class | MMCA.ADC.Conference.UI.Pages.Events |
 | 3 | `ICategoryItemLookupService` | interface | MMCA.ADC.Conference.UI.Services.Categories |
 | 3 | `IEventLookupService` | interface | MMCA.ADC.Conference.UI.Services.Events |
-| 3 | `IEventSpeakerUIService` | interface | MMCA.ADC.Conference.UI.Services.Common |
 | 3 | `IOrganizerEventFeedbackUIService` | interface | MMCA.ADC.Conference.UI.Services.Feedback |
 | 3 | `IOrganizerSessionFeedbackUIService` | interface | MMCA.ADC.Conference.UI.Services.Feedback |
 | 3 | `IPublicSessionScheduleService` | interface | MMCA.ADC.Conference.UI.Services.Public |
@@ -2459,6 +2494,7 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `SessionFormModel` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 3 | `SessionizeRefreshOutcome` | record | MMCA.ADC.Conference.UI.Services.Events |
 | 3 | `SpeakerFormModel` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
+| 3 | `SpeakerProfileEditModel` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
 | 3 | `SponsorCreateModel` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
 | 3 | `SponsorEditModel` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
 | 4 | `ConferenceCategoryCreateModel` | class | MMCA.ADC.Conference.UI.Pages.Categories |
@@ -2489,10 +2525,10 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `ConferenceCategoryCreate` | class | MMCA.ADC.Conference.UI.Pages.Categories |
 | 5 | `ConferenceCategoryDetail` | class | MMCA.ADC.Conference.UI.Pages.Categories |
 | 5 | `ConferenceCategoryList` | class | MMCA.ADC.Conference.UI.Pages.Categories |
-| 5 | `FeedbackQuestionLoader` | class | MMCA.ADC.Conference.UI.Pages.Feedback |
 | 5 | `OrganizerEventFeedbackService` | class | MMCA.ADC.Conference.UI.Services.Feedback |
 | 5 | `OrganizerSessionFeedbackService` | class | MMCA.ADC.Conference.UI.Services.Feedback |
 | 5 | `PublicSessionScheduleService` | class | MMCA.ADC.Conference.UI.Services.Public |
+| 5 | `QuestionUIServiceExtensions` | class | MMCA.ADC.Conference.UI.Services.Questions |
 | 5 | `ScorePollSession` | class | MMCA.ADC.Conference.UI.Pages.Sessions.Selection |
 | 5 | `SessionAssetService` | class | MMCA.ADC.Conference.UI.Services.SessionAssets |
 | 5 | `SessionLookups` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
@@ -2508,7 +2544,6 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `ConferenceCategoryService` | class | MMCA.ADC.Conference.UI.Services.Categories |
 | 6 | `EventLookupService` | class | MMCA.ADC.Conference.UI.Services.Events |
 | 6 | `EventService` | class | MMCA.ADC.Conference.UI.Services.Events |
-| 6 | `EventSpeakerService` | class | MMCA.ADC.Conference.UI.Services.Common |
 | 6 | `PartnerService` | class | MMCA.ADC.Conference.UI.Services.Partners |
 | 6 | `QuestionService` | class | MMCA.ADC.Conference.UI.Services.Questions |
 | 6 | `RoomService` | class | MMCA.ADC.Conference.UI.Services.Rooms |
@@ -2530,8 +2565,6 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `OrganizerSessionFeedback` | class | MMCA.ADC.Conference.UI.Pages.Feedback |
 | 7 | `QuestionCreate` | class | MMCA.ADC.Conference.UI.Pages.Questions |
 | 7 | `QuestionList` | class | MMCA.ADC.Conference.UI.Pages.Questions |
-| 7 | `RoomCreate` | class | MMCA.ADC.Conference.UI.Pages.Rooms |
-| 7 | `SessionCreate` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 7 | `SessionDetail` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 7 | `SpeakerCategoryItemsPanel` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
 | 7 | `SpeakerCreate` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
@@ -2542,10 +2575,9 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `QuestionDetail` | class | MMCA.ADC.Conference.UI.Pages.Questions |
 | 8 | `RoomDetail` | class | MMCA.ADC.Conference.UI.Pages.Rooms |
 | 8 | `SessionSelectionSpeakerOverlap` | class | MMCA.ADC.Conference.UI.Pages.Sessions.Selection |
-| 9 | `ActivityCreate` | class | MMCA.ADC.Conference.UI.Pages.Activities |
 | 9 | `ADCHome` | class | MMCA.ADC.Conference.UI.Pages.Home |
 | 9 | `EventFilteredListPageBase<TDto>` | class | MMCA.ADC.Conference.UI.Pages.Common |
-| 9 | `PartnerCreate` | class | MMCA.ADC.Conference.UI.Pages.Partners |
+| 9 | `EventInfoDefaults` | class | MMCA.ADC.Conference.UI.Services.Events |
 | 9 | `PartnerDetail` | class | MMCA.ADC.Conference.UI.Pages.Partners |
 | 9 | `PublicActivityList` | class | MMCA.ADC.Conference.UI.Pages.Public.Activities |
 | 9 | `PublicEventList` | class | MMCA.ADC.Conference.UI.Pages.Public.Events |
@@ -2553,23 +2585,28 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `PublicSponsorList` | class | MMCA.ADC.Conference.UI.Pages.Public.Sponsors |
 | 9 | `SessionSelectionDashboard` | class | MMCA.ADC.Conference.UI.Pages.Sessions.Selection |
 | 9 | `SpeakerDashboard` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
-| 9 | `SponsorCreate` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
 | 9 | `SponsorDetail` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
+| 10 | `ActivityCreate` | class | MMCA.ADC.Conference.UI.Pages.Activities |
 | 10 | `ActivityList` | class | MMCA.ADC.Conference.UI.Pages.Activities |
+| 10 | `ADCHomePageContent` | class | MMCA.ADC.Conference.UI.Pages.Home |
+| 10 | `PartnerCreate` | class | MMCA.ADC.Conference.UI.Pages.Partners |
 | 10 | `PartnerList` | class | MMCA.ADC.Conference.UI.Pages.Partners |
 | 10 | `PublicSessionEventCatalog` | class | MMCA.ADC.Conference.UI.Pages.Public.Sessions |
 | 10 | `PublicSpeakerDetail` | class | MMCA.ADC.Conference.UI.Pages.Public.Speakers |
 | 10 | `PublicSpeakerList` | class | MMCA.ADC.Conference.UI.Pages.Public.Speakers |
+| 10 | `RoomCreate` | class | MMCA.ADC.Conference.UI.Pages.Rooms |
 | 10 | `RoomList` | class | MMCA.ADC.Conference.UI.Pages.Rooms |
+| 10 | `SessionCreate` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 10 | `SessionList` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 10 | `SessionStatusDisplay` | class | MMCA.ADC.Conference.UI.Pages.Sessions |
 | 10 | `SpeakerList` | class | MMCA.ADC.Conference.UI.Pages.Speakers |
+| 10 | `SponsorCreate` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
 | 10 | `SponsorList` | class | MMCA.ADC.Conference.UI.Pages.Sponsors |
 | 11 | `PublicSessionList` | class | MMCA.ADC.Conference.UI.Pages.Public.Sessions |
 
 ### G22 - ADC Engagement Module (Session Bookmarks)
 
-> `group-22-engagement-module.md` | 341 types | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.
+> `group-22-engagement-module.md` | 363 types | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2592,12 +2629,11 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `CheckInSettings` | class | MMCA.ADC.Engagement.Shared.CheckIns |
 | 0 | `CheckInState` | enum | MMCA.ADC.Engagement.UI.Pages.CheckIns.Rooms |
 | 0 | `ClaimTicketRequest` | record | MMCA.ADC.Engagement.Shared.Tickets |
-| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Domain |
-| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Application |
-| 0 | `ClassReference` | class | MMCA.ADC.Engagement.API |
 | 0 | `ClassReference` | class | MMCA.ADC.Engagement.Infrastructure |
+| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Application |
+| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Domain |
+| 0 | `ClassReference` | class | MMCA.ADC.Engagement.API |
 | 0 | `CreateBookmarkRequest` | record | MMCA.ADC.Engagement.Shared.UserSessionBookmarks |
-| 0 | `CsvBuilder` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 0 | `EngagementErrorResources` | class | MMCA.ADC.Engagement.API.Resources |
 | 0 | `EngagementPermissions` | class | MMCA.ADC.Engagement.Shared.Authorization |
 | 0 | `EngagementRoutePaths` | class | MMCA.ADC.Engagement.UI |
@@ -2631,16 +2667,20 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `NameComparer` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 0 | `NowNextSessionInfo` | record | MMCA.ADC.Engagement.UI.Services.HappeningNow |
 | 0 | `OptInRow` | record | MMCA.ADC.Engagement.Application.Points.UseCases.GetLeaderboard |
+| 0 | `OptionState` | class | MMCA.ADC.Engagement.UI.Components |
 | 0 | `OrderSizeCountDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
 | 0 | `OrderTally` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
+| 0 | `ParticipantErrorCodes` | class | MMCA.ADC.Engagement.Shared.Participants |
 | 0 | `PendingTicket` | class | MMCA.ADC.Engagement.Application.Tickets.Services |
 | 0 | `PendingTicketInvitationDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Invitations |
 | 0 | `PersonalWebmailDomains` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 0 | `PointsActivityType` | enum | MMCA.ADC.Engagement.Shared.Points |
 | 0 | `RecordedCheckIn` | record struct | MMCA.ADC.Engagement.Application.CheckIns.Services |
+| 0 | `RegenerateMyBadgeCommand` | record | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 0 | `RoomCheckInRequest` | record | MMCA.ADC.Engagement.Shared.CheckIns.Rooms |
 | 0 | `RoomCheckInResultDTO` | record | MMCA.ADC.Engagement.Shared.CheckIns.Rooms |
 | 0 | `RosterHealthDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
+| 0 | `RosterSnapshot` | record | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 0 | `ScanOutcomeKind` | enum | MMCA.ADC.Engagement.UI.Pages.CheckIns |
 | 0 | `SearchFilter` | record | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 0 | `SelfCheckInOutcome<TResult>` | record | MMCA.ADC.Engagement.UI.Services.CheckIns |
@@ -2651,6 +2691,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `SessionReminder` | record | MMCA.ADC.Engagement.UI.Services.HappeningNow |
 | 0 | `SessionScopeSource` | enum | MMCA.ADC.Engagement.Shared.Tickets.Insights.Usage |
 | 0 | `SetLeaderboardParticipationRequest` | record | MMCA.ADC.Engagement.Shared.Points |
+| 0 | `SponsorName` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 0 | `SponsorVisitRequest` | record | MMCA.ADC.Engagement.Shared.CheckIns.SponsorVisits |
 | 0 | `SponsorVisitResultDTO` | record | MMCA.ADC.Engagement.Shared.CheckIns.SponsorVisits |
 | 0 | `TicketAccountLinkResultDTO` | record | MMCA.ADC.Engagement.Shared.Tickets |
@@ -2672,15 +2713,15 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `UserEngagementQuestionUpvoteExportDTO` | record | MMCA.ADC.Engagement.Shared.Exports |
 | 0 | `UserEngagementSubmittedQuestionExportDTO` | record | MMCA.ADC.Engagement.Shared.Exports |
 | 0 | `UserSessionBookmarkErrorCodes` | class | MMCA.ADC.Engagement.Shared.UserSessionBookmarks |
+| 0 | `VerifiedParticipantSettings` | class | MMCA.ADC.Engagement.Shared.Participants |
 | 0 | `VisitState` | enum | MMCA.ADC.Engagement.UI.Pages.CheckIns.Sponsors |
 | 1 | `Activity` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 1 | `AdoptionTrendDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
 | 1 | `AttendanceStatsDTO` | record | MMCA.ADC.Engagement.Shared.CheckIns.Attendance |
+| 1 | `Cell` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 1 | `CheckInAttendeeRequest` | record | MMCA.ADC.Engagement.Shared.CheckIns |
-| 1 | `CheckInDTO` | record | MMCA.ADC.Engagement.Shared.CheckIns |
 | 1 | `CreateBookmarkRequestValidator` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.UseCases.Create |
 | 1 | `DeleteTicketRosterCommand` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.DeleteRoster |
-| 1 | `DisabledBookmarkCountService` | class | MMCA.ADC.Engagement.Shared.UserSessionBookmarks |
 | 1 | `EmailDomainCountDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
 | 1 | `EngagementFeatures` | class | MMCA.ADC.Engagement.Shared |
 | 1 | `FunnelCell` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
@@ -2700,6 +2741,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `PointsActivityTotalDTO` | record | MMCA.ADC.Engagement.Shared.Points |
 | 1 | `PointsEntryDTO` | record | MMCA.ADC.Engagement.Shared.Points |
 | 1 | `PointsSubjectKeys` | class | MMCA.ADC.Engagement.Shared.Points |
+| 1 | `RegenerateAttendeeBadgeCommand` | record | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 1 | `RoomCheckInRequestValidator` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RecordRoomCheckIn |
 | 1 | `RosterOrders` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 1 | `ScanOutcome` | record | MMCA.ADC.Engagement.UI.Pages.CheckIns |
@@ -2720,18 +2762,18 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `ArrivalBucketDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Usage |
 | 2 | `CheckInAttendeeRequestValidator` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.CheckInAttendee |
 | 2 | `DeleteTicketRosterCommandValidator` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.DeleteRoster |
-| 2 | `DisabledPendingTicketInvitationService` | class | MMCA.ADC.Engagement.Shared.Tickets.Invitations |
 | 2 | `EmailDomainMixDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
+| 2 | `EngagementModule` | class | MMCA.ADC.Engagement.API |
 | 2 | `FeedbackAnswerModel` | class | MMCA.ADC.Engagement.UI.Pages.Feedback |
 | 2 | `ILiveEventUIService` | interface | MMCA.ADC.Engagement.UI.Services.SessionLive |
-| 2 | `LeaderboardOptInChanged` | record | MMCA.ADC.Engagement.Domain.Points.DomainEvents |
+| 2 | `InsightSuppression` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 2 | `LinkExistingAccountsCommandValidator` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.LinkExistingAccounts |
 | 2 | `LiveBroadcastPatch` | class | MMCA.ADC.Engagement.UI.Services.SessionLive |
 | 2 | `LiveChannelPublishQueue` | class | MMCA.ADC.Engagement.Application.Live |
 | 2 | `ManualCheckInRequestValidator` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.ManualCheckIn |
 | 2 | `MyPointsDTO` | record | MMCA.ADC.Engagement.Shared.Points |
-| 2 | `PointsEntryChanged` | record | MMCA.ADC.Engagement.Domain.Points.DomainEvents |
 | 2 | `PointsOverviewDTO` | record | MMCA.ADC.Engagement.Shared.Points |
+| 2 | `RegenerateAttendeeBadgeCommandValidator` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 2 | `SelfHttpWarmupTask` | class | MMCA.ADC.Engagement.Service |
 | 2 | `SponsorReachDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Usage |
 | 2 | `StartTicketRosterImportCommandValidator` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.StartRosterImport |
@@ -2742,8 +2784,10 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `UserSessionBookmarkChanged` | record | MMCA.ADC.Engagement.Domain.UserSessionBookmarks.DomainEvents |
 | 3 | `AttendeeCheckedIn` | record | MMCA.ADC.Engagement.Shared.CheckIns.IntegrationEvents |
 | 3 | `CurrentEventNotificationScopeProvider` | class | MMCA.ADC.Engagement.UI.Services.Notifications |
+| 3 | `EngagementCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 3 | `EngagementInsightsDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Usage |
 | 3 | `EngagementPermissionGrants` | class | MMCA.ADC.Engagement.Shared.Authorization |
+| 3 | `Entry<TInfo>` | record | MMCA.ADC.Engagement.Application.Live |
 | 3 | `FeedbackAnswers<TAnswerId>` | class | MMCA.ADC.Engagement.UI.Pages.Feedback |
 | 3 | `ICheckInUIService` | interface | MMCA.ADC.Engagement.UI.Services.CheckIns |
 | 3 | `IEventFeedbackUIService` | interface | MMCA.ADC.Engagement.UI.Services.Feedback |
@@ -2758,13 +2802,17 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `ISessionQuestionUIService` | interface | MMCA.ADC.Engagement.UI.Services.SessionLive |
 | 3 | `ITicketRosterParser` | interface | MMCA.ADC.Engagement.Application.Tickets.Services |
 | 3 | `IUserEngagementExportService` | interface | MMCA.ADC.Engagement.Shared.Exports |
+| 3 | `IVerifiedParticipantGate` | interface | MMCA.ADC.Engagement.Application.Participants |
+| 3 | `IVerifiedParticipantService` | interface | MMCA.ADC.Engagement.Shared.Participants |
 | 3 | `LiveChannelPublishProcessor` | class | MMCA.ADC.Engagement.Infrastructure.Live |
 | 3 | `OrganizerEventPicker` | class | MMCA.ADC.Engagement.UI.Pages.CheckIns |
+| 3 | `PresentCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 3 | `RosterInsightsDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
+| 3 | `SponsorCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
+| 3 | `TicketClaimRateLimiting` | class | MMCA.ADC.Engagement.API.RateLimiting |
 | 3 | `UserSessionBookmarkCacheEvictionHandler` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.DomainEventHandlers |
 | 4 | `BookmarkCacheEvictionProcessor` | class | MMCA.ADC.Engagement.Infrastructure.Caching |
 | 4 | `DependencyInjection` | class | MMCA.ADC.Engagement.API |
-| 4 | `DisabledUserEngagementExportService` | class | MMCA.ADC.Engagement.Shared.Exports |
 | 4 | `EngagementBrokerConsumers` | class | MMCA.ADC.Engagement.Service |
 | 4 | `EngagementInsightsReports` | class | MMCA.ADC.Engagement.UI.Pages.Tickets.Insights |
 | 4 | `EventClock` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
@@ -2772,18 +2820,20 @@ disclosure) and is cross-linked in the chapter.
 | 4 | `EventFeedbackSubmittedPointsHandler` | class | MMCA.ADC.Engagement.Application.Points.IntegrationEventHandlers |
 | 4 | `ExpireTicketRosterImportInternalCommand` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.ExpireRosterImport |
 | 4 | `ITicketUIService` | interface | MMCA.ADC.Engagement.UI.Services.Tickets |
+| 4 | `LiveScopeMemo` | class | MMCA.ADC.Engagement.Application.Live |
 | 4 | `ProcessTicketRosterImportInternalCommand` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.ProcessRosterImport |
 | 4 | `RosterInsightsReports` | class | MMCA.ADC.Engagement.UI.Pages.Tickets.Insights |
 | 4 | `SessionFeedbackSubmittedPointsHandler` | class | MMCA.ADC.Engagement.Application.Points.IntegrationEventHandlers |
 | 4 | `SessionQuestionSubmittedPointsHandler` | class | MMCA.ADC.Engagement.Application.Points.DomainEventHandlers |
-| 4 | `TicketInsightsCsv` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 4 | `TicketRosterImportReport` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.ImportTicketRoster |
+| 4 | `VerifiedParticipantService` | class | MMCA.ADC.Engagement.Application.Participants |
+| 5 | `ArrivalCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 5 | `AttendeeSummary` | record | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 5 | `BookmarkApiClient` | class | MMCA.ADC.Engagement.UI.Services.Bookmarks |
 | 5 | `CheckInService` | class | MMCA.ADC.Engagement.UI.Services.CheckIns |
-| 5 | `EngagementModule` | class | MMCA.ADC.Engagement.API |
 | 5 | `EventFeedbackService` | class | MMCA.ADC.Engagement.UI.Services.Feedback |
 | 5 | `LivePollUIService` | class | MMCA.ADC.Engagement.UI.Services.SessionLive |
+| 5 | `LiveScopeGate` | class | MMCA.ADC.Engagement.Application.Live |
 | 5 | `PointsService` | class | MMCA.ADC.Engagement.UI.Services.Points |
 | 5 | `QuestionLookupService` | class | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 5 | `SessionFeedbackService` | class | MMCA.ADC.Engagement.UI.Services.Feedback |
@@ -2791,6 +2841,8 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `TicketImportRun` | class | MMCA.ADC.Engagement.Domain.Tickets |
 | 5 | `TicketInvitationServiceGrpcAdapter` | class | MMCA.ADC.Engagement.Contracts |
 | 5 | `TicketService` | class | MMCA.ADC.Engagement.UI.Services.Tickets |
+| 5 | `VerifiedParticipantGrpcService` | class | MMCA.ADC.Engagement.Service.Grpc |
+| 5 | `VerifiedParticipantServiceGrpcAdapter` | class | MMCA.ADC.Engagement.Contracts |
 | 6 | `AttendeeBadgeInvariants` | class | MMCA.ADC.Engagement.Domain.Badges |
 | 6 | `CheckInInvariants` | class | MMCA.ADC.Engagement.Domain.CheckIns |
 | 6 | `ErasedUser` | class | MMCA.ADC.Engagement.Domain.ErasedUsers |
@@ -2808,10 +2860,10 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `SponsorVisit` | class | MMCA.ADC.Engagement.UI.Pages.CheckIns.Sponsors |
 | 6 | `Ticket` | class | MMCA.ADC.Engagement.Domain.Tickets |
 | 6 | `TicketImportRunMapping` | class | MMCA.ADC.Engagement.Application.Tickets.DTOs |
+| 6 | `TicketInsightsCsv` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 6 | `TicketInvariants` | class | MMCA.ADC.Engagement.Domain.Tickets |
 | 6 | `TicketRosterImportController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 6 | `TicketRosterUpload` | class | MMCA.ADC.Engagement.UI.Pages.Tickets |
-| 6 | `TicketsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 6 | `UserSessionBookmarkInvariants` | class | MMCA.ADC.Engagement.Domain.UserSessionBookmarks |
 | 7 | `AdminFeatureFlagsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 7 | `AttendeeBadge` | class | MMCA.ADC.Engagement.Domain.Badges |
@@ -2826,10 +2878,12 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `SessionFeedback` | class | MMCA.ADC.Engagement.UI.Pages.Feedback |
 | 7 | `TicketLeapRosterParser` | class | MMCA.ADC.Engagement.Infrastructure.Tickets.TicketLeap |
 | 7 | `TicketRosterApplier` | class | MMCA.ADC.Engagement.Application.Tickets.Services |
+| 7 | `TicketsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 7 | `UserSessionBookmark` | class | MMCA.ADC.Engagement.Domain.UserSessionBookmarks |
 | 8 | `BookmarkCountService` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.Services |
 | 8 | `BookmarkManagementDomainService` | class | MMCA.ADC.Engagement.Domain.UserSessionBookmarks |
 | 8 | `CheckInsController` | class | MMCA.ADC.Engagement.API.Controllers |
+| 8 | `CreateLivePollForm` | class | MMCA.ADC.Engagement.UI.Components |
 | 8 | `DependencyInjection` | class | MMCA.ADC.Engagement.Infrastructure |
 | 8 | `ErasedUserGuard` | class | MMCA.ADC.Engagement.Application.ErasedUsers |
 | 8 | `ExpireTicketRosterImportHandler` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.ExpireRosterImport |
@@ -2862,17 +2916,21 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `GetMyTicketsHandler` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetMyTickets |
 | 9 | `GetOrCreateMyBadgeHandler` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.GetOrCreateMyBadge |
 | 9 | `GetUserBookmarksHandler` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.UseCases.GetUserBookmarks |
+| 9 | `LiveCallerRights` | class | MMCA.ADC.Engagement.API.Authorization |
 | 9 | `LiveEventService` | class | MMCA.ADC.Engagement.UI.Services.SessionLive |
-| 9 | `LivePollVotingController` | class | MMCA.ADC.Engagement.API.Controllers |
+| 9 | `PointsSwitch` | class | MMCA.ADC.Engagement.Application.Points.Services |
 | 9 | `SendTicketInvitesHandler` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.SendTicketInvites |
 | 9 | `SessionBookmarkUIService` | class | MMCA.ADC.Engagement.UI.Services.Bookmarks |
 | 9 | `SetLeaderboardParticipationHandler` | class | MMCA.ADC.Engagement.Application.Points.UseCases.SetLeaderboardParticipation |
 | 9 | `StartTicketRosterImportHandler` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.StartRosterImport |
 | 9 | `TicketLinker` | class | MMCA.ADC.Engagement.Application.Tickets.Services |
+| 9 | `VerifiedParticipantGate` | class | MMCA.ADC.Engagement.Application.Participants |
+| 10 | `BadgeRegeneration` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 10 | `CheckIn` | class | MMCA.ADC.Engagement.Domain.CheckIns |
 | 10 | `CheckInScan` | class | MMCA.ADC.Engagement.UI.Pages.CheckIns |
 | 10 | `ExistingAccountLinker` | class | MMCA.ADC.Engagement.Application.Tickets.Services |
 | 10 | `LiveEventListener` | class | MMCA.ADC.Engagement.UI.Components |
+| 10 | `LivePollVotingController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 10 | `MyTicketsPanel` | class | MMCA.ADC.Engagement.UI.Pages.Tickets |
 | 10 | `OrganizerAttendance` | class | MMCA.ADC.Engagement.UI.Pages.CheckIns |
 | 10 | `PointsAwarder` | class | MMCA.ADC.Engagement.Application.Points.Services |
@@ -2884,7 +2942,6 @@ disclosure) and is cross-linked in the chapter.
 | 11 | `AuditHistoryController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 11 | `BookmarksController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 11 | `CheckInConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.CheckIns |
-| 11 | `CheckInDTOMapper` | class | MMCA.ADC.Engagement.Application.CheckIns.DTOs |
 | 11 | `CheckInProcessor` | class | MMCA.ADC.Engagement.Application.CheckIns.Services |
 | 11 | `EngagementUIModule` | class | MMCA.ADC.Engagement.UI |
 | 11 | `ErasedUserConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.ErasedUsers |
@@ -2897,6 +2954,8 @@ disclosure) and is cross-linked in the chapter.
 | 11 | `LivePollVoteConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.LivePolls |
 | 11 | `PointsEntryConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.Points |
 | 11 | `ProcessTicketRosterImportHandler` | class | MMCA.ADC.Engagement.Application.Tickets.UseCases.ProcessRosterImport |
+| 11 | `RegenerateAttendeeBadgeHandler` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
+| 11 | `RegenerateMyBadgeHandler` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 11 | `SessionQuestionConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.SessionQuestions |
 | 11 | `SessionQuestionUpvoteConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.SessionQuestions |
 | 11 | `SessionTimeSlotPoints` | class | MMCA.ADC.Engagement.Application.CheckIns.Services |
@@ -2917,7 +2976,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G26 - ADC Engagement Live Layer (Real-Time Polls & Session Q&A)
 
-> `group-23-engagement-live-layer.md` | 86 types | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter.
+> `group-23-engagement-live-layer.md` | 83 types | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2940,8 +2999,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `LivePollStatus` | enum | MMCA.ADC.Engagement.Shared.LivePolls |
 | 0 | `ModerationAction` | enum | MMCA.ADC.Engagement.Shared.SessionQuestions |
 | 0 | `OpenLivePollCommand` | record | MMCA.ADC.Engagement.Application.LivePolls.UseCases.Open |
-| 0 | `OptionState` | class | MMCA.ADC.Engagement.UI.Pages.HappeningNow |
-| 0 | `OptionState` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 0 | `QuestionStatus` | enum | MMCA.ADC.Engagement.Shared.SessionQuestions |
 | 0 | `SessionQuestionAnsweredPayload` | record | MMCA.ADC.Engagement.Shared.SessionQuestions |
 | 0 | `SessionQuestionApprovedPayload` | record | MMCA.ADC.Engagement.Shared.SessionQuestions |
@@ -2960,11 +3017,11 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `ModerateQuestionCommand` | record | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Moderate |
 | 1 | `SessionQuestionDTO` | record | MMCA.ADC.Engagement.Shared.SessionQuestions |
 | 1 | `ToggleUpvoteCommandValidator` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.ToggleUpvote |
-| 2 | `LivePollChanged` | record | MMCA.ADC.Engagement.Domain.LivePolls.DomainEvents |
 | 2 | `LivePollVoteChanged` | record | MMCA.ADC.Engagement.Domain.LivePolls.DomainEvents |
 | 2 | `SessionQuestionChanged` | record | MMCA.ADC.Engagement.Domain.SessionQuestions.DomainEvents |
 | 2 | `SessionQuestionUpvoteChanged` | record | MMCA.ADC.Engagement.Domain.SessionQuestions.DomainEvents |
 | 3 | `LivePollAuthorization` | class | MMCA.ADC.Engagement.Application.LivePolls.Services |
+| 4 | `PollManagementPanel` | class | MMCA.ADC.Engagement.UI.Pages.HappeningNow |
 | 4 | `SessionLivePollPanel` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 6 | `LivePollInvariants` | class | MMCA.ADC.Engagement.Domain.LivePolls |
 | 6 | `LivePollVoteInvariants` | class | MMCA.ADC.Engagement.Domain.LivePolls |
@@ -2972,6 +3029,7 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `SessionQuestionUpvoteInvariants` | class | MMCA.ADC.Engagement.Domain.SessionQuestions |
 | 7 | `CreateLivePollRequestValidator` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.Create |
 | 7 | `LivePollVote` | class | MMCA.ADC.Engagement.Domain.LivePolls |
+| 7 | `SessionLiveModerationPanel` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 7 | `SessionLiveQuestionPanel` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 7 | `SessionQuestion` | class | MMCA.ADC.Engagement.Domain.SessionQuestions |
 | 7 | `SessionQuestionUpvote` | class | MMCA.ADC.Engagement.Domain.SessionQuestions |
@@ -2979,10 +3037,8 @@ disclosure) and is cross-linked in the chapter.
 | 8 | `CreateLivePollCommandValidator` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.Create |
 | 8 | `LivePoll` | class | MMCA.ADC.Engagement.Domain.LivePolls |
 | 8 | `LivePollOption` | class | MMCA.ADC.Engagement.Domain.LivePolls |
-| 8 | `PollManagementPanel` | class | MMCA.ADC.Engagement.UI.Pages.HappeningNow |
 | 8 | `PresenterView` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 8 | `SessionLive` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
-| 8 | `SessionLiveModerationPanel` | class | MMCA.ADC.Engagement.UI.Pages.SessionLive |
 | 8 | `SessionQuestionUpvoteChangedHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.DomainEventHandlers |
 | 8 | `SessionQuestionViewBuilder` | class | MMCA.ADC.Engagement.Application.SessionQuestions.Services |
 | 8 | `UserDeletedSessionQuestionsHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.IntegrationEventHandlers |
@@ -2991,8 +3047,6 @@ disclosure) and is cross-linked in the chapter.
 | 9 | `GetSessionQuestionsHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.GetSessionQuestions |
 | 9 | `LivePollDTOMapper` | class | MMCA.ADC.Engagement.Application.LivePolls.DTOs |
 | 9 | `LivePollResultsBuilder` | class | MMCA.ADC.Engagement.Application.LivePolls.Services |
-| 9 | `LivePollsController` | class | MMCA.ADC.Engagement.API.Controllers |
-| 9 | `SessionQuestionsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 9 | `SubmitQuestionHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Submit |
 | 9 | `ToggleUpvoteHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.ToggleUpvote |
 | 10 | `CastVoteHandler` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.CastVote |
@@ -3004,20 +3058,23 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `GetPollResultsHandler` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.GetPollResults |
 | 10 | `GetSessionManagePollsHandler` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.GetSessionManagePolls |
 | 10 | `HappeningNow` | class | MMCA.ADC.Engagement.UI.Pages.HappeningNow |
+| 10 | `LivePollsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 10 | `LivePollVoteChangedHandler` | class | MMCA.ADC.Engagement.Application.LivePolls.DomainEventHandlers |
+| 10 | `ModerateQuestionHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Moderate |
 | 10 | `OpenLivePollHandler` | class | MMCA.ADC.Engagement.Application.LivePolls.UseCases.Open |
-| 11 | `ModerateQuestionHandler` | class | MMCA.ADC.Engagement.Application.SessionQuestions.UseCases.Moderate |
+| 10 | `SessionQuestionsController` | class | MMCA.ADC.Engagement.API.Controllers |
 
 ### G23 - ADC Identity Module (Users, Profiles, GDPR Export/Erasure)
 
-> `group-24-identity-module.md` | 148 types | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.
+> `group-24-identity-module.md` | 143 types | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
-| 0 | `AssemblyReference` | class | MMCA.ADC.Identity.API |
 | 0 | `AssemblyReference` | class | MMCA.ADC.Identity.Infrastructure |
+| 0 | `AssemblyReference` | class | MMCA.ADC.Identity.API |
 | 0 | `AssemblyReference` | class | MMCA.ADC.Identity.Domain |
 | 0 | `AssemblyReference` | class | MMCA.ADC.Identity.Application |
+| 0 | `AttendeeRow` | record struct | MMCA.ADC.Identity.Application.Users |
 | 0 | `ClaimNames` | class | MMCA.ADC.Identity.Shared.Authorization |
 | 0 | `ClassReference` | class | MMCA.ADC.Identity.Infrastructure |
 | 0 | `ClassReference` | class | MMCA.ADC.Identity.API |
@@ -3027,7 +3084,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IAttendeeQueryService` | interface | MMCA.ADC.Identity.Shared.Users |
 | 0 | `IdentityErrorResources` | class | MMCA.ADC.Identity.API.Resources |
 | 0 | `IdentityRoutePaths` | class | MMCA.ADC.Identity.UI |
-| 0 | `IExternalLoginEmailVerifier` | interface | MMCA.ADC.Identity.Application.Users |
 | 0 | `InviteEmailSettings` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink |
 | 0 | `RemoveUserAvatarCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.RemoveUserAvatar |
 | 0 | `RoleEdit` | class | MMCA.ADC.Identity.UI.Pages.Roles |
@@ -3049,7 +3105,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `UserSearchFilter` | record | MMCA.ADC.Identity.API.Controllers |
 | 0 | `VerifiedUserDTO` | record | MMCA.ADC.Identity.Shared.Users |
 | 1 | `ConfirmEmailCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.ConfirmEmail |
-| 1 | `DisabledAttendeeQueryService` | class | MMCA.ADC.Identity.Shared.Users |
 | 1 | `IdentityPermissions` | class | MMCA.ADC.Identity.Shared.Authorization |
 | 1 | `IVerifiedUserLookupService` | interface | MMCA.ADC.Identity.Shared.Users |
 | 1 | `ResetPasswordCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.ResetPassword |
@@ -3058,19 +3113,16 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `UserDataExportConferenceSectionDTO` | record | MMCA.ADC.Identity.Shared.Users.DataExport |
 | 1 | `UserDataExportEngagementSectionDTO` | record | MMCA.ADC.Identity.Shared.Users.DataExport |
 | 1 | `UserDataExportNotificationSectionDTO` | record | MMCA.ADC.Identity.Shared.Users.DataExport |
-| 1 | `UserDTO` | record | MMCA.ADC.Identity.Shared.Users |
 | 2 | `ChangePasswordCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.ChangePassword |
 | 2 | `ChangePreferencesCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.ChangePreferences |
 | 2 | `DeleteUserCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.DeleteUser |
-| 2 | `DisabledVerifiedUserLookupService` | class | MMCA.ADC.Identity.Shared.Users |
 | 2 | `ExportUserDataQuery` | record | MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData |
+| 2 | `IdentityModule` | class | MMCA.ADC.Identity.API |
 | 2 | `RedeemSignInLinkCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.RedeemSignInLink |
 | 2 | `SelfHttpWarmupTask` | class | MMCA.ADC.Identity.Service |
 | 2 | `SetUserAvatarCommandValidator` | class | MMCA.ADC.Identity.Application.Users.UseCases.SetUserAvatar |
 | 2 | `UserListDTO` | record | MMCA.ADC.Identity.Shared.Users |
-| 2 | `UserPasswordChanged` | record | MMCA.ADC.Identity.Domain.Users.DomainEvents |
 | 3 | `ConferenceUserDataExportSection` | class | MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData |
-| 3 | `IdentityModule` | class | MMCA.ADC.Identity.API |
 | 3 | `IdentityPermissionGrants` | class | MMCA.ADC.Identity.Shared.Authorization |
 | 3 | `IImageProcessor` | interface | MMCA.ADC.Identity.Application.Users |
 | 3 | `IUserUIService` | interface | MMCA.ADC.Identity.UI.Services |
@@ -3079,6 +3131,7 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `UserDeleted` | record | MMCA.ADC.Identity.Shared.Users.IntegrationEvents |
 | 3 | `UserEmailVerified` | record | MMCA.ADC.Identity.Shared.Users.IntegrationEvents |
 | 3 | `UserRegistered` | record | MMCA.ADC.Identity.Shared.Users.IntegrationEvents |
+| 4 | `DependencyInjection` | class | MMCA.ADC.Identity.API |
 | 4 | `EmailConfirmationReminder` | class | MMCA.ADC.Identity.UI.Components |
 | 4 | `EngagementUserDataExportSection` | class | MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData |
 | 4 | `ForgotPasswordCommand` | record | MMCA.ADC.Identity.Application.Users.UseCases.ForgotPassword |
@@ -3104,62 +3157,60 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `UserDetail` | class | MMCA.ADC.Identity.UI.Pages.Users.UserDetail |
 | 6 | `UserInvariants` | class | MMCA.ADC.Identity.Domain.Users |
 | 6 | `UserListService` | class | MMCA.ADC.Identity.UI.Services |
-| 7 | `AdminMachineClientsController` | class | MMCA.ADC.Identity.API.Controllers.MachineClients |
 | 7 | `AdminViewAsGrantsController` | class | MMCA.ADC.Identity.API.Controllers |
 | 7 | `ChangePreferencesCommandValidator` | class | MMCA.ADC.Identity.Application.Users.UseCases.ChangePreferences |
-| 7 | `EmailConfirmationController` | class | MMCA.ADC.Identity.API.Controllers |
-| 7 | `HttpContextExternalLoginEmailVerifier` | class | MMCA.ADC.Identity.API.Authentication |
-| 7 | `MachineTokenController` | class | MMCA.ADC.Identity.API.Controllers.MachineClients |
-| 7 | `OAuthController` | class | MMCA.ADC.Identity.API.Controllers |
 | 7 | `SendSignInLinkInternalCommandValidator` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink |
-| 7 | `SignInLinkController` | class | MMCA.ADC.Identity.API.Controllers |
 | 7 | `User` | class | MMCA.ADC.Identity.Domain.Users |
-| 8 | `AttendeeQueryService` | class | MMCA.ADC.Identity.Application.Users |
+| 8 | `AttendeeKeysetSpecification` | class | MMCA.ADC.Identity.Application.Users.Specifications |
 | 8 | `AuditHistoryController` | class | MMCA.ADC.Identity.API.Controllers.AuditHistory |
-| 8 | `DependencyInjection` | class | MMCA.ADC.Identity.API |
 | 8 | `GetUserAvatarHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.GetUserAvatar |
 | 8 | `IdentityUIModule` | class | MMCA.ADC.Identity.UI |
 | 8 | `LegalAcceptanceService` | class | MMCA.ADC.Identity.Application.Users |
 | 8 | `ServiceAccountProvisioner` | class | MMCA.ADC.Identity.Application.Users.Administration |
 | 8 | `SpeakerLinkedToUserHandler` | class | MMCA.ADC.Identity.Application.Speakers.IntegrationEventHandlers |
 | 8 | `SpeakerUnlinkedFromUserHandler` | class | MMCA.ADC.Identity.Application.Speakers.IntegrationEventHandlers |
-| 8 | `UserDTOMapper` | class | MMCA.ADC.Identity.Application.Users.DTOs |
 | 8 | `UserListDTOMapper` | class | MMCA.ADC.Identity.Application.Users.DTOs |
 | 8 | `UserSearchRequest` | record | MMCA.ADC.Identity.API.Controllers |
 | 8 | `VerifiedUserLookupService` | class | MMCA.ADC.Identity.Application.Users |
 | 8 | `ViewAsSubjectResolver` | class | MMCA.ADC.Identity.Application.Users.Administration |
-| 9 | `AttendeeQueryServiceGrpcAdapter` | class | MMCA.ADC.Identity.Contracts |
-| 9 | `AttendeesGrpcService` | class | MMCA.ADC.Identity.Service.Grpc |
+| 9 | `AdminMachineClientsController` | class | MMCA.ADC.Identity.API.Controllers.MachineClients |
+| 9 | `AttendeeQueryService` | class | MMCA.ADC.Identity.Application.Users |
 | 9 | `ChangePasswordHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ChangePassword |
 | 9 | `ChangePreferencesHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ChangePreferences |
-| 9 | `ConfirmEmailHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ConfirmEmail |
 | 9 | `DeleteUserHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.DeleteUser |
 | 9 | `DependencyInjection` | class | MMCA.ADC.Identity.UI |
+| 9 | `EmailConfirmationController` | class | MMCA.ADC.Identity.API.Controllers |
 | 9 | `ExportUserDataHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ExportUserData |
+| 9 | `ForgotPasswordHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ForgotPassword |
 | 9 | `GetUserPreferencesHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.GetPreferences |
+| 9 | `MachineTokenController` | class | MMCA.ADC.Identity.API.Controllers.MachineClients |
+| 9 | `OAuthController` | class | MMCA.ADC.Identity.API.Controllers |
 | 9 | `PasskeysController` | class | MMCA.ADC.Identity.API.Controllers.Passkeys |
 | 9 | `ResetPasswordHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ResetPassword |
+| 9 | `SendEmailConfirmationHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendEmailConfirmation |
+| 9 | `SendSignInLinkHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink |
+| 9 | `SignInLinkController` | class | MMCA.ADC.Identity.API.Controllers |
 | 9 | `UserAdministrationService` | class | MMCA.ADC.Identity.Application.Users.Administration |
 | 9 | `UserListEntityQueryService` | class | MMCA.ADC.Identity.Application.Users |
 | 9 | `UsersAdminController` | class | MMCA.ADC.Identity.API.Controllers |
 | 9 | `UsersController` | class | MMCA.ADC.Identity.API.Controllers |
 | 9 | `VerifiedUserLookupGrpcService` | class | MMCA.ADC.Identity.Service.Grpc |
 | 9 | `VerifiedUserLookupServiceGrpcAdapter` | class | MMCA.ADC.Identity.Contracts |
-| 10 | `DependencyInjection` | class | MMCA.ADC.Identity.Contracts |
+| 10 | `AttendeeQueryServiceGrpcAdapter` | class | MMCA.ADC.Identity.Contracts |
+| 10 | `AttendeesGrpcService` | class | MMCA.ADC.Identity.Service.Grpc |
+| 10 | `ConfirmEmailHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ConfirmEmail |
 | 11 | `AdminRolesController` | class | MMCA.ADC.Identity.API.Controllers |
 | 11 | `AuthenticationService` | class | MMCA.ADC.Identity.Application.Users |
-| 11 | `ForgotPasswordHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.ForgotPassword |
+| 11 | `DependencyInjection` | class | MMCA.ADC.Identity.Contracts |
 | 11 | `LegalAcceptanceController` | class | MMCA.ADC.Identity.API.Controllers |
+| 11 | `PasswordResetController` | class | MMCA.ADC.Identity.API.Controllers |
 | 11 | `RedeemSignInLinkHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.RedeemSignInLink |
-| 11 | `SendEmailConfirmationHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendEmailConfirmation |
-| 11 | `SendSignInLinkHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink |
 | 11 | `UserConfiguration` | class | MMCA.ADC.Identity.Infrastructure.Persistence.EntityConfiguration |
 | 11 | `UsersDataExportController` | class | MMCA.ADC.Identity.API.Controllers |
 | 12 | `DependencyInjection` | class | MMCA.ADC.Identity.Application |
 | 12 | `IdentityModuleDbSeeder` | class | MMCA.ADC.Identity.Infrastructure.Persistence.DbContexts.Seeding |
 | 12 | `SetUserAvatarHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.SetUserAvatar |
 | 13 | `IdentityModuleSeeder` | class | MMCA.ADC.Identity.API |
-| 13 | `PasswordResetController` | class | MMCA.ADC.Identity.API.Controllers |
 | 13 | `RemoveUserAvatarHandler` | class | MMCA.ADC.Identity.Application.Users.UseCases.RemoveUserAvatar |
 | 14 | `AuthController` | class | MMCA.ADC.Identity.API.Controllers |
 
@@ -3169,19 +3220,19 @@ disclosure) and is cross-linked in the chapter.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
+| 0 | `DevelopmentCertificatePolicy` | class | MMCA.ADC.UI.Services |
 | 0 | `MainActivity` | class | MMCA.ADC.UI |
 | 0 | `NowNextSession` | record | MMCA.ADC.UI |
 | 0 | `WebAuthenticatorCallbackActivity` | class | MMCA.ADC.UI |
-| 1 | `ADCHomePageContent` | class | MMCA.ADC.UI.Web.Client.Pages |
+| 1 | `AppActionRouteMap` | class | MMCA.ADC.UI.Services |
 | 1 | `NowNextSnapshot` | record | MMCA.ADC.UI |
+| 2 | `AppActionsInitializer` | class | MMCA.ADC.UI.Services |
 | 2 | `NowNextWidgetProvider` | class | MMCA.ADC.UI |
+| 3 | `AppActionTitleRefresher` | class | MMCA.ADC.UI.Services |
 | 3 | `MainPage` | class | MMCA.ADC.UI |
 | 4 | `App` | class | MMCA.ADC.UI |
 | 5 | `SceneDelegate` | class | MMCA.ADC.UI |
-| 6 | `AppActionRouteMap` | class | MMCA.ADC.UI.Services |
-| 7 | `AppActionsInitializer` | class | MMCA.ADC.UI.Services |
 | 8 | `DeviceUIModule` | class | MMCA.ADC.UI |
-| 10 | `ADCHomePageContent` | class | MMCA.ADC.UI.Pages |
 | 11 | `MauiProgram` | class | MMCA.ADC.UI |
 | 12 | `App` | class | MMCA.ADC.UI.WinUI |
 | 12 | `AppDelegate` | class | MMCA.ADC.UI |
@@ -3190,7 +3241,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G27 - Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)
 
-> `group-26-device-capability-layer.md` | 120 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045).
+> `group-26-device-capability-layer.md` | 123 types | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045).
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -3198,6 +3249,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `AutofillCallback` | class | MMCA.Common.UI.Services.Capabilities.Auth |
 | 0 | `BarcodeScanPage` | class | MMCA.Common.UI.Maui.Capabilities.Media |
 | 0 | `DevicePreferenceKeys` | class | MMCA.Common.UI.Services.Capabilities.DeviceStorage |
+| 0 | `ExternalLinkScheme` | class | MMCA.Common.UI.Services.Capabilities.Interop |
 | 0 | `ExternalSignInResult` | class | MMCA.Common.UI.Services.Capabilities.Auth |
 | 0 | `GeoPoint` | record | MMCA.Common.UI.Services.Capabilities.Geo |
 | 0 | `IAccessibilityAnnouncer` | interface | MMCA.Common.UI.Services.Capabilities.Accessibility |
@@ -3207,8 +3259,8 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `IConnectivityStatusService` | interface | MMCA.Common.UI.Services.Capabilities.DeviceStatus |
 | 0 | `IDevicePreferences` | interface | MMCA.Common.UI.Services.Capabilities.DeviceStorage |
 | 0 | `IExternalLinkService` | interface | MMCA.Common.UI.Services.Capabilities.Interop |
-| 0 | `IFormFactor` | interface | MMCA.Common.UI.Services |
 | 0 | `IHapticFeedbackService` | interface | MMCA.Common.UI.Services.Capabilities.DeviceStatus |
+| 0 | `ILocalCacheKeyStore` | interface | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 0 | `ILocalCacheStore` | interface | MMCA.Common.UI.Services.Capabilities.DeviceStorage |
 | 0 | `IMapNavigationService` | interface | MMCA.Common.UI.Services.Capabilities.Geo |
 | 0 | `IPasskeyCapability` | interface | MMCA.Common.UI.Services.Capabilities.Auth |
@@ -3219,6 +3271,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `ISpeechToTextService` | interface | MMCA.Common.UI.Services.Capabilities.Media |
 | 0 | `ITextToSpeechService` | interface | MMCA.Common.UI.Services.Capabilities.Media |
 | 0 | `LocalNotificationRequest` | record | MMCA.Common.UI.Services.Capabilities.Notifications |
+| 0 | `MapLaunchUris` | class | MMCA.Common.UI.Services.Capabilities.Geo |
 | 0 | `MauiErrorHandlingInitializer` | class | MMCA.Common.UI.Maui |
 | 0 | `MauiThemeStore` | class | MMCA.Common.UI.Maui.Theme |
 | 0 | `PickedMedia` | class | MMCA.Common.UI.Services.Capabilities.Media |
@@ -3226,6 +3279,7 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `RepeatScanFilter` | class | MMCA.Common.UI.Services.Capabilities.Media |
 | 0 | `SafeFileName` | class | MMCA.Common.UI.Services.Capabilities.Files |
 | 1 | `AlwaysOnlineConnectivityStatusService` | class | MMCA.Common.UI.Services.Capabilities.DeviceStatus |
+| 1 | `AppSnapshotProtection` | class | MMCA.Common.UI.Maui.Capabilities.Auth |
 | 1 | `BrowserMapNavigationService` | class | MMCA.Common.UI.Services.Capabilities.Geo |
 | 1 | `BrowserPasskeyCapability` | class | MMCA.Common.UI.Services.Capabilities.Auth |
 | 1 | `BrowserSensitiveFileSaver` | class | MMCA.Common.UI.Services.Capabilities.Files |
@@ -3248,11 +3302,10 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `MauiConnectivityStatusService` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStatus |
 | 1 | `MauiCultureStore` | class | MMCA.Common.UI.Maui.Globalization |
 | 1 | `MauiDeviceMetadataReporter` | class | MMCA.Common.UI.Maui.Services |
-| 1 | `MauiDevicePreferences` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 1 | `MauiExternalLinkService` | class | MMCA.Common.UI.Maui.Capabilities.Interop |
-| 1 | `MauiFormFactor` | class | MMCA.Common.UI.Maui.Capabilities |
 | 1 | `MauiHapticFeedbackService` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStatus |
 | 1 | `MauiInitialThemeModeSource` | class | MMCA.Common.UI.Maui.Theme |
+| 1 | `MauiLocalCacheKeyStore` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 1 | `MauiLocalCacheStore` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 1 | `MauiMapNavigationService` | class | MMCA.Common.UI.Maui.Capabilities.Geo |
 | 1 | `MauiPublicLinkBuilder` | class | MMCA.Common.UI.Maui.Services |
@@ -3277,8 +3330,6 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `NullTextToSpeechService` | class | MMCA.Common.UI.Services.Capabilities.Media |
 | 1 | `SensitiveFileStagingFolder` | class | MMCA.Common.UI.Maui.Capabilities.Files |
 | 1 | `UnavailablePasskeyCapability` | class | MMCA.Common.UI.Services.Capabilities.Auth |
-| 1 | `WasmFormFactor` | class | MMCA.Common.UI.Services |
-| 1 | `WebFormFactor` | class | MMCA.Common.UI.Web.Services |
 | 2 | `AppLifecycleNotifier` | class | MMCA.Common.UI.Services.Capabilities.DeviceStatus |
 | 2 | `BrowserAccessibilityAnnouncer` | class | MMCA.Common.UI.Services.Capabilities.Accessibility |
 | 2 | `BrowserClipboardService` | class | MMCA.Common.UI.Services.Capabilities.Interop |
@@ -3288,15 +3339,15 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `BrowserLocalCacheStore` | class | MMCA.Common.UI.Services.Capabilities.DeviceStorage |
 | 2 | `BrowserShareService` | class | MMCA.Common.UI.Services.Capabilities.Interop |
 | 2 | `IDeepLinkDispatcher` | interface | MMCA.Common.UI.Services.Capabilities.Navigation |
+| 2 | `LocalCacheLocation` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 2 | `MainPageBase` | class | MMCA.Common.UI.Maui |
 | 2 | `MauiBarcodeScannerService` | class | MMCA.Common.UI.Maui.Capabilities.Media |
 | 2 | `MauiCapabilitiesJsModuleRegistration` | class | MMCA.Common.UI.Maui.Capabilities.Interop |
 | 2 | `MauiCultureApplier` | class | MMCA.Common.UI.Maui.Globalization |
 | 2 | `MauiCultureInitializer` | class | MMCA.Common.UI.Maui.Globalization |
-| 2 | `MauiExternalAuthBroker` | class | MMCA.Common.UI.Maui.Capabilities.Auth |
+| 2 | `MauiDevicePreferences` | class | MMCA.Common.UI.Maui.Capabilities.DeviceStorage |
 | 2 | `MauiGeocodingService` | class | MMCA.Common.UI.Maui.Capabilities.Geo |
 | 2 | `MauiGeolocationService` | class | MMCA.Common.UI.Maui.Capabilities.Geo |
-| 2 | `MauiLocalNotificationService` | class | MMCA.Common.UI.Maui.Capabilities.Notifications |
 | 2 | `MauiMediaPickerService` | class | MMCA.Common.UI.Maui.Capabilities.Media |
 | 2 | `MauiPushRegistrationService` | class | MMCA.Common.UI.Maui.Capabilities.Notifications |
 | 2 | `MauiSensitiveFileSaver` | class | MMCA.Common.UI.Maui.Capabilities.Files |
@@ -3310,14 +3361,17 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `UnavailableExternalAuthBroker` | class | MMCA.Common.UI.Services.Capabilities.Auth |
 | 2 | `WindowLifecycleExtensions` | class | MMCA.Common.UI.Maui |
 | 3 | `DeepLinkDispatcher` | class | MMCA.Common.UI.Services.Capabilities.Navigation |
-| 3 | `DependencyInjection` | class | MMCA.Common.UI.Maui |
-| 3 | `DeviceCapabilitiesInitializer` | class | MMCA.Common.UI.Maui |
+| 3 | `MauiExternalAuthBroker` | class | MMCA.Common.UI.Maui.Capabilities.Auth |
 | 4 | `DependencyInjection` | class | MMCA.Common.UI.Services.Capabilities |
-| 4 | `HostingDependencyInjection` | class | MMCA.Common.UI.Maui |
+| 4 | `NotificationTapRoute` | class | MMCA.Common.UI.Maui.Capabilities.Notifications |
+| 5 | `DeviceCapabilitiesInitializer` | class | MMCA.Common.UI.Maui |
+| 5 | `MauiLocalNotificationService` | class | MMCA.Common.UI.Maui.Capabilities.Notifications |
+| 6 | `DependencyInjection` | class | MMCA.Common.UI.Maui |
+| 6 | `HostingDependencyInjection` | class | MMCA.Common.UI.Maui |
 
 ### G28 - Common AI Integration
 
-> `group-27-common-ai-integration.md` | 46 types | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.
+> `group-27-common-ai-integration.md` | 50 types | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -3331,12 +3385,13 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `GuardrailVerdict` | record struct | MMCA.Common.AI.Chat |
 | 0 | `IAiTokenEstimator` | interface | MMCA.Common.AI.Chat |
 | 0 | `IChatRequestRedactor` | interface | MMCA.Common.AI.Guardrails |
+| 0 | `InvisibleKind` | enum | MMCA.Common.Text |
 | 0 | `IPromptInjectionGuardrail` | interface | MMCA.Common.AI.Guardrails |
 | 0 | `McpEnabledMarker` | class | MMCA.Common.Mcp |
-| 0 | `McpHiddenText` | class | MMCA.Common.Mcp |
 | 0 | `McpToolPermissionAttribute` | class | MMCA.Common.Mcp |
 | 0 | `McpToolPublicAttribute` | class | MMCA.Common.Mcp |
 | 0 | `McpToolSettings` | class | MMCA.Common.Mcp |
+| 0 | `NamespacedDistributedCache` | class | MMCA.Common.AI.Chat |
 | 0 | `PromptContract` | record | MMCA.Common.AI |
 | 0 | `RecordedResponses` | class | MMCA.Common.AI.Testing |
 | 0 | `ReplayChatClient` | class | MMCA.Common.AI.Testing |
@@ -3347,30 +3402,33 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `IAiProviderFactory` | interface | MMCA.Common.AI.Providers |
 | 1 | `IChatGuardrail` | interface | MMCA.Common.AI.Chat |
 | 1 | `IChatToolPolicy` | interface | MMCA.Common.AI.Guardrails |
+| 1 | `InvisibleRune` | record struct | MMCA.Common.Text |
 | 1 | `McpSettings` | class | MMCA.Common.Mcp |
 | 1 | `McpToolRateLimiter` | class | MMCA.Common.Mcp |
 | 1 | `PromptContractPinTestsBase` | class | MMCA.Common.AI.Testing |
 | 1 | `PromptTaggingChatClient` | class | MMCA.Common.AI.Chat |
-| 1 | `ToolDescriptionInspector` | class | MMCA.Common.Mcp |
 | 1 | `UsageRecordingChatClient` | class | MMCA.Common.AI.Chat |
 | 2 | `AiProviderValidator` | class | MMCA.Common.AI.Providers |
 | 2 | `AnthropicAiProviderFactory` | class | MMCA.Common.AI.Anthropic |
 | 2 | `BoundedChatClient` | class | MMCA.Common.AI.Chat |
-| 2 | `ContentPolicyGuardrail` | class | MMCA.Common.AI.Guardrails |
-| 2 | `ContentPolicySettings` | class | MMCA.Common.AI.Guardrails |
 | 2 | `GuardrailChatClient` | class | MMCA.Common.AI.Chat |
-| 2 | `McpToolGovernance` | class | MMCA.Common.Mcp |
+| 2 | `InvisibleText` | class | MMCA.Common.Text |
 | 2 | `OpenAiProviderFactory` | class | MMCA.Common.AI.OpenAI |
 | 3 | `AiServiceCollectionExtensions` | class | MMCA.Common.AI |
 | 3 | `AnthropicAiServiceCollectionExtensions` | class | MMCA.Common.AI.Anthropic |
+| 3 | `ContentPolicyGuardrail` | class | MMCA.Common.AI.Guardrails |
+| 3 | `ContentPolicySettings` | class | MMCA.Common.AI.Guardrails |
+| 3 | `McpHiddenText` | class | MMCA.Common.Mcp |
 | 3 | `OpenAiServiceCollectionExtensions` | class | MMCA.Common.AI.OpenAI |
 | 3 | `PiiRedactionGuardrail` | class | MMCA.Common.AI.Guardrails |
 | 4 | `GuardrailServiceCollectionExtensions` | class | MMCA.Common.AI.Guardrails |
-| 6 | `McpHostingExtensions` | class | MMCA.Common.Mcp |
+| 4 | `ToolDescriptionInspector` | class | MMCA.Common.Mcp |
+| 5 | `McpToolGovernance` | class | MMCA.Common.Mcp |
+| 8 | `McpHostingExtensions` | class | MMCA.Common.Mcp |
 
 ### G29 - Common Cloud Provider Adapters (AWS, Azure, GCP)
 
-> `group-28-common-cloud-provider-adapters.md` | 119 types | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.
+> `group-28-common-cloud-provider-adapters.md` | 121 types | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -3446,7 +3504,7 @@ disclosure) and is cross-linked in the chapter.
 | 1 | `SnsPushMessage` | class | MMCA.Common.Aws.Notifications |
 | 1 | `StaticAwsTelemetryCredentialSource` | class | MMCA.Common.Aws.Telemetry |
 | 2 | `AwsDataProtectionBuilderExtensions` | class | MMCA.Common.Aws.DataProtection |
-| 2 | `AwsSecretsManagerConfigurationExtensions` | class | MMCA.Common.Aws |
+| 2 | `AwsSecretsManagerReloadLogging` | class | MMCA.Common.Aws.Secrets |
 | 2 | `AwsSigV4ExportHandler` | class | MMCA.Common.Aws.Telemetry |
 | 2 | `AwsTelemetryExporterExtensions` | class | MMCA.Common.Aws |
 | 2 | `AzurePostgreSqlEntraAuthenticationConfigurator` | class | MMCA.Common.Azure.PostgreSql |
@@ -3457,18 +3515,20 @@ disclosure) and is cross-linked in the chapter.
 | 2 | `FirestoreInstallationRegistry` | class | MMCA.Common.Gcp.Notifications |
 | 2 | `GcpDataProtectionBuilderExtensions` | class | MMCA.Common.Gcp.DataProtection |
 | 2 | `GoogleCloudTelemetryAuthHandler` | class | MMCA.Common.Gcp.Telemetry |
-| 2 | `GoogleSecretManagerConfigurationExtensions` | class | MMCA.Common.Gcp |
+| 2 | `GoogleSecretManagerReloadLogging` | class | MMCA.Common.Gcp.Secrets |
 | 2 | `INotificationHubRestClient` | interface | MMCA.Common.Azure.Notifications |
 | 2 | `NotificationHubWireFormat` | class | MMCA.Common.Azure.Notifications |
 | 2 | `RdsIamAuthenticationConfigurator` | class | MMCA.Common.Aws.Rds |
 | 2 | `SnsInstallationRegistry` | class | MMCA.Common.Aws.Notifications |
 | 2 | `SnsPushClientFactory` | class | MMCA.Common.Aws.Notifications |
 | 3 | `AmazonSqsEntityNames` | class | MMCA.Common.Aws.Messaging |
+| 3 | `AwsSecretsManagerConfigurationExtensions` | class | MMCA.Common.Aws |
 | 3 | `AzureNotificationHubNativePushSender` | class | MMCA.Common.Azure.Notifications |
 | 3 | `AzureServiceBusDeliveryHandler` | class | MMCA.Common.Azure.Messaging |
 | 3 | `AzureServiceBusEntityNames` | class | MMCA.Common.Azure.Messaging |
 | 3 | `FcmPushClientFactory` | class | MMCA.Common.Gcp.Notifications |
 | 3 | `GoogleCloudTelemetryExporterExtensions` | class | MMCA.Common.Gcp |
+| 3 | `GoogleSecretManagerConfigurationExtensions` | class | MMCA.Common.Gcp |
 | 3 | `NotificationHubRestClient` | class | MMCA.Common.Azure.Notifications |
 | 3 | `SnsNativePushSender` | class | MMCA.Common.Aws.Notifications |
 | 4 | `AzureBlobFileStorageService` | class | MMCA.Common.Azure.Storage |
@@ -3496,87 +3556,87 @@ disclosure) and is cross-linked in the chapter.
 
 ### G25 - Testing & Quality Infrastructure
 
-> `group-29-testing-infrastructure.md` | 5127 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
+> `group-29-testing-infrastructure.md` | 5345 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
 
 Rolled up by project (individual `[Fact]`s not sectioned - logged exception). Reusable test
 infrastructure assemblies (sectioned in full in the chapter) are marked **(infra)**.
 
 | Test project (assembly) | Types | Levels | Kind |
 |--------------------------|-------|--------|------|
-| `MMCA.ADC.Architecture.Tests` **(infra)** | 89 | L0-L13 |  |
-| `MMCA.ADC.Conference.API.Tests`  | 39 | L0-L13 |  |
-| `MMCA.ADC.Conference.Application.Tests`  | 193 | L0-L13 |  |
+| `MMCA.ADC.Architecture.Tests` **(infra)** | 92 | L0-L13 |  |
+| `MMCA.ADC.Conference.API.Tests`  | 40 | L0-L13 |  |
+| `MMCA.ADC.Conference.Application.Tests`  | 190 | L0-L13 |  |
 | `MMCA.ADC.Conference.Domain.Tests`  | 38 | L6-L10 |  |
-| `MMCA.ADC.Conference.Infrastructure.Tests`  | 16 | L0-L12 |  |
-| `MMCA.ADC.Conference.IntegrationTests`  | 64 | L0-L19 |  |
+| `MMCA.ADC.Conference.Infrastructure.Tests`  | 14 | L0-L12 |  |
+| `MMCA.ADC.Conference.IntegrationTests`  | 65 | L0-L19 |  |
 | `MMCA.ADC.Conference.Scoring.Evaluation.Tests`  | 10 | L0-L4 |  |
-| `MMCA.ADC.Conference.Shared.Tests`  | 9 | L0-L10 |  |
-| `MMCA.ADC.Conference.UI.Tests`  | 155 | L0-L12 |  |
+| `MMCA.ADC.Conference.Shared.Tests`  | 8 | L0-L10 |  |
+| `MMCA.ADC.Conference.UI.Tests`  | 174 | L0-L12 |  |
 | `MMCA.ADC.CrossService.IntegrationTests`  | 13 | L1-L18 |  |
 | `MMCA.ADC.E2E.Tests`  | 126 | L0-L8 |  |
-| `MMCA.ADC.Engagement.API.Tests`  | 15 | L1-L12 |  |
-| `MMCA.ADC.Engagement.Application.Tests`  | 91 | L1-L13 |  |
+| `MMCA.ADC.Engagement.API.Tests`  | 18 | L1-L12 |  |
+| `MMCA.ADC.Engagement.Application.Tests`  | 98 | L0-L13 |  |
 | `MMCA.ADC.Engagement.Domain.Tests`  | 14 | L6-L11 |  |
 | `MMCA.ADC.Engagement.Infrastructure.Tests`  | 11 | L1-L13 |  |
-| `MMCA.ADC.Engagement.IntegrationTests`  | 34 | L0-L18 |  |
-| `MMCA.ADC.Engagement.Shared.Tests`  | 8 | L1-L10 |  |
-| `MMCA.ADC.Engagement.UI.Tests`  | 78 | L0-L11 |  |
+| `MMCA.ADC.Engagement.IntegrationTests`  | 36 | L0-L18 |  |
+| `MMCA.ADC.Engagement.Shared.Tests`  | 7 | L1-L10 |  |
+| `MMCA.ADC.Engagement.UI.Tests`  | 82 | L0-L11 |  |
 | `MMCA.ADC.Gateway.Tests`  | 11 | L0-L15 |  |
-| `MMCA.ADC.Identity.API.Tests`  | 19 | L1-L15 |  |
-| `MMCA.ADC.Identity.Application.Tests`  | 43 | L0-L14 |  |
+| `MMCA.ADC.Identity.API.Tests`  | 18 | L1-L15 |  |
+| `MMCA.ADC.Identity.Application.Tests`  | 42 | L0-L14 |  |
 | `MMCA.ADC.Identity.Domain.Tests`  | 11 | L1-L9 |  |
 | `MMCA.ADC.Identity.Infrastructure.Tests`  | 12 | L0-L13 |  |
-| `MMCA.ADC.Identity.IntegrationTests`  | 57 | L0-L19 |  |
-| `MMCA.ADC.Identity.Shared.Tests`  | 3 | L2-L4 |  |
+| `MMCA.ADC.Identity.IntegrationTests`  | 58 | L0-L19 |  |
+| `MMCA.ADC.Identity.Shared.Tests`  | 1 | L4-L4 |  |
 | `MMCA.ADC.Identity.UI.Tests`  | 26 | L0-L9 |  |
-| `MMCA.ADC.Notification.API.Tests`  | 1 | L4-L4 |  |
+| `MMCA.ADC.Notification.API.Tests`  | 1 | L3-L3 |  |
 | `MMCA.ADC.Notification.Application.Tests`  | 4 | L2-L12 |  |
 | `MMCA.ADC.Notification.IntegrationTests`  | 14 | L0-L18 |  |
 | `MMCA.ADC.ServiceBusEmulator.IntegrationTests`  | 3 | L5-L7 |  |
-| `MMCA.ADC.Services.Tests`  | 34 | L0-L13 |  |
-| `MMCA.ADC.UI.Web.Tests`  | 11 | L14-L15 |  |
-| `MMCA.Common.AI.Tests`  | 41 | L0-L4 |  |
-| `MMCA.Common.API.Tests`  | 388 | L0-L15 |  |
-| `MMCA.Common.Application.Tests`  | 597 | L0-L14 |  |
-| `MMCA.Common.Architecture.Tests` **(infra)** | 561 | L0-L13 |  |
-| `MMCA.Common.Aspire.Hosting.Tests`  | 16 | L0-L7 |  |
-| `MMCA.Common.Aspire.Tests`  | 65 | L0-L6 |  |
-| `MMCA.Common.Aws.LocalStack.Tests`  | 18 | L0-L10 |  |
-| `MMCA.Common.Aws.Tests`  | 39 | L0-L8 |  |
-| `MMCA.Common.Azure.ServiceBusEmulator.Tests`  | 9 | L3-L7 |  |
-| `MMCA.Common.Azure.Startup.Tests`  | 8 | L0-L2 |  |
+| `MMCA.ADC.Services.Tests`  | 37 | L0-L13 |  |
+| `MMCA.ADC.UI.Web.Tests`  | 12 | L14-L15 |  |
+| `MMCA.Common.AI.Tests`  | 44 | L0-L4 |  |
+| `MMCA.Common.API.Tests`  | 420 | L0-L17 |  |
+| `MMCA.Common.Application.Tests`  | 622 | L0-L14 |  |
+| `MMCA.Common.Architecture.Tests` **(infra)** | 611 | L0-L14 |  |
+| `MMCA.Common.Aspire.Hosting.Tests`  | 17 | L0-L9 |  |
+| `MMCA.Common.Aspire.Tests`  | 67 | L0-L6 |  |
+| `MMCA.Common.Aws.LocalStack.Tests`  | 19 | L0-L10 |  |
+| `MMCA.Common.Aws.Tests`  | 40 | L0-L8 |  |
+| `MMCA.Common.Azure.ServiceBusEmulator.Tests`  | 10 | L3-L7 |  |
+| `MMCA.Common.Azure.Startup.Tests`  | 9 | L0-L2 |  |
 | `MMCA.Common.Azure.Tests`  | 34 | L0-L8 |  |
-| `MMCA.Common.Benchmarks`  | 6 | L0-L7 |  |
-| `MMCA.Common.Domain.Tests`  | 80 | L0-L8 |  |
-| `MMCA.Common.Gateway.Tests`  | 20 | L0-L4 |  |
+| `MMCA.Common.Benchmarks`  | 7 | L0-L7 |  |
+| `MMCA.Common.Domain.Tests`  | 79 | L0-L8 |  |
+| `MMCA.Common.Gateway.Tests`  | 21 | L0-L4 |  |
 | `MMCA.Common.Gcp.Emulator.Tests`  | 7 | L0-L4 |  |
-| `MMCA.Common.Gcp.Tests`  | 31 | L0-L8 |  |
-| `MMCA.Common.Grpc.Tests`  | 35 | L0-L4 |  |
+| `MMCA.Common.Gcp.Tests`  | 32 | L0-L8 |  |
+| `MMCA.Common.Grpc.Tests`  | 38 | L0-L4 |  |
 | `MMCA.Common.Infrastructure.PostgreSQL.Tests`  | 21 | L0-L16 |  |
 | `MMCA.Common.Infrastructure.RabbitMq.Tests`  | 2 | L0-L8 |  |
 | `MMCA.Common.Infrastructure.Redis.Tests`  | 5 | L0-L4 |  |
 | `MMCA.Common.Infrastructure.SQLServer.Tests`  | 16 | L0-L16 |  |
-| `MMCA.Common.Infrastructure.Tests`  | 820 | L0-L18 |  |
+| `MMCA.Common.Infrastructure.Tests`  | 864 | L0-L18 |  |
 | `MMCA.Common.LoadTests`  | 14 | L0-L14 |  |
-| `MMCA.Common.Mcp.Tests`  | 9 | L0-L8 |  |
-| `MMCA.Common.Passkeys.Tests`  | 12 | L0-L12 |  |
-| `MMCA.Common.ServiceHost.Tests`  | 10 | L0-L8 |  |
+| `MMCA.Common.Mcp.Tests`  | 9 | L0-L10 |  |
+| `MMCA.Common.Passkeys.Tests`  | 13 | L0-L12 |  |
+| `MMCA.Common.ServiceHost.Tests`  | 10 | L0-L12 |  |
 | `MMCA.Common.Shared.Tests`  | 69 | L0-L7 |  |
 | `MMCA.Common.Testing` **(infra)** | 46 | L0-L11 |  |
-| `MMCA.Common.Testing.Architecture` **(infra)** | 117 | L0-L8 |  |
+| `MMCA.Common.Testing.Architecture` **(infra)** | 120 | L0-L8 |  |
 | `MMCA.Common.Testing.Aspire`  | 16 | L0-L4 |  |
 | `MMCA.Common.Testing.Aspire.AppHostTests`  | 6 | L3-L5 |  |
 | `MMCA.Common.Testing.Aspire.AppHostTests.SampleService`  | 2 | L3-L10 |  |
-| `MMCA.Common.Testing.Aspire.Tests`  | 15 | L1-L6 |  |
+| `MMCA.Common.Testing.Aspire.Tests`  | 15 | L1-L9 |  |
 | `MMCA.Common.Testing.Azure`  | 2 | L3-L4 |  |
 | `MMCA.Common.Testing.Azure.Tests`  | 6 | L3-L8 |  |
 | `MMCA.Common.Testing.E2E` **(infra)** | 41 | L0-L4 |  |
 | `MMCA.Common.Testing.E2E.Tests`  | 12 | L0-L5 |  |
-| `MMCA.Common.Testing.Tests`  | 60 | L0-L12 |  |
+| `MMCA.Common.Testing.Tests`  | 62 | L0-L12 |  |
 | `MMCA.Common.Testing.UI` **(infra)** | 31 | L0-L5 |  |
-| `MMCA.Common.Tests.Shared` **(infra)** | 22 | L0-L9 |  |
-| `MMCA.Common.UI.E2E.Tests`  | 42 | L0-L13 |  |
+| `MMCA.Common.Tests.Shared` **(infra)** | 23 | L0-L9 |  |
+| `MMCA.Common.UI.E2E.Tests`  | 43 | L0-L13 |  |
 | `MMCA.Common.UI.Gallery` **(infra)** | 15 | L0-L9 |  |
-| `MMCA.Common.UI.Tests`  | 451 | L0-L10 |  |
-| `MMCA.Common.UI.Web.Tests`  | 58 | L0-L8 |  |
+| `MMCA.Common.UI.Tests`  | 459 | L0-L10 |  |
+| `MMCA.Common.UI.Web.Tests`  | 60 | L0-L8 |  |
 

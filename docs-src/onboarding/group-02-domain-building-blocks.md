@@ -33,12 +33,11 @@ families here, and they interlock:
    [`IdValueGeneratedAttribute`](#idvaluegeneratedattribute) + [`EntityTypeExtensions`](#entitytypeextensions)
    (database-generated IDs), [`IAnonymizable`](#ianonymizable) (GDPR/CCPA erasure), the
    [`DomainEntityState`](#domainentitystate) enum (state-change classification for domain events),
-   [`EventNameAttribute`](#eventnameattribute) and [`IHasOrderingKey`](#ihasorderingkey) (the two things
-   an event declares in the domain that the outbox reads in infrastructure), and
-   [`DomainHelper`](#domainhelper) (culture-invariant identifier parsing).
+   and [`EventNameAttribute`](#eventnameattribute) and [`IHasOrderingKey`](#ihasorderingkey) (the two
+   things an event declares in the domain that the outbox reads in infrastructure).
 
 All of these live in the two innermost layers, `MMCA.Common.Shared` (value objects, invariants,
-enumerations, `DomainHelper`) and `MMCA.Common.Domain` (entities, interfaces, attributes, enums,
+enumerations, reference data) and `MMCA.Common.Domain` (entities, interfaces, attributes, enums,
 privacy helpers), so the whole group sits below Application and Infrastructure in the dependency flow
 (see [primer §1](00-primer.md#1-the-big-picture)). Nothing here references EF Core, ASP.NET, or a
 message broker; persistence and dispatch are *described* by these types and *implemented* by higher
@@ -152,22 +151,22 @@ rather than leaked as side effects.
 
 Not every cross-cutting capability belongs on the inheritance chain, because not every entity should
 pay for it. [`ITenantEntity`](#itenantentity)
-(`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs:34`) declares a single
-read-only `string TenantId` (`ITenantEntity.cs:40`), and marking an entity with it buys two behaviors
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs:35`) declares a single
+read-only `string TenantId` (`ITenantEntity.cs:41`), and marking an entity with it buys two behaviors
 at once. On reads, a **named** `Tenant` global query filter is applied alongside the existing
 `SoftDelete` filter (`ApplyTenantFilters` at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:539`
-and `entity.HasQueryFilter(TenantFilterName, filter)` at `ApplicationDbContext.cs:597`, with the filter
-name constant at `ApplicationDbContext.cs:497` and the soft-delete filter at `ApplicationDbContext.cs:485`);
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:757`
+and `entity.HasQueryFilter(TenantFilterName, filter)` at `ApplicationDbContext.cs:815`, with the filter
+name constant at `ApplicationDbContext.cs:715` and the soft-delete filter at `ApplicationDbContext.cs:703`);
 named filters compose with AND, so a tenant sees neither another tenant's rows nor soft-deleted ones. On
 writes, [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor)
 stamps the value on insert and refuses a cross-tenant save, which is why the property is read-only on
-the domain type: the value is not a caller's to choose (`ITenantEntity.cs:17-21`). The identifier is a
+the domain type: the value is not a caller's to choose (`ITenantEntity.cs:17-22`). The identifier is a
 64-character `string` on purpose, because it arrives from a claim, a header, or configuration, all of
-which are strings (`ITenantEntity.cs:23-26`). Adopting tenancy is three things together: marking
+which are strings (`ITenantEntity.cs:24-27`). Adopting tenancy is three things together: marking
 entities, calling `AddMultiTenancy(configuration)`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:347`), and setting
-`Tenancy:Enabled` (`ITenantEntity.cs:27-32`); a host that never resolves a tenant behaves exactly as it
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:359`), and setting
+`Tenancy:Enabled` (`ITenantEntity.cs:28-33`); a host that never resolves a tenant behaves exactly as it
 did before ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)).
 
 [`IAuditedEntity`](#iauditedentity)
@@ -208,22 +207,24 @@ private list, doing nothing yet. On save, EF Core interceptors take over.
 captures every tracked [`IAggregateRoot`](#iaggregateroot) that has pending events via
 `context.ChangeTracker.Entries<IAggregateRoot>()`, snapshotting each aggregate's event list at capture
 time
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:247`,
-`:241-251`), serializes them into [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) rows **in
-the same transaction** as the data (`DomainEventSaveChangesInterceptor.cs:276-293`), then after a
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:262`,
+`:256-265`), serializes them into [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) rows **in
+the same transaction** as the data (`DomainEventSaveChangesInterceptor.cs:291-308`), then after a
 successful save dispatches the local [`IDomainEvent`](group-04-events-outbox.md#idomainevent)s in
 process, marks their outbox rows processed, and removes exactly the captured events from each aggregate
-(`DomainEventSaveChangesInterceptor.cs:395-413`, `:455-459`). That last step is why `IAggregateRoot` carries
+(`DomainEventSaveChangesInterceptor.cs:410-428`, `:455-459`). That last step is why `IAggregateRoot` carries
 `RemoveDomainEvents`: clearing wholesale would also discard anything a handler raised on the same
 aggregate during in-process dispatch, and those events would never dispatch and never reach the outbox
 (`IAggregateRoot.cs:28-34`). `ClearDomainEvents` stays on the contract, but the persistence pipeline
 does not call it (`IAggregateRoot.cs:18-22`). Integration events
 ([`IIntegrationEvent`](group-04-events-outbox.md#iintegrationevent)) deliberately get rows but no
 in-process dispatch; the [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) publishes them
-(`DomainEventSaveChangesInterceptor.cs:264-266`, `:280-283`). Inside a transactional command the whole flush is
-deferred until after commit through a `DeferredDispatch` record
-(`DomainEventSaveChangesInterceptor.cs:376`, `:490`), so a handler never acts on state that could still roll
-back. The [`DomainEntityState`](#domainentitystate) enum (`Unchanged`/`Added`/`Updated`/`Deleted`, with
+(`DomainEventSaveChangesInterceptor.cs:279-281`, `:280-283`). Inside a transactional command the whole flush is
+deferred until after commit: on an open transaction `DispatchAndFinalizeAsync` removes the captured
+events and queues the flush through `DeferUntilCommit` onto a per-context work list
+(`DomainEventSaveChangesInterceptor.cs:386-392`, `:188-189`, the list at `:86`), which runs after a
+successful commit and is dropped on rollback (`FlushDeferredAsync` at `:166`, `DropDeferred` at `:197`),
+so a handler never acts on state that could still roll back. The [`DomainEntityState`](#domainentitystate) enum (`Unchanged`/`Added`/`Updated`/`Deleted`, with
 explicit numeric values at
 `MMCA.Common/Source/Core/MMCA.Common.Domain/Enums/DomainEntityState.cs:9-12`) is the small vocabulary an
 event uses to say *what kind* of change happened, and it is the discriminator the CRUD lifecycle
@@ -249,21 +250,21 @@ reads the attribute in both directions
 ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)).
 
 [`IHasOrderingKey`](#ihasorderingkey)
-(`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:31`) is the opt-in ordering
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:34`) is the opt-in ordering
 contract: an event returns a key naming the entity whose stream must stay sequential, typically the
-aggregate id, or `null` to opt that individual instance out (`IHasOrderingKey.cs:33-37`). The outbox
+aggregate id, or `null` to opt that individual instance out (`IHasOrderingKey.cs:36-40`). The outbox
 copies the value onto the row it writes
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:202`) and the
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:203`) and the
 processor refuses to claim a row while an earlier unprocessed, non-dead-lettered row carries the same
 key in the same data source
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:460-461`,
-with an in-batch guard at `:516`), so ordering holds across batches and across scaled-out replicas
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:411-416`,
+the claim-side rationale at `:452-458`, with an in-batch guard at `:533`), so ordering holds across batches and across scaled-out replicas
 rather than only within one batch. Read the doc comment before adopting it, because the trade-off is
 explicit: this is head-of-line blocking by design, so keys must be as NARROW as the requirement really
 is (one key per aggregate serializes that aggregate, a constant key serializes the whole outbox), and a
 dead-lettered row stops blocking so one poison event cannot freeze its key forever
 (`IHasOrderingKey.cs:17-24`). That pairing of a domain-declared intent with an indexed infrastructure
-predicate (`ApplicationDbContext.cs:589-591`) is a compact [Rubric §12, Performance & Scalability] and
+predicate (`ApplicationDbContext.cs:807-809`) is a compact [Rubric §12, Performance & Scalability] and
 [Rubric §29, Resilience & Business Continuity] example.
 
 ## Value objects, invalid instances cannot exist
@@ -312,32 +313,38 @@ The concrete value objects split into a few patterns worth knowing up front:
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Address.cs:16`) and [`Money`](#money)
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Money.cs:22`) are stored by EF as `OwnsOne`
   nested columns; both carry `[DataContract]` with ordered `[DataMember(Order = n)]` properties to pin
-  the serialization shape (`Address.cs:19-40`, `Money.cs:21-36`). `Address` requires only
+  the serialization shape (`Address.cs:19-40`, `Money.cs:21-42`). `Address` requires only
   `AddressLine1` and leaves the other five fields optional for international formats
   (`Address.cs:69-78`). `Money` is the richest: it pairs a `decimal Amount` with a
-  [`Currency`](#currency), defines `+` and `*` operators *and* a `Result`-returning `Add`
-  (`Money.cs:108`, `:120`, `:131`), and treats `Currency.None` as an additive identity so `Money.Zero()`
-  works as an accumulator seed regardless of the eventual currency (`Money.cs:155-166`). Note the
+  [`Currency`](#currency), refuses in `Create` an amount whose value needs more decimal places than
+  the currency's `MinorUnits` allows, with an `ExcessScale` failure, so the in-memory value equals what
+  the `decimal(18,2)` column stores (trailing zeros do not count: 10.500 USD is accepted, 10.005 USD is
+  not; `Money.cs:104-119`, the error at `Money.cs:34`), defines `+` and `*` operators *and* a
+  `Result`-returning `Add` (`Money.cs:128`, `:140`, `:151`), and treats `Currency.None` as an additive identity so `Money.Zero()`
+  works as an accumulator seed regardless of the eventual currency (`Money.cs:175-186`). Note the
   asymmetry worth remembering: the `+` operator *throws* `InvalidOperationException` on a currency
-  mismatch (`Money.cs:113`) while `Add` returns a `CurrencyMismatch` failure (`Money.cs:136`), so prefer
+  mismatch (`Money.cs:133`) while `Add` returns a `CurrencyMismatch` failure (`Money.cs:156`), so prefer
   `Add` in domain code. Because JSON and EF materialize `Money` through its round-trip constructor
   rather than through `Create`, that constructor guards the wire on its own: a missing or `null`
-  currency throws `JsonException` (`Money.cs:55-65`), the same exception an EF value converter that
-  yields `null` gets, because that is a broken contract rather than a value (`Money.cs:47-49`), and
+  currency throws `JsonException` (`Money.cs:61-71`), the same exception an EF value converter that
+  yields `null` gets, because that is a broken contract rather than a value (`Money.cs:53-55`), and
   the type implements `IJsonOnDeserialized`
-  (`Money.cs:22`) to refuse a non-zero amount carrying the `Currency.None` sentinel (`Money.cs:76-82`),
+  (`Money.cs:22`) to refuse a non-zero amount carrying the `Currency.None` sentinel (`Money.cs:82-88`),
   so a malformed payload becomes a 400 rather than a value whose amount the arithmetic silently drops.
-  That callback is JSON-only, so a stored row is never refused on read (`Money.cs:72-73`). `Money` also
+  That callback is JSON-only, so a stored row is never refused on read (`Money.cs:78-79`). `Money` also
   asks to be mapped through the shipped `OwnsMoney` helper rather than a hand-rolled `OwnsOne` block,
   so the currency round-trip fallback is not re-typed per entity (`Money.cs:15-20`).
 - **Closed enumeration**: [`Currency`](#currency)
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:16`) is a record with a private
-  constructor (`Currency.cs:33`) and a fixed `All` set of exactly `Usd` and `Eur` (`Currency.cs:56-60`),
-  plus an `internal` `None` sentinel that is deliberately *not* in `All` and never reaches API consumers
-  (`Currency.cs:25`). `FromCode` is the only public way to get one and matches case-insensitively
-  (`Currency.cs:43-53`), and [`CurrencyJsonConverter`](#currencyjsonconverter) (`Currency.cs:75`)
-  serializes it as its bare ISO-4217 code on the wire, throwing a `JsonException` on a non-string token
-  or an unknown code when reading (`Currency.cs:80-93`).
+  constructor taking a code and its ISO 4217 minor units (`Currency.cs:33`), exposed as `MinorUnits`
+  (2 for both members, `Currency.cs:46`), and a fixed `All` set of exactly `Usd` and `Eur`
+  (`Currency.cs:66-70`), plus an `internal` `None` sentinel that is deliberately *not* in `All`
+  (`Currency.cs:25`) and crosses the wire only as the empty code of a zero amount
+  (`Currency.cs:10-13`). `FromCode` is the only public way to get one and matches case-insensitively
+  (`Currency.cs:53-63`), and [`CurrencyJsonConverter`](#currencyjsonconverter) (`Currency.cs:85`)
+  serializes it as its bare ISO-4217 code on the wire, reading the empty code back as `None` so a
+  serialized `Money.Zero()` round-trips (`Currency.cs:95-99`) and throwing a `JsonException` on a
+  non-string token or an unknown code (`Currency.cs:90-91`, `:101-103`).
 - **Converted scalar**: [`Email`](#email)
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Email.cs:16`) is stored via EF
   `HasConversion` (not `OwnsOne`) through the shipped `EmailValueConverter`, or
@@ -362,7 +369,7 @@ The concrete value objects split into a few patterns worth knowing up front:
   half is the US rule classes an app composes on top of `AddressValidator` under its own country
   condition (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:12-14`),
   where `UsStateRules<T>` and `UsZipCodeRules<T>` call `IsKnownCode` and `IsValidZipCode`
-  (`UsAddressValidationRules.cs:37`, `:52`).
+  (`UsAddressValidationRules.cs:25`, `:40`).
   [`Address`](#address) itself stays country-neutral: the US rules are layered on by the caller.
 
 ## Smart enumerations, a closed set that can carry behavior
@@ -431,7 +438,7 @@ a value's length or hash can leak information about a data subject (`PiiRedactor
 [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor)
 calls `PiiRedactor.HasPii` per entity type and writes `PiiRedactor.RedactedToken` on *both* sides of a
 change for a `[Pii]` property
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:332`,
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:340`,
 `:356-357`), and does the same for the value columns of an owned entry (`:420`, `:441-442`), so the
 trail never becomes a second, unerasable copy of a data subject's personal data.
 
@@ -444,12 +451,12 @@ markers separate is the point: a `[Sensitive]` property does not make `PiiRedact
 does not oblige the entity to implement [`IAnonymizable`](#ianonymizable) (`SensitiveAttribute.cs:7-10`), so tagging a credential never drags a
 non-personal entity into the erasure convention. Its one consumer is the audit trail: the interceptor
 folds every `[Sensitive]` property into a per-type cached set of credential names
-(`AuditTrailSaveChangesInterceptor.cs:697-724`, the attribute probe at `:688`), and a property in that
+(`AuditTrailSaveChangesInterceptor.cs:796-823`, the attribute probe at `:688`), and a property in that
 set is written as the same `RedactedToken` on both sides of the change regardless of whether the type
-carries any PII (`AuditTrailSaveChangesInterceptor.cs:659-662`). The password hash and salt of an
+carries any PII (`AuditTrailSaveChangesInterceptor.cs:758-761`). The password hash and salt of an
 `IAuthUser` entity land in that set without any marker, so the attribute is for the secrets the
 framework cannot recognize on its own (`SensitiveAttribute.cs:15-16`,
-`AuditTrailSaveChangesInterceptor.cs:676-686`).
+`AuditTrailSaveChangesInterceptor.cs:775-785`).
 
 [`IAnonymizable`](#ianonymizable)
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:22`) defines the erasure
@@ -472,21 +479,6 @@ that is a `GetCustomAttribute` probe cached per type
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:36-50`), to decide
 whether to assign an explicit id or leave it `default` for the database to fill. This is the same
 attribute the equality caveat above turns on, which is why the two types are worth reading together.
-Finally, [`DomainHelper`](#domainhelper)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Extensions/DomainHelper.cs:8`) is the culture-invariant
-`string?`-to-identifier parser controllers use to turn route parameters into strongly-typed ids without
-coupling to a concrete id type. It offers two extension members on `string?` (`DomainHelper.cs:12`):
-`Parse<TIdentifier>()` (`DomainHelper.cs:29`), which **coerces by design** so an unparsable route value
-degrades to a not-found lookup, and `TryParse<TIdentifier>(out TIdentifier)` (`DomainHelper.cs:57`),
-which reports success instead, for the `bool` and enum callers where malformed input is otherwise
-indistinguishable from a legitimate default. Both return a `string` target as-is (an empty string for
-`null`) and short-circuit a null or whitespace value to the type's default before any parsing runs
-(`DomainHelper.cs:33-37`, `DomainHelper.cs:61-71`). Both handle `string`, `Guid`, `int`, `long`, `ulong`,
-`bool`, and enums, and both throw `FormatException` for an unsupported identifier type
-(`DomainHelper.cs:103`, `DomainHelper.cs:161`). The `CultureInfo.InvariantCulture` parsing throughout is
-also the codebase's headline [Rubric §27, Internationalization] decision (deliberate culture-invariance
-where culture would otherwise introduce bugs; see
-[primer §6](00-primer.md#6-the-34-category-architecture-evaluation-lens)).
 
 ## Where this group sits
 
@@ -528,11 +520,9 @@ in it.
   usage note spells out the convention (`EntityChangedEvent.cs:10-13`): raise `Added` from factories,
   `Updated` from mutation methods, `Deleted` from `Delete()`. Aggregates follow it literally (for
   example [`Category`](group-17-conference-domain.md#category) at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs:73,97,113`
-  for the root and `Category.cs:149,183,200` for its child items), and handlers short-circuit on it
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs:75,100,116`
+  for the root and `Category.cs:152,186,203` for its child items), and handlers short-circuit on it
   (for example
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/DomainEventHandlers/SpeakerDeletedHandler.cs:30`
-  and
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:65`).
 
 ### EventNameAttribute
@@ -582,14 +572,14 @@ in it.
   attribute" answer (`EventNameResolver.cs:26,35-38`) and exposes three views: `GetStorageName`
   (declared name, else assembly-qualified name, `:47-51`) written into
   [`OutboxMessage`](group-04-events-outbox.md#outboxmessage)`.EventType`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:187`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:188`);
   `GetInboxName` (declared name, else short type name, `:59-60`) used as the inbox dedup key by
   `IntegrationEventConsumer`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:83`) and
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:81`) and
   `UpcastingIntegrationEventConsumer` (`.../UpcastingIntegrationEventConsumer.cs:62`); and
   `FindTypeByDeclaredName` (`:75-81`), the reverse lookup that scans loaded assemblies when a stored
   name is not a CLR type name, reached from `OutboxMessage`'s cached type resolution
-  (`OutboxMessage.cs:237`) and degrading gracefully past an unloadable assembly (`:90-100`).
+  (`OutboxMessage.cs:238`) and degrading gracefully past an unloadable assembly (`:90-100`).
   Applied today to the framework's own
   [`OutputCacheEvictionRequested`](group-04-events-outbox.md#outputcacheevictionrequested)
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/IntegrationEvents/OutputCacheEvictionRequested.cs:28`)
@@ -606,7 +596,7 @@ in it.
   and Helpdesk's `TicketOpenedIntegrationEvent`
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/IntegrationEvents/TicketOpenedIntegrationEvent.cs:16`).
   Covered by `OutboxMessageTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs:25`) and
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs:26`) and
   `IntegrationEventConsumerTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs:22`).
 - **Caveats / not-in-source**: uniqueness of the declared name is a documented requirement
@@ -691,20 +681,20 @@ in it.
   [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html).
 - **Where it's used**: the recognizer is
   [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:81`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:83`),
   whose `ShouldAudit` predicate is `entry.Entity is IAuditedEntity` plus a framework-entity exclusion
-  and a "being written" state check (`AuditTrailSaveChangesInterceptor.cs:257-260`, applied to the
+  and a "being written" state check (`AuditTrailSaveChangesInterceptor.cs:265-268`, applied to the
   change-tracker entries at `:197`); it writes
   [`AuditTrailEntry`](group-07-persistence-ef-core.md#audittrailentry) rows and is registered last,
   after the audit and domain-event interceptors, so it diffs final values
-  (`AuditTrailSaveChangesInterceptor.cs:31-34`). The host gate is `AddAuditTrail`
+  (`AuditTrailSaveChangesInterceptor.cs:33-36`). The host gate is `AddAuditTrail`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:112`) plus
   [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings)`.Enabled`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:26`, an
   uninitialized `bool` and therefore `false` unless configured). Marked aggregates today: ADC's
   [`User`](group-24-identity-module.md#user)
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38`, rationale at
-  `User.cs:31-34`), `Event`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:37`, rationale at
+  `User.cs:30-33`), `Event`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:24`), `Session`
   (`.../Sessions/Session.cs:22`), `Speaker` (`.../Speakers/Speaker.cs:22`), `CheckIn`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/CheckIns/CheckIn.cs:28`),
@@ -713,8 +703,8 @@ in it.
   `TicketComment` deliberately does NOT carry it, and says so
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:12,16`).
   The opting-in hosts are the three ADC services
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:257`,
-  `MMCA.ADC.Conference.Service/Program.cs:362`, `MMCA.ADC.Engagement.Service/Program.cs:208`) and the
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:240`,
+  `MMCA.ADC.Conference.Service/Program.cs:365`, `MMCA.ADC.Engagement.Service/Program.cs:215`) and the
   Helpdesk web host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:78`).
 - **Caveats / not-in-source**: retention is not automatic. `AuditTrailSettings.RetentionDays` defaults
   to 90 (`AuditTrailSettings.cs:38`), but the doc comment states the purge only happens if the host
@@ -773,14 +763,14 @@ in it.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:63`)
   as well as by entity factory methods deciding whether to set `Id` (for example ADC's
   [`User`](group-24-identity-module.md#user), marked `[IdValueGenerated]` at
-  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:37`).
+  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:36`).
 
 ### IHasOrderingKey
-> MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:31` · Level 0 · interface
+> MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IHasOrderingKey.cs:34` · Level 0 · interface
 
 - **What it is**: an opt-in contract for a domain or integration event that must be delivered **in
   order** relative to other events sharing the same key. One member, `string? OrderingKey`
-  (`IHasOrderingKey.cs:37`), returning a value that identifies the entity whose event stream must stay
+  (`IHasOrderingKey.cs:40`), returning a value that identifies the entity whose event stream must stay
   sequential, typically the aggregate id.
 - **Depends on**: nothing first-party. Implemented on an event record, most often a
   [`BaseIntegrationEvent`](group-04-events-outbox.md#baseintegrationevent).
@@ -806,36 +796,37 @@ in it.
     individual event instance out of ordered delivery even though its type implements the interface.
     That is why the framework does an instance-level interface test rather than a type-level flag, and
     the code comment at the copy site says so
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:199-202`).
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:200-203`).
 - **Why it's built this way**: ordering is enforced at **claim** time rather than at fetch time, which
   is what makes it survive batching and scale-out
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:345-352`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:452-459`).
   Making it opt-in per event keeps the unordered fast path free: a batch containing no keyed row runs
   exactly the query it always ran, with no subquery for the optimizer to prove away
-  (`OutboxProcessor.cs:380-385`). The decision is recorded in
+  (`OutboxProcessor.cs:487-492`). The decision is recorded in
   [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) (`003-outbox-dual-dispatch.md:142-157`).
 - **Where it's used**: [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) copies the key onto
-  the row it writes (`OutboxMessage.cs:127` for the column, `:115` inside `FromDomainEvent` at `:98`).
+  the row it writes (`OutboxMessage.cs:128` for the column, `:115` inside `FromDomainEvent` at `:98`).
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) enforces it in two places:
-  `SelectOrderedCandidates` (`OutboxProcessor.cs:417-434`) keeps at most one row per key in this
-  cycle's candidate set (`:516`), and `FilterUnblocked` (`OutboxProcessor.cs:455-464`) adds the
-  `NOT EXISTS` predicate to the claim update itself, so a second replica racing the same key loses on
-  the row rather than on a check made before the race (`:550-554`; the retry-count conjunct at `:552`
-  is what lets a dead-lettered predecessor stop blocking). The storage side is configured on
+  `SelectOrderedCandidates` (`OutboxProcessor.cs:524-540`) keeps at most one row per key in this
+  cycle's candidate set (`:533`), and `FilterUnblocked` (`OutboxProcessor.cs:562-566`) adds the
+  `NOT EXISTS` predicate (the shared `WhereNotBlocked` guard at `:411-416`) to the claim update
+  itself, so a second replica racing the same key loses on the row rather than on a check made before
+  the race (`:555-560`; the `DeadLetteredOn == null` conjunct at `:415` is what lets a dead-lettered
+  predecessor stop blocking). The storage side is configured on
   [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext): a 200-character
   non-Unicode column (`.../Persistence/DbContexts/ApplicationDbContext.cs:538`) and the filtered
   `IX_OutboxMessages_Ordering` index over `(OrderingKey, OccurredOn)`, which stays empty for hosts that
   never declare a key (`ApplicationDbContext.cs:554-562`). Covered by `OutboxProcessorOrderingTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/Processing/OutboxProcessorOrderingTests.cs:100,182,198`)
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/Processing/OutboxProcessorOrderingTests.cs:106,188,204`)
   and `OutboxMessageTests` (`.../OutboxMessageTests.cs:111,119`).
 - **Caveats / not-in-source**: no event in ADC, Store or Helpdesk implements this interface today; the
   only implementors in the workspace are test doubles
-  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs:20` and
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/OutboxMessageTests.cs:21` and
   `.../DomainEventSaveChangesInterceptorOutboxRoutingTests.cs:284`). The capability is shipped and
   tested, not exercised by an application event. Ordering is also **not** total under a timestamp tie:
   the predecessor test is on `OccurredOn` alone, so two rows sharing a key and an exact timestamp are
   ordered within a cycle by `Id` but neither blocks the other in SQL, which the code states as a
-  deliberate non-guarantee (`OutboxProcessor.cs:354-359`).
+  deliberate non-guarantee (`OutboxProcessor.cs:461-466`).
 
 ### IRowVersioned
 > MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IRowVersioned.cs:11` · Level 0 · interface
@@ -883,24 +874,24 @@ in it.
   every auditable entity (aggregate roots **and** their children) satisfies it. Consumed by
   [`IRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype)
   (`IRepository.cs:423`) and implemented in
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:60-67`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:61-68`,
   which casts the child to `object`, walks to
   `_context.Entry(...).Property(nameof(AuditableBaseEntity<>.RowVersion))` and assigns `OriginalValue`;
   the decorator forwards both overloads unchanged
   (`.../EFRepositoryDecorator.cs:31-36`).
 - **Caveats / not-in-source**: both `SetOriginalRowVersion` overloads reject a null token outright with
-  `ArgumentNullException.ThrowIfNull` (`EFRepository.cs:51-52,62-63`), but neither rejects an **empty**
+  `ArgumentNullException.ThrowIfNull` (`EFRepository.cs:52-53,63-64`), but neither rejects an **empty**
   array: `[]` is assigned as the original value like any other token. Whether an empty token can ever
   match a real SQL Server `rowversion` is not determinable from source here; it is decided by the
   provider's comparison, not by this code.
 
 ### ITenantEntity
-> MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs:34` · Level 0 · interface
+> MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/ITenantEntity.cs:35` · Level 0 · interface
 
 - **What it is**: an opt-in marker plus one property. An entity that carries it belongs to exactly one
   tenant, and every read and write the framework performs on it is scoped to the tenant resolved for
   the current request.
-- **Depends on**: nothing first-party; the single member is a `string` getter (`ITenantEntity.cs:40`).
+- **Depends on**: nothing first-party; the single member is a `string` getter (`ITenantEntity.cs:41`).
 - **Concept introduced, shared-schema multi-tenancy declared in the domain.** `[Rubric §11, Security]`
   (assesses whether one customer's data can be read or written by another) and `[Rubric §8, Data
   Architecture]` (assesses how isolation is expressed in the model rather than remembered by every
@@ -909,23 +900,23 @@ in it.
   framework never asks a caller to write one: marking the entity is the whole opt-in, and both sides
   are enforced by infrastructure. `[Rubric §30, Compliance, Privacy & Data Governance]` also applies,
   since tenant boundaries are usually a contractual data-segregation commitment.
-- **Walkthrough**: one getter, `string TenantId { get; }` (`ITenantEntity.cs:36-40`). Four remarks
+- **Walkthrough**: one getter, `string TenantId { get; }` (`ITenantEntity.cs:37-41`). Four remarks
   paragraphs carry the contract.
   - *Reads* (`ITenantEntity.cs:8-15`): a named `Tenant` global query filter is applied to every
     non-owned entity carrying the interface, alongside the existing `SoftDelete` filter; named filters
     compose with AND, so a tenant never sees another tenant's rows and never sees soft-deleted ones.
     When no tenant is resolved (a background service, a seeder, an admin flow) the filter is inert and
     the query sees every tenant's rows: the system context is deliberately unrestricted.
-  - *Writes* (`ITenantEntity.cs:16-21`): the interceptor stamps `TenantId` on insert and refuses a save
+  - *Writes* (`ITenantEntity.cs:16-22`): the interceptor stamps `TenantId` on insert and refuses a save
     that would write across the boundary, which is why the property is read-only on the domain type
     (the value is not a caller's to choose; EF writes it through the backing field).
-  - *A `string` capped at 64 characters* (`ITenantEntity.cs:22-26`): the identifier arrives from a
+  - *A `string` capped at 64 characters* (`ITenantEntity.cs:23-27`): the identifier arrives from a
     claim, a header, or configuration, all of which are strings, so a stronger domain type would only
     add a conversion at every boundary without adding a guarantee. The cap is enforced at the model
     (`TenantIdMaxLength = 64` at
-    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:503`,
-    applied via `IsRequired().HasMaxLength(...).IsUnicode(false)` at `ApplicationDbContext.cs:556-559`).
-  - *Marking is host-gated in practice* (`ITenantEntity.cs:27-32`): a host that never resolves a tenant
+    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:721`,
+    applied via `IsRequired().HasMaxLength(...).IsUnicode(false)` at `ApplicationDbContext.cs:774-777`).
+  - *Marking is host-gated in practice* (`ITenantEntity.cs:28-33`): a host that never resolves a tenant
     behaves exactly as it did before. Adopting tenancy is marking entities, calling
     `AddMultiTenancy(configuration)`, and setting `Tenancy:Enabled`.
 - **Why it's built this way**: putting the marker in Domain and the enforcement in Infrastructure keeps
@@ -934,37 +925,39 @@ in it.
   enforcement (query filter) from write enforcement (interceptor) is deliberate: the interceptor's doc
   comment notes that a caller who bypasses the filter with EF's parameterless `IgnoreQueryFilters()`
   can read across tenants but still cannot write across them
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:29-34`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:37-42`).
 - **Where it's used**: the read side is
   [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext)`.ApplyTenantFilters`
-  (`ApplicationDbContext.cs:539-599`, called from `OnModelCreating` at `:334`), which selects every
+  (`ApplicationDbContext.cs:757-817`, called from `OnModelCreating` at `:334`), which selects every
   non-owned `ITenantEntity` type (`:439-441`), indexes the discriminator on non-Cosmos engines, widening
   it to `(TenantId, IsDeleted)` when the entity is also auditable (`:457-466`), and installs the named
   filter `CurrentTenantId == null || EF.Property<string>(e, "TenantId") == CurrentTenantId`
   (`:480-486`; the filter-name and property-name constants are at `:391,394`, and the ambient value is
   read off the context at `:119`). The write side is
   [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor)
-  (`TenantSaveChangesInterceptor.cs:36`), which reads the tenant once per save (`:68`), walks
+  (`TenantSaveChangesInterceptor.cs:44`), which reads the tenant once per save (`:68`), walks
   `ChangeTracker.Entries<ITenantEntity>()` skipping owned types (`:74-75`), and routes each entry by
   state (`:77-93`); an untenanted insert from an untenanted scope throws
   [`CrossTenantWriteException`](group-07-persistence-ef-core.md#crosstenantwriteexception) rather than
   writing a row nobody can read (`:101-110`), and a declared-versus-current mismatch is rejected the
   same way (`:123`). The host gate is `AddMultiTenancy`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:347`) plus
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:359`) plus
   [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings) (`Tenancy:Enabled` at
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:65`, claim-then-header
-  resolution order at `TenancySettings.cs:50`). The only entities marked in the workspace apps today
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:68`, claim-then-header
+  resolution order at `TenancySettings.cs:53`). The only entities marked in the workspace apps today
   are Helpdesk's `Ticket` and its child `TicketComment`
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:26` and
   `.../TicketComment.cs:16`), opted in at
   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:80`; ADC and Store carry no `ITenantEntity`
   today.
 - **Caveats / not-in-source**: `Tenancy:Enabled` gates **resolution**, not isolation. The filter and the
-  interceptor are always registered and are inert whenever no tenant is resolved
-  (`TenancySettings.cs:31-33`, and the registration note at `DependencyInjection.cs:379-383`), so an
-  untenanted code path (a job, a seeder) reads every tenant's rows by design. That is the documented
-  behavior, not an oversight, but it means "tenant safety" is a property of the request pipeline
-  resolving a tenant, not of the entity marker alone.
+  interceptor are always registered; they are inert only for entities that do not carry the marker,
+  and for a tenant-owned entity they fail closed when no tenant is resolved: the scope reads no
+  tenant-owned rows and an untenanted insert is refused (`TenancySettings.cs:31-36`, and the
+  registration note at `DependencyInjection.cs:391-396`). An untenanted code path (a job, a seeder)
+  that must see every tenant opts in explicitly with `ITenantContext.SetAllTenants`, which the filter
+  reads as `IsAllTenantsScope`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:166`).
 
 ### PiiAttribute
 > MMCA.Common.Domain · `MMCA.Common.Domain.Attributes` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/PiiAttribute.cs:19` · Level 0 · class (sealed attribute)
@@ -1003,10 +996,10 @@ in it.
   alternative (a hand-maintained list of which fields are personal) drifts out of sync with the model.
 - **Where it's used**: applied to four properties of the ADC Identity
   [`User`](group-24-identity-module.md#user) aggregate: `Email`, `FirstName`, `LastName` and
-  `AvatarUrl` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:55,59,63,113`);
+  `AvatarUrl` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:55,59,63,116`);
   `User` reaches [`IAnonymizable`](#ianonymizable) through
   [`IErasableUser`](group-08-auth.md#ierasableuser), which extends it
-  (`User.cs:38` and
+  (`User.cs:37` and
   `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:22`). The erasure detection lives
   **once** in the shared `MMCA.Common.Testing.Architecture` package: the
   `EntitiesWithPiiImplementAnonymizable` rule
@@ -1018,7 +1011,7 @@ in it.
   `MMCA.Common.Domain.Interfaces.IAnonymizable` (`ArchitectureRules.Governance.cs:7,16`) so a
   same-named local interface cannot satisfy the rule. Each repo then supplies a thin sealed subclass of
   `PiiConventionTestsBase`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/PiiConventionTestsBase.cs:19`)
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/PiiConventionTestsBase.cs:25`)
   that just passes its `IArchitectureMap`:
   `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiConventionTests.cs:26` (the *scan*
   is structurally vacuous today, the framework Domain ships no data-subject type),
@@ -1033,62 +1026,12 @@ in it.
   `MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs:39`) and
   [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor),
   which short-circuits per type with `PiiRedactor.HasPii`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:332`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:340`),
   caches the per-property verdict (`:492-504`), and writes `PiiRedactor.RedactedToken` into **both** the
   old and new value columns of a change row (`:309-310`).
 - **Caveats / not-in-source**: the interceptor's per-property check only sees properties EF maps to a
   real CLR member. A shadow property has no `PropertyInfo` and therefore cannot carry the attribute, so
-  it is never treated as personal data (`AuditTrailSaveChangesInterceptor.cs:665-678`).
-
-### DomainHelper
-> MMCA.Common.Shared · `MMCA.Common.Shared.Extensions` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Extensions/DomainHelper.cs:8` · Level 0 · class (static)
-
-- **What it is**: a static class that adds two generic **extension members** to `string?`,
-  `Parse<TIdentifier>()` and `TryParse<TIdentifier>(out TIdentifier)`, converting a route-parameter
-  string into a strongly-typed identifier.
-- **Depends on**: BCL only (`System.Globalization`).
-- **Concept introduced, C# `extension(T)` members.** `[Rubric §15, Best Practices & Code Quality]`
-  (assesses idiomatic, modern-language use). This is the first concrete sighting of the C# extension
-  block described in
-  [primer §4](00-primer.md#c-extensiont-types--read-this-once). The block
-  `extension(string? id) { ... }` (`DomainHelper.cs:12`) means any nullable string can call
-  `someId.Parse<int>()`. The receiver `id` is the "this" value.
-- **Walkthrough**
-  - `Parse<TIdentifier>()` (`DomainHelper.cs:29`): special-cases `string` (returns the value or
-    empty, lines 33-34), short-circuits null/whitespace to `default` (lines 36-37), then delegates to
-    `ParseNonEmpty` (line 39).
-  - `TryParse<TIdentifier>(out TIdentifier)` (`DomainHelper.cs:57`) is the reporting sibling: the
-    `string` case returns `id is not null` (lines 61-65), null/whitespace returns `false` with the
-    type default (lines 67-71), and anything else delegates to `TryParseNonEmpty` (line 73). The two
-    exist because `Parse` **coerces by design** and the doc comment says so (lines 20-28): `"maybe"`
-    and `"false"` both yield `false`, an unrecognized enum name yields the enum default, `"abc"`
-    yields `0`. That is fine for a route id (an unparsable value degrades into a not-found lookup) and
-    wrong when malformed input must be told apart from a legitimate default, which is exactly when a
-    caller reaches for `TryParse`.
-  - `ParseNonEmpty<TIdentifier>` (line 78) and `ParseOtherTypes<TIdentifier>` (line 92): a chain of
-    `typeof(TIdentifier) == typeof(Guid|int|long|ulong|bool)` plus `type.IsEnum` checks (lines 80-101)
-    using culture-invariant `TryParse`; an unsupported type throws `FormatException` (line 103). Each
-    failed `TryParse` falls back to the type's zero/empty value rather than throwing.
-    `TryParseNonEmpty` (line 107) and `TryParseOtherTypes` (line 133) mirror that chain over the same
-    six shapes and return the parse verdict instead of swallowing it, with the same `FormatException`
-    on an unsupported type (line 161). Splitting each path into two private methods keeps every method
-    within the analyzers' cyclomatic-complexity budget.
-  - The two private entry points carry no analyzer suppression: each is preceded only by a one-line
-    comment naming the extension member that calls it (lines 77 and 106), so a reader can trace a
-    private helper whose only caller sits inside the `extension` block.
-- **Why it's built this way**: a page or endpoint receives ids as `string` route values; this converts
-  them to the entity's id alias type **without** the caller coupling to a specific id type, generic
-  over `TIdentifier` (the alias policy itself is
-  [ADR-048](https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html)).
-  Culture-invariant parsing avoids locale-dependent bugs and is one of the few places §27 (i18n)
-  bites, see [primer §6](00-primer.md#6-the-34-category-architecture-evaluation-lens).
-- **Where it's used**: no shipped source in Common, ADC or Store calls `Parse<TIdentifier>()` or
-  `TryParse<TIdentifier>(out TIdentifier)` on a string today; the only callers outside the defining
-  file are its tests. It is public framework surface that a consumer page or endpoint can reach for
-  when it holds a `string` route value. Unit-covered by `DomainHelperTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Extensions/DomainHelperTests.cs`, G25).
-- **Caveats / not-in-source**: supported target types are exactly those enumerated; anything else
-  throws at runtime (there is no compile-time constraint preventing an unsupported `TIdentifier`).
+  it is never treated as personal data (`AuditTrailSaveChangesInterceptor.cs:764-777`).
 
 ### SensitiveAttribute
 > MMCA.Common.Domain · `MMCA.Common.Domain.Attributes` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/SensitiveAttribute.cs:20` · Level 0 · class (sealed attribute)
@@ -1116,7 +1059,7 @@ in it.
   [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor),
   which collects the per-type set of redacted property names with
   `Attribute.IsDefined(property, typeof(SensitiveAttribute), inherit: true)`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:720`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:819`,
   computed once per type, `:667`). The same redaction rule is documented on `AuditTrailEntry`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:59,68`)
   and exercised in `AuditTrailSaveChangesInterceptorTests`.
@@ -1167,7 +1110,7 @@ in it.
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
   during persistence, whose `RemoveCapturedEvents(CapturedState)` helper retires exactly what it captured
   by calling `RemoveDomainEvents` per capture
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:449-459`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:464-474`),
   in the synchronous `SavedChanges` path (`:150`), on the deferred-transaction path (`:375`), after
   in-process dispatch (`:411`) and again in the `finally` that covers a dispatch failure (`:445`).
 
@@ -1205,12 +1148,12 @@ in it.
   entity silently lacks an erasure path ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)).
 - **Where it's used**: satisfied by the ADC Identity [`User`](group-24-identity-module.md#user)
   aggregate, which holds the four `[Pii]` fields `Email`/`FirstName`/`LastName`/`AvatarUrl`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:55,59,63,113`) and declares
-  [`IErasableUser`](group-08-auth.md#ierasableuser) (`User.cs:38`), which extends `IAnonymizable`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:55,59,63,116`) and declares
+  [`IErasableUser`](group-08-auth.md#ierasableuser) (`User.cs:37`), which extends `IAnonymizable`
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:22`); the placement of that
   interface on `User` itself is load-bearing, because `User.Delete` hides the base soft-delete with
-  `new` (`User.cs:525`, rationale at `User.cs:23-26`), and the implementation is `User.Anonymize` at
-  `User.cs:664`. Enforced by `PiiConventionTests` (G25), and exercised together with
+  `new` (`User.cs:529`, rationale at `User.cs:22-25`), and the implementation is `User.Anonymize` at
+  `User.cs:667`. Enforced by `PiiConventionTests` (G25), and exercised together with
   [`PiiRedactor`](#piiredactor) by `PiiErasureContractFitnessTests`
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiErasureContractFitnessTests.cs:18`).
 
@@ -1259,7 +1202,7 @@ in it.
 - **Where it's used**: five ADC Conference child entities implement it, each as the one-line delegation
   to `Undelete()`: [`Room`](group-17-conference-domain.md#room)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:15`, implementation at
-  `Room.cs:153`), [`EventSpeaker`](group-17-conference-domain.md#eventspeaker) (`.../Events/EventSpeaker.cs:14`),
+  `Room.cs:160`), [`EventSpeaker`](group-17-conference-domain.md#eventspeaker) (`.../Events/EventSpeaker.cs:14`),
   [`SessionSpeaker`](group-17-conference-domain.md#sessionspeaker)
   (`.../Sessions/SessionSpeaker.cs:14`, implementation at `SessionSpeaker.cs:57`),
   [`SessionCategoryItem`](group-17-conference-domain.md#sessioncategoryitem) (`.../Sessions/SessionCategoryItem.cs:14`),
@@ -1397,7 +1340,7 @@ in it.
   collection afterwards. Code that has to track pre-save instances keys them by reference instead:
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
   builds its exclusion set with `ReferenceEqualityComparer.Instance`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:207`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:222`),
   and `RemoveDomainEvents` does the same
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:44`).
 
@@ -1442,16 +1385,17 @@ in it.
   frozen lookups beats a database table or a configuration section: it costs nothing at runtime,
   needs no I/O, and is available identically in WebAssembly, MAUI and the server. Keeping it apart
   from [`Address`](#address) is deliberate: `Address` accepts international formats, and US-specific
-  rules are opt-in through the rule classes [`UsCityRules<T>`](group-06-validation.md#uscityrulest),
+  rules are opt-in through the rule classes
   [`UsStateRules<T>`](group-06-validation.md#usstaterulest) and
-  [`UsZipCodeRules<T>`](group-06-validation.md#uszipcoderulest), whose remarks state that an app
+  [`UsZipCodeRules<T>`](group-06-validation.md#uszipcoderulest) (a required city is a plain
+  `RequiredStringRules<T>`), whose remarks state that an app
   composes them under whatever country condition it applies, because the rules do not check the
   country
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:11-15`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/UsAddressValidationRules.cs:11-16`).
 - **Where it's used**: in Common,
   [`UsStateRules<T>`](group-06-validation.md#usstaterulest) calls `.Must(UsPostalRegions.IsKnownCode)`
-  (`UsAddressValidationRules.cs:37`) and [`UsZipCodeRules<T>`](group-06-validation.md#uszipcoderulest)
-  calls `.Must(UsPostalRegions.IsValidZipCode)` (`UsAddressValidationRules.cs:52`). In Store, the
+  (`UsAddressValidationRules.cs:25`) and [`UsZipCodeRules<T>`](group-06-validation.md#uszipcoderulest)
+  calls `.Must(UsPostalRegions.IsValidZipCode)` (`UsAddressValidationRules.cs:40`). In Store, the
   checkout request validator uses the same two checks
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/CheckoutDeliveryRequestValidator.cs:70`,
   `:76`); the checkout and profile pages render `All` as the state picker
@@ -1505,7 +1449,7 @@ in it.
     [`PiiAttribute`](#piiattribute)'s `Inherited = true`
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/PiiAttribute.cs:18`), and
     `AuditTrailSaveChangesInterceptor` resolves the per-property marker the same way
-    (`AuditTrailSaveChangesInterceptor.cs:685-687`).
+    (`AuditTrailSaveChangesInterceptor.cs:784-786`).
 - **Why it's built this way**: a `static` pure helper has no DI dependency, so it can be called from
   any layer without wiring. Per-type caching keeps the save path cheap; value-erasure (over
   truncation/hashing) is the conservative §30 choice; and one named constant plus one named check
@@ -1513,7 +1457,7 @@ in it.
 - **Where it's used**: both members have a production consumer.
   [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor)
   calls `HasPii` once per changed entity type and once per owned target
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:332,420`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:340,428`)
   and writes `RedactedToken` into both the `OldValue` and `NewValue` columns of a redacted property's
   change row (`:356-357,441-442`); per the type's own summary that covers a
   [`PiiAttribute`](#piiattribute) or [`SensitiveAttribute`](#sensitiveattribute) property
@@ -1546,8 +1490,7 @@ in it.
   `System.Reflection`, `System.Collections.Concurrent` and `System.Diagnostics.CodeAnalysis` from the
   BCL (`EntityTypeExtensions.cs:1-5`).
 - **Concept reinforced, C# `extension(T)` members.** The `extension(Type entityType)` block
-  (`EntityTypeExtensions.cs:39`) is the same preview language feature introduced by
-  [`DomainHelper`](#domainhelper); here it is used to hang a **property** (not a method) off a type
+  (`EntityTypeExtensions.cs:39`) is a C# extension-member block; here it is used to hang a **property** (not a method) off a type
   the framework does not own, so call sites read `typeof(Ticket).IsIdValueGenerated` rather than
   `EntityTypeExtensions.IsIdValueGenerated(typeof(Ticket))`. `[Rubric §8, Data Architecture]`
   (assesses whether key-generation strategy is a deliberate, declared decision rather than an
@@ -1581,8 +1524,7 @@ in it.
   the entity:
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:386`,
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderLine.cs:136`,
-  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/Customer.cs:89`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:220`, and
+  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/Customer.cs:89`, and
   `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:74`. In
   Common the property is also read by each data-source engine's `ApplyKeyAndTableMapping`, which maps
   the key as `ValueGeneratedOnAdd()` or `ValueGeneratedNever()` accordingly (for example
@@ -1641,7 +1583,7 @@ in it.
   child table. Owned types have value semantics at the persistence level, which is exactly the
   domain semantic.
 - **Where it's used**: the Store Identity `Customer` aggregate owns one (configuration cited above,
-  through Common's `OwnsAddress`, where every `HasMaxLength` reads an `AddressInvariants` constant, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:144-170`, adopted as a single `OwnsAddress` call with no per-column overrides, `CustomerConfiguration.cs:42`);
+  through Common's `OwnsAddress`, where every `HasMaxLength` reads an `AddressInvariants` constant, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:149-175`, adopted as a single `OwnsAddress` call with no per-column overrides, `CustomerConfiguration.cs:42`);
   [`RegisterRequest`](group-08-auth.md#registerrequest) carries an optional `Address? Address = null`
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/RegisterRequest.cs:18`); the
   [`AddressLine1Rules<T>`](group-06-validation.md#addressline1rulest-addressline2rulest-cityrulest-countryrulest) family and
@@ -1679,7 +1621,7 @@ in it.
   the Infrastructure-to-Shared coupling thin. `[Rubric §3, Clean Architecture]`.
 - **Where it's used**: called from `Address.Create` (`Address.cs:78`); every max-length constant is
   read by Common's `OwnsAddress`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:144-170`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:149-175`),
   which `CustomerConfiguration` in Store Identity calls
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/CustomerConfiguration.cs:42`)
   and by the [`AddressLine1Rules<T>`](group-06-validation.md#addressline1rulest-addressline2rulest-cityrulest-countryrulest) family in the
@@ -1785,10 +1727,12 @@ in it.
   deviation rather than hidden.
 - **Where it's used**: the framework ships the base plus its EF and JSON adapters;
   [`EnumerationValueConverter<TEnumeration>`](group-07-persistence-ef-core.md#enumerationvalueconvertertenumeration)
-  and
-  [`NullableEnumerationValueConverter<TEnumeration>`](group-07-persistence-ef-core.md#nullableenumerationvalueconvertertenumeration)
-  map a member to its `int` `Value` and back through `FromValue`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:33,42,101`),
+  maps a member to its `int` `Value` and back through `FromValue`, serving optional properties as
+  well, and
+  [`EnumerationNameValueConverter<TEnumeration>`](group-07-persistence-ef-core.md#enumerationnamevalueconvertertenumeration)
+  maps it to its `Name` and back through `FromName`; both throw `InvalidOperationException` on a
+  stored value no member declares
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EnumerationValueConverter.cs:38,47,77,88`),
   and `AddAPI` registers the JSON factory
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:60`).
 - **Caveats / not-in-source**: no concrete enumeration ships in ADC or Store today. The only derived
@@ -1913,23 +1857,26 @@ in it.
     separate audit-trail lookup (`AuditableBaseEntity.cs:33-38`).
   - `RowVersion` (`AuditableBaseEntity.cs:55`): `byte[]` initialized to `[]`, mapped per engine by
     `ApplicationDbContext.ConfigureConcurrencyTokens`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:613`):
-    a database-generated `rowversion` on SQL Server (`IsRowVersion()`, `ApplicationDbContext.cs:626`),
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:831`):
+    a database-generated `rowversion` on SQL Server (`IsRowVersion()`, `ApplicationDbContext.cs:844`),
     a plain concurrency token on PostgreSQL and SQLite (`IsConcurrencyToken()`,
-    `ApplicationDbContext.cs:630`) that the interceptor stamps with a fresh value on every insert and
+    `ApplicationDbContext.cs:848`) that the interceptor stamps with a fresh value on every insert and
     update (`AuditSaveChangesInterceptor.cs:113-117`), and none on Cosmos. Where it is mapped, EF
     includes it in every `UPDATE`/`DELETE` `WHERE` clause, which is what turns a lost update into a
     `DbUpdateConcurrencyException` instead of silent data loss (`AuditableBaseEntity.cs:47-54`).
   - `Delete()` (`AuditableBaseEntity.cs:69-82`): `public virtual Result`. It guards on `IsDeleted`
-    first and returns `Error.AlreadyDeleted` tagged with source and target
-    (`AuditableBaseEntity.cs:73-77`), otherwise sets the flag and returns success. Note what it does
+    first and returns `Error.AlreadyDeleted` tagged with the `Delete` source and, as its target, the
+    runtime type name `GetType().Name`, so the error names the concrete entity (`Room`, `OrderLine`)
+    rather than the base class (`AuditableBaseEntity.cs:73-77`); otherwise it sets the flag and
+    returns success. Note what it does
     **not** do: it never touches `DeletedOn`/`DeletedBy`, because the interceptor derives those from
     the flag transition (`AuditableBaseEntity.cs:61-66`).
   - `Undelete()` (`AuditableBaseEntity.cs:91-106`): `protected`, deliberately. Reversing a soft
     delete is a per-entity business decision (BR-135), so an entity opts in by implementing
     [`IReactivatable`](#ireactivatable), typically as `public Result Reactivate() => Undelete();`
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IReactivatable.cs:5-17`). The method
-    mirrors `Delete()`: guard (`Entity.NotDeleted`), mutate, return
+    mirrors `Delete()`: guard (an `Error.Invariant` with code `Entity.NotDeleted`, source `Undelete`
+    and the same `GetType().Name` target, `AuditableBaseEntity.cs:95-100`), mutate, return
     [`Result`](group-01-result-error-handling.md#result); the interceptor clears `DeletedOn`/
     `DeletedBy` from the reverse transition on the next save (`AuditableBaseEntity.cs:87-88`).
 - **Why it's built this way**: splitting identity, audit, and aggregate behavior across three base
@@ -2084,20 +2031,20 @@ in it.
   (`:192-195`).
 - **Where it's used**: base class for every aggregate root in the consumers. ADC's `Event` uses
   three `DeleteChildren` calls in one `Result.Combine`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:370-372`) and
-  `RestoreChild` for room and event-speaker reinstatement (`Event.cs:530`, `Event.cs:615`);
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:373-375`) and
+  `RestoreChild` for room and event-speaker reinstatement (`Event.cs:533`, `Event.cs:613`);
   `Session` cascades to its speakers, question answers and category items
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:338-340`),
-  restores speakers and category items (`Session.cs:404`, `Session.cs:484`) and removes speakers,
-  category items and question answers with `RemoveChildOrNotFound` (`Session.cs:421`,
-  `Session.cs:504`, `Session.cs:574`); `Category`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:339-341`),
+  restores speakers and category items (`Session.cs:397`, `Session.cs:472`) and removes speakers,
+  category items and question answers with `RemoveChildOrNotFound` (`Session.cs:414`,
+  `Session.cs:492`, `Session.cs:557`); `Category`
   cascades to its items
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs:109`) and
-  removes one with `RemoveChildOrNotFound` (`Category.cs:195`). The
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/Category.cs:112`) and
+  removes one with `RemoveChildOrNotFound` (`Category.cs:198`). The
   event queue is drained by
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor),
   which calls `RemoveDomainEvents` per captured entry
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:458`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:473`).
   Covered by
   [`AuditableAggregateRootEntityTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
   and
@@ -2111,75 +2058,81 @@ in it.
 
 - **What it is**: an ISO 4217 currency value object built as a **closed set**: `Currency.Usd` and
   `Currency.Eur` are the only public instances (`Currency.cs:28,31`), the constructor is private
-  (`Currency.cs:33`), and `None` is an `internal` sentinel used by [`Money`](#money)
-  (`Currency.cs:25`).
+  and takes the code plus its ISO 4217 minor units (`Currency.cs:33-37`), and `None` is an
+  `internal` sentinel used by [`Money`](#money) (`Currency.cs:25`).
 - **Depends on**: [`CurrencyJsonConverter`](#currencyjsonconverter) (mutual cycle),
   [`Error`](group-01-result-error-handling.md#error),
   [`Result`](group-01-result-error-handling.md#result), [`ValueObject`](#valueobject).
 - **Documented cycle, `Currency` and `CurrencyJsonConverter`.** Both live in the same file
-  (`Currency.cs:16` and `Currency.cs:75`). `Currency` carries
+  (`Currency.cs:16` and `Currency.cs:85`). `Currency` carries
   `[JsonConverter(typeof(CurrencyJsonConverter))]` (`Currency.cs:15`) while the converter's `Read`
-  calls `Currency.FromCode` (`Currency.cs:91`). The mutual reference puts both at Level 3.
+  calls `Currency.FromCode` (`Currency.cs:101`). The mutual reference puts both at Level 3.
 - **Concept introduced, the closed-set (type-safe enum) value object.** `[Rubric §4, DDD]`
   (eliminates primitive obsession: no raw `"USD"` strings travelling through the domain). Instead of
   a `string`, all code holds `Currency.Usd`, a statically typed singleton. Validation happens once, at
   the boundary, in `FromCode`; inside the domain you are guaranteed to hold a known currency. Adding
-  a currency means adding a field and listing it in `All` (`Currency.cs:56-60`), which is the single
-  extension point.
+  a currency means adding a field (with its minor units) and listing it in `All`
+  (`Currency.cs:66-70`), which is the single extension point.
 - **Walkthrough**
   - `EmptyCurrency` / `InvalidCurrency` (`Currency.cs:19,22`): pre-built `Error.Validation` singletons
     for the two failure paths, so `FromCode` allocates nothing on a bad call.
-  - `None` (`Currency.cs:25`): `internal static readonly Currency None = new(string.Empty)`, the
-    empty-code sentinel; the doc comment (`Currency.cs:10-11`) is explicit that it is never exposed to
-    API consumers.
-  - `Code` (`Currency.cs:36`): `string` with an `init` accessor, the ISO three-letter code.
-  - `FromCode(string code)` (`Currency.cs:43`): empty-guard first (`Currency.cs:45-46`), then a
-    case-insensitive `FirstOrDefault` scan over `All` (`Currency.cs:48`), returning the *singleton*
+  - `None` (`Currency.cs:25`): `internal static readonly Currency None = new(string.Empty,
+    minorUnits: 2)`, the empty-code sentinel behind `Money.Zero()`; the doc comment
+    (`Currency.cs:10-13`) states it crosses the wire only as the empty code of a zero amount, which
+    [`CurrencyJsonConverter`](#currencyjsonconverter) reads back as the sentinel and
+    [`Money`](#money)'s JSON read refuses beside a non-zero amount.
+  - `Code` (`Currency.cs:40`): `string` with an `init` accessor, the ISO three-letter code.
+  - `MinorUnits` (`Currency.cs:46`): get-only `int`, the number of decimal places an amount in this
+    currency may carry; the doc comment (`Currency.cs:42-45`) names `Money.Create` as the consumer
+    that refuses an amount with more.
+  - `FromCode(string code)` (`Currency.cs:53`): empty-guard first (`Currency.cs:55-56`), then a
+    case-insensitive `FirstOrDefault` scan over `All` (`Currency.cs:58`), returning the *singleton*
     on success, so `Currency.Usd` is reference-identical everywhere.
-  - `All` (`Currency.cs:56`): `IReadOnlyCollection<Currency>` collection expression containing `Usd`
+  - `All` (`Currency.cs:66`): `IReadOnlyCollection<Currency>` collection expression containing `Usd`
     and `Eur`.
 - **Why it's built this way**: pre-constructed singletons remove per-call allocation and make
   comparison trivial; the closed set makes an unknown code representable only *outside* the domain.
   `[Rubric §12, Performance & Scalability]` for the allocation-free path.
-- **Where it's used**: [`Money`](#money) holds a `Currency` (`Money.cs:36`);
+- **Where it's used**: [`Money`](#money) holds a `Currency` (`Money.cs:42`);
   [`CurrencyJsonConverter`](#currencyjsonconverter) serializes it everywhere, MVC included: `AddAPI`
   registers no currency converter of its own, only the enumeration and strongly typed identifier
   factories (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:55-66`).
-- **Caveats / not-in-source**: `All` has exactly two entries today. A deployment needing a third
+- **Caveats / not-in-source**: `All` has exactly two entries today, and every instance, `None`
+  included, declares `minorUnits: 2` (`Currency.cs:25,28,31`). A deployment needing a third
   currency changes framework source, not configuration.
 
 ### CurrencyJsonConverter
-> MMCA.Common.Shared · `MMCA.Common.Shared.ValueObjects.Financial` · `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:75` · Level 3 · class (sealed)
+> MMCA.Common.Shared · `MMCA.Common.Shared.ValueObjects.Financial` · `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:85` · Level 3 · class (sealed)
 
 - **What it is**: a `JsonConverter<Currency>` that writes [`Currency`](#currency) as its ISO code
   string and reads it back through `Currency.FromCode`.
 - **Depends on**: [`Currency`](#currency) (mutual cycle, see above) and `System.Text.Json`.
 - **Concept introduced, the strict boundary converter.** `[Rubric §9, API & Contract Design]`
   (assesses consistent, stable serialization) and `[Rubric §11, Security]` (assesses input rejected at
-  the edge rather than coerced). The class doc (`Currency.cs:63-74`) states the design goal in one
+  the edge rather than coerced). The class doc (`Currency.cs:73-84`) states the design goal in one
   sentence: a non-string token and an unknown code both throw, "matching the API-layer converter so
   non-MVC paths (cache, outbox, integration events, typed HttpClient calls) fail the same way MVC
   model binding does". That matters because a `Currency` crosses far more than the controller
   boundary: it is also serialized into outbox rows and cache entries.
 - **Walkthrough**
-  - `Read` (`Currency.cs:78`): rejects any token that is not a JSON string with
-    `throw new JsonException("Currency must be a string.")` (`Currency.cs:80-81`), so `{"currency": 5}`
+  - `Read` (`Currency.cs:88`): rejects any token that is not a JSON string with
+    `throw new JsonException("Currency must be a string.")` (`Currency.cs:90-91`), so `{"currency": 5}`
     fails loudly instead of coercing. An empty string maps to the `Currency.None` sentinel
-    (`Currency.cs:88-89`), symmetric with `Write` so a serialized `Money.Zero()` round-trips; this
+    (`Currency.cs:98-99`), symmetric with `Write` so a serialized `Money.Zero()` round-trips; this
     converter sees only the currency, so refusing a non-zero amount with that sentinel is left to
     [`Money`](#money)'s JSON read. Any other code goes through `Currency.FromCode(code)`
-    (`Currency.cs:91`) and a second
-    `JsonException` naming the offending code on failure (`Currency.cs:92-93`). Throwing (rather than
+    (`Currency.cs:101`) and a second
+    `JsonException` naming the offending code on failure (`Currency.cs:102-103`). Throwing (rather than
     returning a `Result`) is correct here: malformed JSON is a deserialization error, not a domain
     outcome.
-  - `Write` (`Currency.cs:99-100`): `writer.WriteStringValue(value.Code)`. The wire shape is just the
+  - `Write` (`Currency.cs:109-110`): `writer.WriteStringValue(value.Code)`. The wire shape is just the
     three-letter string.
-  - Null handling: `HandleNull` is left at its default `false` (documented at `Currency.cs:70-73`), so
+  - Null handling: `HandleNull` is left at its default `false` (documented at `Currency.cs:80-83`), so
     System.Text.Json short-circuits a JSON `null` before this converter runs and a `Currency?` or
     `Money?` member still deserializes to `null` rather than throwing.
 - **Where it's used**: applied automatically through the `[JsonConverter]` attribute on `Currency`
   (`Currency.cs:15`). There is no separate API-layer converter: the class doc states that the same
-  converter serves MVC model binding and the non-MVC paths (`Currency.cs:63-68`), and `AddAPI` adds
+  converter serves MVC model binding and the non-MVC paths (`Currency.cs:73-78`), and `AddAPI` adds
   only the enumeration and strongly typed identifier factories
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:55-66`).
 - **Caveats / not-in-source**: there is no version sentinel. If the closed code set ever shrinks,
@@ -2190,7 +2143,7 @@ in it.
 > MMCA.Common.Shared · `MMCA.Common.Shared.ValueObjects.Financial` · `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Money.cs:22` · Level 4 · record (sealed)
 
 - **What it is**: a value object pairing a `decimal Amount` with a [`Currency`](#currency)
-  (`Money.cs:32,36`), carrying arithmetic operators, a `Result`-safe `Add`, and `Currency.None` as a
+  (`Money.cs:38,42`), carrying arithmetic operators, a `Result`-safe `Add`, and `Currency.None` as a
   zero-accumulator sentinel.
 - **Depends on**: [`ValueObject`](#valueobject) (Level 0), [`Currency`](#currency) (Level 3),
   [`Error`](group-01-result-error-handling.md#error) (Level 1),
@@ -2198,29 +2151,29 @@ in it.
 - **Concept introduced, behaviour on the value object (and a deliberate two-path API).** `[Rubric §4,
   DDD]` (a rich value object encapsulates behaviour, not just data). `Money` is the most
   concept-dense type in this group:
-  - **Errors as named constants.** `NoCurrency` and `CurrencyMismatch` (`Money.cs:25,28`) are
-    `public static readonly Error` fields, so a caller can compare against the constant instead of
-    string-matching a message.
-  - **Two addition paths.** `operator +` (`Money.cs:108`) delegates to `Add`, unwraps the sum with
+  - **Errors as named constants.** `NoCurrency`, `CurrencyMismatch` and `ExcessScale`
+    (`Money.cs:25,28,34`) are `public static readonly Error` fields, so a caller can compare against
+    the constant instead of string-matching a message.
+  - **Two addition paths.** `operator +` (`Money.cs:128`) delegates to `Add`, unwraps the sum with
     `result.TryGetValue(out var sum)`, and otherwise *throws* `InvalidOperationException` carrying
-    `result.Errors[0].Message` when the currencies clash (`Money.cs:110-113`); the doc comment above it (`Money.cs:101-104`) tells you to "prefer `Add` for
+    `result.Errors[0].Message` when the currencies clash (`Money.cs:130-133`); the doc comment above it (`Money.cs:121-124`) tells you to "prefer `Add` for
     Result-based error handling". This is an intentional usability trade-off: operator syntax for
     trusted arithmetic inside one currency, the `Result` path for anything derived from untrusted
     input.
-  - **`Currency.None` as an additive identity.** `AddUnchecked` (`Money.cs:155-162`) returns the other
+  - **`Currency.None` as an additive identity.** `AddUnchecked` (`Money.cs:175-182`) returns the other
     operand untouched when either side has no currency, which is what makes `Zero()` usable as an
     `Aggregate` seed before the target currency is known.
   - **Fail-fast round-trip constructor.** The `[JsonConstructor]` private constructor
-    (`Money.cs:55-65`) throws `JsonException("Money requires a currency.")` when `currency` is
-    `null` (`Money.cs:58-61`), and its doc comment (`Money.cs:41-51`) explains the contract: "no
+    (`Money.cs:61-71`) throws `JsonException("Money requires a currency.")` when `currency` is
+    `null` (`Money.cs:64-67`), and its doc comment (`Money.cs:47-57`) explains the contract: "no
     currency" is `Currency.None`, never `null`. A JSON payload that omits the currency or carries a
     JSON `null` is therefore refused as invalid JSON, so the MVC body formatter answers 400 with the
     JSON path instead of a 500; an EF value converter that yields `null` is a broken contract and
     fails fast with the same exception rather than surfacing as a NullReferenceException three layers
-    away. `Create` keeps `ArgumentNullException` for non-JSON callers (`Money.cs:93`).
+    away. `Create` keeps `ArgumentNullException` for non-JSON callers (`Money.cs:106`).
     `[Rubric §15, Best Practices & Code Quality]`.
   - **A JSON-only guard for the sentinel.** `Money` implements `IJsonOnDeserialized`
-    (`Money.cs:22`), and its explicit `OnDeserialized` (`Money.cs:76`) throws
+    (`Money.cs:22`), and its explicit `OnDeserialized` (`Money.cs:82`) throws
     `JsonException("A non-zero amount requires a currency.")` when `Currency == Currency.None` and
     `Amount != 0`. The round-trip constructor bypasses `Create`, and the JSON currency converter
     ([`CurrencyJsonConverter`](#currencyjsonconverter)) reads the empty code back as `Currency.None` so a serialized `Zero()` round-trips; only a zero amount
@@ -2228,33 +2181,39 @@ in it.
     surfaces as invalid JSON (a 400 on the MVC path). EF materialization does not run the callback, so
     a stored row is never refused here.
   - **An assembly-private unchecked factory.** `internal static Money CreateUnsafe(decimal, Currency)`
-    (`Money.cs:177`) builds a value without currency validation, and its doc comment
-    (`Money.cs:173-176`) states it is for callers inside `MMCA.Common.Shared` only: no
+    (`Money.cs:197`) builds a value without currency validation, and its doc comment
+    (`Money.cs:193-196`) states it is for callers inside `MMCA.Common.Shared` only: no
     `InternalsVisibleTo` exposes it, so test assemblies cannot reach it and the illegal-value path
     stays closed outside the assembly.
 - **Walkthrough**
-  - `Amount` (`Money.cs:32`) and `Currency` (`Money.cs:36`): `init`-only, `[DataMember(Order = 1)]`
+  - `Amount` (`Money.cs:38`) and `Currency` (`Money.cs:42`): `init`-only, `[DataMember(Order = 1)]`
     and `[DataMember(Order = 2)]` under `[DataContract]` (`Money.cs:21`). `IsNegative`
-    (`Money.cs:39`) is a computed predicate; negative amounts are explicitly allowed (refunds,
+    (`Money.cs:45`) is a computed predicate; negative amounts are explicitly allowed (refunds,
     adjustments).
-  - `Create(decimal amount, Currency currency)` (`Money.cs:91`): null-guards the reference, then
-    rejects `Currency.None` with `NoCurrency` (`Money.cs:95-96`), because external callers must name a
-    real currency.
-  - `operator +` (`Money.cs:108`) and `operator *` (`Money.cs:120`, by an `int` quantity), with
-    `Multiply(Money, int)` (`Money.cs:148`) as the named alias the operator-averse analyzers expect.
-  - `Add(Money first, Money second)` (`Money.cs:131`): returns `CurrencyMismatch` enriched with
+  - `Create(decimal amount, Currency currency)` (`Money.cs:104`): null-guards the reference, then
+    rejects `Currency.None` with `NoCurrency` (`Money.cs:108-109`), because external callers must name a
+    real currency. It then refuses an amount whose value needs more decimal places than
+    `currency.MinorUnits`: `amount != Math.Round(amount, currency.MinorUnits, MidpointRounding.ToZero)`
+    returns `ExcessScale` enriched with `.WithSource(nameof(Create))` and `.WithTarget(currency.Code)`
+    (`Money.cs:111-116`). The doc comment (`Money.cs:90-96`) gives the reason, that the in-memory
+    value must equal what the `decimal(18,2)` column stores, and the rule that trailing zeros do not
+    count: 10.500 USD is accepted (it equals 10.50), 10.005 USD is refused. Only `Create` runs this
+    check; the round-trip constructor, the operators and `CreateUnsafe` do not.
+  - `operator +` (`Money.cs:128`) and `operator *` (`Money.cs:140`, by an `int` quantity), with
+    `Multiply(Money, int)` (`Money.cs:168`) as the named alias the operator-averse analyzers expect.
+  - `Add(Money first, Money second)` (`Money.cs:151`): returns `CurrencyMismatch` enriched with
     `.WithSource(nameof(Add))` and `.WithTarget($"{first.Currency.Code} + {second.Currency.Code}")`
-    (`Money.cs:136-138`) **only** when both sides carry a real and differing currency; otherwise it
+    (`Money.cs:156-158`) **only** when both sides carry a real and differing currency; otherwise it
     delegates to `AddUnchecked`.
-  - `Zero()` (`Money.cs:166`) returns `new(0, Currency.None)`; `Zero(Currency)` (`Money.cs:171`) fixes
-    the currency. `IsZero()` (`Money.cs:181`) is `this == Zero(Currency)`, which works precisely
+  - `Zero()` (`Money.cs:186`) returns `new(0, Currency.None)`; `Zero(Currency)` (`Money.cs:191`) fixes
+    the currency. `IsZero()` (`Money.cs:201`) is `this == Zero(Currency)`, which works precisely
     because record equality is structural.
 - **Why it's built this way**: putting arithmetic on the type removes scattered `a.Amount + b.Amount`
   expressions that quietly ignore currency. Persistence follows the same "ship the helper" rule as
   `Email`: the remarks (`Money.cs:15-20`) direct configurations at
   `EntityTypeBuilderExtensions.OwnsMoney`
   ([group-07](group-07-persistence-ef-core.md#entitytypebuilderextensions),
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:63`),
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:66`),
   which produces the amount column plus ISO-code column mapping together with the currency round-trip
   fallback every hand-rolled `OwnsOne` block would otherwise have to repeat.
 - **Where it's used**: the Store Sales `Order` aggregate holds `public Money Total`
@@ -2342,7 +2301,7 @@ in it.
   module invariant classes in every consumer. In MMCA.ADC alone there are 78 call sites across 18
   files, for example
   [`EventInvariants`](group-17-conference-domain.md#eventinvariants)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:74-75`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:75-76`,
   `:96`, `:112`, `:151`),
   [`SessionInvariants`](group-17-conference-domain.md#sessioninvariants),
   [`SpeakerInvariants`](group-17-conference-domain.md#speakerinvariants),

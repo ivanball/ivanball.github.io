@@ -187,7 +187,7 @@
           unit tier into a report and enforces a floor<span class="cite"><span> (<code>ci.yml:564</code>)</span></span>, with a non-required <code>coverage-risk</code> ratchet
           beside it<span class="cite"><span> (<code>ci.yml:633</code>)</span></span>; three canaries that catch failure modes the solution build cannot see:
           <code>consumer-source-build</code><span class="cite"><span> (<code>ci.yml:682</code>)</span></span>, <code>package-consumption</code><span class="cite"><span> (<code>ci.yml:914</code>)</span></span> and
-          <code>sample-deployment-validate</code><span class="cite"><span> (<code>ci.yml:984</code>)</span></span>; and eight engine, broker, emulator or orchestrator tiers for
+          <code>sample-deployment-validate</code><span class="cite"><span> (<code>ci.yml:1012</code>)</span></span>; a non-required <code>workflow-lint</code> job<span class="cite"><span> (<code>ci.yml:992</code>)</span></span>; and eight engine, broker, emulator or orchestrator tiers for
           the components whose behavior only a real server can falsify: <code>redis-integration</code><span class="cite"><span> (<code>ci.yml:1002</code>)</span></span>,
           <code>postgresql-integration</code><span class="cite"><span> (<code>ci.yml:1069</code>)</span></span>, <code>rabbitmq-integration</code><span class="cite"><span> (<code>ci.yml:1129</code>)</span></span>,
           <code>sqlserver-integration</code><span class="cite"><span> (<code>ci.yml:1181</code>)</span></span>, <code>aws-integration</code><span class="cite"><span> (<code>ci.yml:1240</code>)</span></span>, <code>gcp-integration</code><span class="cite"><span>
@@ -388,12 +388,19 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           Essentials wrappers exercised on-device. A test that only proves a wrapper forwards a call is not worth a
           windows runner.</p>
           <p>The job is the <strong>critical path of the whole CI run</strong> (the only windows runner), and the largest single
-          cost in it is the MAUI workload. <code>Install MAUI workload</code> runs a plain <code>dotnet workload install maui</code> on
+          cost in it is the MAUI workload. <code>Install MAUI workload</code> runs
+          <code>dotnet workload install maui --version &quot;$env:MAUI_WORKLOAD_VERSION&quot;</code><span class="cite"><span> (<code>ci.yml:307-309</code>)</span></span> on
           every code run with no workload cache, and the comment records why, by measurement<span class="cite"><span> (<code>ci.yml:299-305</code>)</span></span>:
           saving the 2.2 GB of packs took 430 seconds, a cache hit still spent 225 seconds restoring plus 192 in
           the install, and a cache saved by a <code>pull_request</code> run is only visible to that same PR, so every cached
           variant was slower than the plain install (about 380 seconds). A cache is a bet that restoring is
           cheaper than recomputing; for a payload this size on a windows runner, it is not.</p>
+          <p>The install is uncached but <strong>not unpinned</strong>. <code>MAUI_WORKLOAD_VERSION</code> is a workflow-level variable
+          (<span class="cite"><span><code>ci.yml:33-36</code></span></span>, value <code>11.0.100.1</code>) so the MAUI toolchain only moves in a reviewed PR, and its comment
+          names the two coupling rules: keep it equal to the same variable in <code>release.yml</code> (<span class="cite"><span><code>release.yml:9-11</code></span></span>,
+          read by the MAUI pack job&#39;s install step at <span class="cite"><span><code>release.yml:362</code></span></span>), and move it when the SDK feature band that
+          <code>global.json</code> resolves to on the runner moves, because a workload set belongs to one band. Pinning both
+          files to one value is what makes the toolchain that builds the irreversible release the one a PR verified.</p>
           <h3 id="job-ui-e2e-accessibility-and-render-smoke-gate">Job: <code>ui-e2e</code>, accessibility and render-smoke gate</h3>
           <p>This job<span class="cite"><span> (<code>ci.yml:339-504</code>)</span></span> runs in parallel with <code>build-and-test</code>, on its own <code>ubuntu-latest</code> runner,
           with a 34-minute job timeout<span class="cite"><span> (<code>ci.yml:343</code>)</span></span>, sized to hold the 26-minute bound on the install step<span class="cite"><span>
@@ -640,11 +647,21 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           architectural rules are enforced mechanically rather than by review; here the rules travel with the
           package and CI proves they arrive, which is the consumer-side twin of the
           <a href="00-primer.html#architecture-enforcement-is-doubled-fitness-functions-rubric-34-3">doubled fitness functions</a>.</p>
-          <p><strong><code>sample-deployment-validate</code></strong><span class="cite"><span> (<code>ci.yml:978-1000</code>)</span></span> type-checks the <code>samples/deployment</code> Bicep templates
+          <p><strong><code>sample-deployment-validate</code></strong><span class="cite"><span> (<code>ci.yml:1006-1028</code>)</span></span> type-checks the <code>samples/deployment</code> Bicep templates
           with <code>az bicep build</code>, no cloud credentials required. A library cannot deploy itself, so this IaC/OIDC
           reference is documentation that would otherwise rot unobserved; compiling it on every PR keeps it honest.
           A real what-if or deploy stays a consumer-side concern, since ADC&#39;s and Store&#39;s <code>deploy.yml</code> are the
           production-proven versions.</p>
+          <p><strong><code>workflow-lint</code></strong><span class="cite"><span> (<code>ci.yml:992-1010</code>)</span></span> runs actionlint over <code>.github/workflows</code>: expression types, the
+          job graph, <code>needs</code> and outputs, runner labels and action inputs<span class="cite"><span> (<code>ci.yml:987-991</code>)</span></span>. The binary is built
+          from source with <code>go install</code> at a pinned commit (<code>ACTIONLINT_REF</code>, v1.7.12, <span class="cite"><span><code>ci.yml:1003-1006</code></span></span>), so the
+          Go module proxy&#39;s checksum database makes the fetched source verifiable and no unpinned binary or install
+          script runs. Its shellcheck and pyflakes integrations are switched off (<code>-shellcheck= -pyflakes=</code>,
+          <span class="cite"><span><code>ci.yml:1010</code></span></span>) because they lint the scripts inside <code>run:</code> blocks, a separate concern from workflow
+          structure. It is not a required check and runs on every PR because it is cheap: a typo in a <code>needs</code>
+          name or an output reference is otherwise only discovered when the job graph runs, which for <code>release.yml</code>
+          means on a tag. [Rubric section 33, Developer Experience] assesses how fast a mistake reaches its author;
+          this job moves workflow-structure errors from run time to PR time.</p>
           <h3 id="job-redis-integration">Job: <code>redis-integration</code></h3>
           <p><code>redis-integration</code><span class="cite"><span> (<code>ci.yml:1002-1067</code>)</span></span> is a required check, one of the nine required contexts<span class="cite"><span>
           (<code>MMCA.Common/AGENTS.md:36-38</code>)</span></span>, and runs <code>MMCA.Common.Infrastructure.Redis.Tests</code> against a real Redis via
@@ -817,8 +834,9 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           They download the artifact, attest it and push it to both registries, so no build-time dependency ever
           executes in a job that can mint the nuget.org trusted-publishing token. Both publish jobs need both pack
           jobs<span class="cite"><span> (<code>release.yml:158</code>, <code>:387</code>)</span></span>, so no registry receives any package of the lockstep set until every
-          gate of every package has passed. A fifth job, <code>github-release</code><span class="cite"><span> (<code>release.yml:215-224</code>)</span></span>, creates the
-          GitHub release from that version&#39;s <code>CHANGELOG.md</code> section only after both publish jobs succeeded; it
+          gate of every package has passed. A fifth job, <code>github-release</code><span class="cite"><span> (<code>release.yml:237</code>)</span></span>, creates the
+          GitHub release from that version&#39;s <code>CHANGELOG.md</code> section only after both publish jobs succeeded, and
+          attaches the two CycloneDX SBOMs to it as release assets<span class="cite"><span> (<code>release.yml:250-291</code>)</span></span>; it
           alone holds <code>contents: write</code>, which keeps the OIDC publish jobs at <code>contents: read</code>. In the walkthrough
           below, steps that run repository code belong to <code>pack</code> and the pushes belong to <code>publish</code>.</p>
           <p><strong>Permissions</strong> of <code>publish</code><span class="cite"><span> (<code>release.yml:166-170</code>)</span></span>:</p>
@@ -896,29 +914,40 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           version string. <code>MMCA.Common.UI.Maui</code> is not in the solution and is packed by the <code>pack-maui</code> windows
           job into its own <code>./nupkgs-maui</code> directory from the same tag (ADR-042). The packed set is the last thing
           <code>pack</code> uploads, as the <code>nupkgs</code> artifact <code>publish</code> downloads<span class="cite"><span> (<code>release.yml:148-155</code>)</span></span>.</p>
-          <p><strong>Steps 8 and 9, SBOM generation and upload</strong> (<span class="cite"><span><code>release.yml:131-146</code></span></span>; the attestation runs in <code>publish</code>, <span class="cite"><span><code>release.yml:178-184</code></span></span>):</p>
-          <pre class="doc-pre" tabindex="0" data-lang="YAML"><code class="language-yaml hljs"><span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Attest</span> <span class="hljs-string">build</span> <span class="hljs-string">provenance</span> <span class="hljs-string">(nupkgs)</span>
+          <p><strong>Steps 8 and 9, SBOM generation and upload</strong> (<span class="cite"><span><code>release.yml:134-151</code></span></span>; the attestation runs in <code>publish</code>, <span class="cite"><span><code>release.yml:185-199</code></span></span>):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="YAML"><code class="language-yaml hljs"><span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Attest</span> <span class="hljs-string">build</span> <span class="hljs-string">provenance</span> <span class="hljs-string">(nupkgs</span> <span class="hljs-string">and</span> <span class="hljs-string">SBOM)</span>
   <span class="hljs-attr">uses:</span> <span class="hljs-string">actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8</span> <span class="hljs-comment"># v4.2.2</span>
   <span class="hljs-attr">with:</span>
-    <span class="hljs-attr">subject-path:</span> <span class="hljs-string">./nupkgs/*.nupkg</span>
-<span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Generate</span> <span class="hljs-string">SBOM</span> <span class="hljs-string">(CycloneDX)</span>
+    <span class="hljs-attr">subject-path:</span> <span class="hljs-string">|
+      ./nupkgs/*.nupkg
+      ./sbom/*.cdx.json
+</span><span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Generate</span> <span class="hljs-string">SBOM</span> <span class="hljs-string">(CycloneDX)</span>
   <span class="hljs-attr">uses:</span> <span class="hljs-string">./.github/actions/cyclonedx-sbom</span>
   <span class="hljs-attr">with:</span>
     <span class="hljs-attr">solution:</span> <span class="hljs-string">MMCA.Common.slnx</span>
     <span class="hljs-attr">output-dir:</span> <span class="hljs-string">./sbom</span>
+    <span class="hljs-attr">filename:</span> <span class="hljs-string">mmca-common.cdx.json</span>
 <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Upload</span> <span class="hljs-string">SBOM</span>
   <span class="hljs-attr">uses:</span> <span class="hljs-string">actions/upload-artifact@v7</span>
   <span class="hljs-attr">with:</span>
     <span class="hljs-attr">name:</span> <span class="hljs-string">sbom</span>
     <span class="hljs-attr">path:</span> <span class="hljs-string">./sbom</span>
     <span class="hljs-attr">if-no-files-found:</span> <span class="hljs-string">error</span></code></pre>
-          <p>Two supply-chain artifacts follow the pack. <strong>Build provenance</strong><span class="cite"><span> (<code>release.yml:178-184</code>)</span></span>:
-          <code>actions/attest-build-provenance</code> writes a signed SLSA attestation binding each <code>.nupkg</code> to this workflow,
-          this commit and this repository. GitHub stores it, and anyone holding a downloaded package can check it with
-          <code>gh attestation verify &lt;file&gt;.nupkg --owner ivanball</code>. It needs the <code>attestations: write</code> permission the job
-          declares (<span class="cite"><span><code>release.yml:170</code></span></span>; <code>publish-maui</code> declares its own at <span class="cite"><span><code>release.yml:398</code></span></span> and attests its package at
-          <span class="cite"><span><code>release.yml:406-412</code></span></span>). It answers the question an SBOM cannot: not what is inside the package, but whether
-          this exact file was built by this pipeline from this commit (<a href="https://ivanball.github.io/docs/adr/038-supply-chain-provenance.html" target="_blank" rel="noopener">ADR-038</a>).</p>
+          <p>Two supply-chain artifacts follow the pack. <strong>Build provenance</strong><span class="cite"><span> (<code>release.yml:185-199</code>)</span></span>: <code>publish</code>
+          downloads the <code>sbom</code> artifact beside the packages<span class="cite"><span> (<code>release.yml:185-190</code>)</span></span>, and
+          <code>actions/attest-build-provenance</code> writes a signed SLSA attestation binding each <code>.nupkg</code> <strong>and the SBOM</strong>
+          to this workflow, this commit and this repository. GitHub stores it, and anyone holding a downloaded
+          package or SBOM can check it with <code>gh attestation verify &lt;file&gt; --owner ivanball</code>. It needs the
+          <code>attestations: write</code> permission the job declares; <code>publish-maui</code> downloads its own <code>sbom-maui</code> artifact
+          and attests its package and SBOM the same way<span class="cite"><span> (<code>release.yml:438-453</code>)</span></span>. It answers the question an SBOM
+          cannot: not what is inside the package, but whether this exact file was built by this pipeline from this
+          commit (<a href="https://ivanball.github.io/docs/adr/038-supply-chain-provenance.html" target="_blank" rel="noopener">ADR-038</a>). Attesting the
+          SBOM too means the bill of materials is as verifiable as the packages it describes.</p>
+          <p>The two BOMs carry distinct file names (<code>mmca-common.cdx.json</code> at <span class="cite"><span><code>release.yml:144</code></span></span>,
+          <code>mmca-common-ui-maui.cdx.json</code> at <span class="cite"><span><code>release.yml:399</code></span></span>) because both land on the same GitHub release:
+          <code>github-release</code> downloads every <code>sbom*</code> artifact<span class="cite"><span> (<code>release.yml:250-256</code>)</span></span> and refuses to create the
+          release unless it finds exactly two<span class="cite"><span> (<code>release.yml:285-291</code>)</span></span>. Workflow artifacts expire; release assets do
+          not, so the SBOM for every published version outlives the artifact retention window.</p>
           <p>CycloneDX generates a Software Bill of Materials, a machine-readable inventory of every dependency&#39;s
           identity, version, and license. The SBOM is a <strong>hard gate</strong><span class="cite"><span> (<code>release.yml:131-146</code>)</span></span>: the step calls the shared
           composite action <code>.github/actions/cyclonedx-sbom</code>, the same one ADC and Store <code>deploy.yml</code> run by ref, which
@@ -1343,10 +1372,14 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           40-hex commit SHA or a local path, no <code>${{ }}</code> expression sits inside a <code>run:</code> body, and every checkout
           sets <code>persist-credentials: false</code> or states why it needs git credentials. It runs here because
           <code>supply-chain</code> is a required check, the same placement as MMCA.Store.</li>
-          <li><strong>Template policy</strong><span class="cite"><span> (<code>deploy.yml:807-820</code>)</span></span> compiles both templates to ARM JSON and runs
-          <code>scripts/security/check-template-policy.ps1</code>, which fails on a storage account or blob container open to
-          anonymous reads that it does not record as intended, a Key Vault without RBAC authorization, or a SQL
-          firewall rule spanning the whole IPv4 range<span class="cite"><span> (<code>deploy.yml:809-813</code>)</span></span>.</li>
+          <li><strong>Template policy</strong><span class="cite"><span> (<code>deploy.yml:807-822</code>)</span></span> compiles both templates to ARM JSON and runs
+          <code>scripts/security/check-template-policy.ps1</code><span class="cite"><span> (<code>deploy.yml:822</code>)</span></span>, which fails on a storage account or
+          blob container open to anonymous reads that it does not record as intended, a Key Vault without RBAC
+          authorization, or a SQL firewall rule spanning the whole IPv4 range; and, evaluated with every
+          parameter at its default (N-ADC-pipeline-16), on Shared Key allowed on a storage account, a TLS floor
+          below 1.2 (or missing), or Service Bus or Redis local authentication written on<span class="cite"><span> (<code>deploy.yml:809-815</code>)</span></span>.
+          The defaults matter because they are what a deploy gets when an optional variable is unset, so a
+          template that is only secure with the right parameters supplied is caught here.</li>
           </ul>
           <p><strong>Then the two dependency gates:</strong></p>
           <ul>
@@ -2469,6 +2502,47 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           Dependency &amp; Supply-Chain] is served by installing the scanner from a hash-verified release asset rather
           than a mutable action tag.</p>
           <hr>
+          <h2 id="mmcaadc-nuget-audityml">MMCA.ADC, <code>nuget-audit.yml</code></h2>
+          <p><strong>File:</strong> <code>MMCA.ADC/.github/workflows/nuget-audit.yml</code></p>
+          <h3 id="what-it-is-7">What it is</h3>
+          <p>A weekly vulnerability audit of the deployed NuGet graph. Its header names the hole it closes<span class="cite"><span>
+          (<code>nuget-audit.yml:4-9</code>)</span></span>: <code>deploy.yml</code>&#39;s <code>supply-chain</code> job audits <code>MMCA.ADC.CI.slnf</code>, but only on a pull
+          request or a code push, so an advisory published against a package already in production after the last
+          merge stays invisible until the next change, however long that takes. Dependabot does not cover it either:
+          <code>dependabot.yml</code> leaves NuGet out on purpose, because versions are centrally pinned and MMCA.Common moves
+          only through <code>/push-release</code><span class="cite"><span> (<code>nuget-audit.yml:8-9</code>)</span></span>.</p>
+          <h3 id="triggers-3">Triggers</h3>
+          <p>Wednesdays at 07:00 UTC plus <code>workflow_dispatch</code><span class="cite"><span> (<code>nuget-audit.yml:20-25</code>)</span></span>. The slot is chosen to stay
+          away from the weekday 06:00 cross-service run and from <code>maui-audit.yml</code> on Sundays, so an advisory is seen
+          within a week and mid-week, when it can be acted on<span class="cite"><span> (<code>nuget-audit.yml:22-23</code>)</span></span>. Permissions are
+          <code>contents: read</code> plus <code>packages: read</code>, the second only because the MMCA.Common feed in <code>nuget.config</code> is
+          GitHub Packages<span class="cite"><span> (<code>nuget-audit.yml:27-30</code>)</span></span>.</p>
+          <h3 id="job-nuget-audit">Job: <code>nuget-audit</code></h3>
+          <p>One ubuntu job with a 15-minute timeout<span class="cite"><span> (<code>nuget-audit.yml:44-46</code>)</span></span>:</p>
+          <ul>
+          <li><strong>Checkout</strong> with <code>persist-credentials: false</code><span class="cite"><span> (<code>nuget-audit.yml:48-50</code>)</span></span>, and <strong>Setup .NET</strong> installing
+          both the 10.0 and 11.0 SDK lines, mirroring <code>deploy.yml</code><span class="cite"><span> (<code>nuget-audit.yml:36-41</code>, <code>:52-57</code>)</span></span>.</li>
+          <li><strong>Restore</strong> <code>MMCA.ADC.CI.slnf --locked-mode</code><span class="cite"><span> (<code>nuget-audit.yml:61-64</code>)</span></span>. Locked, like every other restore
+          of this graph, so the audit reads exactly what the committed lock files describe, which is what the last
+          deploy shipped<span class="cite"><span> (<code>nuget-audit.yml:59-60</code>)</span></span>.</li>
+          <li><strong>Audit</strong> through the shared, suppress-aware <code>nuget-vulnerability-audit</code> composite action from
+          MMCA.Common, pinned to the same Common release commit as <code>supply-chain</code><span class="cite"><span> (<code>nuget-audit.yml:66-74</code>)</span></span>. It
+          fails on any vulnerable-package row, direct or transitive, except advisories accepted as a
+          <code>NuGetAuditSuppress</code> item in <code>Directory.Build.props</code>.</li>
+          <li><strong>Upload</strong> the report as <code>nuget-audit-report</code> with 14-day retention, under <code>if: always()</code> so a red run
+          still leaves the evidence<span class="cite"><span> (<code>nuget-audit.yml:76-83</code>)</span></span>.</li>
+          </ul>
+          <h3 id="what-it-gates-and-why-1">What it gates, and why</h3>
+          <p>Nothing. It is detection only<span class="cite"><span> (<code>nuget-audit.yml:11-15</code>)</span></span>: a finding turns the run red and nothing else
+          happens. There is no auto-fix, no issue and no pull request; the owner reads the red run and decides
+          whether to bump the pin or accept the advisory as a <code>NuGetAuditSuppress</code> item with its reason. It is not a
+          deploy gate and not a required check, so it never blocks a merge: an advisory against a package already in
+          production is not made safer by refusing the next deploy, which may well be the fix. The MAUI head is
+          outside <code>CI.slnf</code>, so <code>maui-audit.yml</code> audits that graph on its own schedule<span class="cite"><span> (<code>nuget-audit.yml:17</code>)</span></span>.
+          [Rubric section 32, Dependency &amp; Supply-Chain] assesses whether known-vulnerable dependencies are detected
+          and acted on; this workflow makes detection independent of change cadence, so a quiet repository is still
+          audited every week.</p>
+          <hr>
           <h2 id="repository-automation-the-maui-audit">Repository automation: the MAUI audit</h2>
           <p><strong>File:</strong> <code>MMCA.ADC/.github/workflows/maui-audit.yml</code></p>
           <p>This workflow never tests or deploys anything, and nothing gates on it. It exists to cover two gaps
@@ -2795,6 +2869,7 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
             <li><a href="#mmcaadc-cost-guardyml">MMCA.ADC, cost-guard.yml</a></li>
             <li><a href="#mmcaadc-load-testyml">MMCA.ADC, load-test.yml</a></li>
             <li><a href="#mmcaadc-secret-scanyml">MMCA.ADC, secret-scan.yml</a></li>
+            <li><a href="#mmcaadc-nuget-audityml">MMCA.ADC, nuget-audit.yml</a></li>
             <li><a href="#repository-automation-the-maui-audit">Repository automation: the MAUI audit</a></li>
             <li><a href="#cross-workflow-summary">Cross-workflow summary</a></li>
             <li><a href="#rubric-category-index-for-this-chapter">Rubric category index for this chapter</a></li>

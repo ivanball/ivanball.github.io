@@ -6,17 +6,17 @@ Folders follow the workspace's feature-by-folder rule with a technical root: pag
 
 ## The layering inside the UI: a page never touches HttpClient
 
-Each page is a `.razor` + `.razor.cs` code-behind pair that depends on a *UI service interface*, never on `HttpClient` and never on the API's internals. The ten CRUD-shaped entities (events, sessions, speakers, conference categories, category items, questions, rooms, sponsors, partners, activities) each get a service deriving from Common's [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype) and exposing the [`IEntityService<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype) contract: [`EventService`](#eventservice), [`SessionService`](#sessionservice), [`SpeakerService`](#speakerservice), [`ConferenceCategoryService`](#conferencecategoryservice), [`CategoryItemService`](#categoryitemservice), [`QuestionService`](#questionservice), [`RoomService`](#roomservice), [`SponsorService`](#sponsorservice), [`PartnerService`](#partnerservice), and [`ActivityService`](#activityservice) (`Services/Events/EventService.cs:33`, `Services/Sessions/SessionService.cs:10`, `Services/Speakers/SpeakerService.cs:18`, `Services/Categories/ConferenceCategoryService.cs:10`, `Services/Categories/CategoryItemService.cs:10`, `Services/Questions/QuestionService.cs:10`, `Services/Rooms/RoomService.cs:13`, `Services/Sponsors/SponsorService.cs:10`, `Services/Partners/PartnerService.cs:10`, `Services/Activities/ActivityService.cs:10`). They inherit `GetAllAsync`/`GetPagedAsync`/`GetByIdAsync`/`AddAsync`/`UpdateAsync`/`DeleteAsync` and only *add* the handful of bespoke verbs the conference needs. Seven add nothing at all: `ActivityService`, `SponsorService`, `PartnerService`, `SessionService`, `QuestionService`, `CategoryItemService`, and `ConferenceCategoryService` are fourteen-line files whose entire job is to bind an endpoint name to a DTO and an identifier alias (`Services/Partners/PartnerService.cs:11` to `:12` is the whole of one), and their interfaces ([`IActivityUIService`](#iactivityuiservice) at `Services/Activities/IActivityUIService.cs:9`, [`ISponsorUIService`](#isponsoruiservice) at `Services/Sponsors/ISponsorUIService.cs:9`, [`IPartnerUIService`](#ipartneruiservice) at `Services/Partners/IPartnerUIService.cs:9`, and siblings) are equally empty extensions of the generic contract.
+Each page is a `.razor` + `.razor.cs` code-behind pair that depends on a *UI service interface*, never on `HttpClient` and never on the API's internals. The ten CRUD-shaped entities (events, sessions, speakers, conference categories, category items, questions, rooms, sponsors, partners, activities) each get a service deriving from Common's [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype) and exposing the [`IEntityService<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype) contract: [`EventService`](#eventservice), [`SessionService`](#sessionservice), [`SpeakerService`](#speakerservice), [`ConferenceCategoryService`](#conferencecategoryservice), [`CategoryItemService`](#categoryitemservice), [`QuestionService`](#questionservice), [`RoomService`](#roomservice), [`SponsorService`](#sponsorservice), [`PartnerService`](#partnerservice), and [`ActivityService`](#activityservice) (`Services/Events/EventService.cs:34`, `Services/Sessions/SessionService.cs:10`, `Services/Speakers/SpeakerService.cs:18`, `Services/Categories/ConferenceCategoryService.cs:15`, `Services/Categories/CategoryItemService.cs:15`, `Services/Questions/QuestionService.cs:10`, `Services/Rooms/RoomService.cs:13`, `Services/Sponsors/SponsorService.cs:10`, `Services/Partners/PartnerService.cs:10`, `Services/Activities/ActivityService.cs:10`). They inherit `GetAllAsync`/`GetPagedAsync`/`GetByIdAsync`/`AddAsync`/`UpdateAsync`/`DeleteAsync` and only *add* the handful of bespoke verbs the conference needs. Five add nothing at all: `ActivityService`, `SponsorService`, `PartnerService`, `SessionService`, and `QuestionService` are fourteen-line files whose entire job is to bind an endpoint name to a DTO and an identifier alias (`Services/Partners/PartnerService.cs:11` to `:12` is the whole of one), and their interfaces ([`IActivityUIService`](#iactivityuiservice) at `Services/Activities/IActivityUIService.cs:9`, [`ISponsorUIService`](#isponsoruiservice) at `Services/Sponsors/ISponsorUIService.cs:9`, [`IPartnerUIService`](#ipartneruiservice) at `Services/Partners/IPartnerUIService.cs:9`, and siblings) are equally empty extensions of the generic contract.
 
-Three services show where extension goes. `EventService` layers `PublishAsync`, `UnpublishAsync`, `RefreshFromSessionizeAsync`, and `RefreshFromSessionizeWithCodeAsync` onto the inherited CRUD (`Services/Events/EventService.cs:59`, `:72`, `:85`, `:106`). The first two are POSTs to `[Idempotent]` endpoints, so each sends an `Idempotency-Key` minted once per call (the argument is evaluated before the retry pipeline runs, so every attempt states the same key and a retry after a lost response replays the stored answer), and each carries the loaded row version as an `If-Match` header built by [`ConcurrencyETag`](group-08-auth.md#concurrencyetag) (`Services/Events/EventService.cs:69` to `:70`, `:82` to `:83`, rationale at `:21` to `:24`), so a publish races against a concurrent edit at the API rather than in the browser. The Sessionize refresh deliberately sends *no* key, so one click is exactly one POST: the server never stores a failed answer for replay and stamps its refresh throttle before calling Sessionize, so a keyed retry after a 502 would run the handler again, hit that throttle, and replace the real failure with "throttled" (`:27` to `:30`, keyless call at `:89` to `:94`). The fourth is a small orchestration worth reading: an edited Sessionize code has to be persisted *before* the import runs (the import reads the code off the stored event), and the import rewrites the event's children and refresh stamp, so the method persists, imports, reloads, and hands back both halves as one [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) (`Services/Events/EventService.cs:106` to `:136`, persist at `:114` to `:121`, reload at `:131`, record at `Services/Events/SessionizeRefreshOutcome.cs:13`). That is the recurring shape: one call, one [`Result`](group-01-result-error-handling.md#result), one failure branch for the page. `RoomService` *overrides* `AddAsync` to reshape the POST body, because the API's `AddRoomRequest` contract names the key `RoomId` while the DTO calls it `Id`, and it sends a default id as `null` so the handler allocates one rather than reading an explicit 0 as a client-chosen id (`Services/Rooms/RoomService.cs:17` to `:43`, null id at `:29` to `:31`). The override keeps the base's `Idempotency-Key`, because the endpoint is `[Idempotent]` and the server allocates the id: without a key the create is never retried after a lost response, and a manual retry lands a second room (`:21` to `:23`, key at `:42`). It adds a two-argument `DeleteAsync` that passes the owning event on the query string (`:45`), and the two room check-in code verbs, a read and a keyed rotate that names the event the same way (`:51`, `:56`, key at `:63`). `SpeakerService` adds `LinkUserAsync`/`UnlinkUserAsync` for binding a speaker record to an identity account (`Services/Speakers/SpeakerService.cs:43`, `:54`). Both `EventService` and `SpeakerService` also override the inherited `AddAsync`/`UpdateAsync`/`DeleteAsync`, and only to drop this scope's memoized lookup once a write succeeds (`Services/Events/EventService.cs:42`, `:48`, `:54`, helper at `:138`; `Services/Speakers/SpeakerService.cs:26`, `:32`, `:38`, helper at `:63`): the organizers who write bypass the server's output cache, so the client memo was the only staleness they could see (`Services/Events/EventService.cs:16` to `:19`). Publish and unpublish invalidate the event lookup the same way, and a Sessionize refresh drops the speaker lookup as well, because the import rewrites speakers (`Services/Events/EventService.cs:63`, `:76`, `:99` to `:100`).
+Three services show where extension goes. `EventService` layers `PublishAsync`, `UnpublishAsync`, `RefreshFromSessionizeAsync`, and `RefreshFromSessionizeWithCodeAsync` onto the inherited CRUD (`Services/Events/EventService.cs:61`, `:74`, `:87`, `:109`). The first two are POSTs to `[Idempotent]` endpoints, so each sends an `Idempotency-Key` minted once per call (the argument is evaluated before the retry pipeline runs, so every attempt states the same key and a retry after a lost response replays the stored answer), and each carries the loaded row version as an `If-Match` header built by [`ConcurrencyETag`](group-08-auth.md#concurrencyetag) (`Services/Events/EventService.cs:71` to `:72`, `:84` to `:85`, rationale at `:22` to `:25`), so a publish races against a concurrent edit at the API rather than in the browser. The Sessionize refresh deliberately sends *no* key, so one click is exactly one POST: the server never stores a failed answer for replay and stamps its refresh throttle before calling Sessionize, so a keyed retry after a 503 would run the handler again, hit that throttle, and replace the real failure with "throttled" (`:28` to `:31`, keyless call at `:91` to `:96`). The fourth is a small orchestration worth reading: an edited Sessionize code has to be persisted *before* the import runs (the import reads the code off the stored event), and the import rewrites the event's children and refresh stamp, so the method persists, imports, reloads, and hands back both halves as one [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) (`Services/Events/EventService.cs:109` to `:138`, persist at `:117` to `:124`, reload at `:135`, record at `Services/Events/SessionizeRefreshOutcome.cs:14`). The import has already committed by the time the reload runs, so a failed reload travels *inside* a successful outcome rather than failing it (`Services/Events/EventService.cs:132` to `:134`). That is the recurring shape: one call, one [`Result`](group-01-result-error-handling.md#result), one failure branch for the page. `RoomService` *overrides* `AddAsync` to reshape the POST body, because the API's `AddRoomRequest` contract names the key `RoomId` while the DTO calls it `Id`, and it sends a default id as `null` so the handler allocates one rather than reading an explicit 0 as a client-chosen id (`Services/Rooms/RoomService.cs:17` to `:43`, null id at `:29` to `:31`). The override keeps the base's `Idempotency-Key`, because the endpoint is `[Idempotent]` and the server allocates the id: without a key the create is never retried after a lost response, and a manual retry lands a second room (`:21` to `:23`, key at `:42`). It adds a two-argument `DeleteAsync` that passes the owning event on the query string (`:45`), and the two room check-in code verbs, a read and a keyed rotate that names the event the same way (`:51`, `:56`, key at `:63`). `SpeakerService` adds `LinkUserAsync`/`UnlinkUserAsync` for binding a speaker record to an identity account (`Services/Speakers/SpeakerService.cs:43`, `:54`). `EventService` and `SpeakerService` also override the inherited `AddAsync`/`UpdateAsync`/`DeleteAsync`, and only to drop this scope's memoized lookup once a write succeeds (`Services/Events/EventService.cs:44`, `:50`, `:56`, helper at `:140`; `Services/Speakers/SpeakerService.cs:26`, `:32`, `:38`, helper at `:63`): the organizers who write bypass the server's output cache, so the client memo was the only staleness they could see (`Services/Events/EventService.cs:17` to `:20`). `CategoryItemService` and `ConferenceCategoryService` make the same three overrides for the category-item lookup, the second because that lookup carries each item's category title and a deleted category takes its items with it (`Services/Categories/CategoryItemService.cs:23`, `:29`, `:35`, helper at `:40`; `Services/Categories/ConferenceCategoryService.cs:13`, helper at `:40`). Publish and unpublish invalidate the event lookup the same way, and a Sessionize refresh drops the speaker and category-item lookups as well, because the import rewrites speakers and categories (`Services/Events/EventService.cs:65`, `:78`, `:101` to `:103`).
 
-Nothing in this layer throws for a server answer. Every call funnels through the framework's [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), so a transport fault and a `ProblemDetails` body both arrive as a failed `Result` with a typed error the page can branch on (`Services/Speakers/SpeakerLookupService.cs:92` and `:101`, `Services/Sessions/Selection/SessionSelectionService.cs:21` and `:31`, `Services/Feedback/OrganizerFeedbackService.cs:28` and `:61`). `[Rubric §3, Clean Architecture]` and `[Rubric §9, API & Contract Design]`: the page binds to a DTO contract ([`EventDTO`](group-17-conference-domain.md#eventdto), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto), [`SponsorDTO`](group-17-conference-domain.md#sponsordto), [`ActivityDTO`](group-17-conference-domain.md#activitydto)) plus an interface, and the wire envelope is the uniform [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt) / [`CollectionResult<T>`](group-01-result-error-handling.md#collectionresultt) the API returns for every entity.
+Nothing in this layer throws for a server answer. Every call funnels through the framework's [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), so a transport fault and a `ProblemDetails` body both arrive as a failed `Result` with a typed error the page can branch on (`Services/Speakers/SpeakerLookupService.cs:58` and `:67`, `Services/Sessions/Selection/SessionSelectionService.cs:32` and `:58`, `Services/Events/EventLookupService.cs:59` and `:68`). `[Rubric §3, Clean Architecture]` and `[Rubric §9, API & Contract Design]`: the page binds to a DTO contract ([`EventDTO`](group-17-conference-domain.md#eventdto), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto), [`SponsorDTO`](group-17-conference-domain.md#sponsordto), [`ActivityDTO`](group-17-conference-domain.md#activitydto)) plus an interface, and the wire envelope is the uniform [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt) / [`CollectionResult<T>`](group-01-result-error-handling.md#collectionresultt) the API returns for every entity.
 
 ## The list pages: two bases, one recipe
 
-Twelve list screens hang off [`DataGridListPageBase<TDto>`](group-15-common-ui-framework.md#datagridlistpagebasetdto), which supplies server-side paging against `MudDataGrid<T>`, cancellation lifecycle, loading and load-failed state, filter and sort extraction from MudBlazor's `GridState<T>`, toast error surfacing, saved page/rows-per-page/scroll restoration, and viewport-driven mobile rendering that swaps the grid for a [`MobileInfiniteScrollList<TItem>`](group-15-common-ui-framework.md#mobileinfinitescrolllisttitem). Six derive from it directly, because their rows are not scoped to a conference event: [`EventList`](#eventlist), [`SessionList`](#sessionlist), [`QuestionList`](#questionlist), [`ConferenceCategoryList`](#conferencecategorylist), [`PublicEventList`](#publiceventlist), and [`PublicSessionList`](#publicsessionlist) (`Pages/Events/EventList.razor.cs:16`, `Pages/Sessions/SessionList.razor.cs:21`, `Pages/Questions/QuestionList.razor.cs:11`, `Pages/Categories/ConferenceCategoryList.razor.cs:11`, `Pages/Public/Events/PublicEventList.razor.cs:29`, `Pages/Public/Sessions/PublicSessionList.razor.cs:25`). A concrete page reduces to overriding `Title`, `GridRef`, `SaveFilters`/`RestoreFilters`, and a `LoadServerData` delegate that calls its service's `GetPagedAsync`, with delete-and-confirm delegated to the shared [`ListPageActions`](group-15-common-ui-framework.md#listpageactions) helper.
+Twelve list screens hang off [`DataGridListPageBase<TDto>`](group-15-common-ui-framework.md#datagridlistpagebasetdto), which supplies server-side paging against `MudDataGrid<T>`, cancellation lifecycle, loading and load-failed state, filter and sort extraction from MudBlazor's `GridState<T>`, toast error surfacing, saved page/rows-per-page/scroll restoration, and viewport-driven mobile rendering that swaps the grid for a [`MobileInfiniteScrollList<TItem>`](group-15-common-ui-framework.md#mobileinfinitescrolllisttitem). Five derive from it directly (the public session list resolves its event scope through its own collaborators, described below): [`EventList`](#eventlist), [`QuestionList`](#questionlist), [`ConferenceCategoryList`](#conferencecategorylist), [`PublicEventList`](#publiceventlist), and [`PublicSessionList`](#publicsessionlist) (`Pages/Events/EventList.razor.cs:16`, `Pages/Questions/QuestionList.razor.cs:11`, `Pages/Categories/ConferenceCategoryList.razor.cs:11`, `Pages/Public/Events/PublicEventList.razor.cs:29`, `Pages/Public/Sessions/PublicSessionList.razor.cs:25`). A concrete page reduces to overriding `Title`, `GridRef`, `SaveFilters`/`RestoreFilters`, and a `LoadServerData` delegate that calls its service's `GetPagedAsync`, with delete-and-confirm delegated to the shared [`ListPageActions`](group-15-common-ui-framework.md#listpageactions) helper.
 
-The other six list pages scope their rows to one conference event, and *that* repetition earned its own ADC-local base: [`EventFilteredListPageBase<TDto>`](#eventfilteredlistpagebasetdto) (`Pages/Common/EventFilteredListPageBase.cs:25`), used by [`RoomList`](#roomlist), [`SpeakerList`](#speakerlist), [`SponsorList`](#sponsorlist), [`PartnerList`](#partnerlist), [`ActivityList`](#activitylist), and [`PublicSpeakerList`](#publicspeakerlist) (`Pages/Rooms/RoomList.razor.cs:12`, `Pages/Speakers/SpeakerList.razor.cs:18`, `Pages/Sponsors/SponsorList.razor.cs:18`, `Pages/Partners/PartnerList.razor.cs:18`, `Pages/Activities/ActivityList.razor.cs:19`, `Pages/Public/Speakers/PublicSpeakerList.razor.cs:33`). It injects [`IEventLookupService`](#ieventlookupservice) and a `TimeProvider` (`Pages/Common/EventFilteredListPageBase.cs:27`, `:28`), starts the event load before the first `await` of `OnInitializedAsync` and exposes it as `EventsLoadTask` (`:58`, armed at `:144` through `BeginEventsLoad` at `:152`) because the grid's first `ServerData` call can race ahead of initialization, and closes that race in one place: it overrides Common's `OnBeforeFetchAsync` hook so every fetch the base runs, each grid loader and each mobile page fetcher, awaits `WaitForEventsAsync` before its filter callback reads the selected event (`:213`, `:204`), which leaves a derived page only `ApplyEventFilter` to add the selection to its outgoing filter set (`:216`). The load itself, `LoadEventsAndResolveDefaultAsync`, is callable again on retry, so re-running it heals a transient lookup failure (`:158`, note at `:155` to `:156`). It *seals* `SaveFilters`/`RestoreFilters` and hands pages `SavePageFilters`/`RestorePageFilters` instead (`:106`, `:118`, `:94`, `:97`), so the `eventId` half of the saved state is written once, with the explicit `"all"` sentinel that distinguishes a deliberate clear from no saved state at all (`:113`, read back at `:127`). Default resolution is one method: a restored id that still exists wins, a dangling one falls back to the live-or-next event computed by [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) against the clock read through the injected `TimeProvider`, and a page whose scope is *locked* is always pinned to that computed default (`:181` to `:201`, clock at `:199`, opt-out property `EventFilterIsUserControlled` at `:65`, overridden by `PublicSpeakerList` to "only privileged readers choose" at `Pages/Public/Speakers/PublicSpeakerList.razor.cs:53`). Three details are worth internalizing. The event picker renders only once the component is interactive and there is more than one event to choose (`Pages/Common/EventFilteredListPageBase.cs:80`): an SSR prerender would paint a fully formed picker into static HTML whose clicks are silently swallowed until the interactive runtime attaches, which under InteractiveAuto's WebAssembly leg is a whole runtime boot later. A failed lookup is remembered rather than swallowed, together with its errors, so a page that must fail closed can branch instead of falling through to an unscoped query, and can answer its fetch with that failure so the grid words the mapped HTTP text rather than a generic load error (`:43`, `:50`, recorded at `:174` to `:175`). And the prerender does not wait out an outage: the lookup runs through [`PrerenderLookupBudget`](#prerenderlookupbudget) (`:165`, class at `Pages/Common/PrerenderLookupBudget.cs:14`), which bounds it only while the component is not yet interactive. Unbounded, the read is limited only by the API client's 90-second `HttpClient.Timeout` and the shared read retry, so during a Conference outage a first visit could wait a minute or more for the server to answer the page (`PrerenderLookupBudget.cs:6` to `:13`). The budget is five seconds on the injected clock (`:17`, `:49`); the lookup is also wrapped in `WaitAsync`, because a lookup that shares an in-flight memoized fetch may not observe the token itself (`:52` to `:53`); and an expiry answers a failure carrying the client timeout's own error code (`HttpResultExecutor.TimeoutErrorCode`), so the grid words it like any other timeout while the interactive render looks the events up again (`:25` to `:29`, caught at `:55` to `:57`). The public session list's event catalog runs its events read through the same budget (`Pages/Public/Sessions/PublicSessionEventCatalog.cs:75`). `[Rubric §19, State Management & Data Flow]` and `[Rubric §23, Front-End Performance & Rendering]`.
+The other seven list pages scope their rows to one conference event, and *that* repetition earned its own ADC-local base: [`EventFilteredListPageBase<TDto>`](#eventfilteredlistpagebasetdto) (`Pages/Common/EventFilteredListPageBase.cs:25`), used by [`SessionList`](#sessionlist), [`RoomList`](#roomlist), [`SpeakerList`](#speakerlist), [`SponsorList`](#sponsorlist), [`PartnerList`](#partnerlist), [`ActivityList`](#activitylist), and [`PublicSpeakerList`](#publicspeakerlist) (`Pages/Sessions/SessionList.razor.cs:26`, `Pages/Rooms/RoomList.razor.cs:12`, `Pages/Speakers/SpeakerList.razor.cs:18`, `Pages/Sponsors/SponsorList.razor.cs:18`, `Pages/Partners/PartnerList.razor.cs:18`, `Pages/Activities/ActivityList.razor.cs:19`, `Pages/Public/Speakers/PublicSpeakerList.razor.cs:33`). It injects [`IEventLookupService`](#ieventlookupservice) and a `TimeProvider` (`Pages/Common/EventFilteredListPageBase.cs:27`, `:28`), starts the event load before the first `await` of `OnInitializedAsync` and exposes it as `EventsLoadTask` (`:58`, armed at `:144` through `BeginEventsLoad` at `:152`) because the grid's first `ServerData` call can race ahead of initialization, and closes that race in one place: it overrides Common's `OnBeforeFetchAsync` hook so every fetch the base runs, each grid loader and each mobile page fetcher, awaits `WaitForEventsAsync` before its filter callback reads the selected event (`:213`, `:204`), which leaves a derived page only `ApplyEventFilter` to add the selection to its outgoing filter set (`:216`). The load itself, `LoadEventsAndResolveDefaultAsync`, is callable again on retry, so re-running it heals a transient lookup failure (`:158`, note at `:155` to `:156`). It *seals* `SaveFilters`/`RestoreFilters` and hands pages `SavePageFilters`/`RestorePageFilters` instead (`:106`, `:118`, `:94`, `:97`), so the `eventId` half of the saved state is written once, with the explicit `"all"` sentinel that distinguishes a deliberate clear from no saved state at all (`:113`, read back at `:127`). Default resolution is one method: a restored id that still exists wins, a dangling one falls back to the live-or-next event computed by [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) against the clock read through the injected `TimeProvider`, and a page whose scope is *locked* is always pinned to that computed default (`:181` to `:201`, clock at `:199`, opt-out property `EventFilterIsUserControlled` at `:65`, overridden by `PublicSpeakerList` to "only privileged readers choose" at `Pages/Public/Speakers/PublicSpeakerList.razor.cs:53`). Three details are worth internalizing. The event picker renders only once the component is interactive and there is more than one event to choose (`Pages/Common/EventFilteredListPageBase.cs:80`): an SSR prerender would paint a fully formed picker into static HTML whose clicks are silently swallowed until the interactive runtime attaches, which under InteractiveAuto's WebAssembly leg is a whole runtime boot later. A failed lookup is remembered rather than swallowed, together with its errors, so a page that must fail closed can branch instead of falling through to an unscoped query, and can answer its fetch with that failure so the grid words the mapped HTTP text rather than a generic load error (`:43`, `:50`, recorded at `:174` to `:175`). And the prerender does not wait out an outage: the lookup runs through [`PrerenderLookupBudget`](#prerenderlookupbudget) (`:165`, class at `Pages/Common/PrerenderLookupBudget.cs:14`), which bounds it only while the component is not yet interactive. Unbounded, the read is limited only by the API client's 90-second `HttpClient.Timeout` and the shared read retry, so during a Conference outage a first visit could wait a minute or more for the server to answer the page (`PrerenderLookupBudget.cs:6` to `:13`). The budget is five seconds on the injected clock (`:17`, `:49`); the lookup is also wrapped in `WaitAsync`, because a lookup that shares an in-flight memoized fetch may not observe the token itself (`:52` to `:53`); and an expiry answers a failure carrying the client timeout's own error code (`HttpResultExecutor.TimeoutErrorCode`), so the grid words it like any other timeout while the interactive render looks the events up again (`:25` to `:29`, caught at `:55` to `:57`). The public session list's event catalog runs its events read through the same budget (`Pages/Public/Sessions/PublicSessionEventCatalog.cs:75`). `[Rubric §19, State Management & Data Flow]` and `[Rubric §23, Front-End Performance & Rendering]`.
 
 Whether that event filter needs any translation at all depends on the entity. `PartnerList` is the simplest case in the family: `EventId` is a real Partner column, so the filter goes straight through the generic filter pipeline with no virtual-key resolution, and the page reduces to a title, a grid reference, a search box saved through `SavePageFilters`/`RestorePageFilters`, and a localized type column (`Pages/Partners/PartnerList.razor.cs:19`, rationale at `:14` to `:17`, filters at `:39` to `:43`, type label at `:37`). [`ActivityList`](#activitylist) is the same shape (`Pages/Activities/ActivityList.razor.cs:20`). The speaker lists are the hard case: a speaker's event association travels through join tables, so their event filter is a *virtual* key resolved server-side (`Pages/Public/Speakers/PublicSpeakerList.razor.cs:18` to `:19`).
 
@@ -26,9 +26,9 @@ Two public lists deliberately opt out of the grid entirely. [`PublicSponsorList`
 
 The organizer detail pages have no ADC-local base: all nine inherit Common's [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs:28`) from markup, and it owns what every one of them would otherwise repeat verbatim: the page-scoped `CancellationTokenSource` with its dispose pattern (`DetailPageBase.cs:30`, `:52`), a `LatestLoadGuard` for route-driven reloads (documented at `:9` to `:11`), and the inline edit-mode lifecycle, `IsEditing`/`IsDirty` plus the `BeginEdit`/`EndEdit` transitions that keep the dirty flag from being left set behind a closed editor (`:46`, `:49`, `:68`, `:75`). The nine are [`EventDetail`](#eventdetail), [`SessionDetail`](#sessiondetail), [`SpeakerDetail`](#speakerdetail), [`ConferenceCategoryDetail`](#conferencecategorydetail), [`RoomDetail`](#roomdetail), [`QuestionDetail`](#questiondetail), [`SponsorDetail`](#sponsordetail), [`PartnerDetail`](#partnerdetail), and [`ActivityDetail`](#activitydetail) (`@inherits` at `Pages/Events/EventDetail.razor:12`, `Pages/Sessions/SessionDetail.razor:12`, `Pages/Speakers/SpeakerDetail.razor:12`, `Pages/Categories/ConferenceCategoryDetail.razor:3`, `Pages/Rooms/RoomDetail.razor:7`, `Pages/Questions/QuestionDetail.razor:7`, `Pages/Sponsors/SponsorDetail.razor:8`, `Pages/Partners/PartnerDetail.razor:7`, `Pages/Activities/ActivityDetail.razor:7`), and the dirty flag feeds Common's `UnsavedChangesGuard` directly. `[Rubric §24, Forms, Validation & UX Safety]`.
 
-Six of those pages share one more ADC-local collaborator for the moment after a write: [`CommittedWriteReload`](#committedwritereload) (`Pages/Common/CommittedWriteReload.cs:16`), held as a `_writeReload` field by [`EventDetail`](#eventdetail), [`ConferenceCategoryDetail`](#conferencecategorydetail), [`QuestionDetail`](#questiondetail), [`SponsorDetail`](#sponsordetail), [`PartnerDetail`](#partnerdetail), and [`ActivityDetail`](#activitydetail) (`Pages/Events/EventDetail.razor.cs:79`, `Pages/Categories/ConferenceCategoryDetail.razor.cs:55`, `Pages/Questions/QuestionDetail.razor.cs:64`, `Pages/Sponsors/SponsorDetail.razor.cs:66`, `Pages/Partners/PartnerDetail.razor.cs:66`, `Pages/Activities/ActivityDetail.razor.cs:74`). It covers a write the server committed whose follow-up reload then fails (a timeout, an open circuit, a transient 5xx): the write is done, so the page leaves edit mode and says it saved, but it still holds the record and row version from before the write (`Pages/Common/CommittedWriteReload.cs:9` to `:15`). `TryAdopt` takes the reload's `Result`, adopting the refreshed record on success and otherwise marking the page stale and raising the page's localized "saved, but not refreshed" warning instead of reporting the write as failed (`:31`, stale at `:39` to `:40`, called with `Snackbar.SavedRefreshFailed` at `Pages/Sponsors/SponsorDetail.razor.cs:169`). `EnsureCurrentAsync` runs before the next edit or write: a page that is not stale gets its held record back unchanged, while a stale page re-reads the record so the form shows, and the write posts, what the server holds, rather than a row version the API refuses with 409 or 412 until a manual page reload; a failed re-read is reported through the page's toast and localizer and the page stays stale (`:55`, re-read at `:67`, failure at `:74`, called at `Pages/Sponsors/SponsorDetail.razor.cs:126`). `EventDetail` adopts through it on two write paths, the second with a caller-supplied stale message (`Pages/Events/EventDetail.razor.cs:207`, `:266`). `[Rubric §29, Resilience]`.
+Six of those pages share one more ADC-local collaborator for the moment after a write: [`CommittedWriteReload`](#committedwritereload) (`Pages/Common/CommittedWriteReload.cs:16`), held as a `_writeReload` field by [`EventDetail`](#eventdetail), [`ConferenceCategoryDetail`](#conferencecategorydetail), [`QuestionDetail`](#questiondetail), [`SponsorDetail`](#sponsordetail), [`PartnerDetail`](#partnerdetail), and [`ActivityDetail`](#activitydetail) (`Pages/Events/EventDetail.razor.cs:79`, `Pages/Categories/ConferenceCategoryDetail.razor.cs:55`, `Pages/Questions/QuestionDetail.razor.cs:64`, `Pages/Sponsors/SponsorDetail.razor.cs:66`, `Pages/Partners/PartnerDetail.razor.cs:66`, `Pages/Activities/ActivityDetail.razor.cs:74`). It covers a write the server committed whose follow-up reload then fails (a timeout, an open circuit, a transient 5xx): the write is done, so the page leaves edit mode and says it saved, but it still holds the record and row version from before the write (`Pages/Common/CommittedWriteReload.cs:9` to `:15`). `TryAdopt` takes the reload's `Result`, adopting the refreshed record on success and otherwise marking the page stale and raising the page's localized "saved, but not refreshed" warning instead of reporting the write as failed (`:31`, stale at `:39` to `:40`, called with `Snackbar.SavedRefreshFailed` at `Pages/Sponsors/SponsorDetail.razor.cs:169`). `EnsureCurrentAsync` runs before the next edit or write: a page that is not stale gets its held record back unchanged, while a stale page re-reads the record so the form shows, and the write posts, what the server holds, rather than a row version the API refuses with 409 or 412 until a manual page reload; a failed re-read is reported through the page's toast and localizer and the page stays stale (`:55`, re-read at `:67`, failure at `:74`, called at `Pages/Sponsors/SponsorDetail.razor.cs:126`). `EventDetail` adopts through it on three write paths: a save, a publish-state change with a caller-supplied stale message, and the Sessionize refresh, whose reload arrives inside the `SessionizeRefreshOutcome` (`Pages/Events/EventDetail.razor.cs:200`, `:259`, `:337`). `[Rubric §29, Resilience]`.
 
-Editable fields are not loose page state. Each entity declares an abstract **form model** carrying its DataAnnotations, and the create page and the detail page's inline editor each bind a sealed subclass of it: [`EventFormModel`](#eventformmodel) with [`EventCreateModel`](#eventcreatemodel) and [`EventEditModel`](#eventeditmodel) (`Pages/Events/EventFormModel.cs:27`, `Pages/Events/EventCreateModel.cs:11`, `Pages/Events/EventEditModel.cs:11`), and the same triad for sessions, speakers, rooms, questions, sponsors, partners, activities, and conference categories ([`SessionFormModel`](#sessionformmodel) `Pages/Sessions/SessionFormModel.cs:24`, [`SpeakerFormModel`](#speakerformmodel) `Pages/Speakers/SpeakerFormModel.cs:25`, [`RoomFormModel`](#roomformmodel) `Pages/Rooms/RoomFormModel.cs:24`, [`QuestionFormModel`](#questionformmodel) `Pages/Questions/QuestionFormModel.cs:24`, [`SponsorFormModel`](#sponsorformmodel) `Pages/Sponsors/SponsorFormModel.cs:25`, [`PartnerFormModel`](#partnerformmodel) `Pages/Partners/PartnerFormModel.cs:18` with [`PartnerCreateModel`](#partnercreatemodel) `Pages/Partners/PartnerCreateModel.cs:10` and [`PartnerEditModel`](#partnereditmodel) `Pages/Partners/PartnerEditModel.cs:10`, [`ActivityFormModel`](#activityformmodel) `Pages/Activities/ActivityFormModel.cs:26`, [`ConferenceCategoryFormModel`](#conferencecategoryformmodel) `Pages/Categories/ConferenceCategoryFormModel.cs:24`). The rules live once: the MudForm fields bridge to the annotations through Common's [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) rather than repeating `Required`/`RequiredError` per field, the length caps come from the DTO's own constants, and every `ErrorMessage` is a resource key resolved by the localizing [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). `PartnerFormModel` is the compact worked example: its four text rules take their caps from `PartnerDTO.NameMaxLength`, `DescriptionMaxLength`, `LogoUrlMaxLength`, and `WebsiteUrlMaxLength` (`Pages/Partners/PartnerFormModel.cs:28`, `:32`, `:37`, `:42`), the missing-value key is a single `const` shared by the model's `[Required]` and the field's `RequiredError` affordance so the two can never drift (`:24`, `:27`), the two URL fields carry Common's `AbsoluteUrl` rule (`:36`, `:41`), and the one enum field defaults to `PartnerType.Community` on the stated rationale that, unlike a sponsorship tier, a partner type carries no commercial weight (`:45` to `:49`). The subclasses own only the direction of travel: `EventCreateModel.ToNew()` builds the posted DTO and always as an unpublished draft, because publishing is a separate gesture on the detail page (`Pages/Events/EventCreateModel.cs:25` to `:42`), while `EventEditModel.LoadFrom(source)` copies the loaded event into the editor in one call and `ToUpdated(source)` writes the edited values over the identity, row version, and published state that were loaded (`Pages/Events/EventEditModel.cs:18`, `:48`). Because both pages bind the same `EventFormFields.razor` component to an instance of the same base, a value the create page accepts is a value the detail page accepts. `[Rubric §1, SOLID]` and `[Rubric §15, Best Practices & Code Quality]`. The one model with no create page to mirror follows the same discipline anyway: [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) declares the inline item form's rules against `CategoryItemDTO`'s own length constant (`Pages/Categories/ConferenceCategoryItemEditModel.cs:19` to `:31`).
+Editable fields are not loose page state. Each entity declares an abstract **form model** carrying its DataAnnotations, and the create page and the detail page's inline editor each bind a sealed subclass of it: [`EventFormModel`](#eventformmodel) with [`EventCreateModel`](#eventcreatemodel) and [`EventEditModel`](#eventeditmodel) (`Pages/Events/EventFormModel.cs:27`, `Pages/Events/EventCreateModel.cs:11`, `Pages/Events/EventEditModel.cs:11`), and the same triad for sessions, speakers, rooms, questions, sponsors, partners, activities, and conference categories ([`SessionFormModel`](#sessionformmodel) `Pages/Sessions/SessionFormModel.cs:24`, [`SpeakerFormModel`](#speakerformmodel) `Pages/Speakers/SpeakerFormModel.cs:25`, [`RoomFormModel`](#roomformmodel) `Pages/Rooms/RoomFormModel.cs:24`, [`QuestionFormModel`](#questionformmodel) `Pages/Questions/QuestionFormModel.cs:24`, [`SponsorFormModel`](#sponsorformmodel) `Pages/Sponsors/SponsorFormModel.cs:25`, [`PartnerFormModel`](#partnerformmodel) `Pages/Partners/PartnerFormModel.cs:18` with [`PartnerCreateModel`](#partnercreatemodel) `Pages/Partners/PartnerCreateModel.cs:10` and [`PartnerEditModel`](#partnereditmodel) `Pages/Partners/PartnerEditModel.cs:10`, [`ActivityFormModel`](#activityformmodel) `Pages/Activities/ActivityFormModel.cs:26`, [`ConferenceCategoryFormModel`](#conferencecategoryformmodel) `Pages/Categories/ConferenceCategoryFormModel.cs:24`). The speaker's own profile editor on the dashboard gets a model of its own, [`SpeakerProfileEditModel`](#speakerprofileeditmodel), carrying the six fields a speaker may edit under the same caps and absolute-URL rule the organizer form applies to them, so a malformed link is refused on the client instead of only by the API (`Pages/Speakers/SpeakerProfileEditModel.cs:18`, rationale at `:7` to `:17`, held at `Pages/Speakers/SpeakerDashboard.razor.cs:69`). The rules live once: the MudForm fields bridge to the annotations through Common's [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) rather than repeating `Required`/`RequiredError` per field, the length caps come from the DTO's own constants, and every `ErrorMessage` is a resource key resolved by the localizing [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). `PartnerFormModel` is the compact worked example: its four text rules take their caps from `PartnerDTO.NameMaxLength`, `DescriptionMaxLength`, `LogoUrlMaxLength`, and `WebsiteUrlMaxLength` (`Pages/Partners/PartnerFormModel.cs:28`, `:32`, `:37`, `:42`), the missing-value key is a single `const` shared by the model's `[Required]` and the field's `RequiredError` affordance so the two can never drift (`:24`, `:27`), the two URL fields carry Common's `AbsoluteUrl` rule (`:36`, `:41`), and the one enum field defaults to `PartnerType.Community` on the stated rationale that, unlike a sponsorship tier, a partner type carries no commercial weight (`:45` to `:49`). The subclasses own only the direction of travel: `EventCreateModel.ToNew()` builds the posted DTO and always as an unpublished draft, because publishing is a separate gesture on the detail page (`Pages/Events/EventCreateModel.cs:25` to `:42`), while `EventEditModel.LoadFrom(source)` copies the loaded event into the editor in one call and `ToUpdated(source)` writes the edited values over the identity, row version, and published state that were loaded (`Pages/Events/EventEditModel.cs:18`, `:48`). Because both pages bind the same `EventFormFields.razor` component to an instance of the same base, a value the create page accepts is a value the detail page accepts. `[Rubric §1, SOLID]` and `[Rubric §15, Best Practices & Code Quality]`. The one model with no create page to mirror follows the same discipline anyway: [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) declares the inline item form's rules against `CategoryItemDTO`'s own length constant (`Pages/Categories/ConferenceCategoryItemEditModel.cs:19` to `:31`).
 
 Two of the event form's fields cannot be checked by a length cap, and each gets a **client rule that mirrors the server's** so the form gives the verdict the API would rather than sending the user on a round trip to be refused. [`IanaTimeZoneAttribute`](#ianatimezoneattribute) resolves the typed identifier with the non-throwing `TimeZoneInfo.TryFindSystemTimeZoneById` (`Pages/Events/IanaTimeZoneAttribute.cs:30`, check at `:48`), which .NET answers from the same IANA set on the Blazor Server host, the WebAssembly head, and the MAUI heads (`:23` to `:27`); a typo such as `America/New York` used to pass every client rule, and the time zone is the one field on that form where the refusal is not obvious from the value (`:6` to `:10`). [`SessionizeCodeAttribute`](#sessionizecodeattribute) calls the *shared* `SessionizeCodeFormat.IsValid` from the module's Shared project rather than restating the charset (`Pages/Events/SessionizeCodeAttribute.cs:23`, call at `:41`), because that charset is a security control and not a cosmetic one: the import resolves a relative URI from the stored code, so a value carrying a slash or a colon could redirect the import to a foreign host, and a client copy that drifted from the server's would be worse than no client rule at all (`:10` to `:16`). Both rules pass on null, empty, and whitespace, leaving presence to `[Required]` so a blank required field shows one message instead of two (`IanaTimeZoneAttribute.cs:43` to `:46`, `SessionizeCodeAttribute.cs:36` to `:39`), and both emit `ErrorMessage` unchanged rather than formatting it, which is exactly what lets a model declare a resource key there and have the localizing validator resolve it (`IanaTimeZoneAttribute.cs:15` to `:21`). `[Rubric §24, Forms, Validation & UX Safety]`.
 
@@ -36,23 +36,23 @@ Two of the event form's fields cannot be checked by a length cap, and each gets 
 
 The behaviour-heavy screens do not keep everything in one code-behind: the page stays the *container* (data fetching, filter and paging state, service calls) and hands rendering to *presentational* children that receive parameters and raise callbacks. `PublicSessionList` is the fullest example, splitting into [`PublicSessionListFilterBar`](#publicsessionlistfilterbar) (privileged event picker or locked chip, debounced title search, room picker, All Sessions / My Schedule toggle, share action, `Pages/Public/Sessions/PublicSessionListFilterBar.razor.cs:16`) and [`PublicSessionListView`](#publicsessionlistview) (the mobile card list, the desktop grid, and the inline bookmark stars, `Pages/Public/Sessions/PublicSessionListView.razor.cs:24`), which exposes `Grid` and `ReloadAsync` back to the page so the base class's grid plumbing keeps working unchanged. The same split shows up on the category detail page via [`ConferenceCategoryItemsPanel`](#conferencecategoryitemspanel), which owns the item table and its inline add/edit rows and hands the reloaded aggregate back through `CategoryChanged` (`Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:23`, `:33`), on the speaker detail page via [`SpeakerCategoryItemsPanel`](#speakercategoryitemspanel) (`Pages/Speakers/SpeakerCategoryItemsPanel.razor.cs:18`), and on the selection dashboard via [`SessionSelectionSpeakerOverlap`](#sessionselectionspeakeroverlap) and [`SessionSelectionAiScores`](#sessionselectionaiscores) (`Pages/Sessions/Selection/SessionSelectionSpeakerOverlap.razor.cs:11`, `Pages/Sessions/Selection/SessionSelectionAiScores.razor.cs:12`).
 
-A second, quieter move keeps the code-behinds small: pure logic is lifted out into **page-local collaborators**, plain classes beside the page rather than registered services, each explicitly extracted to keep the component within the `[Rubric §18]` line budget. [`SessionSelectionDisplay`](#sessionselectiondisplay) holds the score colors and filter predicates the dashboard and its two children share (`Pages/Sessions/Selection/SessionSelectionDisplay.cs:13`, score color at `:20`); [`SessionStatusDisplay`](#sessionstatusdisplay) is the one status-to-color map for session status chips, shared by the organizer session list and the selection dashboard's children so a status reads the same color on every page (`Pages/Sessions/SessionStatusDisplay.cs:11`, map at `:13`, read at `Pages/Sessions/SessionList.razor:87`, `Pages/Sessions/Selection/SessionSelectionAiScores.razor:79`, `Pages/Sessions/Selection/SessionSelectionSpeakerOverlap.razor:68`); [`SessionSelectionFilters`](#sessionselectionfilters) holds the five bound filter values and the option lists derived from the loaded board (`Pages/Sessions/Selection/SessionSelectionFilters.cs:13`, projection in [`SessionSelectionFilterOptions`](#sessionselectionfilteroptions) at `Pages/Sessions/Selection/SessionSelectionFilterOptions.cs:12`); [`PublicSessionListFilterState`](#publicsessionlistfilterstate) translates that page's filters to and from the persisted string map (`Pages/Public/PublicSessionListFilterState.cs:12`), and four more classes beside that page hold its event catalog, its bookmark state, its event-scope retry, and its overlapping grid loads (the public rendering section below walks them); [`PublicScheduleRoomOptions`](#publicscheduleroomoptions) builds the room picker out of events the page already loaded, so narrowing by room costs no extra fetch, and re-validates the active room against the newly scoped list rather than leaving a filter that matches nothing (`Pages/Public/PublicScheduleRoomOptions.cs:13`); [`SessionLookups`](#sessionlookups) caches the session detail page's dictionaries per page instance, re-fetching rooms when the session's event changes (`Pages/Sessions/SessionLookups.cs:32`); [`SpeakerUserSearch`](#speakerusersearch) fans three parallel [`IUserUIService`](group-24-identity-module.md#iuseruiservice) lookups out and unions them, because `GetPagedAsync` ANDs its filters server-side and one call with all three set would return the empty intersection (`Pages/Speakers/SpeakerUserSearch.cs:12`, `:47` to `:51`); [`FeedbackQuestionLoader`](#feedbackquestionloader) pages until `TotalItems` is reached so a feedback report cannot silently truncate, with 100 rows per request and a 20-page runaway guard (`Pages/Feedback/FeedbackQuestionLoader.cs:17`, `:20`, `:26`); and [`ADCHomeContent`](#adchomecontent) holds the landing page's editorial data (`Pages/Home/ADCHomeContent.cs:15`). All of them are testable without rendering anything. `[Rubric §28, Front-End Testing]` and `[Rubric §14, Testability]`.
+A second, quieter move keeps the code-behinds small: pure logic is lifted out into **page-local collaborators**, plain classes beside the page rather than registered services, each explicitly extracted to keep the component within the `[Rubric §18]` line budget. [`SessionSelectionDisplay`](#sessionselectiondisplay) holds the score colors and filter predicates the dashboard and its two children share (`Pages/Sessions/Selection/SessionSelectionDisplay.cs:13`, score color at `:20`); [`SessionStatusDisplay`](#sessionstatusdisplay) is the one status-to-color map for session status chips, shared by the organizer session list and the selection dashboard's children so a status reads the same color on every page (`Pages/Sessions/SessionStatusDisplay.cs:11`, map at `:13`, read at `Pages/Sessions/SessionList.razor:87`, `Pages/Sessions/Selection/SessionSelectionAiScores.razor:79`, `Pages/Sessions/Selection/SessionSelectionSpeakerOverlap.razor:68`); [`SessionSelectionFilters`](#sessionselectionfilters) holds the five bound filter values and the option lists derived from the loaded board (`Pages/Sessions/Selection/SessionSelectionFilters.cs:13`, projection in [`SessionSelectionFilterOptions`](#sessionselectionfilteroptions) at `Pages/Sessions/Selection/SessionSelectionFilterOptions.cs:12`); [`PublicSessionListFilterState`](#publicsessionlistfilterstate) translates that page's filters to and from the persisted string map (`Pages/Public/PublicSessionListFilterState.cs:12`), and four more classes beside that page hold its event catalog, its bookmark state, its event-scope retry, and its overlapping grid loads (the public rendering section below walks them); [`PublicScheduleRoomOptions`](#publicscheduleroomoptions) builds the room picker out of events the page already loaded, so narrowing by room costs no extra fetch, and re-validates the active room against the newly scoped list rather than leaving a filter that matches nothing (`Pages/Public/PublicScheduleRoomOptions.cs:13`); [`SessionLookups`](#sessionlookups) caches the session detail page's dictionaries per page instance, re-fetching rooms when the session's event changes (`Pages/Sessions/SessionLookups.cs:32`); [`SpeakerUserSearch`](#speakerusersearch) fans three parallel [`IUserUIService`](group-24-identity-module.md#iuseruiservice) lookups out and unions them, because `GetPagedAsync` ANDs its filters server-side and one call with all three set would return the empty intersection (`Pages/Speakers/SpeakerUserSearch.cs:12`, `:47` to `:51`); and [`ADCHomeContent`](#adchomecontent) holds the landing page's editorial data (`Pages/Home/ADCHomeContent.cs:15`). All of them are testable without rendering anything. `[Rubric §28, Front-End Testing]` and `[Rubric §14, Testability]`.
 
 ## Child-and-join entities: a thin POST/DELETE base
 
-Sessions, speakers, and events own *join* relationships (a speaker added to a session, a category item to a speaker) that the generic CRUD base cannot model, because the write carries a *parent* id. These get four near-identical services ([`EventSpeakerService`](#eventspeakerservice), [`SessionSpeakerService`](#sessionspeakerservice), [`SessionCategoryItemService`](#sessioncategoryitemservice), [`SpeakerCategoryItemService`](#speakercategoryitemservice)) over the shared [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase), which was hoisted out of this module into `MMCA.Common.UI` so every consumer module can reuse it (the note is left in place at `Services/Common/ChildEntityServices.cs:89`). Each Conference join service reduces to supplying its endpoint and adding typed `AddAsync`/`DeleteAsync` wrappers over the base's two verbs (`Services/Common/ChildEntityServices.cs:22`, `:35`, `:48`, `:61`), and their four interfaces live together in one file (`Services/Common/IChildEntityUIService.cs:14`, `:26`, `:38`, `:50`). Note the hard-won detail, now enforced by a helper rather than by discipline: the add payload always names the parent explicitly (`new { EventId = eventId, SpeakerId = speakerId }`, `Services/Common/ChildEntityServices.cs:26`), and every removal appends its owning aggregate's id through [`ChildEntityDeletePath`](#childentitydeletepath) (`Services/Common/ChildEntityServices.cs:76`, called at `:29`, `:42`, `:55`, `:68`). The join controllers remove a row by loading the parent aggregate and asking it to drop the child, so a DELETE without the parent binds it to `default`, finds nothing, and answers 404 while the UI reports a generic failure (`Services/Common/ChildEntityServices.cs:14` to `:21`).
+Sessions and speakers own *join* relationships (a speaker added to a session, a category item to a session or a speaker) that the generic CRUD base cannot model, because the write carries a *parent* id. These get three near-identical services ([`SessionSpeakerService`](#sessionspeakerservice), [`SessionCategoryItemService`](#sessioncategoryitemservice), [`SpeakerCategoryItemService`](#speakercategoryitemservice)) over the shared [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase) from `MMCA.Common.UI`, which every consumer module reuses. Each Conference join service reduces to supplying its endpoint and adding typed `AddAsync`/`DeleteAsync` wrappers over the base's two verbs (`Services/Common/ChildEntityServices.cs:21`, `:34`, `:47`), and their three interfaces live together in one file (`Services/Common/IChildEntityUIService.cs:13`, `:25`, `:37`). Note the hard-won detail, now enforced by a helper rather than by discipline: the add payload always names the parent explicitly (`new { SessionId = sessionId, SpeakerId = speakerId }`, `Services/Common/ChildEntityServices.cs:25`), and every removal appends its owning aggregate's id through [`ChildEntityDeletePath`](#childentitydeletepath), which builds the `{childId}?{parent}={parentId}` suffix with the parent id escaped (`Services/Common/ChildEntityServices.cs:62`, built at `:64` to `:72`, called at `:28`, `:41`, `:54`). The join controllers remove a row by loading the parent aggregate and asking it to drop the child, and they bind the parent id as a required query value, so a DELETE sent without it is refused with 400 before any handler runs while the UI reports a generic failure (`Services/Common/ChildEntityServices.cs:13` to `:20`).
 
 ## Display-enrichment lookups: the GetAll-vs-GetById populator gap, worked around in the UI
 
-Because the API's list endpoints do not always populate every cross-entity navigation, several pages need a cheap id-to-name map to render speaker names beside a session or an event name beside a room, a sponsor, a partner, or an activity. Three lookup services fill that role, [`SpeakerLookupService`](#speakerlookupservice), [`EventLookupService`](#eventlookupservice), and [`CategoryItemLookupService`](#categoryitemlookupservice) (behind [`ISpeakerLookupService`](#ispeakerlookupservice), [`IEventLookupService`](#ieventlookupservice), and [`ICategoryItemLookupService`](#icategoryitemlookupservice)). Each reads its whole entity set through Common's [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall), which pages the `/paged` endpoint in stable id order with children and foreign keys suppressed until the server's reported total is reached, because a single read truncates silently at the API's 500-row page-size clamp (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:18`, page size at `:22`, URL at `:43`, rationale at `:13` to `:17`); each page is a GET through [`IdempotentReadRetry`](group-15-common-ui-framework.md#idempotentreadretry), and the rows fold into a `Dictionary` of lightweight projection records, [`SpeakerInfo`](#speakerinfo), [`EventInfo`](#eventinfo), [`CategoryItemInfo`](#categoryiteminfo) (`Services/Speakers/SpeakerLookupService.cs:29`, read at `:91` to `:105`, fold at `:119` to `:129`; `Services/Events/EventLookupService.cs:33`; `Services/Categories/CategoryItemLookupService.cs:12`; records at `Services/Speakers/ISpeakerLookupService.cs:9`, `Services/Events/IEventLookupService.cs:14`, `Services/Categories/ICategoryItemLookupService.cs:9`). `EventLookupService` and `SpeakerLookupService` both memoize their read per scope for five minutes, matched to the server-side output-cache TTL, and cache the *task* rather than the result, so the overlapping loads `EventFilteredListPageBase` starts share one in-flight fetch and an attendee moving between the public session list and a session page pays one speaker read rather than one per navigation; no lock guards the cache because a scope's component callbacks run on one logical thread (`Services/Events/EventLookupService.cs:14` to `:24`, TTL at `:43`, `TimeProvider` injected at `:33`, reuse check at `:78`; `Services/Speakers/SpeakerLookupService.cs:14` to `:26`, TTL at `:39`). The speaker memo is per scope rather than per process because its payload is role-dependent (BR-239: a privileged caller sees speakers the public projection hides), so it must never be shared across users (`Services/Speakers/SpeakerLookupService.cs:22` to `:24`). Only a successful fetch is stamped with an expiry, so a faulted, canceled, or failed read is retried on the next call rather than cached; each interface exposes an `Invalidate` that the write services call, and a generation counter keeps a fetch superseded by an invalidation from stamping the expiry of its replacement (`Services/Events/IEventLookupService.cs:35`, `Services/Speakers/ISpeakerLookupService.cs:26`, `Services/Events/EventLookupService.cs:59`, `:117`). `EventInfo` is the one projection that grew a feature-specific field: `SponsorshipPacketUrl` is an *optional* trailing parameter defaulting to `null` precisely so the many call sites that need only identity and dates stayed unchanged, and only the public sponsor page reads it (`Services/Events/IEventLookupService.cs:10` to `:21`, read at `Pages/Public/Sponsors/PublicSponsorList.razor.cs:88`). The organizer detail pages use the same map for a plain display concern: `PartnerDetail` shows the owning event's name and falls back to the raw id when the lookup is unavailable, rather than failing the page over a label (`Pages/Partners/PartnerDetail.razor.cs:25`, `:39` to `:42`). This is a deliberate client-side join over the [navigation-populator](group-11-navigation-populators.md) ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)) gap between the API's list and by-id read shapes.
+Because the API's list endpoints do not always populate every cross-entity navigation, several pages need a cheap id-to-name map to render speaker names beside a session or an event name beside a room, a sponsor, a partner, or an activity. Three lookup services fill that role, [`SpeakerLookupService`](#speakerlookupservice), [`EventLookupService`](#eventlookupservice), and [`CategoryItemLookupService`](#categoryitemlookupservice) (behind [`ISpeakerLookupService`](#ispeakerlookupservice), [`IEventLookupService`](#ieventlookupservice), and [`ICategoryItemLookupService`](#icategoryitemlookupservice)). Each reads its whole entity set through Common's [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall), which pages the `/paged` endpoint in stable id order with children and foreign keys suppressed until the server's reported total is reached, because a single read truncates silently at the API's 500-row page-size clamp (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:18`, page size at `:22`, URL at `:43`, rationale at `:13` to `:17`); each page is a GET through [`IdempotentReadRetry`](group-15-common-ui-framework.md#idempotentreadretry), and the rows fold into a `Dictionary` of lightweight projection records, [`SpeakerInfo`](#speakerinfo), [`EventInfo`](#eventinfo), [`CategoryItemInfo`](#categoryiteminfo) (`Services/Speakers/SpeakerLookupService.cs:29`, read at `:57` to `:67`, fold at `:76` to `:86`; `Services/Events/EventLookupService.cs:30`; `Services/Categories/CategoryItemLookupService.cs:21`; records at `Services/Speakers/ISpeakerLookupService.cs:9`, `Services/Events/IEventLookupService.cs:14`, `Services/Categories/ICategoryItemLookupService.cs:9`). All three memoize their read per scope (one server circuit, or one WebAssembly app instance) for five minutes, the event and speaker TTLs matched to the server-side output-cache policies, through Common's [`ScopedMemo<T>`](group-15-common-ui-framework.md#scopedmemot): concurrent callers within one scope share one in-flight fetch, so the overlapping loads `EventFilteredListPageBase` starts cost one round trip and an attendee moving between the public session list and a session page pays one speaker read rather than one per navigation, and only a successful read is kept, so a failed one is retried on the next call rather than cached (`Services/Events/EventLookupService.cs:14` to `:21`, TTL at `:40`, memo at `:42` to `:43`; `Services/Speakers/SpeakerLookupService.cs:14` to `:20`, TTL at `:39`; `Services/Categories/CategoryItemLookupService.cs:13` to `:19`, TTL at `:25`). The sibling event reads (`ADCHome` among them) deliberately keep their own URLs and caching, because they ask narrower questions of the same controller (`Services/Events/EventLookupService.cs:24` to `:27`). The speaker memo is per scope rather than per process because its payload is role-dependent (BR-239: a privileged caller sees speakers the public projection hides), so it must never be shared across users (`Services/Speakers/SpeakerLookupService.cs:23` to `:25`). Each interface exposes an `Invalidate` that the write services call (`Services/Events/IEventLookupService.cs:35`, `Services/Speakers/ISpeakerLookupService.cs:26`, `Services/Categories/ICategoryItemLookupService.cs:28`), and organizers who write bypass the server's output cache, so that drop is what keeps their own edits visible. `EventInfo` is the one projection that grew a feature-specific field: `SponsorshipPacketUrl` is an *optional* trailing parameter defaulting to `null` precisely so the many call sites that need only identity and dates stayed unchanged, and only the public sponsor page reads it (`Services/Events/IEventLookupService.cs:10` to `:21`, read at `Pages/Public/Sponsors/PublicSponsorList.razor.cs:88`). The organizer detail pages use the same map for a plain display concern: `PartnerDetail` shows the owning event's name and falls back to the raw id when the lookup is unavailable, rather than failing the page over a label (`Pages/Partners/PartnerDetail.razor.cs:25`, `:39` to `:42`). This is a deliberate client-side join over the [navigation-populator](group-11-navigation-populators.md) ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)) gap between the API's list and by-id read shapes.
 
 One page needed three of these together, and got a composite rather than three nullable caches and three failure branches: [`SpeakerDetailLookupService`](#speakerdetaillookupservice) gathers the category items, their owning category titles, and the question texts into a single [`SpeakerDetailLookups`](#speakerdetaillookups) record answered as one `Result`, short-circuiting on the first failure (`Services/Speakers/SpeakerDetailLookupService.cs:13`, record at `Services/Speakers/ISpeakerDetailLookupService.cs:14`, interface at `:25`). The same "one call, one failure branch" instinct produced `SessionizeRefreshOutcome` above and [`SessionLookups`](#sessionlookups) beside the session detail page.
 
 ## Three feature areas that go beyond CRUD
 
-First, the **speaker self-service dashboard**. [`SpeakerDashboard`](#speakerdashboard) sits behind a plain `[Authorize]` attribute and is gated on the `speaker_id` JWT claim, showing the linked speaker's sessions, per-session bookmark counts, and feedback (`Pages/Speakers/SpeakerDashboard.razor.cs:23`). The sessions are narrowed to the current or next event, resolved through [`IEventLookupService`](#ieventlookupservice) and `CurrentEventSelector`, falling back to all of the speaker's sessions when no event resolves (`Pages/Speakers/SpeakerDashboard.razor.cs:17` to `:18`, `:130` to `:136`, resolver at `:175`). It leans on [`SpeakerDashboardService`](#speakerdashboardservice) (behind [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) at `Services/Speakers/ISpeakerDashboardUIService.cs:10`), whose session read pushes the speaker filter server-side onto the virtual `SpeakerId` key, caps the page at 100 rows, and appends a per-call cache-bust parameter so this one read is a guaranteed miss against the shared sessions output cache and a just-made assignment shows immediately, while public list reads keep their cache (`Services/Speakers/SpeakerDashboardService.cs:14`, `:19`, `:35`, `:38`). Its bookmark counts come back from one batched endpoint rather than one hop per session (`Services/Speakers/SpeakerDashboardService.cs:54`), and it derives from Common's [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) so its calls carry the bearer token and run through the shared retry policy. `[Rubric §12, Performance & Scalability]`.
+First, the **speaker self-service dashboard**. [`SpeakerDashboard`](#speakerdashboard) sits behind a plain `[Authorize]` attribute and is gated on the `speaker_id` JWT claim, showing the linked speaker's profile, sessions, and per-session bookmark counts (`Pages/Speakers/SpeakerDashboard.razor.cs:27`, summary at `:20` to `:25`). The sessions are narrowed to the current or next event, resolved through [`IEventLookupService`](#ieventlookupservice) and `CurrentEventSelector`, falling back to all of the speaker's sessions when no event resolves (`Pages/Speakers/SpeakerDashboard.razor.cs:21` to `:22`, narrowed at `:204`, resolver at `:228`). A speaker is not a privileged reader, so a submission still under review does not appear there, which the empty-state copy names (`:23` to `:25`). The page also hosts the speaker's own profile editor over `SpeakerProfileEditModel`, validated through Common's `ModelValidation` and the localizing validator, with the dirty check comparing the edited model against the loaded speaker (`:69`, validator at `:95`, dirty check at `:271`). It leans on [`SpeakerDashboardService`](#speakerdashboardservice) (behind [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) at `Services/Speakers/ISpeakerDashboardUIService.cs:10`), whose session read pushes the speaker filter server-side onto the virtual `SpeakerId` key, caps the page at 100 rows, and appends a per-call cache-bust parameter so this one read is a guaranteed miss against the shared sessions output cache and a just-made assignment shows immediately, while public list reads keep their cache (`Services/Speakers/SpeakerDashboardService.cs:14`, `:19`, `:35`, `:38`). Its bookmark counts come back from one batched endpoint rather than one hop per session (`Services/Speakers/SpeakerDashboardService.cs:45`), and it derives from Common's [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) so its calls carry the bearer token and run through the shared retry policy. `[Rubric §12, Performance & Scalability]`.
 
-Second, **organizer feedback moderation** (BR-53). [`OrganizerEventFeedback`](#organizereventfeedback) and [`OrganizerSessionFeedback`](#organizersessionfeedback) let organizers review and delete answers through [`OrganizerEventFeedbackService`](#organizereventfeedbackservice) and [`OrganizerSessionFeedbackService`](#organizersessionfeedbackservice) (`Pages/Feedback/OrganizerEventFeedback.razor.cs:17`, `Pages/Feedback/OrganizerSessionFeedback.razor.cs:17`, services at `Services/Feedback/OrganizerFeedbackService.cs:15`, `:70`, behind [`IOrganizerEventFeedbackUIService`](#iorganizereventfeedbackuiservice) and [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice) at `Services/Feedback/IOrganizerFeedbackUIService.cs:11`, `:27`). The read is the unscoped organizer view, paged through `PagedReadAll` until the reported total, so the report never aggregates a truncated answer set (`Services/Feedback/OrganizerFeedbackService.cs:25` to `:27`), and each delete passes the parent id explicitly on the query string to satisfy the controller's binding (`Services/Feedback/OrganizerFeedbackService.cs:52`, `:107`). `[Rubric §11, Security]`: the scoping is server-side and the pages carry `[Authorize(Roles = "Organizer")]`, not a client-side hide.
+Second, **organizer feedback moderation** (BR-53). [`OrganizerEventFeedback`](#organizereventfeedback) and [`OrganizerSessionFeedback`](#organizersessionfeedback) let organizers review and delete answers through [`OrganizerEventFeedbackService`](#organizereventfeedbackservice) and [`OrganizerSessionFeedbackService`](#organizersessionfeedbackservice) (`Pages/Feedback/OrganizerEventFeedback.razor.cs:18`, `Pages/Feedback/OrganizerSessionFeedback.razor.cs:18`, services at `Services/Feedback/OrganizerFeedbackService.cs:14`, `:56`, behind [`IOrganizerEventFeedbackUIService`](#iorganizereventfeedbackuiservice) and [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice) at `Services/Feedback/IOrganizerFeedbackUIService.cs:11`, `:27`). The read is every answer for the one event or session, paged through `PagedReadAll` until the reported total, so the report never aggregates a truncated answer set (`Services/Feedback/OrganizerFeedbackService.cs:24` to `:26`), and each delete passes the parent id explicitly on the query string to satisfy the controller's binding (`Services/Feedback/OrganizerFeedbackService.cs:45`, `:87`). The questions the report groups by come through the same pager: [`QuestionUIServiceExtensions`](#questionuiserviceextensions) adds `GetAllForEntityAsync` to [`IQuestionUIService`](#iquestionuiservice), which reads every question of an owning entity type ordered by `Sort` and fails with `PagedReadAll.TruncatedCode` rather than answering a partial list when the pager's runaway guard stops the read (`Services/Questions/QuestionUIServiceExtensions.cs:8`, method at `:20`, pager at `:32`, rationale at `:11` to `:14`, called at `Pages/Feedback/OrganizerEventFeedback.razor.cs:88` and `Pages/Feedback/OrganizerSessionFeedback.razor.cs:85`). `[Rubric §11, Security]`: the scoping is server-side and the pages carry `[Authorize(Roles = "Organizer")]`, not a client-side hide.
 
 Third, **QR self-service**. [`SpeakerQr`](#speakerqr) renders a full-screen code a speaker can hold up at the podium, and **the code itself needs no backend call**: the speaker comes from the `speaker_id` claim and the payload is built locally, so the code renders on the prerender pass as readily as on the interactive one (`Pages/Speakers/SpeakerQr.razor.cs:24`, rationale at `:15` to `:17`, claim read at `:56`). The one read is the name printed beside the code, so whoever scans can see whose profile they are about to open: the linked speaker's full name through [`ISpeakerUIService`](#ispeakeruiservice), whose self-read carve-out serves a speaker their own profile even while it is not public, with the account name standing in when that read fails (`:17` to `:19`, fallback at `:54`, read at `:66`). The payload is always the absolute public URL from Common's [`IPublicLinkBuilder`](group-15-common-ui-framework.md#ipubliclinkbuilder) (`Pages/Speakers/SpeakerQr.razor.cs:26`, `:62`), never the WebView-internal origin, or a code scanned off the MAUI head would open for nobody else. The framework's `QrCodeButton` puts the same capability on five organizer and public print surfaces: public event detail (`Pages/Public/Events/PublicEventDetail.razor:31`), public session detail (`Pages/Public/Sessions/PublicSessionDetail.razor:51`), public speaker detail (`Pages/Public/Speakers/PublicSpeakerDetail.razor:47`), room detail (`Pages/Rooms/RoomDetail.razor:64`), and sponsor detail (`Pages/Sponsors/SponsorDetail.razor:73`).
 
@@ -72,7 +72,7 @@ Three components consume that service. [`SessionAssetsPanel`](#sessionassetspane
 
 The most behaviour-rich page is the organizer-only [`SessionSelectionDashboard`](#sessionselectiondashboard) (`Pages/Sessions/Selection/SessionSelectionDashboard.razor.cs:16`), which renders category distribution, speaker overlap, locality breakdown, and AI content-similarity scoring over an event's session pool via [`SessionSelectionService`](#sessionselectionservice) (`Services/Sessions/Selection/SessionSelectionService.cs:14`, behind [`ISessionSelectionUIService`](#isessionselectionuiservice)). Every load is stamped with a monotonic **generation** rather than an event id, so switching away from an event and back still discards the first response even though both carry the same id: the generation is snapshotted before the fetch, re-checked before the board is replaced or an error banner is painted, and re-checked again before the spinner is cleared. Filter options are recomputed from the returned [`SessionSelectionDashboardDTO`](group-17-conference-domain.md#sessionselectiondashboarddto) itself. `[Rubric §19, State Management & Data Flow]`.
 
-Scoring is the asynchronous edge. `ScoreSessionsAsync` POSTs to the scoring endpoint with **no retry pipeline**, because starting a run is not idempotent and a retried POST could queue a second run behind the first (`Services/Sessions/Selection/SessionSelectionService.cs:46` to `:48`). Because AI scoring of every eligible session can take minutes, the API does not run the pass inline: [`SessionSelectionController`](group-20-conference-api-grpc.md#sessionselectioncontroller) schedules a [`ScoreEventSessionsInternalCommand`](group-18-conference-application.md#scoreeventsessionsinternalcommand) through the durable [`IInternalCommandScheduler`](group-14-module-system-composition.md#iinternalcommandscheduler) and answers `202 Accepted` with no body once it is queued (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:149` to `:144`, command at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs:36`), so the service reads the status *before* the body reader (which treats a body-less 2xx as a failure) and maps it to a sentinel [`ScoreEventSessionsResultDTO`](group-17-conference-domain.md#scoreeventsessionsresultdto) with `SessionsScored = -1` (`Services/Sessions/Selection/SessionSelectionService.cs:54` to `:57`). The page turns that sentinel, and only that sentinel, into a fire-and-forget polling session, leaving its scoring flag set for the poll loop to clear while every other branch clears it inline.
+Scoring is the asynchronous edge. `ScoreSessionsAsync` POSTs to the scoring endpoint with **no retry pipeline**, because starting a run is not idempotent and a retried POST could queue a second run behind the first (`Services/Sessions/Selection/SessionSelectionService.cs:46` to `:48`). Because AI scoring of every eligible session can take minutes, the API does not run the pass inline: [`SessionSelectionController`](group-20-conference-api-grpc.md#sessionselectioncontroller) schedules a [`ScoreEventSessionsInternalCommand`](group-18-conference-application.md#scoreeventsessionsinternalcommand) through the durable [`IInternalCommandScheduler`](group-14-module-system-composition.md#iinternalcommandscheduler) and answers `202 Accepted` with no body once it is queued (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:98` to `:144`, command at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs:36`), so the service reads the status *before* the body reader (which treats a body-less 2xx as a failure) and maps it to a sentinel [`ScoreEventSessionsResultDTO`](group-17-conference-domain.md#scoreeventsessionsresultdto) with `SessionsScored = -1` (`Services/Sessions/Selection/SessionSelectionService.cs:54` to `:57`). The page turns that sentinel, and only that sentinel, into a fire-and-forget polling session, leaving its scoring flag set for the poll loop to clear while every other branch clears it inline.
 
 The loop itself is factored into three pieces, which is the part worth studying. [`ScorePollSession`](#scorepollsession) runs the polling (`Pages/Sessions/Selection/ScorePollSession.cs:36`, `RunAsync` at `:51`), re-reading the cadence through the host on every tick so a bUnit test can shrink it (`:69`) and abandoning the session the moment the page's generation moves (`:70`, `:76`). [`ScorePollHost`](#scorepollhost) is the record of callbacks through which that loop raises its UI side effects, so no rendering decision lives in the loop and none of the loop lives on the component (`Pages/Sessions/Selection/ScorePollSession.cs:19`). And [`ScorePollTracker`](#scorepolltracker) is the pure state machine that turns each observation into a [`ScorePollSignal`](#scorepollsignal): keep polling, apply-and-continue, all sessions scored, counts stable long enough, or no scores at all within the zero-progress budget (`Pages/Sessions/Selection/ScorePollTracker.cs:33`, signal enum at `:8`). Its budgets are explicit constants, each with its sizing reason beside it: 225 polls for a 30-minute cap at the 8-second cadence (`:36`), 5 consecutive fetch failures (`:43`), 15 zero-progress polls, which must outlast the internal-command poll that picks the run up (60 seconds in production) plus the first scoring call (`:51`, reason at `:45` to `:50`), and 6 stable polls before completion, long enough to outlast one 30-second scoring call and its save so a single slow call mid-pass does not read as the end of the run (`:58`, reason at `:53` to `:57`). Progress counts only scores *this* run wrote: the session receives each already-scored session's `ScoredOn` as a baseline when the run starts and counts against it on every tick (`Pages/Sessions/Selection/ScorePollSession.cs:48`, `:99`). Because the service answers a server error with a failed `Result` rather than an exception, the consecutive-failure budget is fed from the result branch, or a persistently failing endpoint would poll silently to the cap without ever reporting (`Pages/Sessions/Selection/ScorePollSession.cs:86`, success read at `:93`). `[Rubric §6, CQRS & Event-Driven]` and `[Rubric §29, Resilience]`.
 
@@ -92,25 +92,25 @@ The rest of the device-capability layer ([G26](group-26-device-capability-layer.
 
 ## Sponsors, partners, and activities, three feature areas in miniature
 
-The sponsor surface is a compact tour of every pattern above. Organizers manage the roster through [`SponsorList`](#sponsorlist) / [`SponsorCreate`](#sponsorcreate) / [`SponsorDetail`](#sponsordetail): the list is an `EventFilteredListPageBase<SponsorDTO>` that inherits the default-event resolution and persistence wholesale (`Pages/Sponsors/SponsorList.razor.cs:19`), and the detail page edits every field *except* the owning event, on the stated rationale that moving a sponsorship between events is a create plus a delete (`Pages/Sponsors/SponsorDetail.razor.cs:16` to `:18`). Attendees see the same data twice. `PublicSponsorList` resolves the featured event, filters the roster to it, and groups by [`SponsorTier`](group-17-conference-domain.md#sponsortier) ascending (package order) then by `Sort` and name, so the render order is deterministic rather than insertion-dependent (`Pages/Public/Sponsors/PublicSponsorList.razor.cs:106` to `:116`); the featured event is chosen among *published* events only, because the events read is unscoped for privileged callers and could otherwise feature a draft (`:79` to `:80`), and when the event publishes no packet URL the sponsorship call to action is hidden entirely rather than offering a dead link (`Pages/Public/Sponsors/PublicSponsorList.razor.cs:88`). [`ADCHome`](#adchome) renders the same roster as a logo strip under the same tier-then-sort-then-name rule, reading it through the typed [`ISponsorUIService`](#isponsoruiservice) with a server-side filter to the featured event, so a second published edition's sponsors cannot bleed onto the landing page (`Pages/Home/ADCHome.razor.cs:239`, paged read at `:248`, filter built at `:322` to `:326`, grouping at `:263` to `:267`), and any failure leaves the strip empty and the call to action standing. The read passes an explicit 200-row roster cap because the paged endpoints default to 10 rows (`Pages/Home/ADCHome.razor.cs:42`, rationale at `:38` to `:41`).
+The sponsor surface is a compact tour of every pattern above. Organizers manage the roster through [`SponsorList`](#sponsorlist) / [`SponsorCreate`](#sponsorcreate) / [`SponsorDetail`](#sponsordetail): the list is an `EventFilteredListPageBase<SponsorDTO>` that inherits the default-event resolution and persistence wholesale (`Pages/Sponsors/SponsorList.razor.cs:19`), and the detail page edits every field *except* the owning event, on the stated rationale that moving a sponsorship between events is a create plus a delete (`Pages/Sponsors/SponsorDetail.razor.cs:16` to `:18`). Attendees see the same data twice. `PublicSponsorList` resolves the featured event, filters the roster to it, and groups by [`SponsorTier`](group-17-conference-domain.md#sponsortier) ascending (package order) then by `Sort` and name, so the render order is deterministic rather than insertion-dependent (`Pages/Public/Sponsors/PublicSponsorList.razor.cs:106` to `:116`); the featured event is chosen among *published* events only, because the events read is unscoped for privileged callers and could otherwise feature a draft (`:79` to `:80`), and when the event publishes no packet URL the sponsorship call to action is hidden entirely rather than offering a dead link (`Pages/Public/Sponsors/PublicSponsorList.razor.cs:88`). [`ADCHome`](#adchome) renders the same roster as a logo strip under the same tier-then-sort-then-name rule, reading it through the typed [`ISponsorUIService`](#isponsoruiservice) with a server-side filter to the featured event, so a second published edition's sponsors cannot bleed onto the landing page (`Pages/Home/ADCHome.razor.cs:245`, paged read at `:254`, filter built at `:328` to `:332`, grouping at `:269` to `:273`), and any failure leaves the strip empty and the call to action standing. The read passes an explicit 200-row roster cap because the paged endpoints default to 10 rows (`Pages/Home/ADCHome.razor.cs:41`, rationale at `:38` to `:39`).
 
-**Partners** are the sponsor shape run a second time, and they are the cheapest available proof that the composition actually is open for extension. The organizer trio is [`PartnerList`](#partnerlist) / [`PartnerCreate`](#partnercreate) / [`PartnerDetail`](#partnerdetail) (`Pages/Partners/PartnerList.razor.cs:19`, `Pages/Partners/PartnerCreate.razor.cs:19`, `Pages/Partners/PartnerDetail.razor.cs:20`) over [`PartnerService`](#partnerservice) behind [`IPartnerUIService`](#ipartneruiservice), an empty extension of the generic CRUD contract (`Services/Partners/PartnerService.cs:10`, `Services/Partners/IPartnerUIService.cs:9`). Where sponsors carry a commercial tier, partners carry a `PartnerType`, and the two pages differ from their sponsor counterparts only in that one field and its localized label (`Pages/Partners/PartnerList.razor.cs:37`, `Pages/Partners/PartnerDetail.razor.cs:36`). The create page makes the owning event a required field, precisely because the detail page refuses to move a partner afterwards, and pre-selects the current or next event through `CurrentEventSelector` so the common case is one click (`Pages/Partners/PartnerCreate.razor.cs:14` to `:18`, default at `:63` to `:68`, `Pages/Partners/PartnerDetail.razor.cs:16` to `:18`). On the attendee side, `ADCHome` renders an announced-partners band grouped by type with Community first and each group ordered by `Sort` then name, read through the typed `IPartnerUIService` with the same server-side event filter, and any failure hides the whole band (`Pages/Home/ADCHome.razor.cs:95`, loaded at `:152`, fetched at `:294`, grouped at `:308` to `:312`, remarks at `:280` to `:284`). The whole area cost one nav entry, one route triple, and no edit at all to the module's service registration, for the reason the last section gives.
+**Partners** are the sponsor shape run a second time, and they are the cheapest available proof that the composition actually is open for extension. The organizer trio is [`PartnerList`](#partnerlist) / [`PartnerCreate`](#partnercreate) / [`PartnerDetail`](#partnerdetail) (`Pages/Partners/PartnerList.razor.cs:19`, `Pages/Partners/PartnerCreate.razor.cs:15`, `Pages/Partners/PartnerDetail.razor.cs:20`) over [`PartnerService`](#partnerservice) behind [`IPartnerUIService`](#ipartneruiservice), an empty extension of the generic CRUD contract (`Services/Partners/PartnerService.cs:10`, `Services/Partners/IPartnerUIService.cs:9`). Where sponsors carry a commercial tier, partners carry a `PartnerType`, and the two pages differ from their sponsor counterparts only in that one field and its localized label (`Pages/Partners/PartnerList.razor.cs:37`, `Pages/Partners/PartnerDetail.razor.cs:36`). The create page makes the owning event a required field, precisely because the detail page refuses to move a partner afterwards, and pre-selects the current or next event so the common case is one click (`Pages/Partners/PartnerCreate.razor.cs:12` to `:13`, default at `:55`, `Pages/Partners/PartnerDetail.razor.cs:16` to `:18`). That default goes through [`EventInfoDefaults`](#eventinfodefaults), the one `SelectCurrentOrNextId` over `CurrentEventSelector` written against the UI-only `EventInfo` lookup shape (the Shared project's `CurrentEventDefaults` serves `EventDTO` and cannot see `EventInfo`), so every organizer create page picks its default event the same way (`Services/Events/EventInfoDefaults.cs:11`, method at `:20`, rationale at `:6` to `:9`; called by the partner, activity, sponsor, room, and session create pages, for example `Pages/Sponsors/SponsorCreate.razor.cs:55` and `Pages/Sessions/SessionCreate.razor.cs:74`). On the attendee side, `ADCHome` renders an announced-partners band grouped by type with Community first and each group ordered by `Sort` then name, read through the typed `IPartnerUIService` with the same server-side event filter, and any failure hides the whole band (`Pages/Home/ADCHome.razor.cs:86`, loaded at `:158`, fetched at `:300`, grouped at `:314` to `:318`, remarks at `:286` to `:290`). The whole area cost one nav entry, one route triple, and no edit at all to the module's service registration, for the reason the last section gives.
 
-The activities area (the social programme: pre-conference party, coffee connect, after-party, closing ceremony) repeats the shape with two twists. [`ActivityCreate`](#activitycreate), [`ActivityDetail`](#activitydetail), and [`ActivityList`](#activitylist) are the organizer trio, with the create page defaulting the owning event to the current or next one through `CurrentEventSelector` (`Pages/Activities/ActivityCreate.razor.cs:20`, `Pages/Activities/ActivityDetail.razor.cs:21`, `Pages/Activities/ActivityList.razor.cs:20`). Because `EventId` is a real Activity column, the list's event filter needs no virtual-key resolution and goes straight through the base class's `ApplyEventFilter`, unlike the speaker list, whose event filter travels as a virtual key resolved server-side through the join tables (`Pages/Public/Speakers/PublicSpeakerList.razor.cs:18` to `:19`). `PublicActivityList` renders the same programme chronologically for attendees, ordering by start time, then sort order, then name, so ties are deterministic (`Pages/Public/Activities/PublicActivityList.razor.cs:112` to `:114`), and offers the directions affordance for an activity that carries its own off-site venue (`:31`).
+The activities area (the social programme: pre-conference party, coffee connect, after-party, closing ceremony) repeats the shape with two twists. [`ActivityCreate`](#activitycreate), [`ActivityDetail`](#activitydetail), and [`ActivityList`](#activitylist) are the organizer trio, with the create page defaulting the owning event to the current or next one through `EventInfoDefaults` (`Pages/Activities/ActivityCreate.razor.cs:16`, default at `:56`, `Pages/Activities/ActivityDetail.razor.cs:21`, `Pages/Activities/ActivityList.razor.cs:20`). Because `EventId` is a real Activity column, the list's event filter needs no virtual-key resolution and goes straight through the base class's `ApplyEventFilter`, unlike the speaker list, whose event filter travels as a virtual key resolved server-side through the join tables (`Pages/Public/Speakers/PublicSpeakerList.razor.cs:18` to `:19`). `PublicActivityList` renders the same programme chronologically for attendees, ordering by start time, then sort order, then name, so ties are deterministic (`Pages/Public/Activities/PublicActivityList.razor.cs:112` to `:114`), and offers the directions affordance for an activity that carries its own off-site venue (`:31`).
 
 ## The landing page
 
-`ADCHome` is the conference front door, shared by the web and MAUI heads; both keep their own copy of the editorial assets under `wwwroot/images`, so the default serves both and neither overrides the `ImageBasePath` parameter (`Pages/Home/ADCHome.razor.cs:19` to `:20`, `:64` to `:66`, parameter at `:69`). It reads the events list through the typed [`IEventUIService`](#ieventuiservice), the same contract the organizer pages use, and features the live-or-next published event via `CurrentEventSelector`, while a failed read leaves the fallback defaults in place; drafts are filtered out client-side, because the endpoint scopes only non-privileged callers to published events and an organizer's read would otherwise feature an unpublished edition (`Pages/Home/ADCHome.razor.cs:52`, read at `:204`, selection at `:206` to `:215`). With the sponsor and partner reads going through their typed services as well, the page declares no wire shapes of its own: its dependencies are the three injected UI services plus the `TimeProvider` every clock read goes through (`Pages/Home/ADCHome.razor.cs:51` to `:61`). Three rendering decisions are worth internalizing. First, during SSR prerender it skips the backend fetches and the timer entirely and renders the static fallback, because an untimed server-side call to a cold backend would block the prerender and therefore the post-login navigation (`Pages/Home/ADCHome.razor.cs:143`, loads at `:150` to `:152`). Second, the per-second countdown ticking lives in a child component behind a render fence, so this page arms only a single one-shot timer for the Live-to-Ended flip (`Pages/Home/ADCHome.razor.cs:154` to `:156`, `:171`, timer at `:185`), classifying the moment into the [`EventPhase`](#eventphase) enum Upcoming/Live/Ended from the event's own time zone and going through `CurrentEventSelector.ToUtc` so the spring-forward gap at a midnight boundary cannot throw out of the render path (`Pages/Home/ADCHome.razor.cs:328` to `:349`, enum at `:99`). Third, the fallback date is a named constant with an explicit warning that it must track the published event date, since a stale value makes the hero date and the countdown visibly jump once the real event loads (`Pages/Home/ADCHome.razor.cs:49`, warning at `:46` to `:48`). `[Rubric §23, Front-End Performance & Rendering]`. The editorial content it renders (the keynote, the eight-track catalog, and the two pre-conference workshops) is held as static records in `ADCHomeContent`: [`KeynoteSpeakerInfo`](#keynotespeakerinfo), [`ConferenceTrackInfo`](#conferencetrackinfo), and [`PreConferenceWorkshopInfo`](#preconferenceworkshopinfo) (`Pages/Home/ADCHomeContent.cs:87`, `:96`, `:104`, data at `:18`, `:36`, and `:65`); the workshop record carries only proper nouns plus a resource-key stem, so its audience and description lines stay localized (`Pages/Home/ADCHomeContent.cs:100` to `:104`). The separate ticketing page for that workshop day is a fixed product fact rather than an event field, and says so where it sits (`Pages/Home/ADCHome.razor.cs:34`, rationale at `:25` to `:30`).
+`ADCHome` is the conference front door, shared by the Blazor Server, WebAssembly, and MAUI heads through one adapter beside it: [`ADCHomePageContent`](#adchomepagecontent) implements Common's [`IHomePageContent`](group-15-common-ui-framework.md#ihomepagecontent), naming `ADCHome` as the component the shared `Home.razor` shell renders plus the page title, and each head registers it as a singleton (`Pages/Home/ADCHomePageContent.cs:11`, component at `:14`, title at `:17`; registered at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:79`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:42`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:133`). The page's editorial image ships once, as a static web asset of this library under `_content/MMCA.ADC.Conference.UI`, the same root the heads already load `adc-ui.css` from, so no head carries its own copy (`Pages/Home/ADCHome.razor.cs:18` to `:19`, path at `:48`, rationale at `:44` to `:46`). It reads the events list through the typed [`IEventUIService`](#ieventuiservice), the same contract the organizer pages use, and features the live-or-next published event via `CurrentEventSelector`, while a failed read leaves the page without a featured event; drafts are filtered out client-side, because the endpoint scopes only non-privileged callers to published events and an organizer's read would otherwise feature an unpublished edition (`Pages/Home/ADCHome.razor.cs:51`, read at `:210`, selection at `:216` to `:221`, reason at `:212` to `:215`). With the sponsor and partner reads going through their typed services as well, the page declares no wire shapes of its own: its dependencies are the three injected UI services plus the `TimeProvider` every clock read goes through (`Pages/Home/ADCHome.razor.cs:50` to `:60`). Three rendering decisions are worth internalizing. First, during SSR prerender it skips the backend fetches and the timer entirely and renders the static fallback (brand name, no date, no countdown digits), because an untimed server-side call to a cold backend would block the prerender and therefore the post-login navigation (`Pages/Home/ADCHome.razor.cs:147`, rationale at `:142` to `:146`); on the interactive pass it loads the event, then the sponsor and partner rosters side by side, one round trip instead of two (`:154` to `:158`). Second, the per-second countdown ticking lives in a child component behind a render fence, so this page arms only a single one-shot timer for the Live-to-Ended flip (`Pages/Home/ADCHome.razor.cs:160` to `:162`, `:177`, timer at `:191`), classifying the moment into the [`EventPhase`](#eventphase) enum through `CurrentEventSelector.GetLiveWindowUtc`, the one live window every surface and the server live gate share, with the spring-forward-gap guard applied (`Pages/Home/ADCHome.razor.cs:334` to `:354`, window at `:345`, enum at `:90`). Third, there is no fallback date at all: until a featured event is known the phase is `Unknown` and the hero shows no date and no countdown digits, rather than a guessed date that would visibly jump once the real event arrives (`Pages/Home/ADCHome.razor.cs:92` to `:97`, date line at `:364`), and the ticketing calls to action show only while the featured event is still ahead (`:108`). `[Rubric §23, Front-End Performance & Rendering]`. The editorial content it renders (the keynote, the track catalog, and the pre-conference workshops) is held as static records in `ADCHomeContent`: [`KeynoteSpeakerInfo`](#keynotespeakerinfo), [`ConferenceTrackInfo`](#conferencetrackinfo), and [`PreConferenceWorkshopInfo`](#preconferenceworkshopinfo) (`Pages/Home/ADCHomeContent.cs:81`, `:90`, `:98`, data at `:18`, `:34`, and `:60`); the workshop record carries only proper nouns plus a resource-key stem, so its audience and description lines stay localized (`Pages/Home/ADCHomeContent.cs:92` to `:97`). The separate ticketing page for that workshop day is a fixed product fact rather than an event field, and says so where it sits (`Pages/Home/ADCHome.razor.cs:33`, rationale at `:24` to `:28`).
 
 ## Routes, navigation, and localized strings
 
-All paths are centralized in [`ConferenceRoutePaths`](#conferenceroutepaths), a static catalogue of literal routes and id-parameterized builder methods (`EventDetails(id)`, `PublicSessionDetails(id)`, `SponsorDetails(id)`, `PartnerDetails(id)`, `ActivityDetails(id)`, `EventFeedbackOrganizer(id)`, and so on) typed against the module's identifier aliases and, except for the two speaker-detail builders, formatted culture-invariantly, so a route change happens in one file (`ConferenceRoutePaths.cs:8` to `:87`, speaker builders at `:20` and `:52`; the partner triple at `:38` to `:40` is what a new area adds here). Three entries in that file are deliberate duplicates of routes **owned by Engagement.UI**, `SponsorVisitLink`, `RoomCheckInLink`, and `SessionLive` (`ConferenceRoutePaths.cs:65`, `:68`, `:76`), because Conference.UI must not reference Engagement.UI: the organizer print surfaces need the first two to encode into a QR, and the speaker dashboard links each session to its live page so a speaker can prepare draft polls ahead of the session; the reasons are recorded inline at `ConferenceRoutePaths.cs:61` to `:64` and `:73` to `:75`. The room link carries the room's check-in code, escaped, when it has one (proof of presence), while a room with no code keeps the bare link its earlier prints used (`:66` to `:71`). `[Rubric §25, Navigation, Routing & Information Architecture]`. The newest public route, `/conference/ai-assistant` (`ConferenceRoutePaths.cs:55`), is [`PublicAiAssistant`](#publicaiassistant) (`Pages/Public/AiAssistant/PublicAiAssistant.razor.cs:20`, route and `[AllowAnonymous]` at `Pages/Public/AiAssistant/PublicAiAssistant.razor:1` to `:3`), which tells an attendee how to use the schedule from an AI assistant (ADR-138): the Conference MCP server's URL with a copy button, the setup steps for Claude Desktop, Claude Code, and ChatGPT connectors, the server's six read-only tools in plain words, and the privacy line, anonymous because the MCP endpoint itself is anonymous and serves public schedule data only (`PublicAiAssistant.razor.cs:9` to `:14`). The tools are listed as resource keys in the order the server declares them (`:28` to `:36`). The URL is configuration (`Mcp:ServerUrl`), never a literal: the Web head forwards it to the WebAssembly client through `/client-config` and the MAUI head embeds the production value, so each environment shows its own gateway's `/mcp` (`:23`, read at `:66`, remarks at `:15` to `:19`), and the Claude Code command is composed from it with a `<url>` placeholder when it is unset (`:53` to `:54`). The copy goes through the device-capability `IClipboardService` with a token tied to the page's lifetime, so a copy that resumes after the reader navigated away sees a cancelled token rather than a disposed source, and a cancelled copy reports nothing (`:46`, `:56` to `:58`, `:84` to `:102`). User-facing strings are **not** inline English: every page injects an `IStringLocalizer<TPage>` in its markup (`Pages/Events/EventList.razor:6`) and resolves labels and snackbar messages through `L["..."]` over co-located `.resx` resource pairs, including enum labels composed as keys (`Pages/Partners/PartnerList.razor.cs:37`). Where a string is deliberately left untranslated (the conference brand name, a postal address, a ticketing URL, the English-only editorial content) the code carries an explicit `// i18n: allow` marker with a reason (`Pages/Home/ADCHome.razor.cs:35`, `:106`, `:110`, `Pages/Home/ADCHomeContent.cs:10` to `:13`). `[Rubric §27, Internationalization & Localization]` assesses externalized strings and culture-aware formatting; this area embodies it under [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), which superseded the single-locale [ADR-011](https://ivanball.github.io/docs/adr/011-single-locale-i18n.html) ([primer §6](00-primer.md#6-the-34-category-architecture-evaluation-lens)).
+All paths are centralized in [`ConferenceRoutePaths`](#conferenceroutepaths), a static catalogue of literal routes and id-parameterized builder methods (`EventDetails(id)`, `PublicSessionDetails(id)`, `SponsorDetails(id)`, `PartnerDetails(id)`, `ActivityDetails(id)`, `EventFeedbackOrganizer(id)`, and so on) typed against the module's identifier aliases and, except for the two speaker-detail builders, formatted culture-invariantly, so a route change happens in one file (`ConferenceRoutePaths.cs:8` to `:87`, speaker builders at `:20` and `:52`; the partner triple at `:38` to `:40` is what a new area adds here). Three entries in that file are deliberate duplicates of routes **owned by Engagement.UI**, `SponsorVisitLink`, `RoomCheckInLink`, and `SessionLive` (`ConferenceRoutePaths.cs:65`, `:68`, `:76`), because Conference.UI must not reference Engagement.UI: the organizer print surfaces need the first two to encode into a QR, and the speaker dashboard links each session to its live page so a speaker can prepare draft polls ahead of the session; the reasons are recorded inline at `ConferenceRoutePaths.cs:61` to `:64` and `:73` to `:75`. The room link carries the room's check-in code, escaped, when it has one (proof of presence), while a room with no code keeps the bare link its earlier prints used (`:66` to `:71`). `[Rubric §25, Navigation, Routing & Information Architecture]`. The newest public route, `/conference/ai-assistant` (`ConferenceRoutePaths.cs:55`), is [`PublicAiAssistant`](#publicaiassistant) (`Pages/Public/AiAssistant/PublicAiAssistant.razor.cs:20`, route and `[AllowAnonymous]` at `Pages/Public/AiAssistant/PublicAiAssistant.razor:1` to `:3`), which tells an attendee how to use the schedule from an AI assistant (ADR-138): the Conference MCP server's URL with a copy button, the setup steps for Claude Desktop, Claude Code, and ChatGPT connectors, the server's six read-only tools in plain words, and the privacy line, anonymous because the MCP endpoint itself is anonymous and serves public schedule data only (`PublicAiAssistant.razor.cs:9` to `:14`). The tools are listed as resource keys in the order the server declares them (`:28` to `:36`). The URL is configuration (`Mcp:ServerUrl`), never a literal: the Web head forwards it to the WebAssembly client through `/client-config` and the MAUI head embeds the production value, so each environment shows its own gateway's `/mcp` (`:23`, read at `:66`, remarks at `:15` to `:19`), and the Claude Code command is composed from it with a `<url>` placeholder when it is unset (`:53` to `:54`). The copy goes through the device-capability `IClipboardService` with a token tied to the page's lifetime, so a copy that resumes after the reader navigated away sees a cancelled token rather than a disposed source, and a cancelled copy reports nothing (`:46`, `:56` to `:58`, `:84` to `:102`). User-facing strings are **not** inline English: every page injects an `IStringLocalizer<TPage>` in its markup (`Pages/Events/EventList.razor:6`) and resolves labels and snackbar messages through `L["..."]` over co-located `.resx` resource pairs, including enum labels composed as keys (`Pages/Partners/PartnerList.razor.cs:37`). Where a string is deliberately left untranslated (the conference brand name, a postal address, a ticketing URL, the English-only editorial content) the code carries an explicit `// i18n: allow` marker with a reason (`Pages/Home/ADCHome.razor.cs:34`, `:110`, `:114`, `Pages/Home/ADCHomePageContent.cs:17`), and the editorial data holder states the same exemption in its remarks (`Pages/Home/ADCHomeContent.cs:10` to `:14`). `[Rubric §27, Internationalization & Localization]` assesses externalized strings and culture-aware formatting; this area embodies it under [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), which superseded the single-locale [ADR-011](https://ivanball.github.io/docs/adr/011-single-locale-i18n.html) ([primer §6](00-primer.md#6-the-34-category-architecture-evaluation-lens)).
 
 ## How it all plugs into the shell
 
 Two registration types wire the area in. [`ConferenceUIModule`](#conferenceuimodule) implements Common's [`IUIModule`](group-15-common-ui-framework.md#iuimodule) (the front-end counterpart of the [`IModule`](group-14-module-system-composition.md#imodule) back-end contract): it declares the module's twenty [`NavItem`](group-15-common-ui-framework.md#navitem) entries, whose labels are resource *keys* (`Nav.Schedule`, `Nav.Events`, and so on) resolved by the shared NavMenu at render time against the co-located `ConferenceUIModule.resx` pair (`ConferenceUIModule.cs:31`, `:51` to `:53`). Those twenty split three ways. Six public entries come in the order an attendee uses them: Schedule, Speakers, Activities, Sponsors, Event Info (named for what it opens, because a non-privileged reader is redirected to the current event's page), and AI Assistant (`ConferenceUIModule.cs:56` to `:67`). Three sit in the signed-in user section: My Schedule, which is the public programme behind the `?mine=true` deep link, plus the two `speaker_id`-claim-gated entries, the dashboard and the speaker's own QR (`:71`, `:74`, `:75`). And eleven are Administration entries: Events, Sessions, Speakers, Session Selection, Sponsors, Partners, Activities, Rooms, Categories, Questions, and Feature Flags (`:79` to `:92`). The management entries gate on a `ConferencePermissions` capability rather than a role, the same capability their pages require through `[HasPagePermission]`, so a ContentEditor sees exactly the catalog entries its grant covers and an Organizer sees them all, with `NavItemGuardContractTests` keeping the two in step (`:26` to `:28`); the Feature Flags entry names the `Organizer` role as well as the `AdministrationPermissions.ManageFeatures` capability its endpoints check (`:92`). The module also describes every Administration group of the ADC menu, Conference Day, Program, Attendees and Access, Partners, Setup, and the framework's Notifications last, with the first two expanded, so the whole organizer layout is declared in one place even for the groups other modules fill (`:97` to `:105`, group keys at `:34` to `:49`, summary at `:12` to `:16`). ADC's own General and My Account entries carry negative orders so they sort ahead of the framework's entries at the default order 0 (`:20` to `:23`). It then exposes its assembly so the host can discover the Razor routes (`ConferenceUIModule.cs:107`).
 
-The companion [`DependencyInjection`](#dependencyinjection) extension `AddConferenceUI()` (a C# `extension(IServiceCollection)` member, [primer §4](00-primer.md#c-extensiont-types-read-this-once)) is the one call a host makes (`MMCA.ADC.Conference.UI/DependencyInjection.cs:19`, extension block at `:21`, method at `:27`). It delegates the prologue to Common's `AddUIModule<ConferenceUIModule>()`, which scans the module assembly for every `IEntityService<,>` implementation as scoped and registers the descriptor as a singleton `IUIModule` (`MMCA.ADC.Conference.UI/DependencyInjection.cs:31`), then explicitly registers what a scan cannot infer: the four child-entity services (`:34` to `:37`), the speaker dashboard (`:40`), the two organizer feedback services (`:43`, `:44`), session selection (`:47`), the session-materials service, which is outside the scan for exactly the reason its interface records (`:52`, note at `:49` to `:51`), the framework's feature-flag administration client over the two flag-owning services' endpoints, in display order, so the shared `FeatureFlagAdmin` component on the Feature Flags page lists them as one table and the Web, WebAssembly, and MAUI clients all get it without a per-head registration (`:58` to `:60`, note at `:54` to `:57`), the offline-first schedule service (`:63`), the three lookup services (`:66` to `:68`), and the composite speaker-detail lookup (`:72`). Last, it `TryAdd`s `TimeProvider.System` as a singleton, because the pages' current-event selection, the home countdown, and the event lookup cache all read the clock through `TimeProvider`, yet no UI head registers one (the heads never call `AddInfrastructure`, where the framework's registration lives) and the Engagement UI's own `TryAdd` is skipped when that module is disabled (`:78`, reasoning at `:74` to `:77`). Public share links are *not* registered here: `IPublicLinkBuilder` comes from the framework's own `AddUIShared`, and the MAUI head overrides that registration afterwards so shared links always point at the web app, as the note closing the method records (`MMCA.ADC.Conference.UI/DependencyInjection.cs:80` to `:83`). Because the scan covers the entity services, the partner area arrived with no edit to this file at all, and because the module contributes its own nav and assembly, the shell folds it in with no edit to the shell either. `[Rubric §1, SOLID]` (Open/Closed) and `[Rubric §18, UI Architecture]`. Read the per-type sections that follow for the mechanics of each page, model, and service; the bUnit and Playwright tests that exercise this library live in the testing chapter ([G28](group-29-testing-infrastructure.md)).
+The companion [`DependencyInjection`](#dependencyinjection) extension `AddConferenceUI()` (a C# `extension(IServiceCollection)` member, [primer §4](00-primer.md#c-extensiont-types-read-this-once)) is the one call a host makes (`MMCA.ADC.Conference.UI/DependencyInjection.cs:18`, extension block at `:20`, method at `:26`). It delegates the prologue to Common's `AddUIModule<ConferenceUIModule>()`, which scans the module assembly for every `IEntityService<,>` implementation as scoped and registers the descriptor as a singleton `IUIModule` (`MMCA.ADC.Conference.UI/DependencyInjection.cs:30`), then explicitly registers what a scan cannot infer: the three child-entity services (`:33` to `:35`), the speaker dashboard (`:38`), the two organizer feedback services (`:41`, `:42`), session selection (`:45`), the session-materials service, which is outside the scan for exactly the reason its interface records (`:50`, note at `:47` to `:49`), the framework's feature-flag administration client over the two flag-owning services' endpoints, in display order, so the shared `FeatureFlagAdmin` component on the Feature Flags page lists them as one table and the Web, WebAssembly, and MAUI clients all get it without a per-head registration (`:56` to `:58`, note at `:52` to `:55`), the offline-first schedule service (`:61`), the three lookup services (`:64` to `:66`), and the composite speaker-detail lookup (`:70`), and returns. Two things the pages depend on are *not* registered here. The `TimeProvider` that the current-event selection, the home countdown, and the lookup memos read comes from the framework's `AddUIShared`, which `TryAdd`s `TimeProvider.System` so a host that already registered a clock, or a test substituting a fake one, keeps its own (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:44`, clock at `:80`). Public share links come from the same method's `IPublicLinkBuilder` registration (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:245`), which the MAUI head overrides after every module registration so shared links use the browser origin rather than the WebView's (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:78` to `:80`). Because the scan covers the entity services, the partner area arrived with no edit to this file at all, and because the module contributes its own nav and assembly, the shell folds it in with no edit to the shell either. `[Rubric §1, SOLID]` (Open/Closed) and `[Rubric §18, UI Architecture]`. Read the per-type sections that follow for the mechanics of each page, model, and service; the bUnit and Playwright tests that exercise this library live in the testing chapter ([G28](group-29-testing-infrastructure.md)).
 
 ### ConferenceRoutePaths
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI` · `MMCA.ADC.Conference.UI/ConferenceRoutePaths.cs:8` · Level 0 · class (static)
@@ -121,7 +121,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Walkthrough**: the file is a flat list grouped by entity, each group contributing a list route, a create route, and a details factory: events (`:10-12`), sessions (`:14-16`), speakers (`:18-20`), conference categories (`:22-24`), questions (`:26-28`), rooms (`:30-32`), sponsors (`:34-36`), partners (`:38-40`), activities (`:42-44`). The public attendee block follows (`:46-55`), and it carries two detail factories of its own, `PublicEventDetails` (`:49`) and `PublicSessionDetails` (`:50`), so an attendee-facing deep link never borrows an organizer route; it ends with `PublicAiAssistant` (`:55`), the page that explains how to reach the public schedule from an AI assistant. Then the speaker surfaces `SpeakerDashboard` and `SpeakerQr` (`:58-59`), the two QR self-service links, the session live link, the organizer feedback factories, the selection dashboard, and the feature-flag page.
   - **The partners routes follow the same shape as every other organizer entity** (`:38-40`): `Partners`, `PartnerCreate`, and `PartnerDetails(PartnerIdentifierType id)`, inserted between sponsors and activities so the entity list stays alphabetically adjacent to its neighbor in both the route file and [ConferenceUIModule](#conferenceuimodule)'s nav list.
   - **The two QR links are deliberate duplicates** (`:65-71`). `SponsorVisitLink` (`:65`) and `RoomCheckInLink` (`:68-71`) build `/engage/sponsors/{id}` and `/engage/rooms/{id}`, but those two pages are owned by Engagement.UI. The comment (`:61-64`) records the reason: Conference.UI must not reference Engagement.UI, yet the organizer print surfaces need the URL to encode into a QR code, and [EngagementRoutePaths](group-22-engagement-module.md#engagementroutepaths) duplicates a Conference session route the same way. Both are consumed by a `QrCodeButton` on the sponsor and room detail pages (`MMCA.ADC.Conference.UI/Pages/Sponsors/SponsorDetail.razor:73`, `MMCA.ADC.Conference.UI/Pages/Rooms/RoomDetail.razor:64`).
-  - **The room link optionally carries a proof-of-presence code** (`:68-71`, comment `:66-67`). `RoomCheckInLink(RoomIdentifierType id, string? checkInCode = null)` appends `?code=` with the value passed through `Uri.EscapeDataString` when the room has a check-in code, and returns the bare `/engage/rooms/{id}` link when it does not, so a room with no code yet keeps the link its earlier prints used. The room detail page passes the room's code (`RoomDetail.razor:64`).
+  - **The room link carries a proof-of-presence code** (`:68-71`, comment `:66-67`). `RoomCheckInLink(RoomIdentifierType id, string? checkInCode = null)` appends `?code=` with the value passed through `Uri.EscapeDataString` when a check-in code is supplied, and returns the bare `/engage/rooms/{id}` link only when it is null or empty. The comment states why the bare form is now an edge case: every room is issued a code at creation, so the bare link remains only for a room row written outside the domain. The room detail page passes the room's code (`RoomDetail.razor:64`).
   - **The session live link is a third deliberate duplicate** (`:76`, comment `:73-75`). `SessionLive(SessionIdentifierType id)` builds `/conference/sessions/{id}/live`, a page owned by Engagement.UI (`EngagementRoutePaths.SessionLive`). The comment records that the speaker dashboard links each session to it so a speaker can prepare draft polls ahead of the session, while attendees keep entering it from Happening Now.
   - **Feedback routes nest under their parent entity**: `EventFeedbackOrganizer` gives `/events/{id}/feedback` and `SessionFeedbackOrganizer` gives `/sessions/{id}/feedback` (`:79-80`), so the URL itself expresses the ownership hierarchy. `SessionSelectionDashboard` follows (`:83`), and `FeatureFlags` (`/feature-flags`, `:86`) closes the file: the one organizer page that lists every service's flags in one table, per its comment (`:85`) and [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html).
   - Two factories differ from the rest: `SpeakerDetails` (`:20`) and `PublicSpeakerDetails` (`:52`) use plain interpolation rather than `string.Create(CultureInfo.InvariantCulture, ...)`, because `SpeakerIdentifierType` is a `Guid` whose `ToString()` is already culture-invariant.
@@ -162,7 +162,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `NavGroups` (`:97-105`) is the organizer layout as six [NavGroup](group-15-common-ui-framework.md#navgroup) records, each with a key, an icon and an order: Conference Day (1) and Program (2) start expanded because they are the two an organizer opens most, Attendees and Access (3), Partners (4) and Setup (5) start collapsed, and the framework's Notifications group comes last (6), per the comment (`:95-96`).
   - `Assembly` (`:107`) returns `typeof(ConferenceUIModule).Assembly` so the host's Blazor router can discover this library's routable components. "Speakers", "Sponsors" and "Activities" each appear twice in the list, once public and once in Administration, differing in route, icon and gating: the same label serves two audiences with two destinations.
 - **Why it's built this way**: mirroring the backend [IModule](group-14-module-system-composition.md#imodule) pattern on the UI side keeps the app extensible. A host that boots without the Conference module simply has no conference nav and no conference routes, with no conditional code anywhere in the shell. The class also leaves `AppBarComponentTypes` and `LayoutComponentTypes` at their interface defaults (`MMCA.Common.UI/Common/Interfaces/IUIModule.cs:31-42`): Conference contributes no app-bar badge and no root overlay.
-- **Where it's used**: registered as a singleton `IUIModule` by this module's [DependencyInjection](#dependencyinjection) through `AddUIModule<ConferenceUIModule>()` (`DependencyInjection.cs:31`, implemented at `MMCA.Common.UI/DependencyInjection.cs:499-509`) and aggregated by the shared UI navigation builder in [group 15](group-15-common-ui-framework.md#iuimodule).
+- **Where it's used**: registered as a singleton `IUIModule` by this module's [DependencyInjection](#dependencyinjection) through `AddUIModule<ConferenceUIModule>()` (`DependencyInjection.cs:31`, implemented at `MMCA.Common.UI/DependencyInjection.cs:490-500`) and aggregated by the shared UI navigation builder in [group 15](group-15-common-ui-framework.md#iuimodule).
 
 ### EventFormModel
 
@@ -182,7 +182,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Concept introduced, the shared form model as the single declaration of a form's rules.** A Blazor
   form can end up declaring its rules in three places at once: on the DTO, on each `MudTextField`'s
   `Required` / `RequiredError` / `MaxLength` attributes, and again in a hand-written check inside the
-  submit handler. This type collapses the first two. Each property carries its own
+  submit handler. This type collapses the first two, and it also owns the one cross-field rule the
+  submit handlers would otherwise each re-type (`DateRangeErrorKey`, line 113). Each property carries its own
   `[Required]` / `[MaxLength]` / `[OptionalEmail]` / `[AbsoluteUrl]` (lines 44-94), and two of the
   properties add a format rule of their own:
   [`IanaTimeZoneAttribute`](#ianatimezoneattribute) on `TimeZone` (line 54) and
@@ -219,10 +220,17 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     of events can carry no code (the doc comment, lines 63-66, tags it O-09). Both concrete models post
     the code through it rather than through the raw property.
   - Three unannotated properties (lines 98, 101, 104): `StartDate`, `EndDate`, and
-    `QuestionModerationDefault`. The class doc (lines 19-24) is explicit that this is deliberate:
+    `QuestionModerationDefault`. The class doc (lines 20-25) is explicit that this is deliberate:
     DataAnnotations cannot express a date-range rule or a picker's required affordance, so the pickers
-    keep their own required markup and the pages keep the cross-field date check, but the values still
-    live on the one model rather than as loose page fields.
+    keep their own required markup and the pages decide when to run the date-range check, but the
+    values still live on the one model rather than as loose page fields.
+  - One public method, `DateRangeErrorKey()` (lines 113-121): the date-range refusal as a resource key,
+    or `null` when the range may be sent. A missing start or end day returns
+    `"Validation.DateRangeRequired"` (lines 115-118), an end day before the start day returns
+    `"Validation.EndDateBeforeStart"` (line 120). Its doc comment (lines 106-112) records that it mirrors
+    the server rule in `EventValidationRules` and that both the create page and the detail page's inline
+    editor ask here, "so the two cannot drift". Returning a key rather than a message keeps the model
+    free of any localizer; each page resolves the key through its own `L`.
 - **Why it's built this way**: the create page and the detail editor edit the same thing, so a value one
   accepts must be a value the other accepts. Making the model abstract and letting the two concrete
   models add only their save shape (see [`EventCreateModel`](#eventcreatemodel) and
@@ -231,7 +239,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: [`EventCreateModel`](#eventcreatemodel) and [`EventEditModel`](#eventeditmodel)
   derive from it; [`EventCreate`](#eventcreate) and [`EventDetail`](#eventdetail) bind an instance to the
   shared `EventFormFields` component
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormFields.razor`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventFormFields.razor`),
+  and both call `DateRangeErrorKey()` before posting. Tests: `EventFormModelDateRangeTests`,
+  `EventFormModelEmailTests` (under `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Events/`),
+  and `ClientEventFormatValidationTests` (one folder up, in `Pages/`).
 
 ### EventCreateModel
 
@@ -313,7 +324,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### EventCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventCreate.razor.cs:13` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventCreate.razor.cs:13` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the organizer form that creates a conference event. It binds an
   [`EventCreateModel`](#eventcreatemodel) to the shared `EventFormFields` block, runs a date-range
@@ -321,7 +332,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   new event's detail page. It is the place where the Conference create-form shape is taught.
 - **Depends on**: [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase) (`@inherits`,
   `.../Pages/Events/EventCreate.razor:7`) and its
-  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 67);
+  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 59);
   [`IEventUIService`](#ieventuiservice) (line 15),
   [`EventCreateModel`](#eventcreatemodel) (line 37),
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) plus
@@ -344,16 +355,18 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
      (`.../Pages/Events/EventCreate.razor:27`). No `Required` or `MaxLength` is written in markup; the
      rules live on [`EventFormModel`](#eventformmodel) and the `ErrorMessage` keys are resolved through
      `L` (ADR-027).
-  2. **A pre-check for the rules DataAnnotations cannot express**: `PreCheckDateRange` (lines 48-56)
-     returns a localized message when either date is missing (`Validation.DateRangeRequired`) or the end
-     precedes the start (`Validation.EndDateBeforeStart`), and `null` otherwise. Its doc comment
-     (lines 43-47) records that it mirrors the server rule (`EventValidationRules`) so the organizer sees
-     it without a round trip.
-  3. **The save and the success step**: `CreateEventAsync` (lines 60-67) is one call to the base's
-     `SubmitAsync`, passing the save delegate `ct => EventService.AddAsync(_model.ToNew(), ct)` (line 61),
+  2. **A pre-check for the rules DataAnnotations cannot express**: `PreCheckDateRange` (lines 47-48) is
+     one expression over the model's own rule: it asks
+     [`EventFormModel`](#eventformmodel)`.DateRangeErrorKey()` and, when that returns a key
+     (`Validation.DateRangeRequired` for a missing date, `Validation.EndDateBeforeStart` for an end before
+     the start), resolves it through `L`; otherwise it returns `null`. Its doc comment (lines 43-46)
+     records that the rule is shared with the detail page's editor, so the organizer sees a refusal
+     without a round trip and the two screens cannot disagree about it.
+  3. **The save and the success step**: `CreateEventAsync` (lines 52-59) is one call to the base's
+     `SubmitAsync`, passing the save delegate `ct => EventService.AddAsync(_model.ToNew(), ct)` (line 53),
      the success callback that toasts `Snackbar.Created` and navigates to
-     `ConferenceRoutePaths.EventDetails(created.Id)` (lines 64-65), and
-     `new CreateSubmitOptions { Localizer = L, PreCheck = PreCheckDateRange }` (line 67).
+     `ConferenceRoutePaths.EventDetails(created.Id)` (lines 56-57), and
+     `new CreateSubmitOptions { Localizer = L, PreCheck = PreCheckDateRange }` (line 59).
   4. **Dirty tracking in markup**: the template passes the base's `MarkDirty` to `EventFormFields` as
      `OnFieldChanged` (`.../Pages/Events/EventCreate.razor:28`) and feeds `IsDirty` to the
      `UnsavedChangesGuard` (`.../Pages/Events/EventCreate.razor:11`).
@@ -366,7 +379,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`:86-91`), so the guard does not block the page's own redirect. On failure it keeps the result in
   `SaveResult` for the template's `ErrorSummary` and, since `ToastOnFailure` defaults to true
   (`.../Pages/Common/CreateSubmitOptions.cs:20`), notifies through `NotifyOnFailure(Toast, Localizer)`
-  (`:94-98`); the page's comment (lines 58-59) gives the reason for the inline copy, the snackbar can
+  (`:94-98`); the page's comment (lines 50-51) gives the reason for the inline copy, the snackbar can
   time out while the reader is still reading the form. `OperationCanceledException` returns `false`
   (`:102-105`) and `IsSaving` is cleared in `finally` (`:106-109`). Cancellation on disposal comes from
   the base's own parent, `CancellablePageBase` (`.../Pages/Common/CreatePageBase.cs:21`), so this page
@@ -380,15 +393,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   `@attribute [HasPagePermission(ConferencePermissions.EventsManage)]`
   (`.../Pages/Events/EventCreate.razor:2`).
   `[Rubric §27, Internationalization]`: every label, breadcrumb, and toast reads through `L` (for example
-  `L["Snackbar.Created"]`, line 64), per ADR-011 and ADR-027.
+  `L["Snackbar.Created"]`, line 56), per ADR-011 and ADR-027.
 - **Walkthrough**
   - `OnInitialized` (lines 22-34) builds the three-item breadcrumb trail (Home, the events list, a
     disabled "Create" leaf, lines 25-30) and wires the validation delegate (line 33).
   - `_model` (line 37) is a single `EventCreateModel`, whose constructor already seeded the time zone;
     the page keeps no per-field backing state of its own.
-  - `CreateEventAsync` (lines 60-67) hands the whole submit to the base, as described above; the
+  - `CreateEventAsync` (lines 52-59) hands the whole submit to the base, as described above; the
     navigation uses the id the server returned.
-  - `NavigateToList` (line 69) is the cancel path back to `/events`.
+  - `NavigateToList` (line 61) is the cancel path back to `/events`.
   - The template's `ErrorSummary` (`.../Pages/Events/EventCreate.razor:42`) takes both the base's
     `SaveResult` and `Form?.Errors` and collapses duplicates: its own comment (from line 37) notes
     MudBlazor validates a `For`-bound field through the model annotations as well as through the shared
@@ -500,7 +513,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ConferenceRoutePaths`](#conferenceroutepaths),
   [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 177),
   [`ResultUiExtensions`](group-15-common-ui-framework.md#resultuiextensions)`.NotifyOnFailure`
-  (lines 201, 382),
+  (lines 194, 371) and `.ActionErrorMessage` (lines 253, 319),
   [`CommittedWriteReload`](#committedwritereload) (`_writeReload`, line 79), and
   the `UnsavedChangesGuard`, `DetailLoadStateContent`, `EventFormFields`, `ErrorSummary`, and
   `DeleteConfirmation` components, and the framework's `AuditHistoryPanel` (`.../Pages/Events/EventDetail.razor:14, 21, 39, 53, 204`).
@@ -530,7 +543,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
      `[Rubric §24, Forms, Validation & UX Safety]`.
   `[Rubric §8, Data Architecture]` assesses a deliberate concurrency strategy: every mutating call
   re-sends the loaded `RowVersion`, on save through [`EventEditModel`](#eventeditmodel)`.ToUpdated` and
-  on publish/unpublish explicitly (lines 252-254), which is the client half of the optimistic-concurrency
+  on publish/unpublish explicitly (lines 245-247), which is the client half of the optimistic-concurrency
   token described in `Website/docs-src/adr/035-optimistic-concurrency.md`. A committed write whose
   follow-up reload fails would leave that token stale, so the page owns a
   [`CommittedWriteReload`](#committedwritereload) (`_writeReload`, line 79, tagged M246): the write still
@@ -554,50 +567,61 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     body reports it, and the markup renders `DetailLoadStateContent` for every state but `Loaded`, with
     `OnRetry="LoadEventAsync"` for a failure (`.../Pages/Events/EventDetail.razor:19-25`). A superseded
     response changes nothing, and the spinner is the base's `Loading` state rather than a page flag.
-  - `SaveChangesAsync` (lines 167-224): validate the form, re-check both dates present and end not before
-    start (lines 181-193, the same two guards [`EventCreate`](#eventcreate) runs), post
-    `_model.ToUpdated(Event)` (line 198), then **refetch** the record (line 206). The refetch goes through
-    `_writeReload.TryAdopt` (line 207): on success the page adopts the server truth, re-seeds
+  - `SaveChangesAsync` (lines 167-217): validate the form, then ask the model's shared date-range rule,
+    [`EventFormModel`](#eventformmodel)`.DateRangeErrorKey()`, and warn with the resolved key when it
+    refuses (lines 181-186, the same rule [`EventCreate`](#eventcreate) runs as its pre-check), post
+    `_model.ToUpdated(Event)` (line 191), then **refetch** the record (line 199). The refetch goes through
+    `_writeReload.TryAdopt` (line 200): on success the page adopts the server truth, re-seeds
     `_sessionizeCode`, and toasts; on a failed reload the helper warns with
-    `Snackbar.SavedRefreshFailed` instead, and `EndEdit` (line 214) runs either way because the update
-    already committed (comment, line 205).
-  - `PublishAsync` / `UnpublishAsync` (lines 226-228) both delegate to `SetPublishedAsync(bool)`
-    (lines 236-285), which picks the failure message up front (line 243), resolves the event through
-    `EnsureCurrentEventAsync` (line 247), calls the chosen named
-    operation with that event's `RowVersion` (lines 252-254), and refetches (line 264). A reload
-    miss does not fail the gesture (doc comment, lines 230-235): `TryAdopt` (line 266) warns with a
-    publish- or unpublish-specific stale message (line 265), and the page shows the committed state by
-    setting `Event = current with { IsPublished = publish }` (line 274), so the button does not offer the
-    toggle again. A failed toggle shows `ActionErrorMessage(toggled, failureMessage)` (line 260): a
+    `Snackbar.SavedRefreshFailed` instead, and `EndEdit` (line 207) runs either way because the update
+    already committed (comment, line 198).
+  - `PublishAsync` / `UnpublishAsync` (lines 219-221) both delegate to `SetPublishedAsync(bool)`
+    (lines 229-278), which picks the failure message up front (line 236), resolves the event through
+    `EnsureCurrentEventAsync` (line 240), calls the chosen named
+    operation with that event's `RowVersion` (lines 245-247), and refetches (line 257). A reload
+    miss does not fail the gesture (doc comment, lines 223-228): `TryAdopt` (line 259) warns with a
+    publish- or unpublish-specific stale message (line 258), and the page shows the committed state by
+    setting `Event = current with { IsPublished = publish }` (line 267), so the button does not offer the
+    toggle again. A failed toggle shows `toggled.ActionErrorMessage(L, failureMessage)` (line 253): a
     refusal the API stated, such as a stale row version answering 412 with
-    `Concurrency.PreconditionFailed`, shows its own localized message (comment, lines 257-259).
-  - `ActionErrorMessage(Result, fallback)` (lines 297-305) is the shared rule for a failed user action:
-    an `ErrorType.Unexpected` result (a 500, a transport failure, a timeout) shows the generic
-    `fallback` rather than raw diagnostic text, anything else shows
-    `result.LocalizedErrorMessage(L)` and falls back only when that is null (ADR-027 Decision 9
-    carve-out, per its doc comment). [`ErrorType`](group-01-result-error-handling.md#errortype) is the
-    classification it tests.
-  - `SessionizeCodeError` (lines 287-295) is the Sessionize panel's own format check: null while the
+    `Concurrency.PreconditionFailed`, shows its own localized message (comment, lines 250-252).
+  - `ActionErrorMessage` is the framework's shared rule for a failed user action, an extension on
+    `Result` in [`ResultUiExtensions`](group-15-common-ui-framework.md#resultuiextensions)
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:317`): an
+    `ErrorType.Unexpected` result (a 500, a transport failure, a timeout) shows the page's `fallback`
+    rather than raw diagnostic text, anything else shows the API's stated refusal as
+    `LocalizedErrorMessage` composes it, falling back only when that composes to nothing, and it returns
+    `null` for a success. The page calls it only on a failure branch, hence the `!` at both call sites.
+    [`ErrorType`](group-01-result-error-handling.md#errortype) is the classification it tests.
+  - `SessionizeCodeError` (lines 280-288) is the Sessionize panel's own format check: null while the
     code is blank or well formed, otherwise the same `Validation.SessionizeCodeFormat` message the Edit
     form shows, since [`SessionizeCodeAttribute`](#sessionizecodeattribute) applies the same
     `SessionizeCodeFormat` rule.
-  - `RefreshFromSessionizeAsync` (lines 307-363) first rejects a malformed code before any call, toasting
-    `SessionizeCodeError` (lines 316-320), because the persist step would refuse it after a round trip
+  - `RefreshFromSessionizeAsync` (lines 290-352) first rejects a malformed code before any call, toasting
+    `SessionizeCodeError` (lines 299-303), because the persist step would refuse it after a round trip
     with a less specific message. It then resolves the event through `EnsureCurrentEventAsync`
-    (line 328) and hands the whole gesture to one service call,
-    `RefreshFromSessionizeWithCodeAsync(current, _sessionizeCode, PageToken)` (line 333). The service owns
-    persist-then-import-then-reload and returns a single outcome carrying both the summary and the
-    refreshed event (lines 350-351), so the page keeps one failure message for the whole gesture.
-    The failure branch toasts through `ActionErrorMessage` (line 336) and does one more thing: because
+    (line 311) and hands the whole gesture to one service call,
+    `RefreshFromSessionizeWithCodeAsync(current, _sessionizeCode, PageToken)` (line 316). The service owns
+    persist-then-import-then-reload and returns a single
+    [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) carrying the import summary and the reload's
+    own result, so the page keeps one failure message for the whole gesture.
+    The failure branch toasts through `ActionErrorMessage` (line 319) and does one more thing: because
     the code persist and the refresh stamp can both commit before the import fails, moving the row
-    version, it refetches the stored event and adopts it when the read succeeds (lines 342-345). The
-    comment (lines 338-341) names
+    version, it refetches the stored event and adopts it when the read succeeds (lines 325-328). The
+    comment (lines 321-324) names
     the payoff: the next refresh, save, or publish carries the current `RowVersion` instead of hitting a
     409 until a reload, while the typed `_sessionizeCode` is left as entered so a retry re-persists it.
     This is the same client half of [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)
     described above, applied to a partially committed gesture.
-  - `DeleteEventAsync` (lines 365-393): confirm through `_deleteConfirm.ShowAsync(Event.Name)`
-    (line 372), which returns a plain `bool` (false when the organizer backs out,
+    On success the summary is shown first (`_refreshResult`, line 336), and only then is the reload
+    adopted through `_writeReload.TryAdopt(refreshed.Reloaded, ...)` (line 337): a current reload
+    replaces `Event`, re-seeds `_sessionizeCode` and toasts `Snackbar.SessionizeRefreshCompleted`
+    (lines 339-341), while a failed reload warns with `Snackbar.SessionizeRefreshedRefreshFailed`
+    instead. The comment (lines 333-335, M246) states why the import is not reported as failed: it
+    committed, so its summary still shows, and the next write re-reads rather than posting the
+    pre-import row version.
+  - `DeleteEventAsync` (lines 354-382): confirm through `_deleteConfirm.ShowAsync(Event.Name)`
+    (line 361), which returns a plain `bool` (false when the organizer backs out,
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:24`),
     so the page returns on `!await` rather than a nullable test, then delete, then navigate back to the list.
   - **Change history** ([ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html)): the markup
@@ -628,26 +652,25 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   is server-side; this page only shows the returned summary.
 
 ### DependencyInjection
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI` · `MMCA.ADC.Conference.UI/DependencyInjection.cs:19` · Level 6 · class (static)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI` · `MMCA.ADC.Conference.UI/DependencyInjection.cs:18` · Level 7 · class (static)
 
-- **What it is**: the Conference UI composition root. Its single `AddConferenceUI()` method is the one call a host makes to register every Conference UI service (the per-entity CRUD services by assembly scan, then the child-entity, dashboard, feedback, selection, session-asset, offline-schedule, and lookup services explicitly) plus the module descriptor, the framework's feature-flag administration client, and a fallback `TimeProvider` for the clock-reading pages.
-- **Depends on**: [ConferenceUIModule](#conferenceuimodule) and, through `AddUIModule<T>` (`MMCA.Common.UI/DependencyInjection.cs:499-509`), the framework's own assembly-scanning helper `AddAssignableTypes` and the open generic [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype). Then this module's own service contracts: [IEventSpeakerUIService](#ieventspeakeruiservice), [ISessionSpeakerUIService](#isessionspeakeruiservice), [ISessionCategoryItemUIService](#isessioncategoryitemuiservice), [ISpeakerCategoryItemUIService](#ispeakercategoryitemuiservice), [ISpeakerDashboardUIService](#ispeakerdashboarduiservice), [IOrganizerEventFeedbackUIService](#iorganizereventfeedbackuiservice), [IOrganizerSessionFeedbackUIService](#iorganizersessionfeedbackuiservice), [ISessionSelectionUIService](#isessionselectionuiservice), [ISessionAssetUIService](#isessionassetuiservice), [IPublicSessionScheduleService](#ipublicsessionscheduleservice), [ISpeakerLookupService](#ispeakerlookupservice), [IEventLookupService](#ieventlookupservice), [ICategoryItemLookupService](#icategoryitemlookupservice), and [ISpeakerDetailLookupService](#ispeakerdetaillookupservice). From the framework it also calls `AddFeatureFlagAdministrationUI`, which backs the shared [FeatureFlagAdmin](group-15-common-ui-framework.md#featureflagadmin) component (see [FeatureFlagAdminService](group-15-common-ui-framework.md#featureflagadminservice)).
-- **Concept introduced: the `extension(IServiceCollection)` registration block, half convention and half explicit.** [Rubric §3, Clean Architecture] and [Rubric §15, Best Practices & Code Quality] both come down to keeping wiring at the edges; this file is the module's one wiring point. It uses the C# preview extension-type syntax `extension(IServiceCollection services)` (`:21`) to hang `AddConferenceUI` (`:27`) off `IServiceCollection`, the same idiom every module's `DependencyInjection` uses. The convention half is delegated to `AddUIModule<ConferenceUIModule>()` (`:31`), which does two things in one call (`MMCA.Common.UI/DependencyInjection.cs:499-509`): a scan of this assembly through the framework's `AddAssignableTypes` (`:502-506`, no third-party scanning library) registering every `IEntityService<,>` implementation under its implemented interfaces (`ScanRegistration.ImplementedInterfaces`) with `ServiceLifetime.Scoped`, and the singleton registration of the descriptor itself (`:508`); the `<summary>` on `AddConferenceUI` (`:23-26`) calls it "the framework's assembly scan". Registering under the implemented interfaces is what makes a page able to inject the narrow per-entity interface rather than the open generic, and it means adding a new entity service needs no edit here.
-- **Walkthrough**: the scan runs first (`:31`), then the method registers by hand exactly the services the scan cannot see, because they do not implement `IEntityService<,>`:
-  - four child-entity managers for the join relationships (`:34-37`);
-  - the speaker dashboard service (`:40`);
-  - the two organizer feedback moderation services, tagged BR-53 in the comment (`:42-44`);
-  - the session-selection decision-support service (`:47`);
-  - the session-asset service, registered explicitly because the endpoint has no paged list, no lookup, and no by-id read, so the service declares only the five operations the API actually offers, per the comment (`:49-52`);
-  - the feature-flag administration client (`:58-60`), given the two flag-owning services' endpoint prefixes in display order, `"Admin/Conference/FeatureFlags"` then `"Admin/Engagement/FeatureFlags"` (both behind `features:manage`), so the shared `FeatureFlagAdmin` component on the Feature flags page lists every flag in one table. Its comment (`:54-57`, [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)) records why it lives here rather than in each head: the Web, WebAssembly and MAUI clients all get it;
-  - the offline-first page fetch for the public session schedule, tagged to [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) Wave 3 (`:62-63`);
-  - three cross-module lookup services (`:65-68`);
-  - the composite lookup for the speaker detail page (`:72`), whose comment states its purpose precisely (`:70-71`): one call and one failure branch over the three lookups that page needs together;
-  - and `TryAddSingleton(TimeProvider.System)` (`:78`). The comment above it (`:74-77`) gives the reason: the pages' current-event selection, the home countdown, and the event lookup cache read the clock through `TimeProvider`, no UI head registers one (the heads never call `AddInfrastructure`, where the framework's registration lives), and the Engagement UI's own `TryAdd` is skipped when that module is disabled. `TryAdd` means whichever module registers first wins and the second call is a no-op, so the two UI modules can each guarantee the clock without colliding.
+- **What it is**: the Conference UI composition root. Its single `AddConferenceUI()` method is the one call a host makes to register every Conference UI service (the per-entity CRUD services by assembly scan, then the child-entity, dashboard, feedback, selection, session-asset, offline-schedule, and lookup services explicitly) plus the module descriptor and the framework's feature-flag administration client.
+- **Depends on**: [ConferenceUIModule](#conferenceuimodule) and, through `AddUIModule<T>` (`MMCA.Common.UI/DependencyInjection.cs:490-500`), the framework's own assembly-scanning helper `AddAssignableTypes` and the open generic [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype). Then this module's own service contracts: [ISessionSpeakerUIService](#isessionspeakeruiservice), [ISessionCategoryItemUIService](#isessioncategoryitemuiservice), [ISpeakerCategoryItemUIService](#ispeakercategoryitemuiservice), [ISpeakerDashboardUIService](#ispeakerdashboarduiservice), [IOrganizerEventFeedbackUIService](#iorganizereventfeedbackuiservice), [IOrganizerSessionFeedbackUIService](#iorganizersessionfeedbackuiservice), [ISessionSelectionUIService](#isessionselectionuiservice), [ISessionAssetUIService](#isessionassetuiservice), [IPublicSessionScheduleService](#ipublicsessionscheduleservice), [ISpeakerLookupService](#ispeakerlookupservice), [IEventLookupService](#ieventlookupservice), [ICategoryItemLookupService](#icategoryitemlookupservice), and [ISpeakerDetailLookupService](#ispeakerdetaillookupservice). From the framework it also calls `AddFeatureFlagAdministrationUI`, which backs the shared [FeatureFlagAdmin](group-15-common-ui-framework.md#featureflagadmin) component (see [FeatureFlagAdminService](group-15-common-ui-framework.md#featureflagadminservice)).
+- **Concept introduced: the `extension(IServiceCollection)` registration block, half convention and half explicit.** [Rubric §3, Clean Architecture] and [Rubric §15, Best Practices & Code Quality] both come down to keeping wiring at the edges; this file is the module's one wiring point. It uses the C# preview extension-type syntax `extension(IServiceCollection services)` (`:20`) to hang `AddConferenceUI` (`:26`) off `IServiceCollection`, the same idiom every module's `DependencyInjection` uses. The convention half is delegated to `AddUIModule<ConferenceUIModule>()` (`:30`), which does two things in one call (`MMCA.Common.UI/DependencyInjection.cs:490-500`): a scan of this assembly through the framework's `AddAssignableTypes` (`:502-506`, no third-party scanning library) registering every `IEntityService<,>` implementation under its implemented interfaces (`ScanRegistration.ImplementedInterfaces`) with `ServiceLifetime.Scoped`, and the singleton registration of the descriptor itself (`:508`); the `<summary>` on `AddConferenceUI` (`:22-25`) calls it "the framework's assembly scan". Registering under the implemented interfaces is what makes a page able to inject the narrow per-entity interface rather than the open generic, and it means adding a new entity service needs no edit here.
+- **Walkthrough**: the scan runs first (`:30`), then the method registers by hand exactly the services the scan cannot see, because they do not implement `IEntityService<,>`:
+  - three child-entity managers for the join relationships (`:32-35`): session speakers, session category items, and speaker category items;
+  - the speaker dashboard service (`:38`);
+  - the two organizer feedback moderation services, tagged BR-53 in the comment (`:40-42`);
+  - the session-selection decision-support service (`:45`);
+  - the session-asset service, registered explicitly because the endpoint has no paged list, no lookup, and no by-id read, so the service declares only the five operations the API actually offers, per the comment (`:47-50`);
+  - the feature-flag administration client (`:56-58`), given the two flag-owning services' endpoint prefixes in display order, `"Admin/Conference/FeatureFlags"` then `"Admin/Engagement/FeatureFlags"` (both behind `features:manage`), so the shared `FeatureFlagAdmin` component on the Feature flags page lists every flag in one table. Its comment (`:52-55`, [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)) records why it lives here rather than in each head: the Web, WebAssembly and MAUI clients all get it;
+  - the offline-first page fetch for the public session schedule, tagged to [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) Wave 3 (`:60-61`);
+  - three cross-module lookup services (`:63-66`);
+  - and the composite lookup for the speaker detail page (`:70`), whose comment states its purpose precisely (`:68-69`): one call and one failure branch over the three lookups that page needs together.
 
-  Every per-service registration is `AddScoped`; the singletons are the descriptor and the `TimeProvider`, both stateless, so one instance per container is correct. The method returns `services` for chaining (`:84`).
-- **Why it's built this way**: scanning the uniform bulk and spelling out the one-off collaborators keeps registration short without hiding the non-trivial wiring. The closing comment (`:80-83`) documents what this file deliberately does *not* register: `IPublicLinkBuilder` comes from the framework, where `AddUIShared` `TryAdd`-registers the browser-origin builder (`MMCA.Common.UI/DependencyInjection.cs:243-245`), and the MAUI head overrides it afterwards with `AddCommonMauiPublicLinkBuilder()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:152`, called at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:156`) so last-registration-wins points shared links at the configured public web URL. Recording an ordering dependency that lives in another repository, right where a reader would otherwise expect the registration, is the cheap version of [Rubric §34, Architecture Governance and Documentation].
-- **Where it's used**: called once during startup by each of the three UI heads: the Blazor Server host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:92`), the WebAssembly client (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:58`), and the MAUI host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:144`), alongside the other modules' `AddXxxUI()` extensions.
+  Every per-service registration is `AddScoped`; the one singleton is the descriptor, which is stateless, so one instance per container is correct. The method registers no `TimeProvider` and no `IPublicLinkBuilder`: neither appears in this file. It returns `services` for chaining (`:71`).
+- **Why it's built this way**: scanning the uniform bulk and spelling out the one-off collaborators keeps registration short without hiding the non-trivial wiring.
+- **Where it's used**: called once during startup by each of the three UI heads: the Blazor Server host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:89`), the WebAssembly client (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:56`), and the MAUI host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:140`), alongside the other modules' `AddXxxUI()` extensions.
 
 ### PublicSessionListFilterState
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/PublicSessionListFilterState.cs:12` · Level 0 · class (internal static)
@@ -750,7 +773,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Caveats / not-in-source**: the published-only scoping of the underlying reads for non-privileged callers (BR-108, class doc `:26-27`) is enforced in the Conference API through [`PublishedEventSpecification`](group-18-conference-application.md#publishedeventspecification), not on this page.
 
 ### ConferenceTrackInfo
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:92` · Level 0 · record (sealed, internal)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:90` · Level 0 · record (sealed, internal)
 
 - **What it is**: one row of the landing page's track catalogue: a track `Name`, an `Icon` (a MudBlazor icon path constant), and a `Topics` string listing the track's subject areas (`:81`).
 - **Depends on**: no first-party types. The `Icon` values are MudBlazor `Icons.Material.Filled.*` constants (external, imported at `:1`).
@@ -760,17 +783,17 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: `ADCHomeContent.Tracks` (`:34`), rendered as the track grid in `ADCHome.razor` (`:233-250`): one `MudItem`/`MudCard` per entry, keyed by `track.Name` (`ADCHome.razor:236`), showing the icon (`:241`), the name (`:243`), and the topics line (`:245`).
 
 ### EventPhase
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:94` · Level 0 · enum (private)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:90` · Level 0 · enum (private)
 
 - **What it is**: the four-state classification of the featured event relative to now: `Unknown`, `Upcoming`, `Live`, `Ended` (`:94-105`). It is the single switch the landing page's hero renders from. `Unknown` is the first member, so it is also the field's default value, and its doc comment defines it as no featured event known yet (prerender, read pending, or read failed), in which case the hero shows no date and no countdown digits rather than a guessed date that would visibly jump once the real event arrives (`:96-101`).
 - **Depends on**: nothing.
-- **Concept introduced: deriving a render state from a clock instead of storing it.** [Rubric §19, State Management and Data Flow] assesses whether UI state is derived from a single source of truth or duplicated into flags. There is no `IsLive` boolean anywhere on the page: `UpdateCountdown()` recomputes `_phase` every time it runs, first from whether an event is known at all (`_event is null` gives `Unknown`, `ADCHome.razor.cs:338-342`) and otherwise from the injected `TimeProvider` against the converted UTC window (`:356-362`), and the markup branches on that one field. Recomputing rather than storing means a stale phase is impossible after a timer callback, a parameter change, or the interactive render pass that follows prerender. The `Unknown` state is the same idea applied to missing data: the page states "nothing known" as a phase instead of inventing a fallback date to classify.
+- **Concept introduced: deriving a render state from a clock instead of storing it.** [Rubric §19, State Management and Data Flow] assesses whether UI state is derived from a single source of truth or duplicated into flags. There is no `IsLive` boolean anywhere on the page: `UpdateCountdown()` recomputes `_phase` every time it runs, first from whether an event is known at all (`_event is null` gives `Unknown`, `ADCHome.razor.cs:336-340`) and otherwise from the injected `TimeProvider` against the converted UTC window (`:356-362`), and the markup branches on that one field. Recomputing rather than storing means a stale phase is impossible after a timer callback, a parameter change, or the interactive render pass that follows prerender. The `Unknown` state is the same idea applied to missing data: the page states "nothing known" as a phase instead of inventing a fallback date to classify.
 - **Walkthrough**: with an event present, the assignment is a switch expression over `now` (`:357-362`): `now < _startUtc` gives `Upcoming`, `now < _endUtc` gives `Live`, anything later gives `Ended`. `ArmPhaseTimerForEventEnd()` reads it as its guard, returning immediately unless the phase is `Live` (`:181-184`), which is what makes the Live-to-Ended timer a single one-shot rather than a recurring tick; `TicketsOnSale()` reads it too, true only for `Upcoming` (`:112`). In the markup the loading branch comes first (`ADCHome.razor:44-47`, a `PageLoadingState` while `_isLoading`), then `Unknown` renders an empty, `aria-hidden` `countdown-placeholder` block of the countdown's height so the hero does not shift (`ADCHome.razor:48-53`), `Upcoming` renders the `HomeCountdown` child (`ADCHome.razor:54-59`), `Live` renders the "event live" chip plus a button to `/happening-now` (`ADCHome.razor:60-74`), and `Ended` renders the post-event chip (`ADCHome.razor:75-85`). The hero's ticketing button sits outside that branch (`ADCHome.razor:93-94`) but is gated on `TicketsOnSale()`, so it shows only in the `Upcoming` phase and only when the event publishes a URL.
 - **Why it's built this way**: four named states read far better at the call site than nested date and null comparisons, and keeping the enum private to the component signals it is a view concern, not a domain concept. The domain's own notion of a live window lives server-side and in [CurrentEventSelector](group-17-conference-domain.md#currenteventselector).
 - **Where it's used**: the `_phase` field on [ADCHome](#adchome) (`:83`), `TicketsOnSale()` and `ArmPhaseTimerForEventEnd()` in the same file, and its Razor markup only. `ADCHomeEventUnknownTests` pins the `Unknown` rendering: no date while the read is pending, no date and no countdown digits when it fails, the keynote and track cards still rendering, and the date and countdown appearing once the event loads (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeEventUnknownTests.cs:45`, `:56`, `:71`, `:84`).
 
 ### KeynoteSpeakerInfo
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:83` · Level 0 · record (sealed, internal)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:81` · Level 0 · record (sealed, internal)
 
 - **What it is**: the keynote block's content: the speaker's `Name`, `Title` (their role), an optional `Badge` (a recognition chip rendered above the title, e.g. "Microsoft MVP"), the `TalkTitle`, an optional `PhotoFileName`, and `BioParagraphs` as an `IReadOnlyList<string>` (`:86-92`).
 - **Depends on**: no first-party types. BCL only.
@@ -780,12 +803,12 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: `ADCHomeContent.Keynote` (`:18`), read by `ADCHome.KeynoteImageSrc` (`ADCHome.razor.cs:56-57`) and rendered in the keynote section of `ADCHome.razor` (`:163-211`): the portrait (`:185-190`), the alt text and name (`:186`, `:193`), the badge chip and the role (`:195`), the talk title (`:202`), and the paragraphs (`:203-206`).
 
 ### PreConferenceWorkshopInfo
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:100` · Level 0 · record (sealed, internal)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:98` · Level 0 · record (sealed, internal)
 
 - **What it is**: one pre-conference workshop card: a resource-key stem `Key`, the workshop `Title`, a `Subtitle`, the `Presenter` name, an `Icon`, and a `DetailsUrl` for the workshop's public detail page (`:103-109`). Two instances make up the whole workshops section.
 - **Depends on**: no first-party types. The `Icon` values are MudBlazor `Icons.Material.Filled.*` constants (external).
 - **Concept introduced: the half-localized content record.** [Rubric §27, Internationalization] assesses whether user-facing text resolves through resources rather than sitting in code, and this record is the interesting middle case that the other two content records do not show. Instead of choosing "all in code" or "all in resources", it splits by *kind of string*: proper nouns and public-site addresses stay in code (workshop titles, subtitles, presenter names, and the `DetailsUrl`) because translating a talk title, a person's name, or a URL would be wrong, while the prose that describes each workshop lives in the `.resx` pair. The bridge is `Key`, documented on the record itself: the markup composes `Workshops.{Key}.Audience` and `Workshops.{Key}.Description` at render time (`ADCHome.razor:136`, `:139`), and those keys exist in both locales (`MMCA.ADC.Conference.UI/Pages/Home/ADCHome.resx:26-29`, with the Spanish twins in `ADCHome.es.resx`). One consequence worth noticing: adding a workshop means adding four resource entries per locale, and a typo in `Key` fails at runtime as a missing resource rather than at compile time.
-- **Walkthrough**: a six-property positional record. The catalogue is the get-only `ADCHomeContent.Workshops` property (`ADCHomeContent.cs:62-76`) with two entries: `"AiReadyDotNet"`, "Build an AI-Ready .NET App with an AI Pair", subtitled "One Day, the Whole SDLC with an AI Pair", presented by Ivan Ball-llovera with the `SmartToy` icon, linking to `https://www.atldevcon.com/workshops/ivan-ball-llovera`; and `"SoftwareFactory"`, "Beyond the Basics: Starting Your Software Factory", subtitled "Automated Multi-Agent Development Pipelines", presented by Tim Rayburn with the `PrecisionManufacturing` icon, linking to `https://www.atldevcon.com/workshops/tim-rayburn`. The doc comment above the property states the split in one sentence. The property and the record's file are wrapped in an `S1075` suppression pair, with the reason inline: the detail addresses are published pages on the public conference site, not environment-dependent paths, so there is nothing to configure. The markup renders the list as a two-column grid (`ADCHome.razor:120-145`), keyed by `workshop.Key` (`:123`), each card showing the icon in a circle (`:128`), the title (`:130`), the localized `Workshops.PresenterLabel` formatted with the presenter name (`:132-134`), the audience line (`:135-137`), and the description (`:138-140`).
+- **Walkthrough**: a six-property positional record. The catalogue is the get-only `ADCHomeContent.Workshops` property (`ADCHomeContent.cs:60-74`) with two entries: `"AiReadyDotNet"`, "Build an AI-Ready .NET App with an AI Pair", subtitled "One Day, the Whole SDLC with an AI Pair", presented by Ivan Ball-llovera with the `SmartToy` icon, linking to `https://www.atldevcon.com/workshops/ivan-ball-llovera`; and `"SoftwareFactory"`, "Beyond the Basics: Starting Your Software Factory", subtitled "Automated Multi-Agent Development Pipelines", presented by Tim Rayburn with the `PrecisionManufacturing` icon, linking to `https://www.atldevcon.com/workshops/tim-rayburn`. The doc comment above the property states the split in one sentence. The property and the record's file are wrapped in an `S1075` suppression pair, with the reason inline: the detail addresses are published pages on the public conference site, not environment-dependent paths, so there is nothing to configure. The markup renders the list as a two-column grid (`ADCHome.razor:120-145`), keyed by `workshop.Key` (`:123`), each card showing the icon in a circle (`:128`), the title (`:130`), the localized `Workshops.PresenterLabel` formatted with the presenter name (`:132-134`), the audience line (`:135-137`), and the description (`:138-140`).
 - **Why it's built this way**: the workshop day runs before the conference day, and the section is placed between the hero and the keynote so the page reads in the same order as the event, which the markup comment records (`ADCHome.razor:86-88`). Two facts the cards would otherwise repeat, the schedule and the venue, are hoisted into one shared logistics line above the grid (`ADCHome.razor:107-118`), which is why they are resources (`Workshops.Schedule`, `Workshops.Venue`, `ADCHome.resx:21-22`) rather than record fields. Ticketing is the other deliberate asymmetry: the workshop day sells on its own TicketLeap page, so its call to action reads the `PreConferenceTicketingUrl` constant (`ADCHome.razor.cs:29-30`) and always renders (`ADCHome.razor:147-159`), while the hero's conference-day button reads `TicketingUrl` off the featured event and hides itself when absent. `DetailsUrl` is a newer addition than the ticketing constant: it gives each card a link to the presenter's own detail page on the public conference site rather than only naming the presenter inline. [Rubric §26, Front-End Security]: the workshop ticketing button opens with `Target="_blank"` together with `rel="noopener noreferrer"` (`ADCHome.razor:155`).
 - **Where it's used**: `ADCHomeContent.Workshops` (`:64`) and the workshops section of `ADCHome.razor` (`:85-161`) only.
 
@@ -793,15 +816,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:15` · Level 1 · class (static, internal)
 
 - **What it is**: the landing page's editorial content, lifted out of the code-behind into its own file: the keynote card, the conference track catalog, and the pre-conference workshop catalog, as three get-only static properties.
-- **Depends on**: [KeynoteSpeakerInfo](#keynotespeakerinfo), [ConferenceTrackInfo](#conferencetrackinfo), and [PreConferenceWorkshopInfo](#preconferenceworkshopinfo) (all three declared in this same file, `:84`, `:93`, `:101`), plus MudBlazor's `Icons.Material.Filled.*` constants (`:1`).
-- **Concept introduced: separating content from orchestration inside one page.** [Rubric §18, UI Architecture and Component Design] assesses whether a component has one job and whether its structure makes that job legible. The class summary states the intent verbatim (`:5-9`): the content is kept beside the page, like the other page-local data holders, so the code-behind stays orchestration only. That is the practical difference between a 384-line code-behind that reads as a lifecycle (fetch, classify, arm a timer, dispose) and one where three paragraphs of conference copy sit between `OnInitializedAsync` and `Dispose`. [Rubric §15, Best Practices & Code Quality] is the follow-on: editing the track list for next year's conference touches exactly one file that contains no logic, so the review is a content review.
+- **Depends on**: [KeynoteSpeakerInfo](#keynotespeakerinfo), [ConferenceTrackInfo](#conferencetrackinfo), and [PreConferenceWorkshopInfo](#preconferenceworkshopinfo) (all three declared in this same file, `:81`, `:90`, `:98`), plus MudBlazor's `Icons.Material.Filled.*` constants (`:1`).
+- **Concept introduced: separating content from orchestration inside one page.** [Rubric §18, UI Architecture and Component Design] assesses whether a component has one job and whether its structure makes that job legible. The class summary states the intent verbatim (`:5-9`): the content is kept beside the page, like the other page-local data holders, so the code-behind stays orchestration only. That is the practical difference between a 375-line code-behind that reads as a lifecycle (fetch, classify, arm a timer, dispose) and one where three paragraphs of conference copy sit between `OnInitializedAsync` and `Dispose`. [Rubric §15, Best Practices & Code Quality] is the follow-on: editing the track list for next year's conference touches exactly one file that contains no logic, so the review is a content review.
   The other reason this is a distinct type rather than a region: the `internal` accessibility. The three records and the holder are all `internal sealed` / `internal static`, so they are visible to the page and to nothing outside the assembly, but unlike the private inner records of [ADCHome](#adchome) they can live in their own file. [Rubric §27, Internationalization]: the class remark (`:10-14`) is where the deliberate English-only decision for this content is recorded, per [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html).
 - **Walkthrough**: three static get-only properties, each initialized once at type initialization.
-  - **`Keynote`** (`:18-33`): a single [KeynoteSpeakerInfo](#keynotespeakerinfo), including the comment (`:23-27`) that explains the shipped portrait: a 640px WebP derivative (17 KB) is what `PhotoFileName` names (`:28`), the `jared-rhodes.jpg` beside it is a JPEG fallback copy recompressed to 600px at quality 80 (30 KB against the 306 KB 2048px original), and both files ship byte-identical in both wwwroots.
-  - **`Tracks`** (`:36-54`): an `IReadOnlyList<ConferenceTrackInfo>` collection expression with the eight conference tracks.
-  - **`Workshops`** (`:62-76`): an `IReadOnlyList<PreConferenceWorkshopInfo>` with the two pre-conference workshops, below the doc comment that spells out which fields are code (titles, subtitles, presenter names, the public detail page addresses) and which resolve from the page resources through the record's `Key` (`:56-61`). The two `DetailsUrl` addresses are plain string literals with no analyzer suppression around them (`:69`, `:75`).
+  - **`Keynote`** (`:18-31`): a single [KeynoteSpeakerInfo](#keynotespeakerinfo), including the comment (`:23-25`) that explains the shipped portrait: `PhotoFileName` names a WebP derivative at display resolution (640px square against a 300px CSS frame, so it keeps headroom at 2x DPR), 17 KB (`:26`). It ships once, in this library's `wwwroot/images/speakers`, and every head serves it from `_content/MMCA.ADC.Conference.UI`, which is the path [ADCHome](#adchome) composes through its `KeynoteImagePath` constant (`ADCHome.razor.cs:48`).
+  - **`Tracks`** (`:34-52`): an `IReadOnlyList<ConferenceTrackInfo>` collection expression with the eight conference tracks.
+  - **`Workshops`** (`:60-74`): an `IReadOnlyList<PreConferenceWorkshopInfo>` with the two pre-conference workshops, below the doc comment that spells out which fields are code (titles, subtitles, presenter names, the public detail page addresses) and which resolve from the page resources through the record's `Key` (`:54-59`). The two `DetailsUrl` addresses are plain string literals with no analyzer suppression around them (`:67`, `:73`).
 - **Why it's built this way**: exposing the three as `{ get; }` properties rather than public fields means the collections are initialized exactly once per process and shared by every circuit on the server head, which matters because the server head renders this page for every connected user. Returning `IReadOnlyList<T>` rather than an array keeps the markup's `@foreach` honest about the collection being read-only.
-- **Where it's used**: [ADCHome](#adchome) only: `KeynoteImageSrc` reads `ADCHomeContent.Keynote.PhotoFileName` (`ADCHome.razor.cs:70-71`), the pre-conference ticketing constant's doc comment points at the `Workshops` catalog (`ADCHome.razor.cs:26`), and the markup reads all three (`ADCHome.razor:149` for the workshop grid, `:232`, `:239`, `:240`, `:245`, `:250`, `:257`, `:258` for the keynote card, `:290` for the track grid).
+- **Where it's used**: [ADCHome](#adchome) only: `KeynoteImageSrc` reads `ADCHomeContent.Keynote.PhotoFileName` (`ADCHome.razor.cs:66-67`), the pre-conference ticketing constant's doc comment points at the `Workshops` catalog (`ADCHome.razor.cs:25`), and the markup reads all three (a comment at `ADCHome.razor:111`, `:149` for the workshop grid, `:232`, `:239`, `:240`, `:245`, `:250`, `:257`, `:258` for the keynote card, `:290` for the track grid).
 
 ### PublicScheduleRoomOptions
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/PublicScheduleRoomOptions.cs:13` · Level 3 · class (internal static)
@@ -818,32 +841,42 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: `IndexNames` is called once per events load (`PublicSessionList.razor.cs:189`); `Scope` is called by that page's `RefreshRoomOptions` (`:151-152`), from the initial load (`:147`) and from every event-filter change (`:216`). The options it returns are passed down to [`PublicSessionListFilterBar`](#publicsessionlistfilterbar)'s `Rooms` parameter and the surviving id to its `SelectedRoomId`.
 
 ### ADCHome
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:22` · Level 9 · class (sealed partial component)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:21` · Level 9 · class (sealed partial component)
 
-- **What it is**: the conference landing page: hero with a live countdown and a ticketing button, pre-conference workshops, keynote, track catalogue, sponsor strip with a sponsorship call to action, a partners band, and venue block. It loads the published events through the UI service layer to find which event to feature, classifies that event as Upcoming/Live/Ended, loads that event's sponsors and partners, and renders the rest from the compiled-in editorial content in [ADCHomeContent](#adchomecontent). It is shared verbatim by the Web and MAUI heads, and its class doc records that both heads serve the static images from their own site root, so neither overrides `ImageBasePath` today (`:9-16`).
-- **Depends on**: [IEventUIService](#ieventuiservice) (`:46-47`), [ISponsorUIService](#isponsoruiservice) (`:49-50`), and [IPartnerUIService](#ipartneruiservice) (`:52-53`) for the three reads, an injected `TimeProvider` (`:55-56`) as the page's only clock, [EventDTO](group-17-conference-domain.md#eventdto) for the featured event (`:84`), [SponsorDTO](group-17-conference-domain.md#sponsordto) and [PartnerDTO](group-17-conference-domain.md#partnerdto) for the grouped strips (`:86-87`, `:89-90`), [EventPhase](#eventphase) (a private inner enum, `:94-105`), [ADCHomeContent](#adchomecontent) with its [KeynoteSpeakerInfo](#keynotespeakerinfo), [ConferenceTrackInfo](#conferencetrackinfo), and [PreConferenceWorkshopInfo](#preconferenceworkshopinfo) records, [CurrentEventSelector](group-17-conference-domain.md#currenteventselector) from `MMCA.ADC.Conference.Shared.Events`, [SponsorTier](group-17-conference-domain.md#sponsortier) and [PartnerType](group-17-conference-domain.md#partnertype), and [ConferenceRoutePaths](#conferenceroutepaths) for the "see all sponsors" link (`ADCHome.razor:369`). Externals: `IStringLocalizer<ADCHome>` injected in the markup as `L` (`ADCHome.razor:2`), `System.Threading.Timer`, `TimeZoneInfo`, MudBlazor, the Blazor `RendererInfo` API, and the `LifetimeToken()` extension on `CancellationTokenSource` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`). It composes one first-party child component, `HomeCountdown` (`ADCHome.razor:58`), which lives in the same folder as a single `.razor` file with no code-behind.
+- **What it is**: the conference landing page: hero with a live countdown and a ticketing button, pre-conference workshops, keynote, track catalogue, sponsor strip with a sponsorship call to action, a partners band, and venue block. It loads the published events through the UI service layer to find which event to feature, classifies that event as Upcoming/Live/Ended, loads that event's sponsors and partners, and renders the rest from the compiled-in editorial content in [ADCHomeContent](#adchomecontent). It is shared verbatim by the Web and MAUI heads through the one [ADCHomePageContent](#adchomepagecontent), and its class doc records that its editorial image ships once, as a static web asset of this library (`:13-20`).
+- **Depends on**: [IEventUIService](#ieventuiservice) (`:50-51`), [ISponsorUIService](#isponsoruiservice) (`:53-54`), and [IPartnerUIService](#ipartneruiservice) (`:56-57`) for the three reads, an injected `TimeProvider` (`:59-60`) as the page's only clock, [EventDTO](group-17-conference-domain.md#eventdto) for the featured event (`:80`), [SponsorDTO](group-17-conference-domain.md#sponsordto) and [PartnerDTO](group-17-conference-domain.md#partnerdto) for the grouped strips (`:82-83`, `:85-86`), [EventPhase](#eventphase) (a private inner enum, `:90-101`), [ADCHomeContent](#adchomecontent) with its [KeynoteSpeakerInfo](#keynotespeakerinfo), [ConferenceTrackInfo](#conferencetrackinfo), and [PreConferenceWorkshopInfo](#preconferenceworkshopinfo) records, [CurrentEventSelector](group-17-conference-domain.md#currenteventselector) from `MMCA.ADC.Conference.Shared.Events`, [SponsorTier](group-17-conference-domain.md#sponsortier) and [PartnerType](group-17-conference-domain.md#partnertype), and [ConferenceRoutePaths](#conferenceroutepaths) for the "see all sponsors" link (`ADCHome.razor:369`). Externals: `IStringLocalizer<ADCHome>` injected in the markup as `L` (`ADCHome.razor:2`), `System.Threading.Timer`, `TimeZoneInfo`, MudBlazor, the Blazor `RendererInfo` API, and the `LifetimeToken()` extension on `CancellationTokenSource` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`). It composes one first-party child component, `HomeCountdown` (`ADCHome.razor:58`), which lives in the same folder as a single `.razor` file with no code-behind.
 - **Concept introduced: rendering correctly across the prerender and interactive passes.** [Rubric §23, Front-End Performance and Rendering] assesses whether a page avoids wasted renders and blocking work; this component is the chapter's clearest case study, and both of its decisions are recorded in the code comments. See [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html) for the render-mode strategy these two decisions live inside.
-  - **Skip the fetch during prerender.** `OnInitializedAsync` checks `RendererInfo.IsInteractive` and, when false, sets `_isLoading = false`, computes the countdown from defaults, and returns without touching the network (`:150-155`). The comment (`:145-149`) states why: an untimed server-side call to a cold or unreachable backend would block the prerender, and therefore the page load and the post-login `NavigateTo("/")`, indefinitely. The static fallback renders immediately and the interactive pass loads the real event. Prerender is a one-shot static render, so the timer is moot there. [Rubric §29, Resilience and Business Continuity] is the same point from the availability angle.
-  - **Fence the per-second re-render.** The ticking digits live in the `HomeCountdown` child, which owns its own timer, so this page arms only a *single one-shot* `Timer` for the Live-to-Ended flip (`:174-193`). The comment records the alternative: a 1-second timer would re-render the entire landing page, the largest static page in the app, for the whole event, per circuit, just to catch one transition. The child goes further still: it ticks once a minute while more than 65 minutes remain and switches to once a second only for the final hour (`MMCA.ADC.Conference.UI/Pages/Home/HomeCountdown.razor:32`, `:52-56`, `:59`, `:70-74`), and it too refuses to start a timer unless `RendererInfo.IsInteractive` (`HomeCountdown.razor:51-52`).
+  - **Skip the fetch during prerender.** `OnInitializedAsync` checks `RendererInfo.IsInteractive` and, when false, sets `_isLoading = false`, runs `UpdateCountdown()` (which, with no event, yields the `Unknown` phase), and returns without touching the network (`:147-152`). The comment (`:142-146`) states why: an untimed server-side call to a cold or unreachable backend would block the prerender, and therefore the page load and the post-login `NavigateTo("/")`, indefinitely. The static fallback (brand name, no date, no countdown digits) renders immediately and the interactive pass loads the real event. Prerender is a one-shot static render, so the timer is moot there. [Rubric §29, Resilience and Business Continuity] is the same point from the availability angle.
+  - **Fence the per-second re-render.** The ticking digits live in the `HomeCountdown` child, which owns its own timer, so this page arms only a *single one-shot* `Timer` for the Live-to-Ended flip (`:173-192`). The method's summary records the alternative: a 1-second timer would tick the entire page for the whole event, per circuit, just to catch this one flip (`:173-176`). The child goes further still: it ticks once a minute while more than 65 minutes remain (`SlowTickThreshold`) and switches to once a second only for the final 65 minutes (`MMCA.ADC.Conference.UI/Pages/Home/HomeCountdown.razor:33`, `:53-56`, `:60`, `:71-74`), and it too refuses to start a timer unless `RendererInfo.IsInteractive` (`HomeCountdown.razor:53`).
 
-  Four more rubric threads run through it. [Rubric §22, Responsive and Cross-Browser/Device]: one component compiles into the Blazor Server, WebAssembly, and MAUI heads, with the per-head difference reduced to the `ImageBasePath` parameter (`:69`). [Rubric §27, Internationalization]: user-facing chrome resolves through `L[...]`, while the strings that must not be translated carry explicit `// i18n: allow` markers with reasons (the ticketing URL, the brand name, the postal address). [Rubric §20, Design System and Theming]: the page's scoped stylesheet is a single shared copy rendered by both heads, and an architecture fitness test embeds it and fails the build if it re-hardcodes the brand hex instead of using `var(--mmca-primary)` (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/BrandColorTokenTests.cs:12-17`, embedded via `MMCA.ADC.Architecture.Tests.csproj:11-13`). [Rubric §14, Testability]: every read of "now" (featured-event selection `:222`, the end-of-event timer `:185`, the phase switch `:351`) goes through the injected `TimeProvider` rather than `DateTime.UtcNow`, so the event choice and the phase share one clock that a test host can replace.
+  Four more rubric threads run through it. [Rubric §22, Responsive and Cross-Browser/Device]: one component compiles into the Blazor Server, WebAssembly, and MAUI heads with no per-head parameter at all: the keynote portrait resolves from the fixed `KeynoteImagePath` constant, `_content/MMCA.ADC.Conference.UI/images/speakers`, the same static-web-asset root every head already loads `adc-ui.css` from (`:43-48`). [Rubric §27, Internationalization]: user-facing chrome resolves through `L[...]`, while the strings that must not be translated carry explicit `// i18n: allow` markers with reasons (the ticketing URL, the brand name, the postal address). [Rubric §20, Design System and Theming]: the page's scoped stylesheet is a single shared copy rendered by both heads, and an architecture fitness test embeds it and fails the build if it re-hardcodes the brand hex instead of using `var(--mmca-primary)` (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/BrandColorTokenTests.cs:12-17`, embedded via `MMCA.ADC.Architecture.Tests.csproj:19-20`). [Rubric §14, Testability]: every read of "now" (featured-event selection `:221`, the end-of-event timer `:184`, the phase switch `:347`) goes through the injected `TimeProvider` rather than `DateTime.UtcNow`, so the event choice and the phase share one clock that a test host can replace.
 - **Walkthrough**, in lifecycle order:
-  - **Constants and state** (`:24-97`): the `PreConferenceTicketingUrl` constant placed first because SA1203 requires constants before fields, with its doc block and `S1075` suppression (`:24-36`), then `MaxRoster` (`:38-42`), a fixed upper bound of `200` on one event's sponsor or partner roster passed explicitly to the paged reads because the underlying endpoints default to 10 rows per page and a conference announces dozens, not thousands. `EventStartTime` (`:44`) and `FallbackStartDate` (`:46-49`) follow. Then the three injected UI services (`:51-58`), the injected `TimeProvider` (`:60-61`), the `ImageBasePath` parameter (`:63-69`) and the derived `KeynoteImageSrc` (`:75-76`), a `CancellationTokenSource` (`:78`) with a `LifetimeToken` accessor over it (`:80-83`), the one-shot `_phaseTimer`, the computed `_startUtc`/`_endUtc`, `_phase`, the nullable `_event` (`EventDTO?`, `:89`), the grouped `_sponsorTiers` over `SponsorDTO` (`:91-92`) and `_partnerGroups` over `PartnerDTO` (`:94-95`), `_isLoading` (starting `true`), and a `_disposed` guard the timer callback checks (`:97`). `LifetimeToken` exists because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels before it disposes, so a load that resumes after the reader navigated away gets an already-cancelled token and stops through its `OperationCanceledException` path (comment `:80-82`).
-  - **`TicketsOnSale()`** (`:106-111`): a method rather than a cached flag, returning true only when `_isLoading` is false and `_phase` is `EventPhase.Upcoming`. The markup reads it on every render to gate both ticketing calls to action, the hero button (`ADCHome.razor:79`, also requiring a published `TicketingUrl`) and the pre-conference workshops button (`ADCHome.razor:179`), so the Upcoming-to-Live flip from the countdown removes both without a reload and neither shows while the featured event is still loading (doc comment `:106-110`, markup comments `ADCHome.razor:72-77`, `:174-178`).
-  - **Derived display properties** (`:113-120`): `EventName`, `EventDescription`, `VenueAddress`, and `MapSearchUrl` are each `_event?.X ?? <fallback>`, so the page is fully renderable before and without a successful fetch. `MapSearchUrl` builds a Google Maps search URL with `Uri.EscapeDataString` over the address.
-  - **`HeroTitleParts()`** (`:122-139`): splits the event name so the hero can accent the keyword between "Atlanta " and " Conference" (in "2026 Atlanta Developers Conference" it accents "Developers"). It uses `IndexOf`/`LastIndexOf` with `StringComparison.Ordinal` and falls back to rendering the whole name plain when the name does not match the brand shape, which is why an arbitrary event name never renders broken markup; the markup branches on the accent being non-empty (`ADCHome.razor:17`, `:21-28`).
-  - **`OnInitializedAsync`** (`:141-164`): creates the CTS, takes the prerender short-circuit described above, otherwise awaits `LoadEventAsync()`, `LoadSponsorsAsync()`, then `LoadPartnersAsync()` in sequence (both the sponsor and partner calls need the featured event id) and arms the phase timer.
-  - **`LoadEventAsync`** (`:206-234`): calls `EventService.GetAllAsync(cancellationToken: LifetimeToken)` (`:211`) and, on a successful [Result](group-01-result-error-handling.md#result), picks the event with `CurrentEventSelector.SelectCurrentOrNext(...)` passing three accessor lambdas plus `TimeProvider.GetUtcNow().UtcDateTime` (`:217-222`). The candidates are `events.Where(e => e.IsPublished)` (`:218`): the endpoint scopes only non-privileged callers to published events, while an Organizer or ContentEditor reads it unscoped, so a draft edition has to be filtered out here or the landing page would feature it (comment `:213-216`, tagged OBS-7). The comment is also the reason it is not a `FirstOrDefault`: the endpoint returns events unordered, so a naive first-item pick would pin the oldest seeded event. A failed read (API unavailable) surfaces as an unsuccessful `Result` handled by the `if`, which simply leaves the fallback defaults in place; the only exception caught is `OperationCanceledException`, meaning the component was disposed mid-load (`:225-228`). The `finally` block always clears `_isLoading` and recomputes the countdown (`:229-233`), so no failure path leaves a spinner on screen.
-  - **`LoadSponsorsAsync`** (`:236-282`): returns immediately when no event was featured (`:248-251`), then calls `SponsorService.GetPagedAsync` filtered to the featured event, `pageNumber: 1`, `pageSize: MaxRoster`, sorted by `Sort` ascending, under `LifetimeToken` (`:255-261`), and on a successful page reduces `sponsors.Items` to a tier-grouped list: tiers ascending in package order (Platinum first), each tier ordered by `Sort` then `Name` (`:263-276`, comment at `:265-266`). The event scoping happens server-side; the method's remarks record that the endpoint filters to the featured event the way `PublicSponsorList` does, so a second published edition's sponsors never bleed onto this page (`:239-245`). Its one catch arm is `OperationCanceledException` (`:278-281`) and, on any unsuccessful page, `_sponsorTiers` simply stays at its previous value, which is a supported render state rather than an error state.
-  - **`LoadPartnersAsync`** (`:284-327`): the same shape as `LoadSponsorsAsync` one method up: returns immediately with no featured event (`:294-297`), otherwise calls `PartnerService.GetPagedAsync` the same way, again under `LifetimeToken` (`:301-307`), and reduces a successful page's `partners.Items` to the type-grouped list, Community first (`:309-321`). Its one catch arm mirrors the sponsor load (`:323-326`) and an unsuccessful page leaves `_partnerGroups` empty, which hides the whole partners band rather than rendering a partial one.
-  - **`EventFilter`** (`:329-333`): a small static helper that builds the one-entry `{"EventId": ("equals", eventId)}` filter dictionary both `GetPagedAsync` calls pass, formatting the id with `CultureInfo.InvariantCulture` so the filter value is stable regardless of the host's culture.
-  - **`UpdateCountdown`** (`:335-358`): converts the event's local start and end into UTC using `TimeZoneInfo.FindSystemTimeZoneById(timeZoneId)` with `"America/New_York"` as the default (`:341`, `:347`), calling `CurrentEventSelector.ToUtc` rather than `ConvertTimeToUtc` because the midnight end boundary does not exist in zones that transition at 00:00 and a raw conversion would throw out of the render path (comment `:343-346`; `MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:89-94`). `now` is read from `TimeProvider` (`:351`) and `_phase` is then assigned from the switch described under [EventPhase](#eventphase) (`:352-357`).
-  - **Phase timing**: `OnCountdownElapsedAsync` (`:167-172`) is the `EventCallback` the `HomeCountdown` child raises at zero (`HomeCountdown.razor:82`), which recomputes the phase, re-arms, and returns the `InvokeAsync(StateHasChanged)` task directly (the method is no longer `async`). `ArmPhaseTimerForEventEnd` (`:178-193`) returns unless the phase is `Live` and the remaining time, measured against `TimeProvider.GetUtcNow()` (`:185`), is positive, then disposes any prior timer and schedules one callback at `untilEnd` with `Timeout.InfiniteTimeSpan` as the period, meaning fire once and never repeat (`:192`). `OnEventEnded` (`:195-204`) checks `_disposed` before re-rendering.
-  - **`FormatEventDate`** (`:360-367`): formats the date with a pattern read from a *resource* (`L["Hero.DateFormat"]`) against `CultureInfo.CurrentCulture`, so both the layout and the month names follow the selected language ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
-  - **`Dispose`** (`:369-376`): sets `_disposed`, cancels and disposes the CTS, and both stops (`Change(-1, -1)`) and disposes the phase timer. Stopping before disposing is what prevents a callback already in flight from touching a torn-down component.
-- **Why it's built this way**: the landing page is the app's most-hit surface and the post-login destination, so its correctness budget is dominated by two failure modes that have nothing to do with its content: a slow backend blocking the prerender, and a per-second render loop multiplied by every connected circuit. Both are solved structurally (skip the fetch, fence the tick) rather than by tuning, and every dynamic block has a defined empty state, so the page is never blank. Routing the three reads through [IEventUIService](#ieventuiservice), [ISponsorUIService](#isponsoruiservice), and [IPartnerUIService](#ipartneruiservice) keeps the event-scoping filter server-side and lets the page consume the same [Result](group-01-result-error-handling.md#result)-based service layer every other page in the group uses. The conditional calls to action follow the same discipline: the hero ticketing button and the sponsorship packet block each render only when the featured event publishes the corresponding URL (`ADCHome.razor:79`, `:361`), and hide entirely otherwise rather than offering a dead link, which the markup comments state at both sites. The two ticketing buttons (hero and workshops) are further gated on `TicketsOnSale()`, so the page never sells tickets to an event already under way or over.
-- **Where it's used**: resolved as the home component by each head's `ADCHomePageContent`. The Web client points `ComponentType` straight at this shared component (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Pages/ADCHomePageContent.cs:13`); the MAUI head points at a thin local wrapper page that renders `<ADCHome />` with no parameters (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Pages/ADCHomePageContent.cs:10`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Pages/ADCHome.razor:6`). [Rubric §28, Front-End Testing]: a bUnit suite renders the page directly (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs`), covering the hero eyebrow and title class, the workshop cards and their links, the ticketing call to action with and without a URL (`:163`, `:220`), and the partners band ordering and empty state (`:256`, `:306`). Two suites hold it to account from outside as well: the brand-token fitness test above and the E2E pseudo-localization sentinel, which probes this page's `Location.OpenInMaps` resource and settles on the always-rendered `.location-section`, precisely because that button is static markup rather than event-load-gated (`MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/PseudoLocalizationTests.cs:35-48`).
-- **Caveats / not-in-source**: the page's own countdown window is not identical to the selector's. `UpdateCountdown` starts the event at `EventStartTime = 08:00` local (`:44`, applied at `:339`), while [CurrentEventSelector](group-17-conference-domain.md#currenteventselector) starts its live window at midnight local (`MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:71`). Both end at midnight after the last day (`CurrentEventSelector.cs:70`; `:340` here). So between midnight and 08:00 on day one, the selector already treats the event as live while the hero still shows a countdown. Whether that is intended is not determinable from source. Also note the two hard-coded fallbacks used when no event loads: the date `2026-10-17` (`:46-49`), whose comment warns it must track the published event date or the hero date and countdown visibly jump once the real event arrives, and the venue address (`:117`).
+  - **Constants and state** (`:23-88`): the `PreConferenceTicketingUrl` constant placed first because SA1203 requires constants before fields, with its doc block and `S1075` suppression (`:23-35`), then `MaxRoster` (`:37-41`), a fixed upper bound of `200` on one event's sponsor or partner roster passed explicitly to the paged reads because the underlying endpoints default to 10 rows per page and a conference announces dozens, not thousands, then `KeynoteImagePath` (`:43-48`), the library's static-web-asset folder for the keynote portrait. Then the three injected UI services (`:50-57`), the injected `TimeProvider` (`:59-60`), the derived `KeynoteImageSrc` (`:62-67`), a `static` property that returns `$"{KeynoteImagePath}/{fileName}"` or `null` when no photo file is supplied, a `CancellationTokenSource` (`:69`) with a `LifetimeToken` accessor over it (`:71-74`), the one-shot `_phaseTimer`, the computed `_startUtc`/`_endUtc`, `_phase`, the nullable `_event` (`EventDTO?`, `:80`), the grouped `_sponsorTiers` over `SponsorDTO` (`:82-83`) and `_partnerGroups` over `PartnerDTO` (`:85-86`), `_isLoading` (starting `true`), and a `_disposed` guard the timer callback checks (`:88`). `LifetimeToken` exists because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels before it disposes, so a load that resumes after the reader navigated away gets an already-cancelled token and stops through its `OperationCanceledException` path (comment `:71-73`).
+  - **`TicketsOnSale()`** (`:103-108`): a method rather than a cached flag, returning true only when `_isLoading` is false and `_phase` is `EventPhase.Upcoming`. The markup reads it on every render to gate both ticketing calls to action, the hero button (`ADCHome.razor:94`, also requiring a published `TicketingUrl`) and the pre-conference workshops button (`ADCHome.razor:194`), so the Upcoming-to-Live flip from the countdown removes both without a reload and neither shows while the featured event is still loading (doc comment `:103-107`, markup comments `ADCHome.razor:87-92`, `:189-193`).
+  - **Derived display properties** (`:110-117`): `EventName`, `EventDescription`, `VenueAddress`, and `MapSearchUrl` are each `_event?.X ?? <fallback>`, so the page is fully renderable before and without a successful fetch. The name and address fallbacks are `i18n: allow` literals (the brand name and the postal address), while the description falls back to the `Fallback.EventDescription` resource. `MapSearchUrl` builds a Google Maps search URL with `Uri.EscapeDataString` over the address.
+  - **`HeroTitleParts()`** (`:119-136`): splits the event name so the hero can accent the keyword between "Atlanta " and " Conference" (in "2026 Atlanta Developers Conference" it accents "Developers"). It uses `IndexOf`/`LastIndexOf` with `StringComparison.Ordinal` and falls back to rendering the whole name plain when the name does not match the brand shape, which is why an arbitrary event name never renders broken markup; the markup branches on the accent being non-empty (`ADCHome.razor:17`, `:21-28`).
+  - **`OnInitializedAsync`** (`:138-163`): creates the CTS, takes the prerender short-circuit described above, otherwise awaits `LoadEventAsync()` first (both follow-up reads need the featured event id), then runs `LoadSponsorsAsync()` and `LoadPartnersAsync()` side by side under one `Task.WhenAll` (`:156-158`). The comment gives the reason: both depend only on the featured event, write separate fields, and each swallows its own failure, so running them together costs the landing page one round trip instead of two. It then arms the phase timer (`:162`).
+  - **`LoadEventAsync`** (`:205-233`): calls `EventService.GetAllAsync(cancellationToken: LifetimeToken)` (`:210`) and, on a successful [Result](group-01-result-error-handling.md#result), picks the event with `CurrentEventSelector.SelectCurrentOrNext(...)` passing three accessor lambdas plus `TimeProvider.GetUtcNow().UtcDateTime` (`:216-221`). The candidates are `events.Where(e => e.IsPublished)` (`:217`): the endpoint scopes only non-privileged callers to published events, while an Organizer or ContentEditor reads it unscoped, so a draft edition has to be filtered out here or the landing page would feature it (comment `:212-215`, tagged OBS-7). The comment is also the reason it is not a `FirstOrDefault`: the endpoint returns events unordered, so a naive first-item pick would pin the oldest seeded event. A failed read (API unavailable) surfaces as an unsuccessful `Result` handled by the `if`, which simply leaves `_event` null and the fallback defaults in place (`:209`); the only exception caught is `OperationCanceledException`, meaning the component was disposed mid-load (`:224-227`). The `finally` block always clears `_isLoading` and recomputes the countdown (`:228-232`), so no failure path leaves a spinner on screen.
+  - **`LoadSponsorsAsync`** (`:235-281`): returns immediately when no event was featured (`:247-250`), then calls `SponsorService.GetPagedAsync` filtered to the featured event, `pageNumber: 1`, `pageSize: MaxRoster`, sorted by `Sort` ascending, under `LifetimeToken` (`:254-260`), and on a successful page reduces `sponsors.Items` to a tier-grouped list: tiers ascending in package order (Platinum first), each tier ordered by `Sort` then `Name` (`:262-275`, comment at `:264-265`). The event scoping happens server-side; the method's remarks record that the endpoint filters to the featured event the way `PublicSponsorList` does, so a second published edition's sponsors never bleed onto this page, and that any failure leaves the list empty, which falls back to the sponsorship-packet call to action rather than a blank strip (`:238-244`). Its one catch arm is `OperationCanceledException` (`:277-280`).
+  - **`LoadPartnersAsync`** (`:283-326`): the same shape as `LoadSponsorsAsync` one method up: returns immediately with no featured event (`:293-296`), otherwise calls `PartnerService.GetPagedAsync` the same way, again under `LifetimeToken` (`:300-306`), and reduces a successful page's `partners.Items` to the type-grouped list, Community first (`:308-320`). Its one catch arm mirrors the sponsor load (`:322-325`) and an unsuccessful page leaves `_partnerGroups` empty, which hides the whole partners band rather than rendering a partial one (remarks `:286-290`).
+  - **`EventFilter`** (`:328-332`): a small static helper that builds the one-entry `{"EventId": ("equals", eventId)}` filter dictionary both `GetPagedAsync` calls pass, formatting the id with `CultureInfo.InvariantCulture` so the filter value is stable regardless of the host's culture.
+  - **`UpdateCountdown`** (`:334-354`): with no featured event it sets `_phase` to `Unknown` and returns (`:336-340`). Otherwise it takes the event's UTC window from one call, `CurrentEventSelector.GetLiveWindowUtc(_event.StartDate, _event.EndDate, _event.TimeZone)` (`:345`); the comment (`:342-344`) records that this is the one live window every surface and the server live gate share: 08:00 on the first day through the midnight after the last, in the event's zone, with the spring-forward-gap guard applied (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:22`, `:77-87`, `:100`). `now` is read from `TimeProvider` (`:347`) and `_phase` is then assigned from the switch described under [EventPhase](#eventphase) (`:348-353`).
+  - **Phase timing**: `OnCountdownElapsedAsync` (`:165-171`) is the `EventCallback` the `HomeCountdown` child raises at zero (`HomeCountdown.razor:83`), which recomputes the phase, re-arms, and returns the `InvokeAsync(StateHasChanged)` task directly (the method is not `async`). `ArmPhaseTimerForEventEnd` (`:173-192`) returns unless the phase is `Live` and the remaining time, measured against `TimeProvider.GetUtcNow()` (`:184`), is positive, then disposes any prior timer and schedules one callback at `untilEnd` with `Timeout.InfiniteTimeSpan` as the period, meaning fire once and never repeat (`:191`). `OnEventEnded` (`:194-203`) checks `_disposed` before re-rendering.
+  - **`FormatEventDate`** (`:356-365`): returns `null` while no featured event is known, and the markup then holds the line's height with a non-breaking space instead of painting a guessed date (doc `:356-359`, markup `ADCHome.razor:34`). Otherwise it formats the date with a pattern read from a *resource* (`L["Hero.DateFormat"]`) against `CultureInfo.CurrentCulture`, so both the layout and the month names follow the selected language ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
+  - **`Dispose`** (`:367-374`): sets `_disposed`, cancels and disposes the CTS, and both stops (`Change(-1, -1)`) and disposes the phase timer. Stopping before disposing is what prevents a callback already in flight from touching a torn-down component.
+- **Why it's built this way**: the landing page is the app's most-hit surface and the post-login destination, so its correctness budget is dominated by two failure modes that have nothing to do with its content: a slow backend blocking the prerender, and a per-second render loop multiplied by every connected circuit. Both are solved structurally (skip the fetch, fence the tick) rather than by tuning, and every dynamic block has a defined empty state, so the page is never blank. Routing the three reads through [IEventUIService](#ieventuiservice), [ISponsorUIService](#isponsoruiservice), and [IPartnerUIService](#ipartneruiservice) keeps the event-scoping filter server-side and lets the page consume the same [Result](group-01-result-error-handling.md#result)-based service layer every other page in the group uses. The conditional calls to action follow the same discipline: the hero ticketing button and the sponsorship packet block each render only when the featured event publishes the corresponding URL (`ADCHome.razor:94`, `:376`), and hide entirely otherwise rather than offering a dead link, which the markup comments state at both sites. The two ticketing buttons (hero and workshops) are further gated on `TicketsOnSale()`, so the page never sells tickets to an event already under way or over.
+- **Where it's used**: resolved as the home component by [ADCHomePageContent](#adchomepagecontent), the one adapter beside it in the same folder, whose `ComponentType` is `typeof(ADCHome)` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHomePageContent.cs:14`) and which all three heads register. [Rubric §28, Front-End Testing]: a bUnit suite renders the page directly (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs`), covering the hero eyebrow and title class (`:43`, `:53`), the workshop cards and their links, the ticketing call to action with and without a URL (`:206`, `:161`), the `TicketsOnSale()` gate while upcoming, once live or over, while loading, and at the live flip (`:273`, `:307`, `:325`, `:336`), and the partners band ordering and empty state (`:384`, `:434`); a second suite pins the `Unknown` rendering (`ADCHomeEventUnknownTests.cs`, see [EventPhase](#eventphase)). Two suites hold it to account from outside as well: the brand-token fitness test above and the E2E pseudo-localization sentinel, which probes this page's `Location.OpenInMaps` resource and settles on the always-rendered `.location-section`, precisely because that button is static markup rather than event-load-gated (`MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/PseudoLocalizationTests.cs:35-45`).
+- **Caveats / not-in-source**: the countdown and [CurrentEventSelector](group-17-conference-domain.md#currenteventselector) share one live window, because `UpdateCountdown` reads it from `GetLiveWindowUtc` rather than computing its own: it opens at `DayOneStartLocalTime` (08:00) local on the first day and closes, exclusive, at the midnight after the last day (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:22`, `:82-83`), so the hero flips to Live at the same instant the selector and the server live gate do. When no event loads there is no fallback date: the phase is `Unknown` and the hero shows neither a date nor countdown digits. The remaining hard-coded fallbacks are the brand name (`:110`) and the venue address (`:114`), both marked `i18n: allow`.
+
+### ADCHomePageContent
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Home` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHomePageContent.cs:11` · Level 10 · class (sealed)
+
+- **What it is**: the ADC binding of the framework's home-page extension point. It tells the shared `Home.razor` shell which component to render as the landing page ([ADCHome](#adchome)) and what title to show, and it is the one adapter every head registers: Blazor Server, WebAssembly, and MAUI (class doc `:5-10`).
+- **Depends on**: [IHomePageContent](group-15-common-ui-framework.md#ihomepagecontent) (implemented, imported from `MMCA.Common.UI.Common.Interfaces` at `:1`) and [ADCHome](#adchome), referenced by `typeof` in the same namespace. No injected services, no state.
+- **Concept introduced: app-supplied content for a shared shell.** The framework ships one generic home shell; each host app registers a single `IHomePageContent` that hands the shell a `ComponentType` and a `PageTitle`. The dependency is inverted: the shared shell never references an ADC page. [Rubric §18, UI Architecture and Component Design] assesses how a reusable shell is specialized per app, and here the entire specialization is two properties. [Rubric §2, Design Patterns] applies as well, since this is a minimal adapter sitting at a UI boundary. [Rubric §22, Responsive and Cross-Browser/Device]: because the adapter lives beside the page in the Conference UI library rather than in each head, the three heads share not only the page but its binding, and the page's editorial image ships once as a static web asset of this library (`:8-9`), so no head needs a wrapper page or a base-path override.
+- **Walkthrough**: two expression-bodied properties. `ComponentType => typeof(ADCHome)` (`:14`) selects the shared landing component directly. `PageTitle => "Atlanta Developers Conference"` (`:17`) carries an explicit `// i18n: allow` marker because the conference brand name is deliberately not localized ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
+- **Why it's built this way**: pointing every head at the Conference module's component means the web and MAUI heads render the same marketing surface, and a change to the conference home lands everywhere at once. Keeping the adapter in the same folder as the page it names keeps the pair discoverable together, and it leaves the heads with one registration line each rather than a per-head class.
+- **Where it's used**: registered as a singleton `IHomePageContent` by all three heads, each importing `MMCA.ADC.Conference.UI.Pages.Home`: the WebAssembly client (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:9`, `:42`), the Blazor Server host (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:13`, `:79`), and [MauiProgram](group-25-adc-host-composition.md#mauiprogram) (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:12`, `:133`). [ADCHome](#adchome)'s class doc names it as the binding through which both head families share the page (`ADCHome.razor.cs:18`).
 
 ### SessionAssetComposer
 
@@ -1433,7 +1466,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `CategoryTitle` (line 13): the parent category's title, denormalized onto the item. It is filled
     in by [CategoryItemLookupService](#categoryitemlookupservice) from a separate categories request
     and falls back to `string.Empty` when the parent title is not found
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:80-81`).
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:103-104`).
 - **Why it's built this way**: the denormalized `CategoryTitle` exists so a page can render the
   combined label without holding a second dictionary. [SessionLookups](#sessionlookups) does exactly
   that: `string.IsNullOrEmpty(item.CategoryTitle) ? item.Name : $"{item.CategoryTitle}: {item.Name}"`
@@ -1450,26 +1483,27 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### ChildEntityDeletePath
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:76` · Level 0 · class
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:62` · Level 0 · class
 
 - **What it is**: an `internal static` helper with a single generic method that builds the
   `"{childId}?{parent}={parentId}"` suffix the join endpoints' DELETE takes
-  (`ChildEntityServices.cs:76-87`). It is the smallest type in this group and the one that decides
+  (`ChildEntityServices.cs:62-73`). It is the smallest type in this group and the one that decides
   whether a removal works at all.
 - **Depends on**: no first-party types. BCL `Convert`, `CultureInfo.InvariantCulture`
   (`ChildEntityServices.cs:1`), `Uri.EscapeDataString`, `string.Concat`.
 - **Concept introduced, the parent-scoped child delete.** `[Rubric §9, API & Contract Design]`
   (assesses whether the client speaks the URL shape the server actually implements). The join
   controllers remove a row by loading the OWNING aggregate and asking it to drop the child, so the
-  parent id is not decoration: the class doc records that a DELETE sent without it binds the parent id
-  to its `default` value, that aggregate is never found, and the API answers 404 while the UI reports a
-  generic failure (`ChildEntityServices.cs:14-21`, `:71-75`). `[Rubric §15, Best Practices & Code Quality]`: the
-  whole difference between a working removal and a 404 lives in this one place instead of being
-  concatenated at four call sites. `[Rubric §26, Front-End Security]` in its smallest form: the parent
-  id is percent-encoded before it reaches the query string.
+  parent id is not decoration: the remarks on the file's first service record that the endpoint binds
+  it as a required query value, so a DELETE sent without it is refused with 400 before any handler
+  runs, while the UI reports a generic failure (`ChildEntityServices.cs:13-20`). The type's own summary
+  states the consequence (`ChildEntityServices.cs:57-61`). `[Rubric §15, Best Practices & Code Quality]`:
+  the whole difference between a removal that works and one the API refuses lives in this one place
+  instead of being concatenated at three call sites. `[Rubric §26, Front-End Security]` in its smallest
+  form: the parent id is percent-encoded before it reaches the query string.
 - **Walkthrough**: one method, `For<TChildId, TParentId>(TChildId childId, string parentName, TParentId parentId)`
-  (`ChildEntityServices.cs:78`), constrained `where TChildId : notnull` and `where TParentId : notnull`
-  (lines 79-80). The body is a single `string.Concat` (lines 81-86) that formats the child id with
+  (`ChildEntityServices.cs:64`), constrained `where TChildId : notnull` and `where TParentId : notnull`
+  (lines 65-66). The body is a single `string.Concat` (lines 67-72) that formats the child id with
   `Convert.ToString(..., CultureInfo.InvariantCulture)` (invariant so an `int` id never picks up a
   culture-specific group separator), appends `"?"`, the caller's parameter name and `"="`, then the
   parent id through the same invariant conversion wrapped in `Uri.EscapeDataString`. Both conversions
@@ -1479,261 +1513,135 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Why it's built this way**: the shared
   [ChildEntityServiceBase](group-15-common-ui-framework.md#childentityservicebase) appends whatever
   string it is given straight onto the endpoint, `var url = $"{endpoint}/{id}"`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:79`), so the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:82`), so the
   query has to be baked into the "id" argument. Keeping that formatting in one internal helper rather
   than in the framework base keeps the base generic while making the Conference-specific convention
   explicit.
-- **Where it's used**: all four join services in the same file, each supplying its own parent
-  parameter name: `EventSpeakerService` with `"eventId"` (`ChildEntityServices.cs:29`),
-  `SessionSpeakerService` with `"sessionId"` (line 42), `SessionCategoryItemService` with `"sessionId"`
-  (line 55), and `SpeakerCategoryItemService` with `"speakerId"` (line 68).
+- **Where it's used**: all three join services in the same file, each supplying its own parent
+  parameter name to `DeleteByIdAsync`. They are the whole join-entity family: each derives from
+  [ChildEntityServiceBase](group-15-common-ui-framework.md#childentityservicebase), supplies only its
+  resource root, and is registered explicitly in `AddConferenceUI`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:33-35`), because a
+  join service is not an `IEntityService<,>` implementation and the assembly scan does not see it.
+
+  | Service | Contract | Endpoint | Parent parameter | Delete call |
+  |---------|----------|----------|------------------|-------------|
+  | [SessionSpeakerService](#sessionspeakerservice) | [ISessionSpeakerUIService](#isessionspeakeruiservice) | `"sessionspeakers"` (`ChildEntityServices.cs:22`) | `"sessionId"` | line 28 |
+  | [SessionCategoryItemService](#sessioncategoryitemservice) | [ISessionCategoryItemUIService](#isessioncategoryitemuiservice) | `"sessioncategoryitems"` (line 35) | `"sessionId"` | line 41 |
+  | [SpeakerCategoryItemService](#speakercategoryitemservice) | [ISpeakerCategoryItemUIService](#ispeakercategoryitemuiservice) | `"speakercategoryitems"` (line 48) | `"speakerId"` | line 54 |
 
 ### ICategoryItemLookupService
 
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/ICategoryItemLookupService.cs:18` · Level 3 · interface
 
 - **What it is**: the contract for the category-item lookup: fetch everything once, hand back a
-  dictionary wrapped in a [Result](group-01-result-error-handling.md#result)
-  (`ICategoryItemLookupService.cs:18-22`).
+  dictionary wrapped in a [Result](group-01-result-error-handling.md#result), and let a write drop the
+  memoized copy (`ICategoryItemLookupService.cs:18-29`).
 - **Depends on**: [CategoryItemInfo](#categoryiteminfo) (the dictionary value), the
   `CategoryItemIdentifierType` alias, and `Result<T>` from `MMCA.Common.Shared.Abstractions`
   (`ICategoryItemLookupService.cs:1`). BCL `Task`, `IReadOnlyDictionary`, `CancellationToken`.
 - **Concept introduced, the bulk-then-index lookup contract.** `[Rubric §23, Front-End Performance]`
   (assesses how many round-trips a render costs; one call plus O(1) dictionary reads replaces one
-  request per referenced id) and `[Rubric §1, SOLID]` (a single-method interface is the smallest
-  dependency a page can take, and it is what the UI tests substitute). Returning
-  `IReadOnlyDictionary<,>` rather than a list is the point of the contract: the caller is told, by the
-  type, that this is a key-indexed cache to read from, not a collection to search. The `Result<T>`
-  envelope is the second half: a failed fetch is a value the page branches on, not an exception, which
-  is the workspace-wide Result pattern taught in [00-primer.md](00-primer.md).
-- **Walkthrough**: one member,
-  `GetAllAsync(CancellationToken cancellationToken = default)` returning
-  `Task<Result<IReadOnlyDictionary<CategoryItemIdentifierType, CategoryItemInfo>>>`
-  (`ICategoryItemLookupService.cs:20-21`). The cancellation token is optional and defaulted, so page
-  code can pass its own component-scoped token.
-- **Why it's built this way**: pages depend on this interface, never on the HTTP class, so the two
-  requests the implementation actually makes (categories, then a 10000-page-size items read) stay an
-  implementation detail (`CategoryItemLookupService.cs:22-42`).
+  request per referenced id) and `[Rubric §1, SOLID]` (a two-member interface is a small dependency
+  for a page to take, and it is what the UI tests substitute). Returning `IReadOnlyDictionary<,>`
+  rather than a list is the point of the contract: the caller is told, by the type, that this is a
+  key-indexed cache to read from, not a collection to search. The `Result<T>` envelope is the second
+  half: a failed fetch is a value the page branches on, not an exception, which is the workspace-wide
+  Result pattern taught in [00-primer.md](00-primer.md). `[Rubric §19, State Management]`: the
+  contract itself names the cache's invalidation point, so the services that change what the lookup
+  holds can drop it without knowing how it is stored.
+- **Walkthrough**: two members.
+  - `GetAllAsync(CancellationToken cancellationToken = default)` returning
+    `Task<Result<IReadOnlyDictionary<CategoryItemIdentifierType, CategoryItemInfo>>>`
+    (`ICategoryItemLookupService.cs:20-21`). The cancellation token is optional and defaulted, so page
+    code can pass its own component-scoped token.
+  - `Invalidate()` (`ICategoryItemLookupService.cs:28`): the doc comment (lines 23-27) states that it
+    drops the memoized lookup so the next `GetAllAsync` refetches, and that the write services call it
+    after a successful category or category-item create, update or delete, and after a Sessionize
+    refresh.
+- **Why it's built this way**: pages depend on this interface, never on the HTTP class, so the
+  requests the implementation actually makes (one categories read, then the items paged to their
+  total) and the per-scope memo in front of them stay an implementation detail
+  (`CategoryItemLookupService.cs:25-35`). Putting `Invalidate` on the interface rather than on the
+  concrete class lets the write services take the same abstraction the pages do.
 - **Where it's used**: implemented by [CategoryItemLookupService](#categoryitemlookupservice),
   registered scoped at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:68` under the
-  "cross-module lookup services" comment, and injected into [SessionLookups](#sessionlookups)
-  (`SessionLookups.cs:34`), [PublicSessionDetail](#publicsessiondetail)
-  (`PublicSessionDetail.razor.cs:30`), and
-  [SpeakerDetailLookupService](#speakerdetaillookupservice) (`SpeakerDetailLookupService.cs:13`).
-
-### IEventSpeakerUIService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:14` · Level 3 · interface
-
-- **What it is**: the UI contract for managing `EventSpeaker` join rows, that is, attaching a speaker
-  to an event and detaching one (`IChildEntityUIService.cs:14-18`). It is the first of four
-  structurally identical join contracts declared in this one file.
-- **Depends on**: [EventSpeakerDTO](group-17-conference-domain.md#eventspeakerdto) (the created row it
-  returns), the `EventIdentifierType`, `SpeakerIdentifierType`, and `EventSpeakerIdentifierType`
-  aliases, and `Result` / `Result<T>`. BCL `Task`, `CancellationToken`.
-- **Concept introduced, the add/remove-only join contract.** `[Rubric §9, API & Contract Design]`
-  (assesses whether a contract exposes the operations the resource actually supports; a join row has
-  no fields to edit, so there is no `Update` and no `GetById`, only `Add` and `Delete`).
-  `[Rubric §18, UI Architecture]` (a page edits an association through a typed service, not by
-  hand-rolling a POST). `[Rubric §1, SOLID]`: four narrow interfaces instead of one generic
-  `IJoinService<,>` means each page injects exactly the association it edits, and the implementations
-  keep strongly typed parameter names (`eventId`, `speakerId`) rather than two anonymous ids. Note the
-  asymmetry that makes these contracts safe. `AddAsync` takes the two *parent* ids, while `DeleteAsync`
-  takes the owning aggregate's id **and** the join row's own id, because the API removes a row by
-  loading that aggregate and asking it to drop the child; the doc comment states plainly that a call
-  without the parent id deletes nothing and answers 404 (`IChildEntityUIService.cs:8-13`). The
-  formatting of that pair is [ChildEntityDeletePath](#childentitydeletepath)'s job.
-- **Walkthrough**
-  - `AddAsync(eventId, speakerId, ct)` (`IChildEntityUIService.cs:16`): returns
-    `Task<Result<EventSpeakerDTO>>`, the created row read back from the response body.
-  - `DeleteAsync(eventId, id, ct)` (line 17): takes the event id and the `EventSpeakerIdentifierType`
-    and returns `Task<Result>`, a non-generic Result, so a 404 arrives as an
-    [ErrorType](group-01-result-error-handling.md#errortype)`.NotFound` failure rather than as a bare
-    `false` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:66-74`).
-- **The family**: all four contracts in this file share that shape and differ only in the ids and the
-  DTO.
-
-  | Type | File:Line | Add parameters | Returns / delete key |
-  |------|-----------|----------------|----------------------|
-  | `IEventSpeakerUIService` | `IChildEntityUIService.cs:14` | `eventId`, `speakerId` | [EventSpeakerDTO](group-17-conference-domain.md#eventspeakerdto) / `eventId` + `EventSpeakerIdentifierType` |
-  | `ISessionSpeakerUIService` | `IChildEntityUIService.cs:26` | `sessionId`, `speakerId` | [SessionSpeakerDTO](group-17-conference-domain.md#sessionspeakerdto) / `sessionId` + `SessionSpeakerIdentifierType` |
-  | `ISessionCategoryItemUIService` | `IChildEntityUIService.cs:38` | `sessionId`, `categoryItemId` | [SessionCategoryItemDTO](group-17-conference-domain.md#sessioncategoryitemdto) / `sessionId` + `SessionCategoryItemIdentifierType` |
-  | `ISpeakerCategoryItemUIService` | `IChildEntityUIService.cs:50` | `speakerId`, `categoryItemId` | [SpeakerCategoryItemDTO](group-17-conference-domain.md#speakercategoryitemdto) / `speakerId` + `SpeakerCategoryItemIdentifierType` |
-
-- **Why it's built this way**: keeping the four as separate interfaces in one file makes the family
-  obvious to a reader while still giving DI four distinct binding targets
-  (`DependencyInjection.cs:34-37`). The implementations are equally uniform: each derives from the
-  shared [ChildEntityServiceBase](group-15-common-ui-framework.md#childentityservicebase) and supplies
-  only its resource root (`ChildEntityServices.cs:23,36,49,62`).
-- **Where it's used**: implemented by [EventSpeakerService](#eventspeakerservice)
-  (`ChildEntityServices.cs:22-23`) and registered scoped at `DependencyInjection.cs:34`.
-- **Caveats / not-in-source**: unlike its three siblings, this contract has no page consumer in the
-  current source. It is registered and implemented, but no Razor component injects
-  `IEventSpeakerUIService` today, so the event-to-speaker association is reachable only through the
-  API. The three session and speaker join contracts are all wired into pages.
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:66` under the
+  "cross-module lookup services" comment. Read side: injected into [SessionLookups](#sessionlookups)
+  (`SessionLookups.cs:34`), [SessionDetail](#sessiondetail) (`SessionDetail.razor.cs:35`),
+  [PublicSessionDetail](#publicsessiondetail) (`PublicSessionDetail.razor.cs:30`), and
+  [SpeakerDetailLookupService](#speakerdetaillookupservice) (`SpeakerDetailLookupService.cs:14`).
+  Invalidation side: [CategoryItemService](#categoryitemservice) (`CategoryItemService.cs:45`),
+  [ConferenceCategoryService](#conferencecategoryservice) (`ConferenceCategoryService.cs:45`), and
+  [EventService](#eventservice) after a successful Sessionize import
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventService.cs:103`).
 
 ### ISessionCategoryItemUIService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:38` · Level 3 · interface
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:25` · Level 3 · interface
 
 - **What it is**: the join contract for tagging a session with a category item and untagging it
-  (`IChildEntityUIService.cs:38-42`).
+  (`IChildEntityUIService.cs:25-29`).
 - **Depends on**: [SessionCategoryItemDTO](group-17-conference-domain.md#sessioncategoryitemdto), the
   `SessionIdentifierType`, `CategoryItemIdentifierType`, and `SessionCategoryItemIdentifierType`
   aliases, and `Result` / `Result<T>`.
 - **Concept**: the add/remove-only join contract taught at
-  [IEventSpeakerUIService](#ieventspeakeruiservice), including the family table and the
-  parent-scoped delete. `[Rubric §9, API & Contract Design]`.
+  [ISessionSpeakerUIService](#isessionspeakeruiservice), including the parent-scoped delete. `[Rubric §9, API & Contract Design]`.
 - **Walkthrough**: `AddAsync(sessionId, categoryItemId, ct)` returning
-  `Task<Result<SessionCategoryItemDTO>>` (line 40) and `DeleteAsync(sessionId, id, ct)` returning
-  `Task<Result>` (line 41).
+  `Task<Result<SessionCategoryItemDTO>>` (line 27) and `DeleteAsync(sessionId, id, ct)` returning
+  `Task<Result>` (line 28).
 - **Where it's used**: implemented by [SessionCategoryItemService](#sessioncategoryitemservice)
-  (`ChildEntityServices.cs:48-49`), registered at `DependencyInjection.cs:36`, injected into
+  (`ChildEntityServices.cs:34-35`), registered at `DependencyInjection.cs:34`, injected into
   [SessionDetail](#sessiondetail) (`SessionDetail.razor.cs:37`), which pairs it with
   [ICategoryItemLookupService](#icategoryitemlookupservice), reached through
   [SessionLookups](#sessionlookups), to offer the untagged items as choices.
 
 ### ISessionSpeakerUIService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:26` · Level 3 · interface
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:13` · Level 3 · interface
 
 - **What it is**: the join contract for adding a speaker to a session and removing one
-  (`IChildEntityUIService.cs:26-30`).
+  (`IChildEntityUIService.cs:13-17`).
 - **Depends on**: [SessionSpeakerDTO](group-17-conference-domain.md#sessionspeakerdto), the
   `SessionIdentifierType`, `SpeakerIdentifierType`, and `SessionSpeakerIdentifierType` aliases, and
   `Result` / `Result<T>`.
-- **Concept**: see [IEventSpeakerUIService](#ieventspeakeruiservice) for the shared shape and the
-  family table. `[Rubric §18, UI Architecture]`. This is the one member of the family whose two ids in
-  `AddAsync` are of different CLR types, an `int` session and a `Guid` speaker, which is why the family
-  was written as four typed interfaces rather than one generic pair of ids.
+- **Concept**: the add/remove-only join contract shared by the three interfaces in
+  `IChildEntityUIService.cs` (this one,
+  [ISessionCategoryItemUIService](#isessioncategoryitemuiservice) and
+  [ISpeakerCategoryItemUIService](#ispeakercategoryitemuiservice)): an `AddAsync` that returns the
+  created DTO and a `DeleteAsync` that takes the owning aggregate's id as well as the join row's own,
+  because the API removes a row by loading that aggregate and asking it to drop the child, and refuses a
+  call without it with 400 (`IChildEntityUIService.cs:9-11`). `[Rubric §18, UI Architecture]`. This is
+  the one member of the family whose two ids in `AddAsync` are of different CLR types, an `int` session
+  and a `Guid` speaker, which is why the family was written as three typed interfaces rather than one
+  generic pair of ids.
 - **Walkthrough**: `AddAsync(sessionId, speakerId, ct)` returning `Task<Result<SessionSpeakerDTO>>`
-  (line 28) and `DeleteAsync(sessionId, id, ct)` returning `Task<Result>` (line 29).
+  (line 15) and `DeleteAsync(sessionId, id, ct)` returning `Task<Result>` (line 16).
 - **Where it's used**: implemented by [SessionSpeakerService](#sessionspeakerservice)
-  (`ChildEntityServices.cs:35-36`), registered at `DependencyInjection.cs:35`, injected into
+  (`ChildEntityServices.cs:21-22`), registered at `DependencyInjection.cs:33`, injected into
   [SessionDetail](#sessiondetail) (`SessionDetail.razor.cs:36`).
 
 ### ISpeakerCategoryItemUIService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:50` · Level 3 · interface
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/IChildEntityUIService.cs:37` · Level 3 · interface
 
 - **What it is**: the join contract for tagging a speaker with a category item, which is how speaker
-  attributes such as locality are modeled, and untagging one (`IChildEntityUIService.cs:50-54`).
+  attributes such as locality are modeled, and untagging one (`IChildEntityUIService.cs:37-41`).
 - **Depends on**: [SpeakerCategoryItemDTO](group-17-conference-domain.md#speakercategoryitemdto), the
   `SpeakerIdentifierType`, `CategoryItemIdentifierType`, and `SpeakerCategoryItemIdentifierType`
   aliases, and `Result` / `Result<T>`.
-- **Concept**: see [IEventSpeakerUIService](#ieventspeakeruiservice). `[Rubric §9, API & Contract
+- **Concept**: see [ISessionSpeakerUIService](#isessionspeakeruiservice). `[Rubric §9, API & Contract
   Design]`. Its delete is the one that carries a `Guid` parent id into the query string, which is why
   [ChildEntityDeletePath](#childentitydeletepath) is generic and escapes the parent value
-  (`ChildEntityServices.cs:68`).
+  (`ChildEntityServices.cs:54`).
 - **Walkthrough**: `AddAsync(speakerId, categoryItemId, ct)` returning
-  `Task<Result<SpeakerCategoryItemDTO>>` (line 52) and `DeleteAsync(speakerId, id, ct)` returning
-  `Task<Result>` (line 53).
+  `Task<Result<SpeakerCategoryItemDTO>>` (line 39) and `DeleteAsync(speakerId, id, ct)` returning
+  `Task<Result>` (line 40).
 - **Where it's used**: implemented by [SpeakerCategoryItemService](#speakercategoryitemservice)
-  (`ChildEntityServices.cs:61-62`), registered at `DependencyInjection.cs:37`, injected into
+  (`ChildEntityServices.cs:47-48`), registered at `DependencyInjection.cs:35`, injected into
   [SpeakerCategoryItemsPanel](#speakercategoryitemspanel)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerCategoryItemsPanel.razor.cs:20`),
   the component [SpeakerDetail](#speakerdetail) hosts.
-
-### CategoryItemLookupService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:12` · Level 4 · class (sealed)
-
-- **What it is**: the implementation behind [ICategoryItemLookupService](#icategoryitemlookupservice).
-  It reads the categories in one API call and the items in as many paged calls as the item total
-  needs, then joins them in memory into a dictionary of [CategoryItemInfo](#categoryiteminfo)
-  (`CategoryItemLookupService.cs:12-86`).
-- **Depends on**: [CategoryItemInfo](#categoryiteminfo) (what it emits),
-  [CategoryItemDTO](group-17-conference-domain.md#categoryitemdto) and
-  [ConferenceCategoryDTO](group-17-conference-domain.md#conferencecategorydto) (the wire shapes it
-  reads), [CollectionResult<T>](group-01-result-error-handling.md#collectionresultt) and
-  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) (the two
-  envelopes those endpoints return),
-  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (the two halves of the
-  railway conversion), [PagedReadAll](group-15-common-ui-framework.md#pagedreadall) (the page-until-total
-  loop and the lookup URL format) and
-  [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry) (the transient-failure
-  retry on each GET), and BCL `IHttpClientFactory`. Note what it does **not** take: no token storage
-  (`CategoryItemLookupService.cs:12`), so this is an unauthenticated read, unlike the entity services
-  that derive from
-  [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase).
-- **Concept introduced, the client-side join.** `[Rubric §23, Front-End Performance]` assesses whether
-  the front end minimizes round trips for a render, and `[Rubric §8, Data Architecture]` assesses where
-  denormalization happens. The category-item endpoint returns a `CategoryId` but not the category's
-  title, and the UI wants the pair. Rather than asking the server for a nested projection or fetching
-  the parent per item, the client pulls both collections in full and does the join itself, producing
-  the denormalized [CategoryItemInfo](#categoryiteminfo). The cost is one round trip for the categories
-  plus one per 500 items (`PagedReadAll.PageSize`,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:21`), independent of
-  how many rows the page renders. The second concept here is the **two-part railway
-  conversion** that every lookup in this family uses:
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) converts a *response* into a
-  [Result](group-01-result-error-handling.md#result) with the server's original
-  [ErrorType](group-01-result-error-handling.md#errortype) intact, while
-  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) converts the *absence* of a
-  response (refused connection, DNS failure, dropped socket, client timeout) into a failure, and
-  deliberately lets caller cancellation propagate as an exception rather than reporting a disposed page
-  as an error
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:12-24`). Both halves
-  are what let this method be honestly typed as returning a `Result`.
-- **Walkthrough**: one public method, `GetAllAsync(ct)` (`CategoryItemLookupService.cs:15-47`), with the
-  whole body wrapped in `HttpResultExecutor.ExecuteAsync` (`:17`). The method is not `async`: it returns
-  the executor's `Task<Result<...>>` directly (`:15,17`) rather than awaiting and re-wrapping it.
-  - Resolves the named `"APIClient"` `HttpClient` from the factory in a `using` (`:20`), so the per-call
-    handler lifetime is the factory's concern.
-  - GETs `conferencecategories?includeFKs=false&includeChildren=false` through the private
-    `GetAsync<T>` helper into a
-    [CollectionResult<ConferenceCategoryDTO>](group-01-result-error-handling.md#collectionresultt)
-    (`:22-25`). This one is the non-paged envelope: the category list is small and unpaged.
-  - Short-circuits on failure, re-wrapping the errors under the dictionary's type parameter (`:27-31`),
-    so a failed first call is never silently treated as "no categories".
-  - `BuildCategoryTitles` folds the categories into a `Dictionary<ConferenceCategoryIdentifierType,
-    string>`, null-guarding the collection (`:33`, `:58-71`).
-  - Reads every item through `PagedReadAll.ReadAllAsync` (`:37-42`), handing it a per-page fetch that
-    GETs `PagedReadAll.LookupPageUrl("categoryitems", pageNumber)` into a
-    [PagedCollectionResult<CategoryItemDTO>](group-01-result-error-handling.md#pagedcollectionresultt)
-    (`:38-41`). That URL is the `/paged` endpoint in `Id` ascending order, 500 rows a page, with
-    foreign keys and children excluded (`PagedReadAll.cs:48-51`). The source comment states why
-    (`:35-36`): the GET-all endpoint ignores `pageSize` and stops silently at the API's maximum page
-    size, so only paging to the reported total is unbounded. `ReadAllAsync` stops on an empty page or
-    once the accumulated count reaches `TotalItemCount`, and returns the first failing page's errors
-    unchanged (`PagedReadAll.cs:66-105`).
-  - `Map` projects the accumulated `List<CategoryItemDTO>` through `BuildLookup` (`:44-45`), which
-    loops the items, resolves each parent title with `TryGetValue` falling back to `string.Empty`, and
-    stores one [CategoryItemInfo](#categoryiteminfo) per id (`:73-85`).
-  - The private `GetAsync<T>` (`:49-56`) is the shared read step for both calls: one
-    `IdempotentReadRetry.GetAsync` (`:54`), which re-sends the GET on a transient failure through the
-    same retry policy [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase)
-    applies (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18-44`),
-    then one `ProblemDetailsResultReader.ReadAsync<T>` (`:55`).
-- **Why it's built this way**: `includeFKs=false&includeChildren=false` keeps both payloads flat and
-  small, which is the whole point of a lookup fetch, no navigation graphs, only the display fields. The
-  stable `Id` sort means consecutive pages neither skip nor repeat a row (`PagedReadAll.cs:35-39`). The
-  retry exists because this service has no base class: without `IdempotentReadRetry` an anonymous
-  lookup would get a single attempt, and a GET is safe to re-send. The `TryGetValue` fallback (`:80`)
-  means a missing or newly added category degrades to an unprefixed label instead of throwing
-  mid-render.
-- **Where it's used**: registered scoped in `AddConferenceUI` against
-  [ICategoryItemLookupService](#icategoryitemlookupservice) (`DependencyInjection.cs:68`); injected into
-  [SessionDetail](#sessiondetail) (`Pages/Sessions/SessionDetail.razor.cs:31`, passed on at `:58`) and
-  [PublicSessionDetail](#publicsessiondetail) (`Pages/Public/Sessions/PublicSessionDetail.razor.cs:27`),
-  taken as a constructor argument by [SessionLookups](#sessionlookups)
-  (`Pages/Sessions/SessionLookups.cs:35`), and composed by
-  [SpeakerDetailLookupService](#speakerdetaillookupservice) as the first of its loads
-  (`Services/Speakers/SpeakerDetailLookupService.cs:14,22`). Its page-1 URL is also one of the lookup
-  paths [SelfHttpOutputCacheWarmupTask](group-20-conference-api-grpc.md#selfhttpoutputcachewarmuptask)
-  replays to warm the server's output cache, which is why the URL format is treated as a byte-for-byte
-  contract (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:40-45`,
-  `PagedReadAll.cs:38-39`).
-- **Caveats / not-in-source**: the item read is bounded by `PagedReadAll`'s runaway guard of 40 pages
-  (`PagedReadAll.cs:33`), so beyond 20,000 category items the lookup would stop without an error. The
-  categories call sends no page size at all (`:24`) and is not paged, so it depends on that endpoint
-  returning the full set. Nothing memoizes the result inside this class: each `GetAllAsync` call
-  re-issues every request, and the scoped registration only means one instance per request or circuit
-  scope, not one fetch. Its sibling
-  [EventLookupService](#eventlookupservice) does memoize, so the two lookups are not interchangeable on
-  that point.
 
 ### ICategoryItemUIService
 
@@ -1780,143 +1688,223 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [ConferenceCategoryItemsPanel](#conferencecategoryitemspanel) (`:23`). It is also one of the three
   services [SpeakerDetailLookupService](#speakerdetaillookupservice) composes, supplying the category
   titles for [SpeakerDetailLookups](#speakerdetaillookups)
-  (`Services/SpeakerDetailLookupService.cs:13,26`).
+  (`Services/Speakers/SpeakerDetailLookupService.cs:15,25`).
+
+### CategoryItemLookupService
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:21` · Level 6 · class (sealed)
+
+- **What it is**: the implementation behind [ICategoryItemLookupService](#icategoryitemlookupservice).
+  It reads the categories in one API call and the items in as many paged calls as the item total
+  needs, joins them in memory into a dictionary of [CategoryItemInfo](#categoryiteminfo), and keeps
+  that dictionary per scope for five minutes (`CategoryItemLookupService.cs:21-109`).
+- **Depends on**: [CategoryItemInfo](#categoryiteminfo) (what it emits),
+  [CategoryItemDTO](group-17-conference-domain.md#categoryitemdto) and
+  [ConferenceCategoryDTO](group-17-conference-domain.md#conferencecategorydto) (the wire shapes it
+  reads), [CollectionResult<T>](group-01-result-error-handling.md#collectionresultt) and
+  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) (the two
+  envelopes those endpoints return),
+  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (the two halves of the
+  railway conversion), [PagedReadAll](group-15-common-ui-framework.md#pagedreadall) (the page-until-total
+  loop and the lookup URL format),
+  [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry) (the transient-failure
+  retry on each GET), [ScopedMemo<T>](group-15-common-ui-framework.md#scopedmemot) (the per-scope
+  cache), and BCL `IHttpClientFactory` and `TimeProvider` (`CategoryItemLookupService.cs:21`). Note
+  what it does **not** take: no token storage, so this is an unauthenticated read, unlike the entity
+  services that derive from
+  [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase).
+- **Concept introduced, the client-side join.** `[Rubric §23, Front-End Performance]` assesses whether
+  the front end minimizes round trips for a render, and `[Rubric §8, Data Architecture]` assesses where
+  denormalization happens. The category-item endpoint returns a `CategoryId` but not the category's
+  title, and the UI wants the pair. Rather than asking the server for a nested projection or fetching
+  the parent per item, the client pulls both collections in full and does the join itself, producing
+  the denormalized [CategoryItemInfo](#categoryiteminfo). The cost is one round trip for the categories
+  plus one per 500 items (`PagedReadAll.PageSize`,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:21`), independent of
+  how many rows the page renders. The second concept here is the **two-part railway
+  conversion** that every lookup in this family uses:
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) converts a *response* into a
+  [Result](group-01-result-error-handling.md#result) with the server's original
+  [ErrorType](group-01-result-error-handling.md#errortype) intact, while
+  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) converts the *absence* of a
+  response (refused connection, DNS failure, dropped socket, client timeout) into a failure, and
+  deliberately lets caller cancellation propagate as an exception rather than reporting a disposed page
+  as an error
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:12-24`). Both halves
+  are what let this method be honestly typed as returning a `Result`.
+- **Concept introduced, the per-scope lookup memo.** `[Rubric §19, State Management]` (assesses where
+  client state lives and how it goes stale) and `[Rubric §23, Front-End Performance]`. The class
+  remarks (`CategoryItemLookupService.cs:12-20`) state the design: the whole lookup is memoized PER
+  SCOPE for `CacheTtl` through the framework's [ScopedMemo<T>](group-15-common-ui-framework.md#scopedmemot),
+  as [EventLookupService](#eventlookupservice) and [SpeakerLookupService](#speakerlookupservice) are,
+  because the session and speaker pages all read it and a user moving between them should pay one
+  round trip per time-to-live instead of one per page. The memo caches the *task*, so concurrent
+  callers share one in-flight fetch, and only a successful `Result` is kept; a failure expires at once
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:12-15`). The fetch is
+  started without a caller token and each caller awaits it under its own, so a page disposing
+  mid-load abandons only its own await (`ScopedMemo.cs:18-21`). Staleness is handled by explicit
+  invalidation from this scope's own writes and from a Sessionize refresh, not by the TTL alone.
+- **Walkthrough**
+  - `CacheTtl` is `TimeSpan.FromMinutes(5)` (`CategoryItemLookupService.cs:25`).
+  - `_memo` is a `ScopedMemo<IReadOnlyDictionary<CategoryItemIdentifierType, CategoryItemInfo>>` built
+    from `() => FetchAsync(httpClientFactory)`, the TTL and the injected `TimeProvider` (`:27-28`).
+  - `Invalidate()` forwards to `_memo.Invalidate()` (`:31`).
+  - `GetAllAsync(ct)` is not `async`: it returns `_memo.GetAsync(cancellationToken)` directly
+    (`:33-35`), so the caller's token governs only that caller's wait.
+  - `FetchAsync` is private and static (`:38-70`); the comment above it records that the memo calls it
+    with no caller token because the fetch is shared by every page in the scope (`:37`). The whole body
+    is wrapped in `HttpResultExecutor.ExecuteAsync` (`:40`), and every inner call passes
+    `CancellationToken.None` (`:48`, `:64-65`, `:70`).
+    - Resolves the named `"APIClient"` `HttpClient` from the factory in a `using` (`:43`), so the
+      per-call handler lifetime is the factory's concern.
+    - GETs `conferencecategories?includeFKs=false&includeChildren=false` through the private
+      `GetAsync<T>` helper into a
+      [CollectionResult<ConferenceCategoryDTO>](group-01-result-error-handling.md#collectionresultt)
+      (`:45-48`). This one is the non-paged envelope: the category list is small and unpaged.
+    - Short-circuits on failure, re-wrapping the errors under the dictionary's type parameter
+      (`:50-54`), so a failed first call is never silently treated as "no categories".
+    - `BuildCategoryTitles` folds the categories into a `Dictionary<ConferenceCategoryIdentifierType,
+      string>`, null-guarding the collection (`:56`, `:81-94`).
+    - Reads every item through `PagedReadAll.ReadAllAsync` (`:60-65`), handing it a per-page fetch
+      that GETs `PagedReadAll.LookupPageUrl("categoryitems", pageNumber)` into a
+      [PagedCollectionResult<CategoryItemDTO>](group-01-result-error-handling.md#pagedcollectionresultt)
+      (`:61-64`). That URL is the `/paged` endpoint in `Id` ascending order, 500 rows a page, with
+      foreign keys and children excluded (`PagedReadAll.cs:48-51`). The source comment states why
+      (`:58-59`): the GET-all endpoint ignores `pageSize` and stops silently at the API's maximum page
+      size, so only paging to the reported total is complete. `ReadAllAsync` stops on an empty page or
+      once the accumulated count reaches `TotalItemCount`, and returns the first failing page's errors
+      unchanged (`PagedReadAll.cs:66-105`).
+    - `Map` projects the accumulated `List<CategoryItemDTO>` through `BuildLookup` (`:67-68`), which
+      loops the items, resolves each parent title with `TryGetValue` falling back to `string.Empty`,
+      and stores one [CategoryItemInfo](#categoryiteminfo) per id (`:96-108`).
+  - The private `GetAsync<T>` (`:72-79`) is the shared read step for both calls: one
+    `IdempotentReadRetry.GetAsync` (`:77`), which re-sends the GET on a transient failure through the
+    same retry policy [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase)
+    applies (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18-44`),
+    then one `ProblemDetailsResultReader.ReadAsync<T>` (`:78`).
+- **Why it's built this way**: `includeFKs=false&includeChildren=false` keeps both payloads flat and
+  small, which is the whole point of a lookup fetch, no navigation graphs, only the display fields. The
+  stable `Id` sort means consecutive pages neither skip nor repeat a row (`PagedReadAll.cs:35-39`). The
+  retry exists because this service has no base class: without `IdempotentReadRetry` an anonymous
+  lookup would get a single attempt, and a GET is safe to re-send. The `TryGetValue` fallback (`:103`)
+  means a missing or newly added category degrades to an unprefixed label instead of throwing
+  mid-render. The fetch ignores every caller token because the result is shared: one page's
+  cancellation must not fail the read the other pages in the scope are waiting on. The service is
+  registered Scoped, the lifetime the memo requires (`:19`), because `ScopedMemo<T>` holds no lock and
+  relies on Blazor dispatching one scope's callbacks on a single logical thread (`ScopedMemo.cs:24-27`).
+- **Where it's used**: registered scoped in `AddConferenceUI` against
+  [ICategoryItemLookupService](#icategoryitemlookupservice) (`DependencyInjection.cs:66`); injected into
+  [SessionDetail](#sessiondetail) (`Pages/Sessions/SessionDetail.razor.cs:35`, passed on at `:80`) and
+  [PublicSessionDetail](#publicsessiondetail) (`Pages/Public/Sessions/PublicSessionDetail.razor.cs:30`),
+  taken as a constructor argument by [SessionLookups](#sessionlookups)
+  (`Pages/Sessions/SessionLookups.cs:34`), and composed by
+  [SpeakerDetailLookupService](#speakerdetaillookupservice) as the first of its three side-by-side loads
+  (`Services/Speakers/SpeakerDetailLookupService.cs:14,24`). Its memo is dropped by
+  [CategoryItemService](#categoryitemservice) and
+  [ConferenceCategoryService](#conferencecategoryservice) after a successful write
+  (`CategoryItemService.cs:45`, `ConferenceCategoryService.cs:45`) and by [EventService](#eventservice)
+  after a successful Sessionize import (`Services/Events/EventService.cs:103`). Its page-1 URL is also
+  one of the lookup paths
+  [SelfHttpOutputCacheWarmupTask](group-20-conference-api-grpc.md#selfhttpoutputcachewarmuptask)
+  replays to warm the server's output cache, which is why the URL format is treated as a byte-for-byte
+  contract (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:40-45`,
+  `PagedReadAll.cs:38-39`).
+- **Caveats / not-in-source**: the item read is bounded by `PagedReadAll`'s runaway guard of 40 pages
+  (`PagedReadAll.cs:33`), so beyond 20,000 category items the lookup fails with a named truncation
+  error rather than returning a partial dictionary (`PagedReadAll.cs:98-104`). The categories call
+  sends no page size at all (`CategoryItemLookupService.cs:47`) and is not paged, so it depends on that
+  endpoint returning the full set. Invalidation reaches only the scope that made the write: another
+  user's scope keeps its copy until its own five-minute TTL expires, so an organizer's category edit
+  can take up to that long to appear for everyone else.
 
 ### CategoryItemService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemService.cs:10` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemService.cs:15` · Level 6 · class (sealed)
 
-- **What it is**: the concrete HTTP service for the `categoryitems` resource, structurally identical to
-  [`ActivityService`](#activityservice) but bound to
-  [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto) and `CategoryItemIdentifierType`
-  (`CategoryItemService.cs:10-14`). It implements [`ICategoryItemUIService`](#icategoryitemuiservice).
+- **What it is**: the concrete HTTP service for the `categoryitems` resource, built on the same base as
+  [`ActivityService`](#activityservice) and bound to
+  [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto) and `CategoryItemIdentifierType`,
+  with one addition: every successful write drops the scope's category-item lookup
+  (`CategoryItemService.cs:15-50`). It implements [`ICategoryItemUIService`](#icategoryitemuiservice).
 - **Depends on**:
   [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype),
   [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice),
-  [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto); BCL `IHttpClientFactory`.
-- **Concept**: identical to [`ActivityService`](#activityservice); see it for the thin-leaf rationale.
-  The only differences are the resource root `"categoryitems"` (`CategoryItemService.cs:12`), the DTO
-  plus identifier alias, and the interface it satisfies. `[Rubric §15, Best Practices & Code Quality]`.
-- **Walkthrough**: no members. The base call passes `"categoryitems"` alongside the factory and token
-  storage (`CategoryItemService.cs:10-12`), and the same line declares
-  [`ICategoryItemUIService`](#icategoryitemuiservice).
+  [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto),
+  [`ICategoryItemLookupService`](#icategoryitemlookupservice) (the memo it invalidates,
+  `CategoryItemService.cs:18`), [`Result`](group-01-result-error-handling.md#result); BCL
+  `IHttpClientFactory`.
+- **Concept introduced, the write that invalidates its read cache.** `[Rubric §19, State Management]`
+  (assesses whether cached client state is kept coherent with the writes the same client makes). The
+  remarks (`CategoryItemService.cs:11-14`) give the reason: a successful create, update or delete drops
+  this scope's memoized lookup, so the session and speaker pages show the item just added, renamed or
+  removed without waiting out the memo's time-to-live. The CRUD plumbing itself is the thin-leaf shape
+  taught at [`ActivityService`](#activityservice). `[Rubric §15, Best Practices & Code Quality]`: the
+  invalidation lives in one private helper rather than at every page that writes a category item.
+- **Walkthrough**
+  - The base call passes `"categoryitems"` alongside the factory and token storage, and the same
+    declaration implements [`ICategoryItemUIService`](#icategoryitemuiservice)
+    (`CategoryItemService.cs:19-20`).
+  - `AddAsync`, `UpdateAsync` and `DeleteAsync` override the base members (`:22-26`, `:28-32`,
+    `:34-38`). Each awaits the base call and hands its result to `InvalidateOnSuccess`, so the return
+    value is unchanged.
+  - `InvalidateOnSuccess<TResult>` (`:40-49`), constrained `where TResult : Result`, calls
+    `categoryItemLookup.Invalidate()` only when `result.IsSuccess` (`:43-46`) and returns the result
+    as is. A failed write leaves the memo alone, since nothing on the server changed.
 - **Where it's used**: picked up by the same assembly scan as its siblings
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`) and resolved
-  through [`ICategoryItemUIService`](#icategoryitemuiservice) in
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:28-30`) and
+  resolved through [`ICategoryItemUIService`](#icategoryitemuiservice) in
   [`ConferenceCategoryItemsPanel`](#conferencecategoryitemspanel), the category detail page's items
-  editor (`Pages/ConferenceCategory/ConferenceCategoryItemsPanel.razor.cs:24`).
+  editor (`Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:25`).
+- **Caveats / not-in-source**: the invalidation reaches only the current scope's
+  [`CategoryItemLookupService`](#categoryitemlookupservice); other users' scopes keep their copy until
+  its own time-to-live expires.
 
 ### ConferenceCategoryService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/ConferenceCategoryService.cs:10` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/ConferenceCategoryService.cs:15` · Level 6 · class (sealed)
 
 - **What it is**: the concrete HTTP service for the `conferencecategories` resource, structurally
   identical to [`CategoryItemService`](#categoryitemservice) but bound to
   [`ConferenceCategoryDTO`](group-17-conference-domain.md#conferencecategorydto) and
-  `ConferenceCategoryIdentifierType` (`ConferenceCategoryService.cs:10-14`). It implements
+  `ConferenceCategoryIdentifierType` (`ConferenceCategoryService.cs:15-50`). It implements
   [`IConferenceCategoryUIService`](#iconferencecategoryuiservice).
 - **Depends on**:
   [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype),
   [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice),
-  [`ConferenceCategoryDTO`](group-17-conference-domain.md#conferencecategorydto).
-- **Concept**: identical to [`ActivityService`](#activityservice); see it for the thin-leaf rationale.
-  The only differences are the resource root `"conferencecategories"` (`ConferenceCategoryService.cs:12`),
-  the DTO plus identifier alias, and the interface it satisfies. `[Rubric §15, Best Practices & Code Quality]`. Reading
-  these three classes back to back is the clearest evidence of what the shared base buys: three
-  resources, twelve lines of code, zero duplicated HTTP handling.
-- **Walkthrough**: no members; the base call passes `"conferencecategories"` alongside the factory and
-  token storage (`ConferenceCategoryService.cs:10-12`).
+  [`ConferenceCategoryDTO`](group-17-conference-domain.md#conferencecategorydto),
+  [`ICategoryItemLookupService`](#icategoryitemlookupservice) (`ConferenceCategoryService.cs:18`),
+  [`Result`](group-01-result-error-handling.md#result).
+- **Concept**: the write-that-invalidates pattern taught at
+  [`CategoryItemService`](#categoryitemservice). `[Rubric §19, State Management]`. The reason a
+  *category* write drops the *category-item* lookup is in the remarks
+  (`ConferenceCategoryService.cs:11-14`): that lookup carries each item's category title, and a deleted
+  category takes its items with it.
+- **Walkthrough**: the base call passes `"conferencecategories"` alongside the factory and token
+  storage (`ConferenceCategoryService.cs:19-20`). `AddAsync`, `UpdateAsync` and `DeleteAsync` override
+  the base members (`:22-26`, `:28-32`, `:34-38`) and route each result through
+  `InvalidateOnSuccess` (`:40-49`), which calls `categoryItemLookup.Invalidate()` on success only
+  (`:45`).
 - **Where it's used**: picked up by the same assembly scan as its siblings
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`) and resolved
-  through [`IConferenceCategoryUIService`](#iconferencecategoryuiservice) in
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:28-30`) and
+  resolved through [`IConferenceCategoryUIService`](#iconferencecategoryuiservice) in
   [`ConferenceCategoryList`](#conferencecategorylist)
-  (`Pages/ConferenceCategory/ConferenceCategoryList.razor.cs:16`),
+  (`Pages/Categories/ConferenceCategoryList.razor.cs:16`),
   [`ConferenceCategoryDetail`](#conferencecategorydetail)
-  (`Pages/ConferenceCategory/ConferenceCategoryDetail.razor.cs:23`),
+  (`Pages/Categories/ConferenceCategoryDetail.razor.cs:23`),
   [`ConferenceCategoryCreate`](#conferencecategorycreate)
-  (`Pages/ConferenceCategory/ConferenceCategoryCreate.razor.cs:13`) and
+  (`Pages/Categories/ConferenceCategoryCreate.razor.cs:11`) and
   [`ConferenceCategoryItemsPanel`](#conferencecategoryitemspanel)
-  (`Pages/ConferenceCategory/ConferenceCategoryItemsPanel.razor.cs:23`).
-
-### EventSpeakerService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:22` · Level 5 · class (sealed)
-
-- **What it is**: the HTTP service for the **EventSpeaker join entity**: add (POST) or remove (DELETE) a
-  speaker on an event (`ChildEntityServices.cs:22-30`). It is the first of four structurally identical
-  join-entity services in one file and implements [`IEventSpeakerUIService`](#ieventspeakeruiservice).
-- **Depends on**: [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20`, hoisted out of
-  this file into the shared namespace, as the trailing comment records at `ChildEntityServices.cs:89-90`);
-  [`ChildEntityDeletePath`](#childentitydeletepath) for the delete suffix;
-  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice);
-  [`EventSpeakerDTO`](group-17-conference-domain.md#eventspeakerdto);
-  [`Result`](group-01-result-error-handling.md#result); the `EventIdentifierType` /
-  `SpeakerIdentifierType` / `EventSpeakerIdentifierType` aliases.
-- **Concept introduced, the join-entity UI service.** A **join (association) entity** has no rich
-  lifecycle: you create the link or remove it, and there is no detail page and no update. So it does not
-  use the full-CRUD
-  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype);
-  it uses the leaner [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase),
-  whose whole surface is three protected helpers: `PostAsync<TResponse>`, which posts and reads the
-  created DTO back (`ChildEntityServiceBase.cs:44-48`), a valueless `PostAsync` for an endpoint that
-  answers 204 (`:60-64`), and `DeleteByIdAsync` (`:74-83`). The two POSTs dispatch through the
-  inherited `SendRequestAsync` overloads, minting an `Idempotency-Key` per call (`:48,64`); those build
-  their client through `CreateRequestClientAsync`, which calls
-  `AuthenticatedServiceBase.CreateAuthenticatedClientAsync()` (`AuthenticatedServiceBase.cs:184,212,234`),
-  while `DeleteByIdAsync` calls it directly (`ChildEntityServiceBase.cs:78`), so the join endpoints carry
-  the same bearer token as their parent CRUD endpoints. All three wrap the call in
-  [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and read the response
-  through [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), so a missing join
-  row arrives as a typed `ErrorType.NotFound` failure the caller can tell apart from a genuine failure
-  (`ChildEntityServiceBase.cs:66-69,75-81`; `AuthenticatedServiceBase.cs:179-186,209-214`). `[Rubric §18, UI Architecture]` (assesses whether pages depend on
-  well-factored typed services rather than raw `HttpClient`; the tag editor calls one method per
-  direction) and `[Rubric §2, Design Patterns]` (the same base-plus-thin-leaf factoring as the CRUD
-  family).
-- **Concept introduced, the parent id on every removal.** The file-level remarks
-  (`ChildEntityServices.cs:14-21`) are worth reading in full: the join controllers remove a row by
-  loading the **parent aggregate** and asking it to drop the child, so the parent id in the query string
-  is not decoration. A DELETE sent without it binds the parent id to its `default` value, that aggregate
-  is never found, and the API answers 404 while the UI reports a generic failure. That is why every
-  `DeleteAsync` in this file takes the owning aggregate's id as well as the join row's own, and why the
-  suffix is built in exactly one place, [`ChildEntityDeletePath`](#childentitydeletepath)
-  (`ChildEntityServices.cs:76-87`), which concatenates the child id, the parent parameter name and the
-  URL-escaped parent id, all formatted with `CultureInfo.InvariantCulture` (`:81-86`).
-  `[Rubric §15, Best Practices & Code Quality]` (assesses whether an easily-wrong detail is centralized
-  instead of repeated at each call site).
-- **Walkthrough** (`ChildEntityServices.cs:22`)
-  - The base call supplies the `"eventspeakers"` endpoint (`ChildEntityServices.cs:23`).
-  - Both methods are expression-bodied and not `async`: they return the base helper's `Task` directly
-    instead of awaiting it (`ChildEntityServices.cs:25-29`).
-  - `AddAsync(eventId, speakerId, ct)` (`ChildEntityServices.cs:25-26`): `PostAsync<EventSpeakerDTO>` with
-    the anonymous payload `new { EventId, SpeakerId }`, returning
-    `Result<`[`EventSpeakerDTO`](group-17-conference-domain.md#eventspeakerdto)`>`.
-  - `DeleteAsync(eventId, id, ct)` (`ChildEntityServices.cs:28-29`): `DeleteByIdAsync` over
-    `ChildEntityDeletePath.For(id, "eventId", eventId)`, returning a valueless
-    [`Result`](group-01-result-error-handling.md#result).
-- **Why it's built this way**: modeling each many-to-many link as its own tiny service over a shared
-  child base keeps the add/remove surface uniform and each payload strongly typed, without the CRUD
-  surface a join row does not need.
-- **Where it's used**: registered explicitly at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:34` (join services
-  are not `IEntityService<,>` implementations, so the assembly scan does not see them).
-- **Caveats / not-in-source**: of the
-  [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase) helpers, only the
-  two POSTs run inside the Polly `RetryPolicy` (`AuthenticatedServiceBase.cs:185,213`), each attempt
-  carrying the same `Idempotency-Key` (`ChildEntityServiceBase.cs:38-42`); `DeleteByIdAsync` calls
-  `httpClient.DeleteAsync` directly (`ChildEntityServiceBase.cs:80`), so a transient failure on a link
-  removal surfaces immediately rather than being retried.
-  Note also that in the current tree no Conference page injects
-  [`IEventSpeakerUIService`](#ieventspeakeruiservice): the interface, this implementation and the DI line
-  are its only references, so the event-speaker link is registered and callable but has no page consumer
-  today.
+  (`Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:24`), and composed by
+  [`SpeakerDetailLookupService`](#speakerdetaillookupservice)
+  (`Services/Speakers/SpeakerDetailLookupService.cs:15`).
 
 ### SessionCategoryItemService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:48` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:34` · Level 5 · class (sealed)
 
 - **What it is**: the HTTP service for the **SessionCategoryItem join entity**: add (POST) or remove
-  (DELETE) a category-item tag on a session (`ChildEntityServices.cs:48-56`). It implements
+  (DELETE) a category-item tag on a session (`ChildEntityServices.cs:34-42`). It implements
   [`ISessionCategoryItemUIService`](#isessioncategoryitemuiservice).
 - **Depends on**: [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase);
   [`ChildEntityDeletePath`](#childentitydeletepath);
@@ -1925,31 +1913,30 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`Result`](group-01-result-error-handling.md#result); the `SessionIdentifierType` /
   `CategoryItemIdentifierType` / `SessionCategoryItemIdentifierType` aliases.
 - **Concept**: cross-reference the join-entity mechanics and the parent-id rule taught at
-  [`EventSpeakerService`](#eventspeakerservice). `[Rubric §18, UI Architecture]`.
-- **Walkthrough** (`ChildEntityServices.cs:48`)
-  - The base call supplies the `"sessioncategoryitems"` endpoint (`ChildEntityServices.cs:49`). Both
+  [`SessionSpeakerService`](#sessionspeakerservice). `[Rubric §18, UI Architecture]`.
+- **Walkthrough** (`ChildEntityServices.cs:34`)
+  - The base call supplies the `"sessioncategoryitems"` endpoint (`ChildEntityServices.cs:35`). Both
     methods return the base helper's `Task` directly, not `async` (`:51-55`).
-  - `AddAsync(sessionId, categoryItemId, ct)` (`ChildEntityServices.cs:51-52`):
+  - `AddAsync(sessionId, categoryItemId, ct)` (`ChildEntityServices.cs:37-38`):
     `PostAsync<SessionCategoryItemDTO>(new { SessionId, CategoryItemId })`, returning the created
     [`SessionCategoryItemDTO`](group-17-conference-domain.md#sessioncategoryitemdto) in a `Result<T>`.
-  - `DeleteAsync(sessionId, id, ct)` (`ChildEntityServices.cs:54-55`): `DeleteByIdAsync` over
+  - `DeleteAsync(sessionId, id, ct)` (`ChildEntityServices.cs:40-41`): `DeleteByIdAsync` over
     `ChildEntityDeletePath.For(id, "sessionId", sessionId)`, so the owning session id rides along in the
     query string.
 - **Why it's built this way**: modeling each many-to-many link as its own tiny service over a shared
   child base keeps the add/remove surface uniform and each payload strongly typed, without the CRUD
   surface a join row does not need.
 - **Where it's used**: registered explicitly at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:36`, and injected
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:34`, and injected
   into [`SessionDetail`](#sessiondetail)'s "categories on this session" editor
   (`Pages/Session/SessionDetail.razor.cs:28`).
 
 ### SessionSpeakerService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:35` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:21` · Level 5 · class (sealed)
 
 - **What it is**: the HTTP service for the **SessionSpeaker join entity**: add (POST) or remove (DELETE)
-  a speaker on a session (`ChildEntityServices.cs:35-43`). It is the structural twin of
-  [`EventSpeakerService`](#eventspeakerservice),
+  a speaker on a session (`ChildEntityServices.cs:21-29`). It is the structural twin of
   [`SessionCategoryItemService`](#sessioncategoryitemservice) and
   [`SpeakerCategoryItemService`](#speakercategoryitemservice), differing only in endpoint, payload keys,
   DTO and parent parameter name. It implements [`ISessionSpeakerUIService`](#isessionspeakeruiservice).
@@ -1959,30 +1946,34 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`SessionSpeakerDTO`](group-17-conference-domain.md#sessionspeakerdto);
   [`Result`](group-01-result-error-handling.md#result); the `SessionIdentifierType` /
   `SpeakerIdentifierType` / `SessionSpeakerIdentifierType` aliases.
-- **Concept**: cross-reference the join-entity mechanics and the parent-id rule taught at
-  [`EventSpeakerService`](#eventspeakerservice). `[Rubric §18, UI Architecture]`.
-- **Walkthrough** (`ChildEntityServices.cs:35`)
-  - The base call supplies the `"sessionspeakers"` endpoint (`ChildEntityServices.cs:36`). Both methods
+- **Concept**: the join-entity mechanics and the parent-id rule, stated in this class's remarks
+  (`ChildEntityServices.cs:13-20`): a join row is added with a POST and removed with a DELETE that
+  carries the owning aggregate's id as a required query value, built by
+  [`ChildEntityDeletePath`](#childentitydeletepath) (`ChildEntityServices.cs:62`), because the join
+  controllers remove a row by loading the parent aggregate and asking it to drop the child; a DELETE
+  sent without it is refused with 400. `[Rubric §18, UI Architecture]`.
+- **Walkthrough** (`ChildEntityServices.cs:21`)
+  - The base call supplies the `"sessionspeakers"` endpoint (`ChildEntityServices.cs:22`). Both methods
     return the base helper's `Task` directly, not `async` (`:38-42`).
-  - `AddAsync(sessionId, speakerId, ct)` (`ChildEntityServices.cs:38-39`):
+  - `AddAsync(sessionId, speakerId, ct)` (`ChildEntityServices.cs:24-25`):
     `PostAsync<SessionSpeakerDTO>(new { SessionId, SpeakerId })`.
-  - `DeleteAsync(sessionId, id, ct)` (`ChildEntityServices.cs:41-42`): `DeleteByIdAsync` over
+  - `DeleteAsync(sessionId, id, ct)` (`ChildEntityServices.cs:27-28`): `DeleteByIdAsync` over
     `ChildEntityDeletePath.For(id, "sessionId", sessionId)`.
 - **Why it's built this way**: same rationale as the other join services, a tiny per-link service over
   the shared child base keeps the add/remove surface uniform and strongly typed.
 - **Where it's used**: registered explicitly at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:35`, and injected
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:33`, and injected
   into [`SessionDetail`](#sessiondetail)'s "speakers on this session" editor
   (`Pages/Session/SessionDetail.razor.cs:27`). The rows it creates are also what the server joins on when
   [`SpeakerDashboardService`](#speakerdashboardservice) filters sessions by the virtual `SpeakerId` key.
 
 ### SpeakerCategoryItemService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:61` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Common` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:47` · Level 5 · class (sealed)
 
 - **What it is**: the HTTP service for the **SpeakerCategoryItem join entity**: add (POST) or remove
   (DELETE) a category-item tag on a speaker, which is the mechanism behind speaker categorization such
-  as locality (`ChildEntityServices.cs:61-69`). It is the fourth structurally identical join service in
+  as locality (`ChildEntityServices.cs:47-55`). It is the third structurally identical join service in
   the file and implements [`ISpeakerCategoryItemUIService`](#ispeakercategoryitemuiservice).
 - **Depends on**: [`ChildEntityServiceBase`](group-15-common-ui-framework.md#childentityservicebase);
   [`ChildEntityDeletePath`](#childentitydeletepath);
@@ -1991,19 +1982,19 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`Result`](group-01-result-error-handling.md#result); the `SpeakerIdentifierType` /
   `CategoryItemIdentifierType` / `SpeakerCategoryItemIdentifierType` aliases.
 - **Concept**: cross-reference the join-entity mechanics and the parent-id rule taught at
-  [`EventSpeakerService`](#eventspeakerservice). `[Rubric §18, UI Architecture]`.
-- **Walkthrough** (`ChildEntityServices.cs:61`)
-  - The base call supplies the `"speakercategoryitems"` endpoint (`ChildEntityServices.cs:62`). Both
+  [`SessionSpeakerService`](#sessionspeakerservice). `[Rubric §18, UI Architecture]`.
+- **Walkthrough** (`ChildEntityServices.cs:47`)
+  - The base call supplies the `"speakercategoryitems"` endpoint (`ChildEntityServices.cs:48`). Both
     methods return the base helper's `Task` directly, not `async` (`:64-68`).
-  - `AddAsync(speakerId, categoryItemId, ct)` (`ChildEntityServices.cs:64-65`):
+  - `AddAsync(speakerId, categoryItemId, ct)` (`ChildEntityServices.cs:50-51`):
     `PostAsync<SpeakerCategoryItemDTO>(new { SpeakerId, CategoryItemId })`.
-  - `DeleteAsync(speakerId, id, ct)` (`ChildEntityServices.cs:67-68`): `DeleteByIdAsync` over
+  - `DeleteAsync(speakerId, id, ct)` (`ChildEntityServices.cs:53-54`): `DeleteByIdAsync` over
     `ChildEntityDeletePath.For(id, "speakerId", speakerId)`.
 - **Why it's built this way**: same shared-child-base rationale as the other three join services. The
   four differ only in the resource name, the two id fields in the payload, and the parent parameter name
   in the delete path, which is exactly the amount of code the base cannot supply.
 - **Where it's used**: registered explicitly at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:37`, and injected
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:35`, and injected
   into [`SpeakerCategoryItemsPanel`](#speakercategoryitemspanel), the speaker detail page's category
   editor (`Pages/Speaker/SpeakerCategoryItemsPanel.razor.cs:18`).
 
@@ -2038,7 +2029,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   construction sites source-compatible while the sponsor feature landed.
   `[Rubric §15, Best Practices & Code Quality]` (assesses whether a shape can grow without a ripple edit).
   [EventLookupService](#eventlookupservice) is the single place that fills every member
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:131`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:83`).
 - **Where it's used**: [PublicSponsorList](#publicsponsorlist) resolves the current or next event and
   then reads `SponsorshipPacketUrl` off it (`PublicSponsorList.razor.cs:88`); every page that injects
   [IEventLookupService](#ieventlookupservice) indexes the dictionary of these records to render event
@@ -2153,9 +2144,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   event-scoped, and it is the only one whose implementation memoizes: the remarks on
   [EventLookupService](#eventlookupservice) explain that the cached unit is the `Task`, not the
   result, so concurrent callers in one scope share a single in-flight fetch
-  (`EventLookupService.cs:12-32`), with a five-minute TTL matched to the server's "EventsCache"
-  output-cache policy (`EventLookupService.cs:36-43`) and an explicit `Invalidate()` for this scope's own
-  writes (`EventLookupService.cs:62-68`).
+  (`EventLookupService.cs:12-29`), with a five-minute TTL matched to the server's "EventsCache"
+  output-cache policy (`EventLookupService.cs:33-40`) and an explicit `Invalidate()` for this scope's own
+  writes (`EventLookupService.cs:46`).
 - **Walkthrough**: two members.
   - `GetAllAsync(CancellationToken cancellationToken = default)` returning
     `Task<Result<IReadOnlyDictionary<EventIdentifierType, EventInfo>>>` (`IEventLookupService.cs:28-29`).
@@ -2165,23 +2156,23 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     privileged writers bypass the server output cache, so the client memo would otherwise be the only
     staleness they could see.
 - **Where it's used**: implemented by [EventLookupService](#eventlookupservice), registered scoped at
-  `DependencyInjection.cs:67`, and injected into a wide set of Conference pages, including
+  `DependencyInjection.cs:65`, and injected into a wide set of Conference pages, including
   [`EventFilteredListPageBase<TDto>`](#eventfilteredlistpagebasetdto)
   (`EventFilteredListPageBase.cs:27`), [RoomDetail](#roomdetail) (`RoomDetail.razor.cs:21`),
   [RoomCreate](#roomcreate) (`RoomCreate.razor.cs:13`), [SessionCreate](#sessioncreate)
   (`SessionCreate.razor.cs:21`), [SessionDetail](#sessiondetail) (`SessionDetail.razor.cs:33`),
   [ActivityDetail](#activitydetail) (`ActivityDetail.razor.cs:26`),
-  [ActivityCreate](#activitycreate) (`ActivityCreate.razor.cs:20`),
-  [SpeakerDashboard](#speakerdashboard) (`SpeakerDashboard.razor.cs:30`),
+  [ActivityCreate](#activitycreate) (`ActivityCreate.razor.cs:19`),
+  [SpeakerDashboard](#speakerdashboard) (`SpeakerDashboard.razor.cs:31`),
   [SessionSelectionDashboard](#sessionselectiondashboard) (`SessionSelectionDashboard.razor.cs:19`),
-  [OrganizerEventFeedback](#organizereventfeedback) (`OrganizerEventFeedback.razor.cs:21`),
+  [OrganizerEventFeedback](#organizereventfeedback) (`OrganizerEventFeedback.razor.cs:22`),
   [PublicActivityList](#publicactivitylist) (`PublicActivityList.razor.cs:30`),
   [PublicEventList](#publiceventlist) (`PublicEventList.razor.cs:36`),
   [PublicSponsorList](#publicsponsorlist) (`PublicSponsorList.razor.cs:29`), and the sponsor admin
-  pages (`SponsorDetail.razor.cs:25`, `SponsorCreate.razor.cs:19`). It is also consumed from the
+  pages (`SponsorDetail.razor.cs:25`, `SponsorCreate.razor.cs:18`). It is also consumed from the
   Engagement module's event feedback page, [EventFeedback](group-22-engagement-module.md#eventfeedback)
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/EventFeedback.razor.cs:21`),
-  which is why `DependencyInjection.cs:65` labels these "cross-module lookup services".
+  which is why `DependencyInjection.cs:63` labels these "cross-module lookup services".
 
 ### IPublicSessionScheduleService
 
@@ -2240,7 +2231,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   directly: only the banner stays in the page, the service decides when it is warranted
   (`PublicSessionList.razor.cs:363-365`).
 - **Where it's used**: implemented by [PublicSessionScheduleService](#publicsessionscheduleservice),
-  registered scoped at `DependencyInjection.cs:63` under an explicit ADR-042 Wave 3 comment (line 62),
+  registered scoped at `DependencyInjection.cs:61` under an explicit ADR-042 Wave 3 comment (line 62),
   and injected into [PublicSessionList](#publicsessionlist) (`PublicSessionList.razor.cs:29`), which
   calls its `FetchPageAsync` from the page fetch (`PublicSessionList.razor.cs:337`) and its `TryReadOfflineSnapshotAsync` when a page cannot run its query (`PublicSessionList.razor.cs:348`).
 
@@ -2287,7 +2278,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   which matters because the upload path deliberately skips the shared retry policy (see
   [SessionAssetService](#sessionassetservice)).
 - **Where it's used**: implemented by [SessionAssetService](#sessionassetservice), registered in
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:52`, and injected
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:50`, and injected
   into [SessionAssetsPanel](#sessionassetspanel) (`SessionAssetsPanel.razor.cs:33`, which lists with
   `bypassCache: true` at line 82) and [SessionAssetsDownloadList](#sessionassetsdownloadlist)
   (`SessionAssetsDownloadList.razor.cs:20`, which keeps the cached read)
@@ -2295,153 +2286,49 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SessionizeRefreshOutcome
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/SessionizeRefreshOutcome.cs:13` · Level 3 · record (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/SessionizeRefreshOutcome.cs:14` · Level 3 · record (sealed)
 
 - **What it is**: the two-field payload the event detail page gets back from one Sessionize refresh
-  gesture: `Summary`, the per-entity counts and warnings the import reported, and `Event`, the event
-  reloaded after the import including its fresh row version
-  (`SessionizeRefreshOutcome.cs:11-13`).
+  gesture: `Summary`, the per-entity counts and warnings the import reported, and `Reloaded`, the
+  outcome of the event reload that followed the import, which is either the event with its fresh row
+  version or the reload's own failure (`SessionizeRefreshOutcome.cs:12-14`).
 - **Depends on**:
   [RefreshFromSessionizeResultDTO](group-17-conference-domain.md#refreshfromsessionizeresultdto) and
   [EventDTO](group-17-conference-domain.md#eventdto), both from `MMCA.ADC.Conference.Shared.Events`
-  (`SessionizeRefreshOutcome.cs:1`).
-- **Concept introduced, the multi-step gesture packaged as one result.** A Sessionize refresh is three
-  server calls (persist an edited code, run the import, reload the event), and the doc comment states
-  why the two payloads travel together: so the page reads one
-  [Result](group-01-result-error-handling.md#result) and reports one failure, instead of branching on a
-  persist, an import, and a reload with the same message three times
-  (`SessionizeRefreshOutcome.cs:5-9`). `[Rubric §19, State Management]` assesses whether the UI's copy
-  of server state stays consistent after a write: the reloaded event is *part of the success value*, so
-  a page that handles the outcome cannot forget to refresh its row version and then fail its next
-  conditional update. `[Rubric §9, API & Contract Design]` assesses whether a client contract models the
-  operation rather than the transport; this record exists because "refresh" is one user gesture even
-  though it is three HTTP calls.
+  (`SessionizeRefreshOutcome.cs:1`), and [Result](group-01-result-error-handling.md#result) from
+  `MMCA.Common.Shared.Abstractions` (`:2`), which wraps the reload.
+- **Concept introduced, a committed write is not undone by a failed read.** A Sessionize refresh is
+  three server calls (persist an edited code, run the import, reload the event). The first two decide
+  whether the refresh happened; the third only refreshes the page's copy. The doc comment draws exactly
+  that line: the import has committed by the time this record exists, so a failed reload is not a failed
+  refresh, and the page keeps the summary and adopts the reload through its committed-write rule (warn
+  "imported, but not refreshed", re-read before the next write) (`SessionizeRefreshOutcome.cs:6-11`).
+  Typing the second member as `Result<EventDTO>` rather than `EventDTO` is what makes that reachable: the
+  outer `Result<SessionizeRefreshOutcome>` fails only for the persist or the import, and the reload's
+  outcome travels inside a successful value. `[Rubric §19, State Management]` assesses whether the UI's
+  copy of server state stays consistent after a write: the reload is *part of the success value*, so a
+  page that handles the outcome cannot forget to refresh its row version, and when the reload fails it
+  knows its copy is stale instead of believing the import failed. `[Rubric §9, API & Contract Design]`
+  assesses whether a client contract models the operation rather than the transport; this record models
+  the gesture's real outcome (one committed import plus one best-effort read) instead of collapsing three
+  HTTP calls into a single pass or fail.
 - **Walkthrough**: a positional `sealed record` with two members and no behavior
-  (`SessionizeRefreshOutcome.cs:13`). Value equality and `with` come from the record declaration; there
-  is no constructor body, no validation, and no mapping code. It is a transport-shaped tuple with names.
+  (`SessionizeRefreshOutcome.cs:14`). Value equality and `with` come from the record declaration; there
+  is no constructor body, no validation, and no mapping code.
 - **Why it's built this way**: the import rewrites the event's child data and its refresh stamp, so the
-  caller's copy of the event is stale the moment the import succeeds. The service comment says exactly
-  that and concludes "hand back the reloaded event rather than a bare summary"
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventService.cs:129-130`).
+  caller's copy of the event is stale the moment the import succeeds. The service comment says so and
+  concludes "hand back the reload with the summary": the import has committed, "so a failed reload
+  travels inside a successful outcome rather than failing it"
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventService.cs:132-134`).
+  Reporting a failed reload as a failed refresh would invite the organizer to re-run an import that
+  already landed.
 - **Where it's used**: produced by
-  [IEventUIService](#ieventuiservice)`.RefreshFromSessionizeWithCodeAsync` (`IEventUIService.cs:29`),
-  built by [EventService](#eventservice) (`EventService.cs:134`), and consumed by
-  [EventDetail](#eventdetail), which unpacks both members in one branch: `_refreshResult =
-  refreshed.Summary`, `Event = refreshed.Event`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventDetail.razor.cs:292-311`).
-
-### EventLookupService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:33` · Level 4 · class (sealed)
-
-- **What it is**: the implementation behind [IEventLookupService](#ieventlookupservice): a paged read of
-  the whole events collection projected into a dictionary of [EventInfo](#eventinfo), **memoized per
-  scope** behind a single-flight cache (`EventLookupService.cs:33-136`). It is the most-injected service
-  in this chapter, so the caching is not an optimization detail, it is the reason the pattern scales.
-- **Depends on**: [EventInfo](#eventinfo), [EventDTO](group-17-conference-domain.md#eventdto),
-  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt),
-  [PagedReadAll](group-15-common-ui-framework.md#pagedreadall),
-  [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry),
-  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor),
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader); BCL `IHttpClientFactory`,
-  `TimeProvider`, `TimeSpan`, `DateTimeOffset`, `Task.WaitAsync`. The primary constructor takes the
-  client factory and a `TimeProvider` and, like its category-item sibling, no token storage
-  (`EventLookupService.cs:33`), so this is an unauthenticated read whose clock is injectable.
-- **Concept introduced, the scope-lifetime single-flight cache.** Four mechanisms interlock, and the
-  first three are documented in the class remarks (`EventLookupService.cs:12-32`).
-  - **The cached unit is the `Task`, not the result** (`:46`). Two callers in the same scope that ask
-    while a fetch is in flight share that one fetch instead of starting one each. The remarks explain
-    why overlap is the normal case rather than the edge case:
-    [EventFilteredListPageBase<TDto>](#eventfilteredlistpagebasetdto) starts the load before its first
-    await via `BeginEventsLoad` (`Pages/Common/EventFilteredListPageBase.cs:137`, defined at `:145`)
-    and a derived page awaits it later.
-  - **A TTL stamped only on success** (`:114-120`). `_cachedUntil` starts at `DateTimeOffset.MinValue`
-    (`:53`), which is what makes a faulted task, a cancelled one and a failed `Result` all expire
-    immediately rather than caching a non-answer; a transient outage heals on the next page instead of
-    being remembered for five minutes. `CacheTtl` is five minutes (`:43`), matched to the
-    server-side `"EventsCache"` output-cache policy. The doc comment is now more precise than "can never
-    be staler": for a reader the origin serves from that cache, the entry is no staler than the origin
-    would be, but a privileged reader bypasses the server cache, which is why the memo is also dropped
-    on this scope's own writes (`:36-42`).
-  - **Explicit invalidation with a generation guard** (`:59-68`, `:93`, `:117`). `Invalidate()` (part of
-    [IEventLookupService](#ieventlookupservice)) bumps a private `_generation` counter, nulls `_cached`
-    and resets `_cachedUntil` to `MinValue`. An in-flight fetch simply completes unobserved and the next
-    read starts a fresh one. `FetchAsync` captures `_generation` on entry (`:93`) and stamps
-    `_cachedUntil` only when `result.IsSuccess && generation == _generation` (`:117`), so a fetch that an
-    `Invalidate` superseded cannot stamp a TTL onto the fetch that replaced it. [EventService](#eventservice) is the caller
-    here (`EventService.cs:138-147`).
-  - **No lock** (`:22-25`). The service is registered scoped in both heads
-    (`DependencyInjection.cs:67`), and Blazor's renderer dispatches every component callback for one
-    scope on a single logical thread, so the read-modify-write at `:73-83` never interleaves with
-    itself. This is a case where the *hosting model*, not a synchronization primitive, is the safety
-    argument, and the code says so rather than leaving the reader to infer it.
-  `[Rubric §23, Front-End Performance]` assesses redundant network work in a session: a user walking
-  four grids pays one round trip for the event list instead of four. `[Rubric §19, State Management]`
-  assesses freshness policy: bounding the client cache by the origin's own TTL means the two can never
-  disagree in the direction that matters. `[Rubric §12, Performance & Scalability]` covers the
-  single-flight collapse under concurrency.
-- **Walkthrough**
-  - `CacheTtl` (`:43`): `static readonly TimeSpan` of five minutes.
-  - `_cached` (`:46`): the shared fetch, in flight or completed and still fresh.
-  - `_cachedUntil` (`:53`): when `_cached` stops being reusable.
-  - `_generation` (`:59`): bumped by `Invalidate()`, read by `FetchAsync` to decide whether it may stamp.
-  - `Invalidate()` (`:62-68`): increments `_generation`, nulls `_cached`, resets `_cachedUntil`.
-  - `GetAllAsync(ct)` (`:70-89`): snapshots `_cached` into a local (`:73`); starts a new `FetchAsync()`
-    when the entry is null, or completed and past its TTL as read from the injected
-    `timeProvider.GetUtcNow()` (`:78-83`), resetting `_cachedUntil` first; then returns the shared task
-    guarded by the caller's token. The final line is the subtle one: the cached task is created
-    **without** a caller token and awaited under one via `entry.WaitAsync(cancellationToken)` (`:88`),
-    so a page disposing mid-load abandons only its own await and never cancels the fetch the other
-    pages in the scope are sharing (`:85-87`).
-  - `FetchAsync()` (`:91-123`): captures the current generation (`:93`), then reads every page through
-    [PagedReadAll](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` until the reported
-    total (`:95-111`), because the GET-all endpoint ignores `pageSize` and stops silently at the API's
-    maximum page size (`:95-96`). Each page is one `HttpResultExecutor.ExecuteAsync` call that GETs
-    `PagedReadAll.LookupPageUrl("events", pageNumber)` through
-    [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry)`.GetAsync` (`:102-105`)
-    and reads it through [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)
-    (`:107-108`), with `CancellationToken.None` throughout. The combined list is mapped through
-    `BuildLookup` (`:112`), and the TTL is stamped from `timeProvider.GetUtcNow()` only when the result
-    is a success, the payload is in hand and the generation is unchanged, so the TTL measures the age of
-    the data rather than the age of the attempt (`:114-120`).
-  - `BuildLookup(events)` (`:125-135`): takes the accumulated `List<EventDTO>` and projects each DTO
-    into an [EventInfo](#eventinfo) carrying all seven members including `SponsorshipPacketUrl`
-    (`:131`), keyed by `evt.Id`.
-- **Why it's built this way**: the projection is the boundary between the transport contract and the
-  UI's own model, so a change to [EventDTO](group-17-conference-domain.md#eventdto) that does not affect
-  these seven fields never reaches the pages (`[Rubric §15, Best Practices & Code Quality]`). The remarks also record
-  a deliberate *non*-consolidation: the sibling read paths
-  ([LiveEventService](group-22-engagement-module.md#liveeventservice), `ADCHome`, and the Conference
-  service's [SelfHttpOutputCacheWarmupTask](group-20-conference-api-grpc.md#selfhttpoutputcachewarmuptask))
-  keep their own URLs and their own caching because they ask narrower questions of the same controller,
-  and collapsing them onto this URL family would trade one saved round trip for a wider payload on every
-  one of them (`EventLookupService.cs:26-31`).
-- **Where it's used**: registered scoped against [IEventLookupService](#ieventlookupservice)
-  (`DependencyInjection.cs:67`). It is injected across the Conference UI, including
-  [EventFilteredListPageBase<TDto>](#eventfilteredlistpagebasetdto)
-  (`Pages/Common/EventFilteredListPageBase.cs:27`, which is what puts it behind every event-filtered
-  grid), [SessionDetail](#sessiondetail) (`:29`), [SessionCreate](#sessioncreate) (`:23`),
-  [RoomDetail](#roomdetail) (`:21`), [RoomCreate](#roomcreate) (`:16`),
-  [ActivityDetail](#activitydetail) (`:25`), [ActivityCreate](#activitycreate) (`:23`),
-  [SponsorDetail](#sponsordetail) (`:24`), [SponsorCreate](#sponsorcreate) (`:22`),
-  [PartnerDetail](#partnerdetail) (`:24`), [PartnerCreate](#partnercreate) (`:22`),
-  [SpeakerDashboard](#speakerdashboard) (`:26`), [SessionSelectionDashboard](#sessionselectiondashboard)
-  (`:19`), [OrganizerEventFeedback](#organizereventfeedback) (`:22`),
-  [PublicEventList](#publiceventlist) (`:35`), [PublicActivityList](#publicactivitylist) (`:29`),
-  [PublicSponsorList](#publicsponsorlist) (`:28`), and [SessionLookups](#sessionlookups)
-  (`Pages/Sessions/SessionLookups.cs:33`). It also crosses a module boundary into Engagement's
-  [EventFeedback](group-22-engagement-module.md#eventfeedback) page
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/EventFeedback.razor.cs:21`).
-  Pages that need a default event filter feed its `Values` to
-  [CurrentEventSelector](group-17-conference-domain.md#currenteventselector) along with the
-  `StartDate` / `EndDate` / `TimeZone` accessors.
-- **Caveats / not-in-source**: the read has no fixed row ceiling, since `PagedReadAll` keeps requesting
-  pages until the reported total (`EventLookupService.cs:95-111`); the page size it uses is
-  `PagedReadAll`'s concern, not visible in this class. The cache is per scope, so a Blazor
-  Server circuit and a WebAssembly app instance each hold their own copy. `Invalidate()` only drops
-  the copy in the scope that called it: an event edited from another circuit or device is not
-  reflected here until the five minutes elapse, and a write through this scope's `EventService`
-  clears it immediately.
+  [IEventUIService](#ieventuiservice)`.RefreshFromSessionizeWithCodeAsync` (`IEventUIService.cs:30`),
+  built by [EventService](#eventservice) (`EventService.cs:137`), and consumed by
+  [EventDetail](#eventdetail), which shows `refreshed.Summary` unconditionally and hands
+  `refreshed.Reloaded` to [CommittedWriteReload](#committedwritereload)`.TryAdopt`, adopting the event
+  (and its stored Sessionize code) only when the reload succeeded
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventDetail.razor.cs:333-342`).
 
 ### IEventUIService
 
@@ -2449,7 +2336,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 - **What it is**: the UI-service contract for the `events` resource. Unlike the plain CRUD markers, it
   *extends* the generic surface with four event-specific operations: publish, unpublish, a Sessionize
-  refresh, and the composed refresh gesture (`IEventUIService.cs:11-32`).
+  refresh, and the composed refresh gesture (`IEventUIService.cs:11-34`).
 - **Depends on**: [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype)
   bound to [EventDTO](group-17-conference-domain.md#eventdto),
   [RefreshFromSessionizeResultDTO](group-17-conference-domain.md#refreshfromsessionizeresultdto) (the
@@ -2466,10 +2353,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   optimistic-concurrency token the client echoes back from the
   [EventDTO](group-17-conference-domain.md#eventdto) it acted on. The implementation turns it into an
   `If-Match` header via [ConcurrencyETag](group-08-auth.md#concurrencyetag)`.Format`
-  (`Services/EventService.cs:29,41`), so a publish decided against a stale view comes back as a conflict
-  rather than applying silently. That makes this contract a `[Rubric §8, Data Architecture]` touch point
-  as well: concurrency control reaches all the way up into the UI service signature instead of stopping
-  at the database. The rationale is
+  (`Services/Events/EventService.cs:72,85`), so a publish decided against a stale view comes back as a
+  conflict rather than applying silently. That makes this contract a `[Rubric §8, Data Architecture]`
+  touch point as well: concurrency control reaches all the way up into the UI service signature instead
+  of stopping at the database. The rationale is
   [ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html), which describes the
   `ETag` on the read and the conditional `If-Match` on the write as one exchange.
 - **Walkthrough**: four declared members, all returning
@@ -2483,227 +2370,29 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     returns `Task<Result<RefreshFromSessionizeResultDTO>>`. It takes no `rowVersion`: a Sessionize pull
     is not a lifecycle transition on the event row.
   - `RefreshFromSessionizeWithCodeAsync(EventDTO current, string? sessionizeCode, CancellationToken)`
-    (`IEventUIService.cs:29-32`), returns `Task<Result<SessionizeRefreshOutcome>>`. The doc comment is
-    the interesting part (`IEventUIService.cs:19-28`): this member runs the *whole organizer refresh
+    (`IEventUIService.cs:30-33`), returns `Task<Result<SessionizeRefreshOutcome>>`. The doc comment is
+    the interesting part (`IEventUIService.cs:19-29`): this member runs the *whole organizer refresh
     gesture*, persisting the Sessionize code when the organizer changed it, calling
     `RefreshFromSessionizeAsync`, then reloading the event so the caller renders the server's new state.
-    The three steps share one failure, so the page reports "refresh failed" once instead of repeating
-    the branch per call. The `current` parameter is documented as carrying the row version the update is
-    conditional on.
+    The persist and the import share one failure, so the page reports "refresh failed" once; the reload
+    runs after the import committed, so its failure is carried in `SessionizeRefreshOutcome.Reloaded`
+    rather than reported as a failed refresh. The `current` parameter is documented as carrying the row
+    version the update is conditional on.
 - **Why it's built this way**: the extra verbs live on the *interface* so the concrete
   [EventService](#eventservice) is the only place that knows the endpoint URLs, and pages stay
   transport-agnostic. Putting the three-step gesture on the contract (rather than orchestrating it in
   the page) is the same move [ISpeakerDetailLookupService](#ispeakerdetaillookupservice) makes for
-  reads: one call, one failure branch, one success value.
+  reads: one call, one failure branch for what decides the outcome, one success value.
 - **Where it's used**: implemented by [EventService](#eventservice); injected into
-  [EventList](#eventlist) (`Pages/Event/EventList.razor.cs:21`), [EventDetail](#eventdetail)
-  (`Pages/Event/EventDetail.razor.cs:23`, which is the only caller of
-  `RefreshFromSessionizeWithCodeAsync`, at `:247`), [EventCreate](#eventcreate)
-  (`Pages/Event/EventCreate.razor.cs:17`), [SessionList](#sessionlist)
-  (`Pages/Session/SessionList.razor.cs:25`), [PublicEventList](#publiceventlist) (`:35`),
-  [PublicEventDetail](#publiceventdetail) (`:20`), [PublicSessionList](#publicsessionlist) (`:32`) and
-  [PublicSpeakerDetail](#publicspeakerdetail) (`:24`).
-
-### SessionAssetService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/SessionAssets/SessionAssetService.cs:25` · Level 4 · class (sealed)
-
-- **What it is**: the implementation behind [ISessionAssetUIService](#isessionassetuiservice): list,
-  add a link, upload a file, conditionally update, and delete, all against the `SessionAssets`
-  endpoint (`SessionAssetService.cs:25-215`).
-- **Depends on**: [ISessionAssetUIService](#isessionassetuiservice) (implemented interface);
-  [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase) for the
-  authenticated client; [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) for the request/response
-  plumbing; [ConcurrencyETag](group-08-auth.md#concurrencyetag) for the `If-Match` header;
-  [SessionAssetLinkRequest](#sessionassetlinkrequest),
-  [SessionAssetUpdateRequest](#sessionassetupdaterequest),
-  [SessionAssetDTO](group-17-conference-domain.md#sessionassetdto); BCL `IHttpClientFactory`,
-  `IBrowserFile`, `MultipartFormDataContent`, `CultureInfo.InvariantCulture`.
-- **Concept**: the upload path is the teaching point. `UploadFileAsync` carries no retry policy at all
-  (`SessionAssetService.cs:95-142`), unlike every other method here, which runs its request through the
-  shared `RetryPolicy`. The doc comment explains why: a picked file's stream is single-shot, neither a
-  browser file input nor a native picker rewinds it, so a retried attempt would post an exhausted body.
-  The `Idempotency-Key` header covers the case the retry existed for instead, because a repeated key
-  replays the stored server response rather than re-uploading tens of megabytes over venue wifi
-  (`:86-91`). `[Rubric §29, Resilience & Business Continuity]` assesses whether a retry strategy
-  actually fits the operation it wraps; here the right answer is to not retry the transport call and to
-  rely on idempotency at the server instead. `[Rubric §24, Forms/Validation/UX Safety]`: the 50 MB cap
-  is declared once, in `SessionAssetLimits.MaxFileBytes`, and stated to `OpenReadStream` so Blazor's own
-  512 KB default cannot silently truncate a real slide deck (`:110-112`); the suppressed
-  Sonar rule S5693 on `UploadFileAsync` (`:92-95`) documents that the length IS limited, just not by
-  the pattern the rule looks for.
-- **Walkthrough**
-  - `Endpoint = "SessionAssets"` (`:29`).
-  - `GetBySessionAsync(sessionId, bypassCache, ct)` (`:32-57`): GETs `SessionAssets?sessionId={id}`
-    through `HttpResultExecutor.ExecuteAsync`, using the plain authenticated client (no idempotency
-    key, no `If-Match`, since it is a read), and reads the array through
-    [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (`:43-54`). When
-    `bypassCache` is `true` the URL gains a `&_={Guid.NewGuid():N}` parameter (`:39-41`), so the
-    owner's read is a guaranteed miss against the shared output cache, the same pattern the speaker
-    dashboard uses (`:37-38`); the public download list keeps the cached read.
-  - `AddLinkAsync(request, ct)` (`:64-83`): POSTs the [SessionAssetLinkRequest](#sessionassetlinkrequest)
-    to `SessionAssets/link` through a client built with a fresh `Idempotency-Key` and no `If-Match`
-    (`:73`), so a retried add cannot publish the same link twice.
-  - `UploadFileAsync(sessionId, title, file, sortOrder, ct)` (`:96-143`): opens the file's stream capped
-    at `SessionAssetLimits.MaxFileBytes` (`:112`); builds a `MultipartFormDataContent` with parts named
-    `file`, `sessionId`, `title`, `sortOrder` (`:130-133`), matching the controller's `IFormFile`
-    parameter and its three `[FromForm]` arguments exactly, since a renamed part fails binding; posts
-    directly with `httpClient.PostAsync` rather than through `RetryPolicy` (`:135-136`), for the
-    single-shot-stream reason above.
-  - `UpdateAsync(id, rowVersion, request, ct)` (`:146-171`): builds the `If-Match` header only when
-    `rowVersion` is non-empty (`:156`), so an empty token sends no header and the server answers 428
-    rather than the write overwriting another editor's change; PUTs to `SessionAssets/{id}`.
-  - `DeleteAsync(id, ct)` (`:174-191`): DELETEs `SessionAssets/{id}` through the plain authenticated
-    client.
-  - `CreateRequestClientAsync(idempotencyKey, ifMatch)` (`:200-215`): the shared client builder for a
-    write. Both headers are set once, as default request headers on a client built once per logical
-    operation, so every `RetryPolicy` attempt for that call states the same idempotency key and the
-    same precondition: a duplicate arrival dedups at the server, and a write that lost the concurrency
-    race keeps failing the same precondition instead of eventually succeeding against a version the
-    caller never saw.
-- **Why it's built this way**: the interface exists because a session asset is not one CRUD resource,
-  it is two creation paths (a cheap link POST and an expensive multipart upload) plus a conditional
-  update, and each earns a method shaped for what it actually sends over the wire rather than a single
-  generic `Create`/`Update` pair.
-- **Where it's used**: registered against [ISessionAssetUIService](#isessionassetuiservice) in
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:52`, and injected
-  into [SessionAssetsPanel](#sessionassetspanel) (`SessionAssetsPanel.razor.cs:33`, the one caller
-  passing `bypassCache: true`, at line 82) and [SessionAssetsDownloadList](#sessionassetsdownloadlist)
-  (`SessionAssetsDownloadList.razor.cs:20`)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/`).
-
-### EventService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventService.cs:33` · Level 5 · class (sealed)
-
-- **What it is**: the concrete HTTP service for the `events` resource. Unlike its plain-CRUD siblings it
-  is **not** body-less: on top of the inherited CRUD it adds the four event-specific operations that map
-  to dedicated WebAPI endpoints, publish, unpublish, Sessionize refresh, and the composed
-  refresh-with-code gesture (`EventService.cs:33-148`). It also overrides the inherited
-  `AddAsync`, `UpdateAsync` and `DeleteAsync` (`:42-57`) so that every successful write drops the
-  scope's memoized event lookup (see the cache-invalidation concept below). It implements
-  [`IEventUIService`](#ieventuiservice), which itself extends the generic
-  `IEntityService<EventDTO, EventIdentifierType>`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/IEventUIService.cs:11`).
-- **Depends on**:
-  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
-  for the CRUD surface, the `Endpoint` property (`EntityServiceBase.cs:42`) and the protected
-  `SendRequestAsync` dispatch it inherits from `AuthenticatedServiceBase` (`AuthenticatedServiceBase.cs:171,201`);
-  [`ConcurrencyETag`](group-08-auth.md#concurrencyetag) to render the row version as a weak entity tag
-  (`EventService.cs:70,83`);
-  [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) for the
-  inherited `NewIdempotencyKey()`, a fresh compact GUID per call (`AuthenticatedServiceBase.cs:65`),
-  used at `EventService.cs:69,82`; [`EventDTO`](group-17-conference-domain.md#eventdto),
-  [`RefreshFromSessionizeResultDTO`](group-17-conference-domain.md#refreshfromsessionizeresultdto) and
-  [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome);
-  [`Result`](group-01-result-error-handling.md#result);
-  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice);
-  [`IEventLookupService`](#ieventlookupservice) and
-  [`ISpeakerLookupService`](#ispeakerlookupservice), the two memoized lookups it invalidates
-  (primary constructor, `EventService.cs:33-37`); BCL `CultureInfo.InvariantCulture`.
-- **Concept introduced, write-through invalidation of the scope memo.** The organizers who write
-  bypass the server's output cache, so the client-side memo in
-  [`EventLookupService`](#eventlookupservice) would be the only staleness they could see. Every
-  successful write therefore calls `eventLookup.Invalidate()` through the private generic helper
-  `InvalidateEventsOnSuccess<TResult>(TResult result) where TResult : Result` (`:138-147`), which
-  passes the result through untouched and invalidates only when `result.IsSuccess`. It wraps the
-  overridden `AddAsync`, `UpdateAsync` and `DeleteAsync` (`:42-57`) and the publish and unpublish
-  transitions (`:63,76`). Sessionize refresh is the one call that invalidates two memos: on success it
-  drops both the event lookup and the speaker lookup (`:96-101`), because the import rewrites the event
-  and its speakers. A failed call invalidates nothing, so a refused write leaves the cache valid.
-  `[Rubric §19, State Management]` (assesses whether client state is dropped when the server state it
-  mirrors changes).
-- **Concept introduced, the conditional state-transition call.** Publish and unpublish are not CRUD:
-  they are named transitions the server owns, so they POST to `{Endpoint}/{id}/publish` and
-  `{Endpoint}/{id}/unpublish` with **no body at all** (`EventService.cs:64-67,77-80`). What they do carry
-  is an `If-Match` header holding the event's current row version, rendered by
-  [`ConcurrencyETag`](group-08-auth.md#concurrencyetag)`.Format` as a weak tag such as `W/"AAAAAAAAB9E="`
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ConcurrencyETag.cs:41-45`). The tag is weak on
-  purpose: a strong tag would promise byte-for-byte equality of the representation, while all this token
-  answers is "is this still the same version of the resource", which is exactly what `If-Match` asks
-  (`ConcurrencyETag.cs:11-18`). So a publish issued against a stale copy of the event is refused by the
-  server rather than silently overwriting a concurrent edit
-  ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)).
-  `[Rubric §9, API & Contract Design]` (assesses whether state changes are modeled as intent-named
-  resources rather than as generic updates) and `[Rubric §8, Data Architecture]` (assesses how
-  concurrent writers are arbitrated; here by a version token on the wire, not by a last-writer-wins
-  update).
-- **Concept introduced, a keyed transition versus an unkeyed import.** Publish and unpublish are POSTs
-  to endpoints marked [`[Idempotent]`](group-12-api-hosting-mapping.md#idempotentattribute)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventLifecycleController.cs:57-58,87-88`),
-  so each call also sends an `Idempotency-Key` minted by `NewIdempotencyKey()` (`EventService.cs:69,82`).
-  The argument is evaluated once, before the retry pipeline runs, so every retry of that one call
-  carries the same key: without a key the retry policy never resends a POST, and with it a retry after a
-  lost response replays the stored answer instead of running the transition twice
-  (`EventService.cs:20-25`). The Sessionize refresh deliberately sends **no** key
-  (`EventService.cs:89-94`), even though its endpoint is also `[Idempotent]`
-  (`EventLifecycleController.cs:123-124`), so one click is exactly one POST. The reason is in the class
-  remarks (`EventService.cs:26-31`): the server never stores a failed answer for replay and stamps its
-  refresh throttle before calling Sessionize, so a keyed retry after a 502 would run the handler again,
-  hit that throttle and replace the real failure with "throttled". An organizer retries a failed refresh
-  by clicking again.
-- **Concept introduced, composing a multi-call gesture behind one Result.**
-  `RefreshFromSessionizeWithCodeAsync` is the second idea worth teaching here. The organizer's "refresh
-  from Sessionize" button is really three server calls: persist an edited Sessionize code, run the
-  import, reload the event. Doing that in the page would mean three failure branches printing the same
-  message. Instead the service runs the sequence and returns **one**
-  [`Result`](group-01-result-error-handling.md#result) carrying a
-  [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome), so the page reads one value and reports one
-  failure (`EventService.cs:106-136`, contract documented at `IEventUIService.cs:19-28`).
-  `[Rubric §18, UI Architecture]` (assesses whether orchestration lives in a service rather than in
-  component code) and `[Rubric §24, Forms/Validation/UX Safety]` (one failure branch means one message,
-  and no half-reported gesture).
-- **Walkthrough**
-  - `AddAsync(entity, ct)`, `UpdateAsync(entity, ct)`, `DeleteAsync(id, ct)` (`EventService.cs:42-57`):
-    `override`s of the base CRUD, each `InvalidateEventsOnSuccess(await base.XAsync(...))`.
-  - `PublishAsync(id, rowVersion, ct)` (`EventService.cs:59-70`): a body-less POST to
-    `{Endpoint}/{id}/publish` built with `string.Create(CultureInfo.InvariantCulture, ...)` (`:65`),
-    dispatched through the base's valueless `SendRequestAsync` with
-    `idempotencyKey: NewIdempotencyKey()` (`:69`) and `ifMatch: ConcurrencyETag.Format(rowVersion)`
-    (`:70`), the whole call wrapped in `InvalidateEventsOnSuccess` (`:63`). The base attaches both
-    headers in `CreateRequestClientAsync` (`AuthenticatedServiceBase.cs:236-254`) and turns the response into a
-    [`Result`](group-01-result-error-handling.md#result).
-  - `UnpublishAsync(id, rowVersion, ct)` (`EventService.cs:72-83`): the exact mirror against
-    `{Endpoint}/{id}/unpublish` (`:78`), same idempotency key and conditional header (`:82-83`), same
-    invalidation (`:76`).
-  - `RefreshFromSessionizeAsync(id, ct)` (`EventService.cs:85-104`): POSTs `{Endpoint}/{id}/refresh`
-    (`:89-94`) through the value-returning `SendRequestAsync<T>` and yields the import summary as a
-    `Result<`[`RefreshFromSessionizeResultDTO`](group-17-conference-domain.md#refreshfromsessionizeresultdto)`>`.
-    No `If-Match` here: an import is not a conditional edit of the caller's copy. No `Idempotency-Key`
-    either, so the call is never retried behind the organizer's back (see the concept above). On
-    success it invalidates both the event and the speaker lookup (`:96-101`).
-  - `RefreshFromSessionizeWithCodeAsync(current, sessionizeCode, ct)` (`EventService.cs:106-136`): guards a
-    null event (`:111`); compares the edited code against the stored one with `StringComparison.Ordinal`
-    and, only when they differ, persists it first through the overridden `UpdateAsync` on a `with`-copy
-    of the DTO, because the import reads the code off the **stored** event (`:113-116`); short-circuits on
-    a failed persist (`:117-120`); runs the import and short-circuits again on failure using
-    `TryGetValue` (`:123-127`); then reloads the event through the inherited `GetByIdAsync(id, true, ct)`
-    (`:131`), because the import rewrites the event's child data and its refresh stamp, so the caller's
-    copy is stale the moment it succeeds (`:129-130`); and finally pairs the summary with the reloaded
-    event into a [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) (`:133-135`). Every branch returns
-    the underlying call's own `Errors`, so nothing is re-worded on the way out. Because the persist goes
-    through the overridden `UpdateAsync`, the code-change path invalidates the event lookup before the
-    import runs.
-  - `InvalidateEventsOnSuccess<TResult>(result)` (`EventService.cs:138-147`): the private helper.
-- **Why it's built this way**: publish, unpublish and refresh are server-owned transitions with their own
-  endpoints and their own authorization, so they are additive methods on the event's interface rather
-  than flags smuggled through a PUT. The composed method exists because the reload after an import is not
-  optional: returning a bare summary would leave the page holding an event whose row version no longer
-  matches, and the next conditional write would fail.
-- **Where it's used**: registered by the `AddUIModule<ConferenceUIModule>()` entity-service scan
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`), since
-  [`IEventUIService`](#ieventuiservice) derives from `IEntityService<,>`. It is injected as
-  [`IEventUIService`](#ieventuiservice) into [`EventList`](#eventlist) (`Pages/Events/EventList.razor.cs:21`),
-  [`EventDetail`](#eventdetail) (`Pages/Events/EventDetail.razor.cs:28`), [`EventCreate`](#eventcreate)
-  (`Pages/Events/EventCreate.razor.cs:15`), [`ADCHome`](#adchome) (`Pages/Home/ADCHome.razor.cs:47`),
-  [`PublicEventList`](#publiceventlist) (`Pages/Public/Events/PublicEventList.razor.cs:33`),
-  [`PublicEventDetail`](#publiceventdetail) (`Pages/Public/Events/PublicEventDetail.razor.cs:21`),
-  [`PublicSpeakerDetail`](#publicspeakerdetail) (`Pages/Public/Speakers/PublicSpeakerDetail.razor.cs:25`),
-  [`SessionList`](#sessionlist) (`Pages/Sessions/SessionList.razor.cs:27`) and
-  [`PublicSessionList`](#publicsessionlist) (`Pages/Public/Sessions/PublicSessionList.razor.cs:30`). The
-  transition methods are called from [`EventDetail`](#eventdetail): publish and unpublish at
-  `Pages/Events/EventDetail.razor.cs:253-254`, and the composed refresh at `:333`.
+  [EventList](#eventlist) (`Pages/Events/EventList.razor.cs:21`), [EventDetail](#eventdetail)
+  (`Pages/Events/EventDetail.razor.cs:28`, which is the only caller of
+  `RefreshFromSessionizeWithCodeAsync`, at `:316`), [EventCreate](#eventcreate)
+  (`Pages/Events/EventCreate.razor.cs:15`), [ADCHome](#adchome) (`Pages/Home/ADCHome.razor.cs:51`),
+  [PublicEventList](#publiceventlist) (`:33`), [PublicEventDetail](#publiceventdetail) (`:21`),
+  [PublicSessionList](#publicsessionlist) (`:30`) and [PublicSpeakerDetail](#publicspeakerdetail)
+  (`:25`), and taken as a constructor argument by
+  [PublicSessionEventCatalog](#publicsessioneventcatalog)
+  (`Pages/Public/Sessions/PublicSessionEventCatalog.cs:66`).
 
 ### PublicSessionScheduleService
 
@@ -2828,7 +2517,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ISessionUIService`](#isessionuiservice) inherits the caching.
 - **Where it's used**: registered explicitly as
   [`IPublicSessionScheduleService`](#ipublicsessionscheduleservice) at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:63`, under the
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:61`, under the
   comment naming ADR-042 Wave 3 (`:62`), and injected into
   [`PublicSessionList`](#publicsessionlist) (`Pages/Public/Sessions/PublicSessionList.razor.cs:33`),
   whose grid data delegate calls `FetchPageAsync` at `:321`.
@@ -2836,6 +2525,378 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   has been offline for a long time the cached first page can be arbitrarily old; the only signal to the
   user is the banner the `onCacheStateChanged` callback raises. What the store does on a write failure
   is the store's concern, not visible in this class.
+
+### SessionAssetService
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.SessionAssets` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/SessionAssets/SessionAssetService.cs:25` · Level 5 · class (sealed)
+
+- **What it is**: the implementation behind [ISessionAssetUIService](#isessionassetuiservice): list,
+  add a link, upload a file, conditionally update, and delete, all against the `SessionAssets`
+  endpoint (`SessionAssetService.cs:25-159`). Nothing here throws for a server answer: every response is
+  read back through [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) with the
+  API's `ErrorType` and machine-readable `Error.Code` intact, which is what lets the management panel map
+  codes such as `SessionAsset.UnsupportedFormat` onto localized wording (`SessionAssetService.cs:12-23`).
+- **Depends on**: [ISessionAssetUIService](#isessionassetuiservice) (implemented interface);
+  [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase) for the
+  authenticated client and the inherited `NewIdempotencyKey`, `SendRequestAsync` and
+  `CreateRequestClientAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:65,171,201,232`);
+  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) for the upload's hand-built
+  request/response plumbing; [ConcurrencyETag](group-08-auth.md#concurrencyetag) for the `If-Match`
+  header; [SessionAssetLinkRequest](#sessionassetlinkrequest),
+  [SessionAssetUpdateRequest](#sessionassetupdaterequest),
+  [SessionAssetDTO](group-17-conference-domain.md#sessionassetdto),
+  [SessionAssetLimits](group-17-conference-domain.md#sessionassetlimits); BCL `IHttpClientFactory`,
+  `IBrowserFile`, `MultipartFormDataContent`, `CultureInfo.InvariantCulture`.
+- **Concept**: the upload path is the teaching point. Every other method dispatches through the base's
+  `SendRequestAsync`, which sends each attempt through the shared `RetryPolicy`
+  (`AuthenticatedServiceBase.cs:185,213`); `UploadFileAsync` alone builds its client by hand and posts
+  exactly once, with no retry policy at all (`SessionAssetService.cs:79-126`). The doc comment explains
+  why: a picked file's stream is single-shot, neither a browser file input nor a native picker rewinds
+  it, so a retried attempt would post an exhausted body. The `Idempotency-Key` it still sends is minted
+  per call and the request goes out once, so it never replays a stored response: a user who retries
+  after a failure makes a new call with a new key, and the file uploads again; the server still records
+  one replay entry per upload (`:67-74`). `[Rubric §29, Resilience & Business Continuity]` assesses
+  whether a retry strategy actually fits the operation it wraps; here the right answer is to not retry a
+  single-shot body at all and leave the retry decision to the user. `[Rubric §24, Forms/Validation/UX
+  Safety]`: the 50 MB cap is declared once, in `SessionAssetLimits.MaxFileBytes`, and stated to
+  `OpenReadStream` so Blazor's own 512 KB default cannot silently truncate a real slide deck
+  (`:93-95`); the suppressed Sonar rule S5693 on `UploadFileAsync` (`:75-78`) documents that the length
+  IS limited, just not by the pattern the rule looks for.
+- **Walkthrough**
+  - `Endpoint = "SessionAssets"` (`:28`).
+  - `GetBySessionAsync(sessionId, bypassCache, ct)` (`:31-47`): GETs `SessionAssets?sessionId={id}`
+    through the base's `SendRequestAsync<SessionAssetDTO[]>` with no idempotency key and no `If-Match`,
+    since it is a read (`:42-44`), and maps the array to an `IReadOnlyList` (`:46`). When `bypassCache`
+    is `true` the URL gains a `&_={Guid.NewGuid():N}` parameter (`:38-40`), so the owner's read is a
+    guaranteed miss against the shared output cache, the same pattern the speaker dashboard uses
+    (`:36-37`); the public download list keeps the cached read.
+  - `AddLinkAsync(request, ct)` (`:54-65`): POSTs the [SessionAssetLinkRequest](#sessionassetlinkrequest)
+    to `SessionAssets/link` through `SendRequestAsync` with `idempotencyKey: NewIdempotencyKey()` and no
+    `If-Match` (`:60-64`). Adding a link appends a row, so without the key a retried request would
+    publish the same link twice (`:50-53`).
+  - `UploadFileAsync(sessionId, title, file, sortOrder, ct)` (`:79-126`): inside
+    `HttpResultExecutor.ExecuteAsync`, takes a client from
+    `CreateRequestClientAsync(NewIdempotencyKey(), ifMatch: null)` (`:91`); opens the file's stream
+    capped at `SessionAssetLimits.MaxFileBytes` (`:95`); copies the file's content type onto the file
+    part when present (`:106-109`); adds parts named `file`, `sessionId`, `title`, `sortOrder`
+    (`:113-116`), matching the controller's `IFormFile` parameter and its three `[FromForm]` arguments
+    exactly, since a renamed part fails binding (`:111-112`); posts directly with
+    `httpClient.PostAsync` to `SessionAssets/file` rather than through `RetryPolicy` (`:118-119`), for
+    the single-shot-stream reason above; and reads the answer through `ProblemDetailsResultReader`
+    (`:121-122`).
+  - `UpdateAsync(id, rowVersion, request, ct)` (`:129-146`): builds the `If-Match` header only when
+    `rowVersion` is non-empty (`:139`), so an empty token sends no header and the server answers 428
+    rather than the write overwriting another editor's change (`:137-138`); PUTs to
+    `SessionAssets/{id}` through `SendRequestAsync` with that `ifMatch` (`:142-145`).
+  - `DeleteAsync(id, ct)` (`:149-158`): DELETEs `SessionAssets/{id}` through the valueless
+    `SendRequestAsync`, with neither header.
+  - The headers themselves are attached by the base's `CreateRequestClientAsync`
+    (`AuthenticatedServiceBase.cs:232`): both are default request headers on a client built once per
+    logical operation, and `SendRequestAsync` sends every retry attempt through that one client
+    (`AuthenticatedServiceBase.cs:184-185`), so each attempt states the same idempotency key and the
+    same precondition: a duplicate arrival dedups at the server, and a write that lost the concurrency
+    race keeps failing the same precondition instead of eventually succeeding against a version the
+    caller never saw.
+- **Why it's built this way**: the interface exists because a session asset is not one CRUD resource,
+  it is two creation paths (a cheap link POST and an expensive multipart upload) plus a conditional
+  update, and each earns a method shaped for what it actually sends over the wire rather than a single
+  generic `Create`/`Update` pair.
+- **Where it's used**: registered against [ISessionAssetUIService](#isessionassetuiservice) in
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:50`, and injected
+  into [SessionAssetsPanel](#sessionassetspanel) (`SessionAssetsPanel.razor.cs:33`, the one caller
+  passing `bypassCache: true`, at line 87) and [SessionAssetsDownloadList](#sessionassetsdownloadlist)
+  (`SessionAssetsDownloadList.razor.cs:20`)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/SessionAssets/`).
+
+### EventLookupService
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:30` · Level 6 · class (sealed)
+
+- **What it is**: the implementation behind [IEventLookupService](#ieventlookupservice): a paged read of
+  the whole events collection projected into a dictionary of [EventInfo](#eventinfo), **memoized per
+  scope** by the framework's single-flight memo (`EventLookupService.cs:30-88`). It is the most-injected
+  service in this chapter, so the caching is not an optimization detail, it is the reason the pattern
+  scales.
+- **Depends on**: [EventInfo](#eventinfo), [EventDTO](group-17-conference-domain.md#eventdto),
+  [ScopedMemo<T>](group-15-common-ui-framework.md#scopedmemot) (the cache),
+  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt),
+  [PagedReadAll](group-15-common-ui-framework.md#pagedreadall),
+  [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry),
+  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor),
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader); BCL `IHttpClientFactory`,
+  `TimeProvider`, `TimeSpan`. The primary constructor takes the client factory and a `TimeProvider` and,
+  like its category-item sibling, no token storage (`EventLookupService.cs:30`), so this is an
+  unauthenticated read whose clock is injectable (the clock is handed to the memo, `:43`).
+- **Concept introduced, the scope-lifetime single-flight cache, written once in the framework.** The
+  class remarks state the policy (`EventLookupService.cs:12-29`); the mechanics live in
+  [ScopedMemo<T>](group-15-common-ui-framework.md#scopedmemot), so this class only declares what to fetch
+  and for how long.
+  - **The cached unit is the in-flight fetch, not the result.** Two callers in the same scope that ask
+    while a fetch is running share that one fetch instead of starting one each. The remarks explain why
+    overlap is the normal case rather than the edge case:
+    [EventFilteredListPageBase<TDto>](#eventfilteredlistpagebasetdto) starts the load before its first
+    await via `BeginEventsLoad` (`Pages/Common/EventFilteredListPageBase.cs:144`, defined at `:152`) and a
+    derived page awaits it later (`EventLookupService.cs:17-20`).
+  - **Only a successful read is kept** (`:20`). The memo stamps its TTL only when the result is a
+    success and no `Invalidate` has superseded the fetch
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:110`), so a faulted
+    task, a cancelled one and a failed `Result` all expire immediately; a transient outage heals on the
+    next page instead of being remembered for five minutes. `CacheTtl` is five minutes (`:40`), matched
+    to the server-side `"EventsCache"` output-cache policy: for a reader the origin serves from that
+    cache, the entry is no staler than the origin would be, but a privileged reader bypasses the server
+    cache, which is why the memo is also dropped on this scope's own writes (`:33-39`).
+  - **Explicit invalidation with a generation guard.** `Invalidate()` delegates to the memo (`:46`),
+    which bumps its generation and drops the entry (`ScopedMemo.cs:96-98`). An in-flight fetch simply
+    completes unobserved, and the generation check means it cannot stamp a TTL onto the fetch that
+    replaced it. [EventService](#eventservice) is the caller here (`EventService.cs:140-149`).
+  - **The caller's token never cancels the shared fetch.** `FetchAsync` is `static` and takes no caller
+    token, using `CancellationToken.None` throughout (`:52-72`); `GetAllAsync` hands the caller's token
+    to the memo (`:48-50`), which awaits the shared task under it with `WaitAsync`
+    (`ScopedMemo.cs:89`), so a page disposing mid-load abandons only its own await.
+  - **No lock.** The service is registered scoped in both heads (`DependencyInjection.cs:65`), "which is
+    the lifetime the memo requires" (`EventLookupService.cs:20-21`): Blazor's renderer dispatches every
+    component callback for one scope on a single logical thread, so the *hosting model*, not a
+    synchronization primitive, is the safety argument.
+  `[Rubric §23, Front-End Performance]` assesses redundant network work in a session: a user walking
+  four grids pays one round trip for the event list instead of four. `[Rubric §19, State Management]`
+  assesses freshness policy: bounding the client cache by the origin's own TTL means the two can never
+  disagree in the direction that matters. `[Rubric §12, Performance & Scalability]` covers the
+  single-flight collapse under concurrency.
+- **Walkthrough**
+  - `CacheTtl` (`:40`): `static readonly TimeSpan` of five minutes.
+  - `_memo` (`:42-43`): a `ScopedMemo<IReadOnlyDictionary<EventIdentifierType, EventInfo>>` built from
+    `() => FetchAsync(httpClientFactory)`, `CacheTtl` and the injected `timeProvider`.
+  - `Invalidate()` (`:46`): `_memo.Invalidate()`.
+  - `GetAllAsync(ct)` (`:48-50`): `_memo.GetAsync(cancellationToken)`.
+  - `FetchAsync(httpClientFactory)` (`:53-75`): reads every page through
+    [PagedReadAll](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` until the reported
+    total, because the GET-all endpoint ignores `pageSize` and stops silently at the API's maximum page
+    size (`:56-58`). Each page is one `HttpResultExecutor.ExecuteAsync` call that GETs
+    `PagedReadAll.LookupPageUrl("events", pageNumber)` on the `"APIClient"` client through
+    [IdempotentReadRetry](group-15-common-ui-framework.md#idempotentreadretry)`.GetAsync` (`:62-66`) and
+    reads it through [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)
+    (`:68-69`). The combined list is mapped through `BuildLookup` (`:74`); TTL stamping is the memo's
+    job, not this method's.
+  - `BuildLookup(events)` (`:77-87`): takes the accumulated `List<EventDTO>` and projects each DTO into
+    an [EventInfo](#eventinfo) carrying all seven members including `SponsorshipPacketUrl` (`:83`),
+    keyed by `evt.Id`.
+- **Why it's built this way**: the projection is the boundary between the transport contract and the
+  UI's own model, so a change to [EventDTO](group-17-conference-domain.md#eventdto) that does not affect
+  these seven fields never reaches the pages (`[Rubric §15, Best Practices & Code Quality]`). Leaving the
+  memo mechanics to `ScopedMemo<T>` keeps the single-flight, success-only, generation-guarded behavior in
+  one framework type instead of a hand-rolled copy in each lookup service. The remarks also record a deliberate *non*-consolidation: the sibling read paths
+  ([LiveEventService](group-22-engagement-module.md#liveeventservice), `ADCHome`, and the Conference
+  service's [SelfHttpOutputCacheWarmupTask](group-20-conference-api-grpc.md#selfhttpoutputcachewarmuptask))
+  keep their own URLs and their own caching because they ask narrower questions of the same controller,
+  and collapsing them onto this URL family would trade one saved round trip for a wider payload on every
+  one of them (`EventLookupService.cs:23-28`).
+- **Where it's used**: registered scoped against [IEventLookupService](#ieventlookupservice)
+  (`DependencyInjection.cs:65`). It is injected across the Conference UI, including
+  [EventFilteredListPageBase<TDto>](#eventfilteredlistpagebasetdto)
+  (`Pages/Common/EventFilteredListPageBase.cs:27`, which is what puts it behind every event-filtered
+  grid), [SessionDetail](#sessiondetail) (`:33`), [SessionCreate](#sessioncreate) (`:21`),
+  [RoomDetail](#roomdetail) (`:21`), [RoomCreate](#roomcreate) (`:13`),
+  [ActivityDetail](#activitydetail) (`:26`), [ActivityCreate](#activitycreate) (`:19`),
+  [SponsorDetail](#sponsordetail) (`:25`), [SponsorCreate](#sponsorcreate) (`:18`),
+  [PartnerDetail](#partnerdetail) (`:25`), [PartnerCreate](#partnercreate) (`:18`),
+  [SpeakerDashboard](#speakerdashboard) (`:31`), [SessionSelectionDashboard](#sessionselectiondashboard)
+  (`:19`), [OrganizerEventFeedback](#organizereventfeedback) (`:22`),
+  [PublicEventList](#publiceventlist) (`:34`), [PublicActivityList](#publicactivitylist) (`:30`),
+  [PublicSponsorList](#publicsponsorlist) (`:29`), [PublicSessionDetail](#publicsessiondetail) (`:35`),
+  and [SessionLookups](#sessionlookups) (`Pages/Sessions/SessionLookups.cs:32`), and
+  [EventService](#eventservice) takes it to invalidate (`EventService.cs:37`). It also crosses a module
+  boundary into Engagement's [EventFeedback](group-22-engagement-module.md#eventfeedback) page
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/EventFeedback.razor.cs:21`).
+  The organizer create pages feed the result to [EventInfoDefaults](#eventinfodefaults) to pick their
+  default event.
+- **Caveats / not-in-source**: the read has no fixed row ceiling, since `PagedReadAll` keeps requesting
+  pages until the reported total (`EventLookupService.cs:56-72`); the page size it uses is
+  `PagedReadAll`'s concern, not visible in this class. The cache is per scope, so a Blazor
+  Server circuit and a WebAssembly app instance each hold their own copy. `Invalidate()` only drops
+  the copy in the scope that called it: an event edited from another circuit or device is not
+  reflected here until the five minutes elapse, and a write through this scope's `EventService`
+  clears it immediately.
+
+### EventService
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventService.cs:34` · Level 6 · class (sealed)
+
+- **What it is**: the concrete HTTP service for the `events` resource. Unlike its plain-CRUD siblings it
+  is **not** body-less: on top of the inherited CRUD it adds the four event-specific operations that map
+  to dedicated WebAPI endpoints, publish, unpublish, Sessionize refresh, and the composed
+  refresh-with-code gesture (`EventService.cs:34-150`). It also overrides the inherited
+  `AddAsync`, `UpdateAsync` and `DeleteAsync` (`:43-59`) so that every successful write drops the
+  scope's memoized event lookup (see the cache-invalidation concept below). It implements
+  [`IEventUIService`](#ieventuiservice), which itself extends the generic
+  `IEntityService<EventDTO, EventIdentifierType>`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/IEventUIService.cs:11`).
+- **Depends on**:
+  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
+  for the CRUD surface, the `Endpoint` property (`EntityServiceBase.cs:42`) and the protected
+  `SendRequestAsync` dispatch it inherits from `AuthenticatedServiceBase` (`AuthenticatedServiceBase.cs:171,201`);
+  [`ConcurrencyETag`](group-08-auth.md#concurrencyetag) to render the row version as a weak entity tag
+  (`EventService.cs:72,85`);
+  [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) for the
+  inherited `NewIdempotencyKey()`, a fresh compact GUID per call (`AuthenticatedServiceBase.cs:65`),
+  used at `EventService.cs:71,84`; [`EventDTO`](group-17-conference-domain.md#eventdto),
+  [`RefreshFromSessionizeResultDTO`](group-17-conference-domain.md#refreshfromsessionizeresultdto) and
+  [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome);
+  [`Result`](group-01-result-error-handling.md#result);
+  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice);
+  [`IEventLookupService`](#ieventlookupservice), [`ISpeakerLookupService`](#ispeakerlookupservice) and
+  [`ICategoryItemLookupService`](#icategoryitemlookupservice), the three memoized lookups it
+  invalidates (primary constructor, `EventService.cs:34-39`); BCL `CultureInfo.InvariantCulture`.
+- **Concept introduced, write-through invalidation of the scope memo.** The organizers who write
+  bypass the server's output cache, so the client-side memo in
+  [`EventLookupService`](#eventlookupservice) would be the only staleness they could see
+  (`EventService.cs:16-20`). Every successful write therefore calls `eventLookup.Invalidate()` through
+  the private generic helper `InvalidateEventsOnSuccess<TResult>(TResult result) where TResult : Result`
+  (`:140-149`), which passes the result through untouched and invalidates only when
+  `result.IsSuccess`. It wraps the overridden `AddAsync`, `UpdateAsync` and `DeleteAsync` (`:43-59`) and
+  the publish and unpublish transitions (`:65,78`). Sessionize refresh is the one call that invalidates
+  three memos: on success it drops the event lookup, the speaker lookup and the category item lookup
+  (`:98-104`), because the import rewrites the event, its speakers and the categories (`:100`). A failed
+  call invalidates nothing, so a refused write leaves the cache valid.
+  `[Rubric §19, State Management]` (assesses whether client state is dropped when the server state it
+  mirrors changes).
+- **Concept introduced, the conditional state-transition call.** Publish and unpublish are not CRUD:
+  they are named transitions the server owns, so they POST to `{Endpoint}/{id}/publish` and
+  `{Endpoint}/{id}/unpublish` with **no body at all** (`EventService.cs:66-69,79-82`). What they do carry
+  is an `If-Match` header holding the event's current row version, rendered by
+  [`ConcurrencyETag`](group-08-auth.md#concurrencyetag)`.Format` as a weak tag such as `W/"AAAAAAAAB9E="`
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ConcurrencyETag.cs:41-45`). The tag is weak on
+  purpose: a strong tag would promise byte-for-byte equality of the representation, while all this token
+  answers is "is this still the same version of the resource", which is exactly what `If-Match` asks
+  (`ConcurrencyETag.cs:11-18`). So a publish issued against a stale copy of the event is refused by the
+  server rather than silently overwriting a concurrent edit
+  ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)).
+  `[Rubric §9, API & Contract Design]` (assesses whether state changes are modeled as intent-named
+  resources rather than as generic updates) and `[Rubric §8, Data Architecture]` (assesses how
+  concurrent writers are arbitrated; here by a version token on the wire, not by a last-writer-wins
+  update).
+- **Concept introduced, a keyed transition versus an unkeyed import.** Publish and unpublish are POSTs
+  to endpoints marked [`[Idempotent]`](group-12-api-hosting-mapping.md#idempotentattribute)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventLifecycleController.cs:57-58,87-88`),
+  so each call also sends an `Idempotency-Key` minted by `NewIdempotencyKey()` (`EventService.cs:71,84`).
+  The argument is evaluated once, before the retry pipeline runs, so every retry of that one call
+  carries the same key: without a key the retry policy never resends a POST, and with it a retry after a
+  lost response replays the stored answer instead of running the transition twice
+  (`EventService.cs:21-26`). The Sessionize refresh deliberately sends **no** key
+  (`EventService.cs:91-96`), even though its endpoint is also `[Idempotent]`
+  (`EventLifecycleController.cs:125-126`), so one click is exactly one POST. The reason is in the class
+  remarks (`EventService.cs:27-32`): the server never stores a failed answer for replay and stamps its
+  refresh throttle before calling Sessionize, so a keyed retry after a 503 would run the handler again,
+  hit that throttle and replace the real failure with "throttled". An organizer retries a failed refresh
+  by clicking again.
+- **Concept introduced, composing a multi-call gesture behind one Result.**
+  `RefreshFromSessionizeWithCodeAsync` is the second idea worth teaching here. The organizer's "refresh
+  from Sessionize" button is really three server calls: persist an edited Sessionize code, run the
+  import, reload the event. Doing that in the page would mean three failure branches printing the same
+  message. Instead the service runs the sequence and returns **one**
+  [`Result`](group-01-result-error-handling.md#result) carrying a
+  [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) (`EventService.cs:109-138`, contract
+  documented at `IEventUIService.cs:19-29`). The three calls do not weigh the same, though: the persist
+  and the import decide whether the refresh happened and share the one failure branch, while the reload
+  runs after the import committed, so its `Result` travels inside a *successful* outcome rather than
+  failing it (`:132-137`). `[Rubric §18, UI Architecture]` (assesses whether orchestration lives in a
+  service rather than in component code) and `[Rubric §24, Forms/Validation/UX Safety]` (one failure
+  branch means one message, and a committed import is never reported as a failed one).
+- **Walkthrough**
+  - `AddAsync(entity, ct)`, `UpdateAsync(entity, ct)`, `DeleteAsync(id, ct)` (`EventService.cs:43-59`):
+    `override`s of the base CRUD, each `InvalidateEventsOnSuccess(await base.XAsync(...))`.
+  - `PublishAsync(id, rowVersion, ct)` (`EventService.cs:61-72`): a body-less POST to
+    `{Endpoint}/{id}/publish` built with `string.Create(CultureInfo.InvariantCulture, ...)` (`:67`),
+    dispatched through the base's valueless `SendRequestAsync` with
+    `idempotencyKey: NewIdempotencyKey()` (`:71`) and `ifMatch: ConcurrencyETag.Format(rowVersion)`
+    (`:72`), the whole call wrapped in `InvalidateEventsOnSuccess` (`:65`). The base attaches both
+    headers in `CreateRequestClientAsync` (`AuthenticatedServiceBase.cs:232`) and turns the response into a
+    [`Result`](group-01-result-error-handling.md#result).
+  - `UnpublishAsync(id, rowVersion, ct)` (`EventService.cs:74-85`): the exact mirror against
+    `{Endpoint}/{id}/unpublish` (`:80`), same idempotency key and conditional header (`:84-85`), same
+    invalidation (`:78`).
+  - `RefreshFromSessionizeAsync(id, ct)` (`EventService.cs:87-107`): POSTs `{Endpoint}/{id}/refresh`
+    (`:91-96`) through the value-returning `SendRequestAsync<T>` and yields the import summary as a
+    `Result<`[`RefreshFromSessionizeResultDTO`](group-17-conference-domain.md#refreshfromsessionizeresultdto)`>`.
+    No `If-Match` here: an import is not a conditional edit of the caller's copy. No `Idempotency-Key`
+    either, so the call is never retried behind the organizer's back (see the concept above). On
+    success it invalidates the event, speaker and category item lookups (`:98-104`).
+  - `RefreshFromSessionizeWithCodeAsync(current, sessionizeCode, ct)` (`EventService.cs:109-138`): guards a
+    null event (`:114`); compares the edited code against the stored one with `StringComparison.Ordinal`
+    and, only when they differ, persists it first through the overridden `UpdateAsync` on a `with`-copy
+    of the DTO, because the import reads the code off the **stored** event (`:116-119`); short-circuits on
+    a failed persist (`:120-123`); runs the import and short-circuits again on failure using
+    `TryGetValue` (`:126-130`); then reloads the event through the inherited `GetByIdAsync(id, true, ct)`
+    (`:135`), because the import rewrites the event's child data and its refresh stamp, so the caller's
+    copy is stale the moment it succeeds (`:132-134`); and finally returns `Result.Success` of a
+    [`SessionizeRefreshOutcome`](#sessionizerefreshoutcome) pairing the summary with the reload's own
+    `Result`, whether that reload succeeded or not (`:137`). The two failure branches return the
+    underlying call's own `Errors`, so nothing is re-worded on the way out. Because the persist goes
+    through the overridden `UpdateAsync`, the code-change path invalidates the event lookup before the
+    import runs.
+  - `InvalidateEventsOnSuccess<TResult>(result)` (`EventService.cs:140-149`): the private helper.
+- **Why it's built this way**: publish, unpublish and refresh are server-owned transitions with their own
+  endpoints and their own authorization, so they are additive methods on the event's interface rather
+  than flags smuggled through a PUT. The composed method exists because the reload after an import is not
+  optional: returning a bare summary would leave the page holding an event whose row version no longer
+  matches, and the next conditional write would fail. Carrying the reload as a `Result` rather than
+  failing on it keeps that need from turning a committed import into a reported failure.
+- **Where it's used**: registered by the `AddUIModule<ConferenceUIModule>()` entity-service scan
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`), since
+  [`IEventUIService`](#ieventuiservice) derives from `IEntityService<,>`. It is injected as
+  [`IEventUIService`](#ieventuiservice) into [`EventList`](#eventlist) (`Pages/Events/EventList.razor.cs:21`),
+  [`EventDetail`](#eventdetail) (`Pages/Events/EventDetail.razor.cs:28`), [`EventCreate`](#eventcreate)
+  (`Pages/Events/EventCreate.razor.cs:15`), [`ADCHome`](#adchome) (`Pages/Home/ADCHome.razor.cs:51`),
+  [`PublicEventList`](#publiceventlist) (`Pages/Public/Events/PublicEventList.razor.cs:33`),
+  [`PublicEventDetail`](#publiceventdetail) (`Pages/Public/Events/PublicEventDetail.razor.cs:21`),
+  [`PublicSpeakerDetail`](#publicspeakerdetail) (`Pages/Public/Speakers/PublicSpeakerDetail.razor.cs:25`)
+  and [`PublicSessionList`](#publicsessionlist) (`Pages/Public/Sessions/PublicSessionList.razor.cs:30`),
+  and passed to [`PublicSessionEventCatalog`](#publicsessioneventcatalog)
+  (`Pages/Public/Sessions/PublicSessionEventCatalog.cs:66`). The transition methods are called from
+  [`EventDetail`](#eventdetail): publish and unpublish at `Pages/Events/EventDetail.razor.cs:246-247`,
+  and the composed refresh at `:316`.
+
+### EventInfoDefaults
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventInfoDefaults.cs:11` · Level 9 · class (static)
+
+- **What it is**: a one-method static helper that picks the default event for an organizer create page
+  from the [EventInfo](#eventinfo) lookup: the event live now, else the next upcoming one, else the most
+  recently ended (`EventInfoDefaults.cs:11-31`).
+- **Depends on**: [CurrentEventSelector](group-17-conference-domain.md#currenteventselector)`.SelectCurrentOrNext`
+  for the rule itself, [EventInfo](#eventinfo) for the shape it reads, and `EventIdentifierType` for the
+  answer (`EventInfoDefaults.cs:20-30`). Its doc comment names
+  [CurrentEventDefaults](group-17-conference-domain.md#currenteventdefaults) as its counterpart
+  (`:5-10`).
+- **Concept introduced, one accessor triple written once.** `CurrentEventSelector` is generic over the
+  event shape: a caller hands it the events plus three accessors (start date, end date, time zone) and
+  the instant to classify against. The Shared project already wraps that call for
+  [EventDTO](group-17-conference-domain.md#eventdto) as `CurrentEventDefaults`, but `EventInfo` is a
+  UI-only type the Shared project cannot see, so this class is the `EventInfo` counterpart, "written
+  once, so the organizer create pages pick their default event the same way" (`EventInfoDefaults.cs:5-10`).
+  `[Rubric §15, Best Practices & Code Quality]` assesses duplication of logic that must stay in step:
+  five create pages share one selection rule instead of five copies of the same lambdas.
+  `[Rubric §18, UI Architecture]` assesses whether pages carry domain rules; here the rule stays in
+  `CurrentEventSelector` and the pages only ask for an id.
+- **Walkthrough**: one member.
+  - `SelectCurrentOrNextId(IReadOnlyDictionary<EventIdentifierType, EventInfo>? events, DateTime utcNow)`
+    (`EventInfoDefaults.cs:20-30`): returns `null` when `events` is `null`, which the parameter doc
+    defines as "the lookup failed" (`:17`, `:23-24`); otherwise passes `events.Values` with
+    `e => e.StartDate`, `e => e.EndDate` and `e => e.TimeZone` and `utcNow` to `SelectCurrentOrNext`
+    and returns the selected event's `Id`, or `null` when there is no event to pick (`:19`, `:25-30`).
+- **Why it's built this way**: the instant is a parameter, not read inside, so the clock stays with the
+  caller (each page passes `TimeProvider.GetUtcNow().UtcDateTime`) and a test can pin it. Accepting a
+  `null` lookup lets a page call it straight on a failed read and get "no default" instead of a guard
+  at every call site.
+- **Where it's used**: the organizer create pages, all under
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/`:
+  [ActivityCreate](#activitycreate) (`Activities/ActivityCreate.razor.cs:56`),
+  [PartnerCreate](#partnercreate) (`Partners/PartnerCreate.razor.cs:55`),
+  [RoomCreate](#roomcreate) (`Rooms/RoomCreate.razor.cs:54`) and
+  [SponsorCreate](#sponsorcreate) (`Sponsors/SponsorCreate.razor.cs:55`) assign it with `??=`, so it
+  fills the event only when nothing preset one; [SessionCreate](#sessioncreate)
+  (`Sessions/SessionCreate.razor.cs:74`) pattern-matches the result. Each passes the dictionary it read
+  from [IEventLookupService](#ieventlookupservice).
 
 ### SpeakerInfo
 
@@ -2855,7 +2916,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Walkthrough**: a positional record with three members and no body (`ISpeakerLookupService.cs:9-12`);
   it is filled member for member from the speaker DTO in
   [SpeakerLookupService](#speakerlookupservice)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:125-126`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:82-83`).
 - **Where it's used**: returned as the dictionary value of
   [ISpeakerLookupService.GetAllAsync](#ispeakerlookupservice)
   (`ISpeakerLookupService.cs:19-20`), which the session and speaker surfaces inject to enrich speaker
@@ -2891,10 +2952,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `QuestionTexts` (line 16): `IReadOnlyDictionary<QuestionIdentifierType, string>`, for the answers
     section.
 - **Why it's built this way**: the three sources keep their own services because other pages share
-  them; [SpeakerDetailLookupService](#speakerdetaillookupservice) only composes them, short-circuiting
-  on the first failure (`SpeakerDetailLookupService.cs:21-38`) so the caller reports one error instead
-  of branching three times. Note the composition is sequential, not parallel: each `await` completes
-  before the next begins.
+  them; [SpeakerDetailLookupService](#speakerdetaillookupservice) only composes them, reporting the
+  first failure in item, category, question order (`SpeakerDetailLookupService.cs:29-41`) so the caller
+  reports one error instead of branching three times. The three reads themselves run side by side under
+  one `Task.WhenAll` (`SpeakerDetailLookupService.cs:24-27`).
 - **Where it's used**: [SpeakerDetail](#speakerdetail) holds exactly one nullable field of this type
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDetail.razor.cs:75`),
   loads it once when it is still null (`SpeakerDetail.razor.cs:119-127`), and reads `QuestionTexts`
@@ -2907,19 +2968,20 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityFormModel.cs:26` · Level 2 · class (abstract)
 
-- **What it is**: the editable activity fields, declared once, for both the create page and the detail page's inline editor. It carries the DataAnnotations rules for the text fields, the four half-picked schedule values, and the computed properties that recombine them.
-- **Depends on**: `System.ComponentModel.DataAnnotations` (`:1`) and [`ActivityDTO`](group-17-conference-domain.md#activitydto) (`:2`), which owns the length constants the rules quote. Its rules are executed through [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator). `VenueUrl` also carries [`AbsoluteUrlAttribute`](group-15-common-ui-framework.md#absoluteurlattribute) (`:80`).
+- **What it is**: the editable activity fields, declared once, for both the create page and the detail page's inline editor. It carries the DataAnnotations rules for the text fields, the four half-picked schedule values, the computed properties that recombine them, and the one schedule rule both forms ask before sending (`ActivityFormModel.cs:26-112`).
+- **Depends on**: `System.ComponentModel.DataAnnotations` (`:1`) and [`ActivityDTO`](group-17-conference-domain.md#activitydto) (`:2`), which owns the length constants the rules quote. Its rules are executed through [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator). `VenueUrl` also carries [`AbsoluteUrlAttribute`](group-15-common-ui-framework.md#absoluteurlattribute) (`:53`).
 - **Concept introduced, one form model behind two forms.** This is the shape every Conference create/edit pair in this unit now uses, and it is worth reading once here.
-  1. **Rules declared once, not per control.** Each property carries its own `[Required]` / `[MaxLength]` with the length taken from the DTO constant (`:35-53`), and the pages bridge MudBlazor's per-field validation to those attributes with a single delegate built by `ModelValidation.For(...)` rather than repeating `Required="true"` and `RequiredError="..."` on every `MudTextField` (class doc, `:7-13`). Because both pages bind the same `ActivityFormFields` component to an instance of this type, a name the create page accepts is a name the detail page accepts. `[Rubric §24, Forms, Validation & UX Safety]` (assesses whether validation is expressed once and consistently) and `[Rubric §15, Best Practices & Code Quality]`: adding a field is one property here plus one control in the shared field block.
-  2. **Error messages are resource keys, not sentences.** `ErrorMessage = "Error.NameMaxLength"` (`:36`) is a key that the page's localizing validator resolves at render time, which is what lets DataAnnotations participate in the localization strategy of [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html). `[Rubric §27, Internationalization]`. The `NameRequiredKey` constant (`:32`) exists so the model rule and the field's own `RequiredError` affordance quote one key instead of two copies of a literal.
-  3. **The rule DataAnnotations cannot express stays out.** The start/end window is four separate properties (`:56-65`) because two `DateTime` values are picked as four controls; no attribute can state "end after start", so the model exposes the raw parts plus the derived answers and leaves the check to the page, which owns the wording of the three schedule messages (class doc, `:18-23`). `[Rubric §1, SOLID]`: the model states what it can state and does not pretend to own the rest.
+  1. **Rules declared once, not per control.** Each property carries its own `[Required]` / `[MaxLength]` with the length taken from the DTO constant (`:35-55`), and the pages bridge MudBlazor's per-field validation to those attributes with a single delegate built by `ModelValidation.For(...)` rather than repeating `Required="true"` and `RequiredError="..."` on every `MudTextField` (class doc, `:8-14`). Because both pages bind the same `ActivityFormFields` component to an instance of this type, a name the create page accepts is a name the detail page accepts. `[Rubric §24, Forms, Validation & UX Safety]` (assesses whether validation is expressed once and consistently) and `[Rubric §15, Best Practices & Code Quality]`: adding a field is one property here plus one control in the shared field block.
+  2. **Error messages are resource keys, not sentences.** `ErrorMessage = "Error.NameMaxLength"` (`:37`) is a key that the page's localizing validator resolves at render time, which is what lets DataAnnotations participate in the localization strategy of [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html). `[Rubric §27, Internationalization]`. The `NameRequiredKey` constant (`:33`) exists so the model rule and the field's own `RequiredError` affordance quote one key instead of two copies of a literal.
+  3. **The rule DataAnnotations cannot express is a method, not an attribute.** The start/end window is four separate properties (`:57-67`) because two `DateTime` values are picked as four controls, and no attribute can state "end after start". So the model exposes the raw parts, the derived answers, and `ScheduleErrorKey()` (`:98-111`), which answers the refusal as a resource key: `Error.StartRequired` when the start is incomplete (`:100-103`), `Error.EndRequired` when the end is (`:105-108`), `Error.EndBeforeStart` when the end precedes the start, and `null` when the window may be sent (`:110`). An end equal to the start is accepted, matching the server rule in `ActivityValidationRules` (doc, `:90-97`). Both [`ActivityCreate`](#activitycreate) and [`ActivityDetail`](#activitydetail) ask this one method, so the create and edit paths cannot drift on the window; each page still resolves the key through its own localizer and owns where the message renders. `[Rubric §1, SOLID]` and `[Rubric §15, Best Practices & Code Quality]`. The class doc's closing paragraph (`:19-24`) still says the page checks the window itself; the method's own doc (`:90-97`) is the current account.
 - **Walkthrough**
-  - Text fields (`:35-53`): `Name` (required, `ActivityDTO.NameMaxLength`), `Description`, `VenueName`, `VenueAddress`, `VenueUrl`, each capped from the DTO constant; `VenueUrl` also runs the shared `[AbsoluteUrl(ErrorMessage = "Error.AbsoluteUrl")]` rule (`:80`), rejecting a relative or scheme-less link before it is stored.
-  - Schedule parts (`:56-65`): `StartDate` / `StartTime` and `EndDate` / `EndTime`, nullable so "not picked yet" is representable.
-  - `SortOrder` (`:68`): the tie-break between activities starting at the same instant.
-  - Derived (`:71-86`): `HasStart` and `HasEnd` report whether both halves are present; `StartsAt` and `EndsAt` collapse a date plus a `TimeSpan` into one `DateTime` and are documented as valid only once the matching `Has*` is true (`:76-79`, `:82-85`).
-- **Why it's built this way**: the create form and the edit form of the same aggregate diverging is a classic and invisible defect (a field that is required on one and optional on the other). Making the shared base the only declaration site removes the possibility rather than testing for it.
-- **Where it's used**: subclassed by [`ActivityCreateModel`](#activitycreatemodel) and [`ActivityEditModel`](#activityeditmodel); bound by [`ActivityCreate`](#activitycreate) (`ActivityCreate.razor.cs:78`) and [`ActivityDetail`](#activitydetail) (`ActivityDetail.razor.cs:71`) through the shared `ActivityFormFields` component.
+  - Text fields (`:35-55`): `Name` (required, `ActivityDTO.NameMaxLength`), `Description`, `VenueName`, `VenueAddress`, `VenueUrl`, each capped from the DTO constant; `VenueUrl` also runs the shared `[AbsoluteUrl(ErrorMessage = "Error.AbsoluteUrl")]` rule (`:53`), rejecting a relative or scheme-less link before it is stored.
+  - Schedule parts (`:57-67`): `StartDate` / `StartTime` and `EndDate` / `EndTime`, nullable so "not picked yet" is representable.
+  - `SortOrder` (`:70`): the tie-break between activities starting at the same instant.
+  - Derived (`:72-88`): `HasStart` and `HasEnd` report whether both halves are present (`:73`, `:76`); `StartsAt` and `EndsAt` collapse a date plus a `TimeSpan` into one `DateTime` and are documented as valid only once the matching `Has*` is true (`:78-82`, `:84-88`).
+  - `ScheduleErrorKey()` (`:98-111`): the window rule above, consulted in that order so the first missing part is the message shown. It reads `StartsAt` / `EndsAt` only after both `Has*` checks pass, which is the precondition those properties document.
+- **Why it's built this way**: the create form and the edit form of the same aggregate diverging is a classic and invisible defect (a field that is required on one and optional on the other, or a window one form accepts and the other refuses). Making the shared base the only declaration site, for the attributes and for the cross-field window rule, removes the possibility rather than testing for it. The window rule is covered directly by `ActivityFormModelScheduleTests` (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Activities/ActivityFormModelScheduleTests.cs`).
+- **Where it's used**: subclassed by [`ActivityCreateModel`](#activitycreatemodel) and [`ActivityEditModel`](#activityeditmodel); bound by [`ActivityCreate`](#activitycreate) (`ActivityCreate.razor.cs:70`) and [`ActivityDetail`](#activitydetail) (`ActivityDetail.razor.cs:71`) through the shared `ActivityFormFields` component.
 
 ---
 
@@ -2958,12 +3020,12 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     (`ISpeakerDetailLookupService.cs:28`).
 - **Why it's built this way**: the three sources stay independent services because other pages consume
   them individually; only the *composition* is speaker-detail-specific, so only the composition gets a
-  new type. The implementation short-circuits on the first failure, which is what makes "one error to
-  report" true rather than aspirational
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDetailLookupService.cs:21-34`).
+  new type. The implementation returns the first failure in item, category, question order, which is
+  what makes "one error to report" true rather than aspirational
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDetailLookupService.cs:29-41`).
 - **Where it's used**: implemented by [SpeakerDetailLookupService](#speakerdetaillookupservice),
   registered scoped in the Conference UI composition root under a comment that repeats the rationale
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:70-72`), and
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:68-70`), and
   injected into exactly one page, [SpeakerDetail](#speakerdetail)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDetail.razor.cs:29`).
 
@@ -3001,7 +3063,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   fields never reaches the consuming pages.
 - **Where it's used**: implemented by [SpeakerLookupService](#speakerlookupservice) and registered
   scoped
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:66`). Injected into [SessionDetail](#sessiondetail)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:64`). Injected into [SessionDetail](#sessiondetail)
   (`Pages/Session/SessionDetail.razor.cs:25`), [SessionList](#sessionlist)
   (`Pages/Session/SessionList.razor.cs:26`), [PublicSessionList](#publicsessionlist)
   (`Pages/Public/PublicSessionList.razor.cs:33`), [PublicSessionDetail](#publicsessiondetail)
@@ -3014,8 +3076,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/ISpeakerDashboardUIService.cs:10` · Level 3 · interface
 
 - **What it is**: a bespoke, non-CRUD UI-service contract for a speaker's personalized dashboard: the
-  sessions the speaker presents, per-session bookmark counts (single and batched), and per-session
-  feedback (`ISpeakerDashboardUIService.cs:10-45`). It does not extend
+  sessions the speaker presents, the bookmark counts for those sessions in one batched read, and
+  per-session feedback (`ISpeakerDashboardUIService.cs:10-40`). It does not extend
   [`IEntityService<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype);
   it is its own read-only interface over the Conference contracts and `Result<T>`
   (`ISpeakerDashboardUIService.cs:1-3`).
@@ -3032,26 +3094,25 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   freshly assigned speaker seeing "no sessions". The contract, not just the implementation, is where
   that decision is written down; the implementation honors it with a unique `_=` cache-bust query
   parameter that makes this one read a guaranteed miss while public list reads keep their cache
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDashboardService.cs:31-38`).
-- **Walkthrough**: four read methods, all `SpeakerIdentifierType`-scoped.
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDashboardService.cs:35-38`).
+- **Walkthrough**: three read methods, all `SpeakerIdentifierType`-scoped.
   - `GetSpeakerSessionsAsync(speakerId, ct)` (`ISpeakerDashboardUIService.cs:18-20`): returns
     `Task<Result<IReadOnlyList<SessionDTO>>>`, the speaker's sessions, uncached. The implementation
     filters server-side on the virtual `SpeakerId` key with a page size capped at 100 and no child
-    collections (`SpeakerDashboardService.cs:18,38`).
-  - `GetSessionBookmarkCountAsync(speakerId, sessionId, ct)` (`ISpeakerDashboardUIService.cs:22-25`):
-    returns `Task<Result<int>>`, the bookmark count for one of the speaker's sessions.
-  - `GetSessionBookmarkCountsAsync(speakerId, sessionIds, ct)` (`ISpeakerDashboardUIService.cs:32-35`):
+    collections (`SpeakerDashboardService.cs:19,38`).
+  - `GetSessionBookmarkCountsAsync(speakerId, sessionIds, ct)` (`ISpeakerDashboardUIService.cs:27-30`):
     returns `Task<Result<IReadOnlyDictionary<SessionIdentifierType, int>>>`, every requested session's
-    active bookmark count in a single request. The doc comment (lines 27-31) records that it replaces
-    the dashboard's per-session fan-out, that only sessions assigned to the speaker come back, and that
-    sessions with no bookmarks map to 0. That is the `[Rubric §12, Performance & Scalability]` point in
-    one signature: an N+1 of HTTP calls collapsed into one.
-  - `GetSessionFeedbackAsync(speakerId, sessionId, ct)` (`ISpeakerDashboardUIService.cs:41-44`):
-    returns `Task<Result<SessionFeedbackDTO>>`. Its doc comment (lines 37-40) states the modelling
+    active bookmark count in a single request. The doc comment (`:22-26`) records that the dashboard
+    never fans out per session, that only sessions assigned to the speaker come back, and that sessions
+    with no bookmarks map to 0. It is the only bookmark-count member: there is no single-session
+    variant on the contract. That is the `[Rubric §12, Performance & Scalability]` point in one
+    signature: an N+1 of HTTP calls collapsed into one.
+  - `GetSessionFeedbackAsync(speakerId, sessionId, ct)` (`ISpeakerDashboardUIService.cs:36-39`):
+    returns `Task<Result<SessionFeedbackDTO>>`. Its doc comment (`:32-35`) states the modelling
     decision: "no feedback captured yet" arrives as an
     [ErrorType](group-01-result-error-handling.md#errortype)`.NotFound` failure, not as a success
     carrying null, so the page tells that legitimate domain state apart from a real load failure
-    (`SpeakerDashboardService.cs:68-71`).
+    (`SpeakerDashboardService.cs:59-63`).
 - **Why it's built this way**: keeping these on a dedicated interface, rather than folding them into
   [ISessionUIService](#isessionuiservice), isolates the cache-bypass semantics to the personalized
   surface and keeps the generic session CRUD cache-friendly. It also keeps the speaker-scoped
@@ -3059,15 +3120,11 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   subject it needs to check ownership on every call `[Rubric §11, Security]`.
 - **Where it's used**: implemented by [SpeakerDashboardService](#speakerdashboardservice)
   (`SpeakerDashboardService.cs:14-16`) and registered explicitly at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:40` (an
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:38` (an
   explicit `AddScoped` because it is not an `IEntityService<,>` and the assembly scan would not find
   it); injected into [SpeakerDashboard](#speakerdashboard)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:29`),
-  which calls three of the four methods (`SpeakerDashboard.razor.cs:139`, `:136`, `:269`).
-- **Caveats / not-in-source**: `GetSessionBookmarkCountAsync`, the single-session count, has no page
-  consumer today; the dashboard uses the batched form. It remains on the contract, is implemented
-  (`SpeakerDashboardService.cs:45`), and is covered by unit tests
-  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Services/SpeakerDashboardServiceTests.cs:121,135`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:30`),
+  which calls all three methods (`SpeakerDashboard.razor.cs:179`, `:218`, `:345`).
 
 ### ActivityCreateModel
 
@@ -3078,7 +3135,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Concept introduced**: none new. It is the create half of the shared-form-model pattern [`ActivityFormModel`](#activityformmodel) teaches.
 - **Walkthrough**: `ToNew(EventIdentifierType eventId)` (`:19-32`) is the only member. It sends `Id = default` (`:22`) and lets the server mint the key, sets `StartTime` / `EndTime` from the base's combined `StartsAt` / `EndsAt` (`:25-26`), and stamps the owning event from the argument (`:31`). `[Rubric §8, Data Architecture]` (assesses a deliberate identity strategy): compare [`SpeakerCreateModel`](#speakercreatemodel), which mints its own `Guid` client-side because a speaker's key is a GUID rather than a server-assigned int.
 - **Why it's built this way**: the owning event is a create-time-only decision (the class doc says so at `:5-9`), so it is a parameter of the mapping rather than a property on the shared base that the edit form would also have to bind.
-- **Where it's used**: [`ActivityCreate`](#activitycreate) holds one instance (`ActivityCreate.razor.cs:78`) and calls `ToNew` on the save path (`ActivityCreate.razor.cs:151`).
+- **Where it's used**: [`ActivityCreate`](#activitycreate) holds one instance (`ActivityCreate.razor.cs:70`) and calls `ToNew` on the save path (`ActivityCreate.razor.cs:143`).
 
 ---
 
@@ -3094,7 +3151,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `LoadFrom(ActivityDTO)` (`:16-34`): null-guards, then copies the ten editable values off the loaded record, splitting the two instants back into the four picker halves (`:22-25`).
   - `ToUpdated(ActivityDTO)` (`:38-56`): rebuilds the DTO from the edited values over three preserved fields, `Id` (`:44`), `RowVersion` (`:45`) and `EventId` (`:54`). Preserving the event id here, rather than binding it, is what enforces the class doc's rule (`:6-10`) that moving an activity between events is a create plus a delete.
 - **Why it's built this way**: an unmapped field is the failure mode of a hand-rolled edit form; keeping copy-in and copy-out adjacent in one small file makes the two halves reviewable against each other.
-- **Where it's used**: [`ActivityDetail`](#activitydetail) holds one instance (`ActivityDetail.razor.cs:71`), seeds it in `StartEditing` (`ActivityDetail.razor.cs:130`) and posts `ToUpdated` from `SaveChangesAsync` (`ActivityDetail.razor.cs:201`).
+- **Where it's used**: [`ActivityDetail`](#activitydetail) holds one instance (`ActivityDetail.razor.cs:71`), seeds it in `StartEditing` (`ActivityDetail.razor.cs:130`) and posts `ToUpdated` from `SaveChangesAsync` (`ActivityDetail.razor.cs:184`).
 
 ---
 
@@ -3139,16 +3196,18 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDashboardService.cs:14` · Level 4 · class (sealed)
 
 - **What it is**: the bespoke authenticated HTTP service behind the speaker's own dashboard. It exposes
-  four speaker-scoped reads: the sessions this speaker presents, how many attendees bookmarked one of
-  those sessions (single and batched variants), and the aggregated feedback for a session. It extends
+  three speaker-scoped reads: the sessions this speaker presents, how many attendees bookmarked each of
+  those sessions (one batched read), and the aggregated feedback for a session. It extends
   [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) directly rather
   than the CRUD base, and implements [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice)
   (`SpeakerDashboardService.cs:14-16`).
 - **Depends on**: [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase)
-  for `CreateAuthenticatedClientAsync()` and the shared static Polly `RetryPolicy`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:37,69`);
-  [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and
-  [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader);
+  for its protected `SendRequestAsync<T>` dispatch
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171-189`),
+  which runs the call through the shared static Polly `RetryPolicy` (`AuthenticatedServiceBase.cs:41`,
+  `:185`) inside [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)
+  (`:179`) and reads the answer with
+  [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) (`:186`);
   [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt);
   [`SessionDTO`](group-17-conference-domain.md#sessiondto) and
   [`SessionFeedbackDTO`](group-17-conference-domain.md#sessionfeedbackdto);
@@ -3165,7 +3224,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     [`SessionsController`](group-20-conference-api-grpc.md#sessionscontroller) removes the key from the
     filter dictionary, parses it with `TryParse` under the invariant culture, and resolves it through the
     SessionSpeaker join before ANDing the result with the public-session specification
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:124-133`,
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:122-131`,
     documented at `:90-94`). The request also asks for `includeFKs=false&includeChildren=false` and caps
     the page at `MaxSpeakerSessions = 100` (`SpeakerDashboardService.cs:19,38`). The comment records what
     this replaced: fetching the whole catalog with every child collection and filtering client-side.
@@ -3193,25 +3252,24 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     because the paged endpoint answers with an envelope rather than a bare array (`:40-41`), then `Map`s
     the envelope to the item list, substituting an empty list for a null `Items` (`:42`). `Map` runs only
     on success and a failure passes through untouched, which is what makes the one-line projection safe.
-  - `GetSessionBookmarkCountAsync(speakerId, sessionId, ct)` (`SpeakerDashboardService.cs:45-52`) GETs
-    `speakers/{speakerId}/sessions/{sessionId}/bookmarks/count` (`:50`) and returns the deserialized
-    count as a `Result<int>`.
-  - `GetSessionBookmarkCountsAsync(speakerId, sessionIds, ct)` (`SpeakerDashboardService.cs:54-66`) is
-    the batched variant. It short-circuits an empty id list into a successful empty dictionary with no
-    round trip (`:59-60`), joins one repeated `sessionIds=` parameter per id (`:62-63`), and maps the
-    concrete `Dictionary` up to the read-only interface the caller declares (`:64-65`). One request for a
+  - `GetSessionBookmarkCountsAsync(speakerId, sessionIds, ct)` (`SpeakerDashboardService.cs:45-57`) is
+    the one bookmark read; there is no per-session count method. It short-circuits an empty id list into
+    a successful empty dictionary with no round trip (`:50-51`), joins one repeated `sessionIds=`
+    parameter per id onto `speakers/{speakerId}/sessions/bookmarks/counts` (`:53-54`), and maps the
+    concrete `Dictionary` up to the read-only interface the caller declares (`:55-56`). One request for a
     whole grid instead of one per row.
-  - `GetSessionFeedbackAsync(speakerId, sessionId, ct)` (`SpeakerDashboardService.cs:73-80`) GETs
-    `speakers/{speakerId}/sessions/{sessionId}/feedback` (`:78`). "No feedback captured yet" is a
+  - `GetSessionFeedbackAsync(speakerId, sessionId, ct)` (`SpeakerDashboardService.cs:64-71`) GETs
+    `speakers/{speakerId}/sessions/{sessionId}/feedback` (`:69`). "No feedback captured yet" is a
     legitimate domain state and arrives as an `ErrorType.NotFound` **failure**, which the caller tells
-    apart from a real load failure with `IsNotFound()`, as the doc comment states (`:68-72`). The typed
+    apart from a real load failure with `IsNotFound()`, as the doc comment states (`:59-63`). The typed
     error is the branch; there is no sentinel value to interpret.
-  - `SendGetRequestAsync<T>(url, ct)` (`SpeakerDashboardService.cs:92-104`) is the central GET dispatch.
-    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync` wraps the
-    body (`:95`), the client carries the bearer token (`:98`), the GET runs through the Polly
-    `RetryPolicy` (`:99-101`), and
-    [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) turns the response into a
-    `Result<T>` (`:102`).
+  - `SendGetRequestAsync<T>(url, ct)` (`SpeakerDashboardService.cs:83-88`) is the GET adapter every read
+    goes through. It is one expression that hands a relative-URI `GetAsync` to the inherited
+    `SendRequestAsync<T>` (`:86-88`). The base does the rest: it opens the authenticated client, runs
+    the GET through the Polly `RetryPolicy`, and turns the response into a `Result<T>` with
+    [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), all inside
+    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync`
+    (`AuthenticatedServiceBase.cs:179-188`).
   - Every URL is built with `string.Create(CultureInfo.InvariantCulture, ...)` and every call leads with
     `speakerId`, so the server scopes the read to the calling speaker rather than trusting a filter.
     `[Rubric §11, Security]` (assesses whether authorization scope is enforced by the resource shape
@@ -3221,14 +3279,14 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   correctness on the one surface where staleness is unacceptable, while the anonymous public list keeps
   its output cache.
 - **Where it's used**: registered explicitly as [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice)
-  at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:40`, and injected
+  at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:38`, and injected
   into [`SpeakerDashboard`](#speakerdashboard), the speaker's "My Sessions" page
-  (`Pages/Speaker/SpeakerDashboard.razor.cs:24`).
-- **Caveats / not-in-source**: the retry-plus-reader dispatch in `SendGetRequestAsync` is a deliberate
-  private copy of the `EntityServiceBase.SendRequestAsync` semantics rather than inherited behavior, as
-  the doc comment says (`SpeakerDashboardService.cs:82-88`), so the two must be kept in step by hand. The
-  100-session page cap (`:19,38`) is an upper bound, not a paging mechanism: a speaker with more sessions
-  would silently see only the first 100.
+  (`Pages/Speakers/SpeakerDashboard.razor.cs:30`).
+- **Caveats / not-in-source**: the doc comment on `SendGetRequestAsync` (`SpeakerDashboardService.cs:73-82`)
+  still says the base does not carry a `SendRequestAsync` and that the dispatch semantics therefore live
+  here; the body now delegates to the base's `SendRequestAsync<T>` (`:86-88`), so the code, not that
+  comment, is the current account. The 100-session page cap (`:19,38`) is an upper bound, not a paging
+  mechanism: a speaker with more sessions would silently see only the first 100.
 
 ### SpeakerLookupService
 
@@ -3236,7 +3294,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 - **What it is**: a read service that fetches every speaker and builds a speaker-keyed lookup
   dictionary (`SpeakerIdentifierType` to [`SpeakerInfo`](#speakerinfo)), so pages holding raw speaker ids
-  can render display names and profile pictures (`SpeakerLookupService.cs:29-131`). It memoizes that
+  can render display names and profile pictures (`SpeakerLookupService.cs:29-88`). It memoizes that
   lookup per DI scope for five minutes (`SpeakerLookupService.cs:39`). It implements
   [`ISpeakerLookupService`](#ispeakerlookupservice).
 - **Depends on**: [`SpeakerInfo`](#speakerinfo), the three-field projection it emits
@@ -3247,8 +3305,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`IdempotentReadRetry`](group-15-common-ui-framework.md#idempotentreadretry) for the GET;
   [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and
   [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader); BCL `IHttpClientFactory`.
-  BCL `TimeProvider` supplies the clock for the memo's expiry (`SpeakerLookupService.cs:29`,
-  `:73`, `:113`).
+  [`ScopedMemo<T>`](group-15-common-ui-framework.md#scopedmemot) holds the per-scope memo
+  (`SpeakerLookupService.cs:41-42`), and BCL `TimeProvider` is handed to it as the clock for the memo's
+  expiry (`SpeakerLookupService.cs:29`, `:42`).
   Note what is **absent**: the primary constructor takes only `IHttpClientFactory` and `TimeProvider`
   (`SpeakerLookupService.cs:29`), with no
   [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) and no
@@ -3261,14 +3320,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   pulls the whole speaker set in a short run of 500-row pages and hands back an in-memory dictionary the
   page indexes locally; the doc comment states exactly that use (`SpeakerLookupService.cs:8-11`).
   The second idea is the **per-scope single-flight memo**, the same shape as
-  [`EventLookupService`](#eventlookupservice) (remarks, `SpeakerLookupService.cs:12-28`). The cached unit
-  is the `Task`, not the result (`_cached`, `:42`), so concurrent callers in one scope share one in-flight
-  fetch, and a successful fetch is reused until `_cachedUntil` (`:49`). The public session list and detail
-  pages both read the full speaker list, so without the memo an attendee moving between them on
-  conference day paid one identical read per navigation, each counted against the gateway's per-client-IP
-  window that a whole venue Wi-Fi shares (remarks, `:14-19`). It is per scope rather than per process
-  because the payload is role-dependent (BR-239: a privileged caller sees speakers the public projection
-  hides), so it must never be shared across users (`:22-26`).
+  [`EventLookupService`](#eventlookupservice) (remarks, `SpeakerLookupService.cs:12-28`). The memo is
+  the framework's [`ScopedMemo<T>`](group-15-common-ui-framework.md#scopedmemot), held in one field
+  (`_memo`, `:41-42`): concurrent callers in one scope share one in-flight fetch and only a successful
+  read is kept (remarks, `:18-20`). The public session list and detail pages both read the full speaker
+  list, so without the memo an attendee moving between them on conference day would pay one identical
+  read per navigation, each counted against the gateway's per-client-IP window that a whole venue Wi-Fi
+  shares (remarks, `:15-18`). It is per scope rather than per process because the payload is
+  role-dependent (BR-239: a privileged caller sees speakers the public projection hides), so it must
+  never be shared across users (`:23-26`).
   `[Rubric §23, Front-End Performance]` (assesses whether a view avoids N per-item round trips; one paged
   sweep serves a whole grid). `[Rubric §9, API & Contract Design]` shows up in the URL
   `PagedReadAll.LookupPageUrl` builds: `speakers/paged?...&pageSize=500&sortColumn=Id&sortDirection=asc&includeFKs=false&includeChildren=false`
@@ -3278,43 +3338,45 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   alias rather than a bare primitive, which is what makes a wrong-id lookup a compile error
   ([ADR-048](https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html)).
 - **Walkthrough**
-  - `GetAllAsync(ct)` (`SpeakerLookupService.cs:66-83`) is now a memo front, not the fetch itself. It
-    reads `_cached` (`:69`); when that is null, or the task is completed and the clock has reached
-    `_cachedUntil`, it zeroes `_cachedUntil`, starts `FetchAsync()` and stores the new task
-    (`:73-78`). Anything in flight is reused (single-flight), and a faulted, canceled or failed-`Result`
-    task expires at once because `_cachedUntil` is only stamped on success. The shared fetch runs
-    WITHOUT the caller's token; a cancelable caller token is applied with `entry.WaitAsync(token)`
-    instead (`:80-82`), so a page disposing mid-load abandons only its own await and never cancels the
-    fetch other callers share.
-  - `Invalidate()` (`:58-64`) bumps `_generation`, nulls `_cached` and resets `_cachedUntil`. An
-    in-flight fetch completes unobserved. `FetchAsync` captures the generation on entry (`:87`) and
-    stamps `_cachedUntil = now + CacheTtl` only when the `Result` succeeded and the generation is still
-    current (`:111-114`), so a fetch a write superseded cannot stamp the entry that replaced it.
-    `CacheTtl` is five minutes (`:39`), matched to the server's "SpeakersCache" output-cache policy
+  - `GetAllAsync(ct)` (`SpeakerLookupService.cs:47-49`) is a memo front, not the fetch itself: one
+    expression returning `_memo.GetAsync(cancellationToken)`. The memo reuses an in-flight fetch
+    (single-flight) or a completed one still inside its time-to-live, and otherwise starts a new fetch
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:78-87`). The shared
+    fetch runs WITHOUT the caller's token; a cancelable caller token is applied with
+    `entry.WaitAsync(token)` instead (`ScopedMemo.cs:89`), so a page disposing mid-load abandons only its
+    own await and never cancels the fetch other callers share.
+  - `Invalidate()` (`SpeakerLookupService.cs:45`) forwards to `_memo.Invalidate()`, which bumps a
+    generation counter and drops the cached entry; an in-flight fetch completes unobserved
+    (`ScopedMemo.cs:96-101`). The memo stamps the expiry only when the `Result` succeeded and the
+    generation is still current (`ScopedMemo.cs:105-113`), so a faulted, canceled or failed read expires
+    at once and a fetch a write superseded cannot stamp the entry that replaced it. `CacheTtl` is five
+    minutes (`SpeakerLookupService.cs:39`), matched to the server's "SpeakersCache" output-cache policy
     (`:32-38`); a privileged reader bypasses that server cache, which is why the write services call
     `Invalidate`.
-  - `FetchAsync()` (`:85-117`) is the former `GetAllAsync` body. The inline comment (`:89-90`)
-    names why it pages: the GET-all endpoint ignores `pageSize` and stops silently at the API's maximum
-    page size. It hands [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` a
-    per-page delegate (`:91-105`), every token argument now `CancellationToken.None`. Each page runs inside
-    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync` (`:92`), so
+  - `FetchAsync(httpClientFactory)` (`:51-74`) is a private static the memo calls with no caller token
+    (comment, `:51`). The inline comment (`:55-56`) names why it pages: the GET-all endpoint ignores
+    `pageSize` and stops silently at the API's maximum page size. It hands
+    [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` a per-page delegate
+    (`:57-71`), every token argument `CancellationToken.None`. Each page runs inside
+    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync` (`:58`), so
     a dead network becomes a transport failure rather than a thrown exception. The delegate resolves the
-    named `"APIClient"` client from the factory (`:95`), GETs `LookupPageUrl("speakers", pageNumber)`
+    named `"APIClient"` client from the factory (`:61`), GETs `LookupPageUrl("speakers", pageNumber)`
     through [`IdempotentReadRetry`](group-15-common-ui-framework.md#idempotentreadretry)`.GetAsync`
-    (`:96-99`), which re-sends on a transient failure up to three times with exponential backoff
+    (`:62-65`), which re-sends on a transient failure up to three times with exponential backoff
     (`IdempotentReadRetry.cs:10-12`), and reads the response into a
     `Result<PagedCollectionResult<SpeakerDTO>>` through
-    [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) (`:101-102`).
+    [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) (`:67-68`).
     `ReadAllAsync` loops pages from 1, stopping on an empty page or once the accumulated count reaches
     the reported `TotalItemCount`, and returns the first failing page's errors unchanged
     (`PagedReadAll.cs:66-96`). The method then `Map`s the accumulated `List<SpeakerDTO>` through
-    `BuildLookup` (`SpeakerLookupService.cs:106`). Mapping rather than unwrapping is the point: the
+    `BuildLookup` (`SpeakerLookupService.cs:73`). Mapping rather than unwrapping is the point: the
     projection runs only on success, and an API-described failure travels out with its
-    [`ErrorType`](group-01-result-error-handling.md#errortype) intact.
-  - `BuildLookup(speakers)` (`SpeakerLookupService.cs:119-130`) is a private static taking the flattened
-    `List<SpeakerDTO>`; the null-`Items` guard now lives in `ReadAllAsync` (`PagedReadAll.cs:84`). It
+    [`ErrorType`](group-01-result-error-handling.md#errortype) intact. Being `static` and taking the
+    factory as a parameter, the fetch touches no instance state; the memo owns all of it.
+  - `BuildLookup(speakers)` (`SpeakerLookupService.cs:76-87`) is a private static taking the flattened
+    `List<SpeakerDTO>`; the null-`Items` guard lives in `ReadAllAsync` (`PagedReadAll.cs:84`). It
     fills a `Dictionary<SpeakerIdentifierType, SpeakerInfo>` with `Id`, `FullName` and `ProfilePicture`
-    per speaker (`SpeakerLookupService.cs:122-127`) and returns it as an `IReadOnlyDictionary` (`:129`).
+    per speaker (`SpeakerLookupService.cs:80-84`) and returns it as an `IReadOnlyDictionary` (`:86`).
     Being `static` is not decoration: it proves the projection touches no instance state, so it reads in
     isolation.
 - **Why it's built this way**: one paged sweep plus a local index is far cheaper than per-id lookups when
@@ -3325,7 +3387,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   truncate silently at the API's page-size clamp (`PagedReadAll.cs:11-16`).
 - **Where it's used**: registered as [`ISpeakerLookupService`](#ispeakerlookupservice) among the
   "cross-module lookup services"
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:66`), and injected
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:64`), and injected
   into [`SessionList`](#sessionlist) (`Pages/Sessions/SessionList.razor.cs:29`),
   [`SessionDetail`](#sessiondetail) (`Pages/Sessions/SessionDetail.razor.cs:30`, passed on to
   [`SessionLookups`](#sessionlookups) at `:58`, whose constructor takes it at
@@ -3342,8 +3404,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`PagedReadAll.Truncated`, `:27`) rather than returning a partial list (`:98-104`), so a speaker set past
   that surfaces as a failed lookup, not a silently short one. The warm-up literal must match `LookupPageUrl` byte for
   byte (`PagedReadAll.cs:38-39`); a change to the URL format silently turns the warm-up into a miss.
-  The memo is unsynchronized by design (remarks, `SpeakerLookupService.cs:24-26`): it relies on Blazor
-  dispatching a scope's callbacks on one logical thread, so the class must stay Scoped. A write made
+  The service is registered Scoped in both heads, which is the lifetime the memo requires (remarks,
+  `SpeakerLookupService.cs:25-26`), so the class must stay Scoped. A write made
   outside this scope (another organizer, or a Sessionize refresh the caller did not trigger) is not seen
   until the five-minute TTL lapses, because `Invalidate` is only called by this scope's own write
   services. This class sends no token itself, so what the payload contains depends on the named
@@ -3351,17 +3413,17 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SpeakerDetailLookupService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDetailLookupService.cs:12` · Level 5 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDetailLookupService.cs:13` · Level 5 · class (sealed)
 
 - **What it is**: a composite read service that gathers the three display lookups the speaker detail
   page needs (the category items a speaker can be tagged with, the titles of the categories those
   items belong to, and the text of the questions a speaker answered) behind one call, answering with a
   single [`Result`](group-01-result-error-handling.md#result) that carries either all three or the
-  first failure (`SpeakerDetailLookupService.cs:12-39`). It implements
+  first failure (`SpeakerDetailLookupService.cs:13-47`). It implements
   [`ISpeakerDetailLookupService`](#ispeakerdetaillookupservice) and its success value is the
   [`SpeakerDetailLookups`](#speakerdetaillookups) record.
 - **Depends on**: three services injected through the primary constructor
-  (`SpeakerDetailLookupService.cs:12-16`):
+  (`SpeakerDetailLookupService.cs:13-17`):
   [`ICategoryItemLookupService`](#icategoryitemlookupservice) (implemented by
   [`CategoryItemLookupService`](#categoryitemlookupservice)),
   [`IConferenceCategoryUIService`](#iconferencecategoryuiservice) and
@@ -3371,7 +3433,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`Result`](group-01-result-error-handling.md#result) and its `Map`
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:285-289`), the `TryGetValue`
   extension from [`ResultUiExtensions`](group-15-common-ui-framework.md#resultuiextensions)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:103`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:104`),
   [`CategoryItemInfo`](#categoryiteminfo),
   [`ConferenceCategoryDTO`](group-17-conference-domain.md#conferencecategorydto) and
   [`QuestionDTO`](group-17-conference-domain.md#questiondto).
@@ -3380,32 +3442,40 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   failure branch. A composite lookup collapses that into one interface, one call, one value object and
   one failure branch. The load-bearing detail is that it **composes, it does not replace**: each
   underlying lookup keeps its own service because other pages use them independently, and this class
-  holds no state and no cache of its own (`SpeakerDetailLookupService.cs:12-17` declares nothing but
+  holds no state and no cache of its own (`SpeakerDetailLookupService.cs:13-18` declares nothing but
   the three injected dependencies). `[Rubric §1, SOLID]` (assesses whether a type has one reason to
   change): the page's job is rendering, and the gathering of its reference data now lives in one
   substitutable class, so a fourth lookup is a change here rather than a fourth branch in the page.
   `[Rubric §18, UI Architecture]` (assesses how presentation is layered above data access): the page
   depends on one narrow interface instead of three. `[Rubric §2, Design Patterns]` (assesses whether a
   recognized pattern is applied where it earns its keep): this is a facade over three collaborators,
-  deliberately thin enough that it adds no behavior beyond ordering and failure short-circuiting.
-- **Walkthrough** (`SpeakerDetailLookupService.cs:19-39`, one method)
-  - `GetAllAsync(cancellationToken)` starts with the category items:
-    `categoryItemLookupService.GetAllAsync(cancellationToken)` (`:20`), then unwraps with the
-    `TryGetValue` UI extension (`:21`). On failure it re-wraps the errors into a failure of the
-    composite type, `Result.Failure<SpeakerDetailLookups>(itemsResult.Errors)` (`:23`), so the error
-    list travels intact and nothing is invented at this layer.
-  - The category load repeats the shape: `categoryService.GetAllAsync(cancellationToken:
-    cancellationToken)` (`:26`), unwrap (`:27`), propagate errors (`:29`). The named argument is
-    required because the contract's first two parameters are the `includeFKs` and `includeChildren`
-    flags (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IEntityService.cs:25-28`),
-    so this call takes both defaults and asks only for the flat rows.
-  - The question load is last, so it needs no early return: `questionsResult.Map(...)` (`:32`, `:34`)
-    either projects the success value or passes the errors through unchanged (`Result.cs:285-289`).
-  - The projection builds the [`SpeakerDetailLookups`](#speakerdetaillookups) record (`:34-37`). The
+  deliberately thin enough that it adds no behavior beyond running the reads together and choosing
+  which failure to report.
+- **Walkthrough** (`SpeakerDetailLookupService.cs:20-47`, one method)
+  - `GetAllAsync(cancellationToken)` starts all three reads before awaiting any of them:
+    `categoryItemLookupService.GetAllAsync(cancellationToken)`,
+    `categoryService.GetAllAsync(cancellationToken: cancellationToken)` and
+    `questionService.GetAllAsync(cancellationToken: cancellationToken)` (`:24-26`), then
+    `await Task.WhenAll(...)` over the three tasks (`:27`). The inline comment (`:22-23`) states why: the
+    reads are independent, so they run side by side, and awaiting them afterwards in a fixed order keeps
+    the first-failure precedence. The named argument on the two entity-service calls is required
+    because the contract's first two parameters are the `includeFKs` and `includeChildren` flags
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IEntityService.cs:25-28`), so
+    those calls take both defaults and ask only for the flat rows.
+  - The category items are inspected first: `await itemsTask` (`:29`), unwrap with the `TryGetValue`
+    UI extension (`:30`), and on failure re-wrap the errors into a failure of the composite type,
+    `Result.Failure<SpeakerDetailLookups>(itemsResult.Errors)` (`:32`), so the error list travels
+    intact and nothing is invented at this layer.
+  - The categories repeat the shape: `await categoriesTask` (`:35`), unwrap (`:36`), propagate errors
+    (`:38`).
+  - The questions are last, so they need no early return: `await questionsTask` (`:41`), then
+    `questionsResult.Map(...)` (`:43`) either projects the success value or passes the errors through
+    unchanged (`Result.cs:285-289`).
+  - The projection builds the [`SpeakerDetailLookups`](#speakerdetaillookups) record (`:43-46`). The
     category-item dictionary arrives already keyed from
     [`ICategoryItemLookupService`](#icategoryitemlookupservice) (`ICategoryItemLookupService.cs:20-21`),
     while the other two are lists indexed here: `categories.ToDictionary(c => c.Id, c => c.Title)`
-    (`:36`) and `questions.ToDictionary(q => q.Id, q => q.QuestionText)` (`:37`). Both projections keep
+    (`:45`) and `questions.ToDictionary(q => q.Id, q => q.QuestionText)` (`:46`). Both projections keep
     only the single display string the page renders, so the DTOs do not travel further into the UI.
 - **Why it's built this way**: the three loads are a set, not three independent concerns, because the
   page cannot render its category panel or its answers section until all three are present. Making
@@ -3417,28 +3487,28 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: registered explicitly rather than by the entity-service scan, because it
   implements no `IEntityService<,>`:
   `services.AddScoped<ISpeakerDetailLookupService, SpeakerDetailLookupService>()`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:72`). Its one
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:70`). Its one
   consumer is [`SpeakerDetail`](#speakerdetail), which injects it
-  (`Pages/Speaker/SpeakerDetail.razor.cs:29`), holds the value in a single nullable field for the life
-  of the page (`SpeakerDetail.razor.cs:81`), calls it once inside the guarded load
-  (`SpeakerDetail.razor.cs:129-141`), renders `QuestionTexts` through `GetQuestionText`
-  (`SpeakerDetail.razor.cs:198-199`) and hands `CategoryItems` plus `CategoryTitles` to
+  (`Pages/Speakers/SpeakerDetail.razor.cs:29`), holds the value in a single nullable field for the life
+  of the page (`SpeakerDetail.razor.cs:75`), calls it once inside the guarded load when that field is
+  still null (`SpeakerDetail.razor.cs:119`), renders `QuestionTexts` through `GetQuestionText`
+  (`SpeakerDetail.razor.cs:179-180`) and hands `CategoryItems` plus `CategoryTitles` to
   [`SpeakerCategoryItemsPanel`](#speakercategoryitemspanel)
-  (`Pages/Speaker/SpeakerDetail.razor:169-172`). The interface is also what
+  (`Pages/Speakers/SpeakerDetail.razor:169-172`). The interface is also what
   [`SpeakerDetailTests`](group-29-testing-infrastructure.md#per-project-test-rollup) mocks
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerDetailTests.cs:36`),
   which is the practical payoff of the facade: one `Mock<ISpeakerDetailLookupService>` stands in for
   three collaborators. `[Rubric §14, Testability]` (assesses whether collaborators can be substituted
   at a narrow boundary).
-- **Caveats / not-in-source**: the three loads are **sequential** awaits (`:20`, `:26`, `:32`), not a
-  `Task.WhenAll`, so the page pays the sum of the three round trips rather than the longest of them.
-  `[Rubric §23, Front-End Performance]` (assesses how much latency the first render waits on). The
-  short-circuit is ordered, so a category-item failure means the other two calls are never made and
-  the page reports one cause even when several are broken. `ToDictionary` (`:36-37`) throws on
-  duplicate keys and nothing here guards that; uniqueness comes from the server, since both keys are
-  entity primary keys. Nothing in this class caches: the "cached for the life of the page" behavior is
-  the page's own null check on its field (`SpeakerDetail.razor.cs:129`), not something this service
-  does.
+- **Caveats / not-in-source**: the three loads run concurrently under one `Task.WhenAll` (`:27`), so
+  the page waits for the longest of the three round trips rather than their sum. `[Rubric §23,
+  Front-End Performance]` (assesses how much latency the first render waits on). The consequence of
+  running them together is that all three requests are always made: a category-item failure no longer
+  saves the other two calls, it only decides which error is reported, and the page still reports one
+  cause even when several are broken. `ToDictionary` (`:45-46`) throws on duplicate keys and nothing
+  here guards that; uniqueness comes from the server, since both keys are entity primary keys. Nothing
+  in this class caches: the "cached for the life of the page" behavior is the page's own null check on
+  its field (`SpeakerDetail.razor.cs:119`), not something this service does.
 
 ### SpeakerService
 
@@ -3528,9 +3598,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   generic contract (`ISpeakerUIService.cs:10-15`), means pages doing plain CRUD never see them while
   the organizer page that needs them gets them without a cast.
 - **Where it's used**: registered by the assembly scan inside `AddUIModule<ConferenceUIModule>()`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`, which scans
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`, which scans
   the module assembly for `IEntityService<,>` implementations at
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:502-506`), so no explicit
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:493-497`), so no explicit
   `AddScoped` line exists for it. Injected as [`ISpeakerUIService`](#ispeakeruiservice) into
   [`SpeakerList`](#speakerlist) (`Pages/Speaker/SpeakerList.razor.cs:23`),
   [`SpeakerDetail`](#speakerdetail) (`Pages/Speaker/SpeakerDetail.razor.cs:27`),
@@ -3556,20 +3626,20 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityDetail.razor.cs:21` · Level 6 · class (Blazor code-behind)
 
 - **What it is**: the organizer's activity record page. It loads one activity by route id, inline-edits every field except the owning event, and deletes with confirmation (class doc, `:14-18`).
-- **Depends on**: [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase) (`ActivityDetail.razor:7`), which supplies `PageToken`, `IsEditing`/`IsDirty` and the `BeginEdit`/`EndEdit` transitions plus disposal of its own `CancellationTokenSource`. Also [`IActivityUIService`](#iactivityuiservice) (`:25`), [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (`:26,66`), [`IToastService`](group-15-common-ui-framework.md#itoastservice) (`:28`), [`ActivityEditModel`](#activityeditmodel) (`:71`), [`ActivityDTO`](group-17-conference-domain.md#activitydto) (`:67`), [`CommittedWriteReload`](#committedwritereload) (`:74`), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) with [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (`:62`), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (`:197,203`), and [`ConferenceRoutePaths`](#conferenceroutepaths) (`:57,275`), plus the shared `DeleteConfirmation` component (`:78`). Through the base it also uses the load-state pair `BeginLoad()` / `CompleteLoad(generation, result)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs:48,67`), which drive the protected [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate) property `LoadState` (`DetailPageBase.cs:41`) over a [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) exposed as `LoadGuard` (`DetailPageBase.cs:34`). Externals: `System.Globalization`, MudBlazor's `MudForm`, and the `IStringLocalizer<ActivityDetail>` from the template.
+- **Depends on**: [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase) (`ActivityDetail.razor:7`), which supplies `PageToken`, `IsEditing`/`IsDirty` and the `BeginEdit`/`EndEdit` transitions plus disposal of its own `CancellationTokenSource`. Also [`IActivityUIService`](#iactivityuiservice) (`:25`), [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (`:26,66`), [`IToastService`](group-15-common-ui-framework.md#itoastservice) (`:28`), [`ActivityEditModel`](#activityeditmodel) (`:71`), [`ActivityDTO`](group-17-conference-domain.md#activitydto) (`:67`), [`CommittedWriteReload`](#committedwritereload) (`:74`), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) with [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (`:62`), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (`:180,186`), and [`ConferenceRoutePaths`](#conferenceroutepaths) (`:57,258`), plus the shared `DeleteConfirmation` component (`:78`). Through the base it also uses the load-state pair `BeginLoad()` / `CompleteLoad(generation, result)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs:48,67`), which drive the protected [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate) property `LoadState` (`DetailPageBase.cs:41`) over a [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) exposed as `LoadGuard` (`DetailPageBase.cs:34`). Externals: `System.Globalization`, MudBlazor's `MudForm`, and the `IStringLocalizer<ActivityDetail>` from the template.
 - **Concept introduced, culture-formatted display and the field that is deliberately not editable.** The detail-page mechanics are the ones [`SpeakerDetail`](#speakerdetail) teaches (load-once guard on `_loadedId`, `:84-93`; edit buffer; confirm-then-delete). This page extends [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase) (`ActivityDetail.razor:7`) for the load state, the edit-lifecycle plumbing and the `CancellationTokenSource`; it declares no `IsLoading`, `_cts` or `_isEditing` field of its own, and `StartEditingAsync` and `CancelEditing`/`SaveChangesAsync` call the base's `BeginEdit()` / `EndEdit()` (`:144,155,232`) instead of setting flags directly. Four things are specific here.
   1. **Two computed display properties.** `EventName` (`:37-40`) resolves the activity's `EventId` against the lookup and falls back to the invariant-culture id, so the read-only event line never renders blank. `TimeRange` (`:43-49`) formats the window as one localized sentence by passing the start (`"f"`, full date and time) and the end (`"t"`, short time) rendered in `CultureInfo.CurrentCulture` into the `Text.TimeRange` resource; the joining wording lives in the `.resx`, not in the code, so a locale can reorder or reword the range. `[Rubric §27, Internationalization]` (assesses whether user-visible text and formats follow the request culture, [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
   2. **The immutable field on an editable record.** [`ActivityEditModel`](#activityeditmodel) has no event property and re-sends `EventId` from the loaded record, so this form cannot even express a move between events, which is the rule the class doc states (`:15-17`). `[Rubric §24, Forms, Validation & UX Safety]`.
   3. **A stale-response guard on the load, with the outcome stated by the page body.** `LoadAsync` opens with `var (token, generation) = BeginLoad()` (`:98`), which supersedes any load already in flight, puts the base's `LoadState` back to `Loading`, and hands back that load's own token and generation number (`DetailPageBase.cs:48-53`). The fetch result then goes through `CompleteLoad(generation, result)` (`:106`): a superseded generation returns `false` and leaves the page state alone, so a slow response for a previous route id cannot overwrite the record a newer navigation loaded; a current failure sets `LoadState` to `NotFound` or `Failed` (`DetailPageBase.cs:71-83`). The page raises no toast for either: the comment (`:104-105`) records that the body (`DetailLoadStateContent`, with Retry for a failure) states a not-found or failed load. `[Rubric §29, Resilience & Business Continuity]`.
   4. **A committed write whose reload fails.** The page holds a [`CommittedWriteReload`](#committedwritereload) (`:73-74`, tagged M246 in the source). After `UpdateAsync` succeeds the update is committed, so the edit ends even if the re-fetch fails: a failed reload no longer returns early with the form still open. Entering edit mode also goes through the helper (see `StartEditingAsync` below), so a record left stale by a failed reload is re-read before the next edit begins. `[Rubric §19, State Management]`.
-  The window check reappears here as `ValidateSchedule` (`:163-185`) with the same three localized keys as [`ActivityCreate`](#activitycreate), so the create and edit paths validate a window identically. They are two copies of the same small method rather than one shared helper, which is the maintenance cost of keeping each page self-contained. `[Rubric §15, Best Practices & Code Quality]`.
+  The window check reappears here as `ValidateSchedule` (`:163-168`), which asks the model's shared `ScheduleErrorKey()` and localizes the key it answers into `_scheduleError` (`:165-167`), exactly as [`ActivityCreate`](#activitycreate) does. The rule itself lives once on [`ActivityFormModel`](#activityformmodel), so the create and edit paths validate a window identically by construction; each page keeps only the two lines that turn the key into its own message. `[Rubric §15, Best Practices & Code Quality]`.
 - **Walkthrough**
   - `OnInitialized` (`:51-63`): breadcrumbs plus the validation delegate.
   - `OnParametersSetAsync` (`:84-93`, a non-`async` method that returns `Task.CompletedTask` or the `LoadAsync` task directly) then `LoadAsync` (`:95-125`): begin the guarded load (`:98`), fetch with children through the guard's `token` (`:102`), and return unless `CompleteLoad` reports a current success and the value unwraps (`:106-109`), which covers a superseded, not-found or failed load without a toast. It then adopts the activity (`:111`) and hydrates the event lookup once, again through `token` (`:115-119`), with the comment noting that a failed lookup is reported through `NotifyOnFailure` and stops the load exactly as it did when the same failure arrived as an exception (`:113-114`). An `OperationCanceledException` is swallowed (`:121-124`); there is no `finally`, since the base owns the load state.
   - `StartEditingAsync` (`:127-150`): asynchronous. It captures the shown record, then asks `_writeReload.EnsureCurrentAsync` (`:136`) to re-read it through `GetByIdAsync(shown.Id, true, PageToken)` when a prior reload failed, and returns without entering edit mode if no current record comes back. Otherwise it adopts the current record, seeds the edit model from it, clears `_scheduleError` and calls the base's `BeginEdit()` (`:144`). An `OperationCanceledException` is swallowed as the expected disposal case (`:146-149`).
   - `CancelEditing` (`:152-156`): clears `_scheduleError` and calls the base's `EndEdit()` (`:155`) so neither a stale cross-field error nor the unsaved-changes guard can fire after a cancel.
-  - `SaveChangesAsync` (`:187-242`): validate the form, run `ValidateSchedule`, post `_model.ToUpdated(Activity)` (`:210`), then re-fetch (`:218`). Save and re-fetch run on the base's `PageToken`, not on the load guard. The reload has two handled outcomes and a silent third. `IsNotFound()` sets `Activity` to null and toasts success (`:219-225`, with the comment recording that this matches the previous null answer). A value is adopted through `_writeReload.TryAdopt(reloaded, Toast, L["Snackbar.SavedRefreshFailed"], out var refreshed)` (`:226`), which refreshes the page and toasts success (`:228-229`). When `TryAdopt` declines, it has already reported the failure with the saved-but-refresh-failed message, and the page keeps the old record. In every case `EndEdit()` runs (`:232`), because the update committed (M246 comment, `:217`).
-  - `DeleteActivityAsync` (`:244-273`): confirm through `_deleteConfirm.ShowAsync(Activity.Name)` (`:251`), which answers a plain `bool` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:24`), return when it is `false` (`:252`), delete, toast, and navigate back to the list.
+  - `SaveChangesAsync` (`:170-225`): validate the form (`:177-182`), run `ValidateSchedule` and toast its message on a refusal (`:184-188`), post `_model.ToUpdated(Activity)` (`:193`), then re-fetch (`:201`). Save and re-fetch run on the base's `PageToken`, not on the load guard. The reload has two handled outcomes and a silent third. `IsNotFound()` sets `Activity` to null and toasts success (`:202-208`, with the comment recording that this matches the previous null answer). A value is adopted through `_writeReload.TryAdopt(reloaded, Toast, L["Snackbar.SavedRefreshFailed"], out var refreshed)` (`:209`), which refreshes the page and toasts success (`:211-212`). When `TryAdopt` declines, it has already reported the failure with the saved-but-refresh-failed message, and the page keeps the old record. In every case `EndEdit()` runs (`:215`), because the update committed (M246 comment, `:200`).
+  - `DeleteActivityAsync` (`:227-256`): confirm through `_deleteConfirm.ShowAsync(Activity.Name)` (`:234`), which answers a plain `bool` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:24`), return when it is `false` (`:235`), delete, toast, and navigate back to the list (`:249-250`, `NavigateToList` at `:258`).
   - No disposal code remains on the page itself: `DetailPageBase` owns the `CancellationTokenSource` and its guarded `Dispose(bool)` pair, so `ActivityDetail` no longer declares `IDisposable`.
 - **Why it's built this way**: an activity is a per-event programme item, so its name, window, order and venue are freely editable while its owning event is not. The re-fetch after save keeps the concurrency token current for the next edit, and handling the reload's not-found branch means a record deleted by someone else mid-edit resolves to the same not-found body the page shows on a bad id: the template maps a loaded state with a null `Activity` to `DetailLoadState.NotFound` (`ActivityDetail.razor:17-20`).
 - **Where it's used**: the `/activities/{Id:int}` route gated by `[HasPagePermission(ConferencePermissions.ActivitiesManage)]` (`ActivityDetail.razor:1-2`; see [`HasPagePermissionAttribute`](group-15-common-ui-framework.md#haspagepermissionattribute) and [`ConferencePermissions`](group-17-conference-domain.md#conferencepermissions)), reached from [`ActivityList`](#activitylist) rows and from [`ActivityCreate`](#activitycreate)'s success redirect. It edits the aggregate the [`Activity`](group-17-conference-domain.md#activity) entity models.
@@ -3578,23 +3648,23 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### ActivityCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityCreate.razor.cs:17` · Level 9 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityCreate.razor.cs:16` · Level 9 · class (Blazor code-behind)
 
-- **What it is**: the organizer and content-editor form that schedules an activity, meaning the non-session items on a programme (registration, breaks, receptions, after-parties). It collects the name, the owning event, the start and end of the window as separate date and time pickers, the display order, and an optional off-site venue (class doc, `:11-16`).
-- **Depends on**: [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase) (`ActivityCreate.razor:8`), which supplies `Toast`, `Form`, `IsSaving`, `IsDirty`, `SaveResult`, `MarkDirty` and `SubmitAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:24-39,53`) and, through [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the disposal-safe `PageToken` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CancellablePageBase.cs:27`). Also [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (`:220`), [`IActivityUIService`](#iactivityuiservice) (`:19`), [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (`:20,75`), [`ActivityCreateModel`](#activitycreatemodel) (`:78`), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) (`:59`), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) with [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (`:39`), [`ConferenceRoutePaths`](#conferenceroutepaths) (`:34,218,222`), and [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (`:205,208`). Externals: `NavigationManager` (`:21`), `TimeProvider` (`:22`), MudBlazor's `MudForm` (bound as `@ref="Form"`) and `BreadcrumbItem`, and the `IStringLocalizer<ActivityCreate>` from the template (`ActivityCreate.razor:7`).
-- **Concept introduced, the cross-field rule that lives outside the form.** Every other rule on this page is declared on [`ActivityFormModel`](#activityformmodel) and executed by MudBlazor through the shared `_validate` delegate. The schedule window cannot be: no DataAnnotation states "end after start" across four controls. `ValidateSchedule` (`:173-195`) therefore checks the model's own `HasStart` / `HasEnd` / `StartsAt` / `EndsAt` and puts its message in `_scheduleError` (`:177,183,189`) instead of the form's error list, and the markup renders that string in its own `MudAlert` above the shared error summary (`ActivityCreate.razor:32-35`, summary at `:43`). A cross-field failure therefore reads like every other validation error to the organizer even though `MudForm` knows nothing about it. `[Rubric §24, Forms, Validation & UX Safety]` (assesses whether a form can express only legal input and explains a rejection in place): the check runs as the base's pre-check, after the form validates and before anything is posted (`PreCheckCreate`, `:201-209`; `CreatePageBase.cs:75-80`), and the snackbar quotes the specific message rather than a generic one (`:208`, toasted at `CreatePageBase.cs:78`).
+- **What it is**: the organizer and content-editor form that schedules an activity, meaning the non-session items on a programme (registration, breaks, receptions, after-parties). It collects the name, the owning event, the start and end of the window as separate date and time pickers, the display order, and an optional off-site venue (class doc, `:10-15`).
+- **Depends on**: [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase) (`ActivityCreate.razor:8`), which supplies `Toast`, `Form`, `IsSaving`, `IsDirty`, `SaveResult`, `MarkDirty` and `SubmitAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:24-39,53`) and, through [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase), the disposal-safe `PageToken` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CancellablePageBase.cs:27`). Also [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (`:195`), [`IActivityUIService`](#iactivityuiservice) (`:18`), [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (`:19,67`), [`ActivityCreateModel`](#activitycreatemodel) (`:70`), [`EventInfoDefaults`](#eventinfodefaults) (`:56`, which wraps [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector)), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) with [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (`:38`), [`ConferenceRoutePaths`](#conferenceroutepaths) (`:33,193,197`), and [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (`:180,183`). Externals: `NavigationManager` (`:20`), `TimeProvider` (`:21`), MudBlazor's `MudForm` (bound as `@ref="Form"`) and `BreadcrumbItem`, and the `IStringLocalizer<ActivityCreate>` from the template (`ActivityCreate.razor:7`).
+- **Concept introduced, the cross-field rule that lives outside the form.** Every other rule on this page is declared on [`ActivityFormModel`](#activityformmodel) and executed by MudBlazor through the shared `_validate` delegate. The schedule window cannot be: no DataAnnotation states "end after start" across four controls. `ValidateSchedule` (`:165-170`) therefore asks the model's shared `ActivityFormModel.ScheduleErrorKey()` (the same rule the detail page's editor asks) and puts the localized message for the key it answers in `_scheduleError` (`:168`) instead of the form's error list, and the markup renders that string in its own `MudAlert` above the shared error summary (`ActivityCreate.razor:32-35`, summary at `:43`). A cross-field failure therefore reads like every other validation error to the organizer even though `MudForm` knows nothing about it. `[Rubric §24, Forms, Validation & UX Safety]` (assesses whether a form can express only legal input and explains a rejection in place): the check runs as the base's pre-check, after the form validates and before anything is posted (`PreCheckCreate`, `:176-184`; `CreatePageBase.cs:75-80`), and the snackbar quotes the specific message rather than a generic one (`:183`, toasted at `CreatePageBase.cs:78`).
   The second idea is the **two-stage smart default**, which removes the two most common clicks without hiding either field.
-  1. The event picker is seeded with [`CurrentEventSelector.SelectCurrentOrNext`](group-17-conference-domain.md#currenteventselector) evaluated over each event's start date, end date and IANA time zone against `TimeProvider.GetUtcNow().UtcDateTime` (`:57-64`), rather than the weaker "auto-select when exactly one exists" rule. The clock is the injected `TimeProvider` (`:22`), not the static `DateTime.UtcNow`, so "current or next" is a dependency a test can control. The event stage uses `??=` (`:57`), so an event already set is kept, and the choice is remembered in `_defaultEventId` (`:65`, field `:88`).
-  2. `ApplyEventDateDefaults` (`:147-166`) then seeds **both** date pickers with the selected event's first day (`:154-163`), and re-runs on every event change through `OnEventSelected` (`:131-135`). It remembers the day it last seeded in `_seededDay` (`:141`, set at `:165`), and overwrites a picker only when it is empty or still holds that seeded day (`:155`, `:160`). So an untouched date follows the next event the organizer picks, while a date the organizer chose is kept (doc, `:143-146`). `[Rubric §24, Forms, Validation & UX Safety]`.
-  The event lookup is explicitly non-critical (comment, `:48-49`): a failed load leaves the picker empty and the required-event check in `PreCheckCreate` (`:203-206`) guides the user, rather than blocking the page. `[Rubric §29, Resilience & Business Continuity]`.
-  The third idea is the **seeded form is not a dirty form**. The defaults above land after the first render and echo back through the pickers' change notifications, so a naive "any change marks dirty" rule would prompt about unsaved changes on a form the user never touched (doc, `:90-95`). The field block raises `OnFieldChanged` (`ActivityFormFields.razor:116,139`; wired at `ActivityCreate.razor:27`) into `OnFormFieldChanged` (`:96-102`), which calls the base's `MarkDirty` only when `IsAsSeeded` (`:108-115`) is false: the event still equals `_defaultEventId`, every text field is empty (`AreTextFieldsEmpty`, `:117-122`), both dates are empty or the seeded day (`IsSeededOrEmpty`, `:124`), both times are unset and the sort order is `0`. Cancel on an untouched form therefore leaves without the `UnsavedChangesGuard` prompt (`ActivityCreate.razor:12`). `[Rubric §24, Forms, Validation & UX Safety]`.
-  The fourth idea is the **shared create pipeline**. `CreateActivityAsync` (`:213-220`) is one call to the base's `SubmitAsync`, passing the save (`ActivityService.AddAsync(_model.ToNew(_eventId!.Value), ct)`, `:214`), the success step (toast and navigate, `:217-218`) and `new CreateSubmitOptions { Localizer = L, PreCheck = PreCheckCreate }` (`:220`). The base owns everything the page used to repeat: it ignores a submit with no form or one already saving (`CreatePageBase.cs:61-64`), clears `SaveResult` and validates (`:67-73`), runs the pre-check (`:75-80`), saves on `PageToken` (`:85`), on success clears `SaveResult` and `IsDirty` before calling the success step (`:86-91`), on failure keeps the result for the template's `ErrorSummary` (`ActivityCreate.razor:43`) and toasts it through `NotifyOnFailure` with the page's localizer (`CreatePageBase.cs:94-98`), swallows `OperationCanceledException` (`:102-105`), and always clears `IsSaving` (`:106-109`). The page holds no `CancellationTokenSource` and no dispose code of its own: `CancellablePageBase` cancels and disposes its source exactly once and returns an already-cancelled token after dispose (`CancellablePageBase.cs:16-27`). See [ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html). `[Rubric §15, Best Practices & Code Quality]`, `[Rubric §29, Resilience & Business Continuity]`.
+  1. The event picker is seeded by [`EventInfoDefaults.SelectCurrentOrNextId`](#eventinfodefaults) against `TimeProvider.GetUtcNow().UtcDateTime` (`:56`), rather than the weaker "auto-select when exactly one exists" rule. That helper is the accessor triple over [`CurrentEventSelector.SelectCurrentOrNext`](group-17-conference-domain.md#currenteventselector) written once (each event's start date, end date and IANA time zone, `EventInfoDefaults.cs:20-30`), so the organizer create pages pick their default event the same way (`EventInfoDefaults.cs:5-10`); it answers `null` when the lookup failed or there is no event to pick. The clock is the injected `TimeProvider` (`:21`), not the static `DateTime.UtcNow`, so "current or next" is a dependency a test can control. The event stage uses `??=` (`:56`), so an event already set is kept, and the choice is remembered in `_defaultEventId` (`:57`, field `:80`).
+  2. `ApplyEventDateDefaults` (`:139-158`) then seeds **both** date pickers with the selected event's first day (`:146-155`), and re-runs on every event change through `OnEventSelected` (`:123-127`). It remembers the day it last seeded in `_seededDay` (`:133`, set at `:157`), and overwrites a picker only when it is empty or still holds that seeded day (`:147`, `:152`). So an untouched date follows the next event the organizer picks, while a date the organizer chose is kept (doc, `:135-138`). `[Rubric §24, Forms, Validation & UX Safety]`.
+  The event lookup is explicitly non-critical (comment, `:47-48`): a failed load leaves the picker empty and the required-event check in `PreCheckCreate` (`:178-181`) guides the user, rather than blocking the page. `[Rubric §29, Resilience & Business Continuity]`.
+  The third idea is the **seeded form is not a dirty form**. The defaults above land after the first render and echo back through the pickers' change notifications, so a naive "any change marks dirty" rule would prompt about unsaved changes on a form the user never touched (doc, `:82-87`). The field block raises `OnFieldChanged` (`ActivityFormFields.razor:116,139`; wired at `ActivityCreate.razor:27`) into `OnFormFieldChanged` (`:88-94`), which calls the base's `MarkDirty` only when `IsAsSeeded` (`:100-107`) is false: the event still equals `_defaultEventId`, every text field is empty (`AreTextFieldsEmpty`, `:109-114`), both dates are empty or the seeded day (`IsSeededOrEmpty`, `:116`), both times are unset and the sort order is `0`. Cancel on an untouched form therefore leaves without the `UnsavedChangesGuard` prompt (`ActivityCreate.razor:12`). `[Rubric §24, Forms, Validation & UX Safety]`.
+  The fourth idea is the **shared create pipeline**. `CreateActivityAsync` (`:188-195`) is one call to the base's `SubmitAsync`, passing the save (`ActivityService.AddAsync(_model.ToNew(_eventId!.Value), ct)`, `:189`), the success step (toast and navigate, `:192-193`) and `new CreateSubmitOptions { Localizer = L, PreCheck = PreCheckCreate }` (`:195`). The base owns everything the page used to repeat: it ignores a submit with no form or one already saving (`CreatePageBase.cs:61-64`), clears `SaveResult` and validates (`:67-73`), runs the pre-check (`:75-80`), saves on `PageToken` (`:85`), on success clears `SaveResult` and `IsDirty` before calling the success step (`:86-91`), on failure keeps the result for the template's `ErrorSummary` (`ActivityCreate.razor:43`) and toasts it through `NotifyOnFailure` with the page's localizer (`CreatePageBase.cs:94-98`), swallows `OperationCanceledException` (`:102-105`), and always clears `IsSaving` (`:106-109`). The page holds no `CancellationTokenSource` and no dispose code of its own: `CancellablePageBase` cancels and disposes its source exactly once and returns an already-cancelled token after dispose (`CancellablePageBase.cs:16-27`). See [ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html). `[Rubric §15, Best Practices & Code Quality]`, `[Rubric §29, Resilience & Business Continuity]`.
 - **Walkthrough**
-  - `OnInitialized` (`:28-40`): three breadcrumbs, then the validation delegate over `_model` (`:39`).
-  - `OnInitializedAsync` (`:42-73`): loads the events through `PageToken` (`:50`), resolves and records the default event (`:57-65`), applies the date defaults (`:67`), and swallows `OperationCanceledException` as the expected disposal or InteractiveAuto transition outcome (`:69-72`, [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html)).
-  - `PreCheckCreate` (`:201-209`): a missing event answers with `ErrorMessages.ValidationError` (`:205`); otherwise `ValidateSchedule` decides, and its specific message is returned on failure (`:208`).
-  - `CreateActivityAsync` (`:213-220`): the `SubmitAsync` call above; on success it toasts `Snackbar.Created` and routes to `ConferenceRoutePaths.ActivityDetails(created.Id)` (`:217-218`) using the key the server assigned.
-  - `NavigateToList` (`:222`): the Cancel button's target (`ActivityCreate.razor:52`).
+  - `OnInitialized` (`:27-39`): three breadcrumbs, then the validation delegate over `_model` (`:38`).
+  - `OnInitializedAsync` (`:41-65`): loads the events through `PageToken` (`:49`), resolves and records the default event (`:56-57`), applies the date defaults (`:59`), and swallows `OperationCanceledException` as the expected disposal or InteractiveAuto transition outcome (`:61-64`, [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html)).
+  - `PreCheckCreate` (`:176-184`): a missing event answers with `ErrorMessages.ValidationError` (`:180`); otherwise `ValidateSchedule` decides, and its specific message is returned on failure (`:183`).
+  - `CreateActivityAsync` (`:188-195`): the `SubmitAsync` call above; on success it toasts `Snackbar.Created` and routes to `ConferenceRoutePaths.ActivityDetails(created.Id)` (`:192-193`) using the key the server assigned.
+  - `NavigateToList` (`:197`): the Cancel button's target (`ActivityCreate.razor:52`).
 - **Why it's built this way**: an activity belongs to exactly one event and its schedule is a window rather than a point, so the form's job is to make the window easy to enter and impossible to invert. Defaulting the event and both dates from the selected conference removes the routine clicks, comparing against those defaults keeps them from counting as edits, and keeping the window check in the page's pre-check lets one message name the actual problem (a missing part versus an inverted window) instead of a generic "invalid form".
 - **Where it's used**: the `/activities/create` route gated by `[HasPagePermission(ConferencePermissions.ActivitiesManage)]` (`ActivityCreate.razor:1-2`; permission constant at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissions.cs:39`, see [`HasPagePermissionAttribute`](group-15-common-ui-framework.md#haspagepermissionattribute) and [`ConferencePermissions`](group-17-conference-domain.md#conferencepermissions)), reached from [`ActivityList`](#activitylist)'s create button; on success it hands off to [`ActivityDetail`](#activitydetail).
 - **Caveats / not-in-source**: `StartsAt` and `EndsAt` compose local `DateTime` values from the pickers with no time-zone conversion, even though the event's `TimeZone` is available on [`EventInfo`](#eventinfo) and is used for the default-event choice. How the posted `StartTime` and `EndTime` are interpreted downstream is decided by the command handler, not by this page.
@@ -3757,7 +3827,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
      `[Rubric §23, Front-End Performance & Rendering]`.
   `[Rubric §11, Security]`: the route carries `@attribute [AllowAnonymous]`
   (`.../PublicAiAssistant.razor:3`), and the type is named in the anonymous allowlist checked by
-  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/AnonymousEndpointTests.cs:134`, so making
+  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/AnonymousEndpointTests.cs:133`, so making
   another page anonymous is a reviewed change rather than a silent one.
 - **Walkthrough**
   - `Title` (line 55): the localized page title.
@@ -4174,28 +4244,30 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### ConferenceCategoryItemsPanel
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:23` · Level 6 · class (Blazor component code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Categories` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:22` · Level 7 · class (Blazor component code-behind)
 
 - **What it is**: the category-item half of the category detail page: the item-count header, the inline add
   form, and the item table with its inline edit row and delete action. It performs the child-entity
   mutations itself and hands the reloaded parent category back to the page.
-- **Depends on**: [`ICategoryItemUIService`](#icategoryitemuiservice) (line 26) for the mutations and
-  [`IConferenceCategoryUIService`](#iconferencecategoryuiservice) (line 25) for the reload;
+- **Depends on**: [`ICategoryItemUIService`](#icategoryitemuiservice) (line 25) for the mutations and
+  [`IConferenceCategoryUIService`](#iconferencecategoryuiservice) (line 24) for the reload;
   [`ConferenceCategoryDTO`](group-17-conference-domain.md#conferencecategorydto) and
   [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto); the `CategoryItemIdentifierType`
-  alias (line 61); [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) (line 46) with
+  alias (line 60); [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) (line 45) with
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 71); [`CommittedWriteReload`](#committedwritereload) (line 50);
-  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 27); and
-  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 94). The localized
-  `EntityName` noun (line 38, resource key `CategoryItem.EntityName`) is declared for the delete
-  confirmation (ADR-027). Externals: MudBlazor
+  (line 74); [`CommittedWriteReload`](#committedwritereload) (line 49);
+  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 26);
+  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 97); and the Common
+  `ActionErrorMessage` result extension
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:317`, lines 116,188).
+  The localized `EntityName` noun (line 37, resource key `CategoryItem.EntityName`) is declared for the
+  delete confirmation (ADR-027). Externals: MudBlazor
   `MudForm`, the shared `ErrorSummary` and `DeleteConfirmation` components
   (`.../Pages/Categories/ConferenceCategoryItemsPanel.razor:53,107`).
 - **Concept introduced, the presentational child that owns its own writes.** This is a different split
   from the filter-bar style of presentational component. The panel takes the category as a `[Parameter]`
-  (line 30) and never mutates it; instead, every committed mutation re-reads the aggregate through
+  (line 29) and never mutates it; instead, every committed mutation re-reads the aggregate through
   `ReloadCategoryAsync` (lines 242-249) and raises the refreshed copy on the
   `CategoryChanged` callback (line 247), which the page adopts. State therefore still has exactly one
   owner ([`ConferenceCategoryDetail`](#conferencecategorydetail)) while the write logic lives next to the
@@ -4203,15 +4275,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   `[Rubric §19, State Management & Data Flow]`.
   Three details reward a close read.
   - **A committed item write is reported even when the reload fails (M252).** The panel holds its own
-    [`CommittedWriteReload`](#committedwritereload) (line 50). After a successful add, update, or delete it
-    toasts success and closes the editor first, then calls `ReloadCategoryAsync` (lines 120-122, 193-195,
+    [`CommittedWriteReload`](#committedwritereload) (line 49). After a successful add, update, or delete it
+    toasts success and closes the editor first, then calls `ReloadCategoryAsync` (lines 121-123, 193-195,
     230-231), whose `TryAdopt` (line 245) either hands the refreshed category to the page or reports
     `Snackbar.SavedRefreshFailed` and marks the panel stale. Every later item edit or write starts with
     `EnsureCurrentCategoryAsync` (lines 254-268): when nothing is stale it answers the shown `Category`
     (line 258); otherwise it re-reads through `EnsureCurrentAsync` (line 261), hands the result to the page
     (line 266), and answers `null` on a failed re-read so the write does not run. `StartEditingItemAsync`
     opens the row on the re-read category's copy of the item and does not open an item the re-read no
-    longer contains (lines 141-145), so an update posts what the server holds.
+    longer contains (lines 142-146), so an update posts what the server holds.
     `[Rubric §29, Resilience & Business Continuity]`.
   - **The panel injects the page's localizer.** Its template declares
     `@inject IStringLocalizer<ConferenceCategoryDetail> L`
@@ -4219,32 +4291,41 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     wording it had before the split and no second resource file appears.
     `[Rubric §27, Internationalization]`.
   - **The two editors are mutually exclusive by construction.** `StartAddingItem` closes any open row edit
-    (line 79) and `StartEditingItemAsync` closes the add form (line 150), so the panel can never show two open
+    (line 82) and `StartEditingItemAsync` closes the add form (line 152), so the panel can never show two open
     editors at once. `[Rubric §24, Forms, Validation & UX Safety]`.
   `[Rubric §21, Accessibility]`: every icon-only action carries an `aria-label` read from the localizer
   (`.../Pages/Categories/ConferenceCategoryItemsPanel.razor:79,81,92,94`).
-  `[Rubric §8, Data Architecture]`: neither the item add nor the item update carries a `RowVersion`
-  (lines 106,181), so a category item is a last-writer-wins edit while the category itself is not. That is a
-  real asymmetry, not an oversight in the reading: `CategoryItemDTO` declares no concurrency token.
+  `[Rubric §8, Data Architecture]`: the item update is an optimistic-concurrency write. `StartEditingItemAsync`
+  captures the item's `RowVersion` as the row opens (line 151, into the field declared at line 66), and
+  `UpdateItemAsync` puts it on the posted DTO (line 183); the comment at lines 64-65 states that the update
+  sends it as `If-Match` (ADR-035), so a save over another organizer's newer edit of the same item answers
+  412 instead of overwriting. `CategoryItemDTO` implements `IConcurrencyAware`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Categories/CategoryItemDTO.cs:13`) and
+  carries the token (line 22 of that file). The add carries none (line 109), because there is no prior
+  version of a new item to conflict with.
 - **Walkthrough**
-  - `OnInitialized` (lines 66-72) builds the validation delegate over the panel's own
-    [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) (line 71).
-  - Add: `StartAddingItem` (lines 74-80) clears the model and the sort field and opens the form;
-    `AddItemAsync` (lines 84-132) validates its own `MudForm` (lines 91-96), runs
-    `EnsureCurrentCategoryAsync` (line 101), builds a
+  - `OnInitialized` (lines 69-75) builds the validation delegate over the panel's own
+    [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel) (line 74).
+  - Add: `StartAddingItem` (lines 77-83) clears the model and the sort field and opens the form;
+    `AddItemAsync` (lines 87-133) validates its own `MudForm` (lines 94-99), runs
+    `EnsureCurrentCategoryAsync` (line 104), builds a
     [`CategoryItemDTO`](group-17-conference-domain.md#categoryitemdto) stamped with the parent
-    `CategoryId` (line 106), posts (line 107), and on a failed add shows the API's own localized message
-    unless the error is `Unexpected`, in which case it falls back to the fixed `Snackbar.ItemSaveFailed`
-    text (lines 108-117, the O-07 carve-out to ADR-027 Decision 9). On success it toasts (line 120),
-    closes the form (line 121), and reloads (line 122).
-  - Edit: `StartEditingItemAsync` (lines 134-156) seeds the row-edit fields from the re-read copy of the
-    clicked item (lines 147-150), and
-    `UpdateItemAsync` (lines 160-205) is the one path that does **not** use a `MudForm`: it hand-checks
+    `CategoryId` (line 109), posts (line 110), and on a failed add toasts
+    `addResult.ActionErrorMessage(L, L["Snackbar.ItemSaveFailed"].Value)` (line 116). That Common extension
+    answers the fixed fallback for an `Unexpected` error, otherwise the API's own localized refusal, and the
+    fallback again when that composes to nothing
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:302-317`), which is the
+    O-07 carve-out to ADR-027 Decision 9 (comment, lines 113-115). On success it toasts (line 121), closes
+    the form (line 122), and reloads (line 123).
+  - Edit: `StartEditingItemAsync` (lines 135-158) seeds the row-edit fields, the row version included, from
+    the re-read copy of the clicked item (lines 148-151), and
+    `UpdateItemAsync` (lines 162-205) is the one path that does **not** use a `MudForm`: it hand-checks
     `string.IsNullOrWhiteSpace(_editItemName)` and warns with the same resource key the model declares
-    (lines 167-171), because the row editor is inline in the table rather than a form. After
-    `EnsureCurrentCategoryAsync` (line 176) it posts (line 182); a failed update
-    surfaces the API's own message the same way `AddItemAsync` does (lines 183-190, BR-138 rename
-    conflict), and a committed one toasts, closes the row, and reloads (lines 193-195).
+    (lines 169-173), because the row editor is inline in the table rather than a form. After
+    `EnsureCurrentCategoryAsync` (line 178) it builds the DTO with the captured `RowVersion` (line 183) and
+    posts (line 184); a failed update surfaces through the same `ActionErrorMessage` call `AddItemAsync`
+    uses (lines 185-190, line 188 for the call; BR-138 rename conflict), and a committed one toasts, closes
+    the row, and reloads (lines 193-195).
   - Delete: `DeleteItemAsync` (lines 207-237) confirms through the `DeleteConfirmation` dialog seeded with
     the item name (line 209) and returns on `if (!confirmed)` (line 210) when the organizer backs out,
     runs `EnsureCurrentCategoryAsync` (line 217), deletes (line 222), reports
@@ -4255,7 +4336,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     reload is not a failed write.
   - `EnsureCurrentCategoryAsync` (lines 254-268): the stale-repair step described above; the comment at
     lines 251-253 states its contract.
-  - Disposal (lines 270-296): the panel owns its own `CancellationTokenSource` (line 35) and implements the
+  - Disposal (lines 270-296): the panel owns its own `CancellationTokenSource` (line 34) and implements the
     standard `Dispose(bool)` pattern, because it is a component rather than a page and so does not inherit
     [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase)'s `LoadGuard`. Every service call
     (add, update, delete, and the category reload) takes the `LifetimeToken` property (`_cts.LifetimeToken()`)
@@ -4271,23 +4352,24 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### PartnerCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Partners` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Partners/PartnerCreate.razor.cs:16` · Level 9 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Partners` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Partners/PartnerCreate.razor.cs:15` · Level 10 · class (Blazor code-behind)
 
 - **What it is**: the partner-creation form (the doc comment names Organizer and ContentEditor). It picks
   the owning event, renders the shared field block over a [`PartnerCreateModel`](#partnercreatemodel),
   posts one [`PartnerDTO`](group-17-conference-domain.md#partnerdto) through the UI service, and
   redirects to the detail page for the record it just made.
 - **Depends on**: extends [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase)
-  (`.../Pages/Partners/PartnerCreate.razor:8`); [`IPartnerUIService`](#ipartneruiservice) (line 18) for
-  the post, [`IEventLookupService`](#ieventlookupservice) (line 19) for the event picker, the injected
-  `TimeProvider` (line 21) as the clock for the event default,
-  [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) for the default event
-  (lines 56-63), [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions)
-  (lines 89-93), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 92),
-  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 33,87,95),
+  (`.../Pages/Partners/PartnerCreate.razor:8`); [`IPartnerUIService`](#ipartneruiservice) (line 17) for
+  the post, [`IEventLookupService`](#ieventlookupservice) (line 18) for the event picker, the injected
+  `TimeProvider` (line 20) as the clock for the event default,
+  [`EventInfoDefaults`](#eventinfodefaults) for the default event (line 55), which in turn calls
+  [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector),
+  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions)
+  (lines 81-85), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 84),
+  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 32,79,87),
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 38). Externals: Blazor (`[Inject]`, `NavigationManager`, `OnInitialized`/`OnInitializedAsync`),
+  (line 37). Externals: Blazor (`[Inject]`, `NavigationManager`, `OnInitialized`/`OnInitializedAsync`),
   MudBlazor (`MudForm`, `BreadcrumbItem`, `Icons.Material.Filled.Home`), .NET `TimeProvider`.
 - **Concept introduced**: none new. This is the same create-page shape taught on
   [`ConferenceCategoryCreate`](#conferencecategorycreate), with the rails inherited from
@@ -4297,39 +4379,42 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   ([ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html) for the
   cancellation outcome). One addition over that shape: an event picker.
   - **The event defaults, it does not require a click.** `OnInitializedAsync` loads the event lookup on
-    `PageToken` (line 49) and then, if no event id is already chosen, calls
-    `CurrentEventSelector.SelectCurrentOrNext(_events.Values, e => e.StartDate, e => e.EndDate, e =>
-    e.TimeZone, TimeProvider.GetUtcNow().UtcDateTime)?.Id` (lines 56-63). "Now" comes from the injected
-    `TimeProvider` (line 21) rather than the static clock, so a test can pin which event counts as current
+    `PageToken` (line 48) and then, if no event id is already chosen, calls
+    `EventInfoDefaults.SelectCurrentOrNextId(_events, TimeProvider.GetUtcNow().UtcDateTime)` (line 55).
+    That helper answers `null` when the lookup failed and otherwise runs `CurrentEventSelector.SelectCurrentOrNext`
+    over the events' start, end, and time-zone accessors
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventInfoDefaults.cs:20-30`),
+    the one accessor triple the organizer create pages share. "Now" comes from the injected
+    `TimeProvider` (line 20) rather than the static clock, so a test can pin which event counts as current
     or next. A failed lookup is treated as non-critical: it leaves the picker empty and the required-field
-    error guides the user (comment, lines 47-48).
+    error guides the user (comment, lines 46-47).
   - **The save guards on the event, not only the form.** `CreatePartnerAsync` passes
-    `PreCheck = () => _eventId is null ? ErrorMessages.ValidationError : null` (line 92), which
+    `PreCheck = () => _eventId is null ? ErrorMessages.ValidationError : null` (line 84), which
     `SubmitAsync` runs after form validation and before the service call, warning and returning on a
     non-null message
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:75-80`). A partner
     therefore cannot be created without an owning event even though the event is not one of
     `PartnerFormModel`'s own fields, and the missing event answers with the same generic warning an
-    invalid form does (comment, lines 79-81).
+    invalid form does (comment, lines 71-73).
   `[Rubric §24, Forms, Validation & UX Safety]` and `[Rubric §29, Resilience & Business Continuity]`: an
   event-lookup failure degrades to a guided empty picker rather than an unhandled error.
   `[Rubric §11, Security]`: the route is gated by
   `HasPagePermission(ConferencePermissions.PartnersManage)` (`.../Pages/Partners/PartnerCreate.razor:2`).
   `[Rubric §27, Internationalization]`: every label, breadcrumb, and toast reads through `L`.
 - **Walkthrough**
-  - `OnInitialized` (lines 27-39) builds the Home / Partners / Create breadcrumb trail (lines 30-35)
-    and builds the validation delegate (line 38).
-  - `OnInitializedAsync` (lines 41-69): loads `_events` from
-    [`IEventLookupService`](#ieventlookupservice) (line 49), then defaults `_eventId` through
-    `CurrentEventSelector` against `TimeProvider.GetUtcNow().UtcDateTime` (lines 56-63), with
-    `OperationCanceledException` swallowed (lines 65-68).
-  - Form state: `_events` (line 71), the `_model` (line 72), `_eventId` (line 73), and `_validate`
-    (line 77). The `MudForm`, `IsSaving`, `IsDirty` and `SaveResult` belong to the base.
-  - `CreatePartnerAsync` (lines 82-93): one `SubmitAsync` call that posts
-    `_model.ToNew(_eventId!.Value)` with the base's token (line 83), and on success toasts
-    `Snackbar.Created` (line 86) and redirects to `ConferenceRoutePaths.PartnerDetails(created.Id)`
-    (line 87); the options carry the localizer and the event pre-check (lines 89-93).
-  - `NavigateToList` (line 95) routes through [`ConferenceRoutePaths`](#conferenceroutepaths).
+  - `OnInitialized` (lines 26-38) builds the Home / Partners / Create breadcrumb trail (lines 29-34)
+    and builds the validation delegate (line 37).
+  - `OnInitializedAsync` (lines 40-61): loads `_events` from
+    [`IEventLookupService`](#ieventlookupservice) (line 48), then defaults `_eventId` through
+    [`EventInfoDefaults`](#eventinfodefaults) against `TimeProvider.GetUtcNow().UtcDateTime` (line 55), with
+    `OperationCanceledException` swallowed (lines 57-60).
+  - Form state: `_events` (line 63), the `_model` (line 64), `_eventId` (line 65), and `_validate`
+    (line 69). The `MudForm`, `IsSaving`, `IsDirty` and `SaveResult` belong to the base.
+  - `CreatePartnerAsync` (lines 74-85): one `SubmitAsync` call that posts
+    `_model.ToNew(_eventId!.Value)` with the base's token (line 75), and on success toasts
+    `Snackbar.Created` (line 78) and redirects to `ConferenceRoutePaths.PartnerDetails(created.Id)`
+    (line 79); the options carry the localizer and the event pre-check (lines 81-85).
+  - `NavigateToList` (line 87) routes through [`ConferenceRoutePaths`](#conferenceroutepaths).
 - **Why it's built this way**: one create shape repeated per entity, with the event picker as the one
   genuinely new piece a partner (and a sponsor) needs that a category or a question does not, because
   both are scoped to a single event rather than global to the conference. The pre-check hook lets that
@@ -4473,9 +4558,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ConferenceCategoryItemEditModel`](#conferencecategoryitemeditmodel); what this type adds is the
   abstract base. Two pages edit a question: `/questions/create` and the inline editor on
   `/questions/{Id}`. Both bind the *same* `QuestionFormFields` component
-  (`.../Pages/Question/QuestionCreate.razor:23`, `.../Pages/Question/QuestionDetail.razor:31`), and that
+  (`.../Pages/Questions/QuestionCreate.razor:25`, `.../Pages/Questions/QuestionDetail.razor:33`), and that
   component's `Model` parameter is typed as `QuestionFormModel`
-  (`.../Pages/Question/QuestionFormFields.razor:42`). The consequence is structural rather than
+  (`.../Pages/Questions/QuestionFormFields.razor:42`). The consequence is structural rather than
   conventional: a question text the create page accepts is a question text the detail page accepts,
   because there is exactly one `[MaxLength]` and one `[Required]` in the codebase for that field, and
   neither page can add a rule the other lacks.
@@ -4489,10 +4574,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Walkthrough**
   - `QuestionTextRequiredKey` (line 31): the resource key `"Validation.QuestionTextRequired"`, quoted both
     by the model's `[Required]` (line 34) and by the field's `RequiredError`
-    (`.../Pages/Question/QuestionFormFields.razor:17`).
+    (`.../Pages/Questions/QuestionFormFields.razor:17`).
   - `QuestionText` (line 36): required, capped at `QuestionDTO.QuestionTextMaxLength` (line 35), rendered
     as a two-line text field whose `Counter` reads the same constant
-    (`.../Pages/Question/QuestionFormFields.razor:18-19`).
+    (`.../Pages/Questions/QuestionFormFields.razor:18-19`).
   - `Sort` (line 39) and `IsRequired` (line 42): plain properties. The doc comment records why they live
     here at all (lines 18-22): DataAnnotations cannot express either rule, but keeping them on the model
     lets one object carry the whole form instead of a parallel set of loose page fields.
@@ -4502,7 +4587,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   scenario that binds "just the shared part": every use is a create or an edit.
 - **Where it's used**: as the base of [`QuestionCreateModel`](#questioncreatemodel) and
   [`QuestionEditModel`](#questioneditmodel), and as the declared parameter type of the shared
-  `QuestionFormFields` component (`.../Pages/Question/QuestionFormFields.razor:42`).
+  `QuestionFormFields` component (`.../Pages/Questions/QuestionFormFields.razor:42`).
 
 ### RoomFormModel
 
@@ -4580,7 +4665,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`QuestionDTO`](group-17-conference-domain.md#questiondto), and the `QuestionIdentifierType` alias
   ([ADR-048](https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html)).
 - **Concept introduced, the model owns the shape of the post.** The page validates and calls the service;
-  it does not build the DTO field by field. `ToNew` (lines 24-33) is the one place that maps form state
+  it does not build the DTO field by field. `ToNew` (lines 23-33) is the one place that maps form state
   onto the wire contract, which keeps the page's save handler down to "validate, map, post, navigate".
   `[Rubric §18, UI Architecture & Component Design]` (assesses whether logic sits outside the component
   where it can be reasoned about alone): mapping is a pure function of the model, testable without a
@@ -4590,17 +4675,18 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   - `QuestionEntity` (line 14) defaults to `"Session"` and `QuestionType` (line 17) defaults to
     `"Rating"`, the common combination, so the organizer's most frequent case needs no interaction. Both
     render as `MudSelect` pickers only on the create leg, gated by the field block's `ShowTargetPickers`
-    switch (`.../Pages/Question/QuestionFormFields.razor:21-35`).
-  - `ToNew(QuestionIdentifierType id)` (lines 24-33) projects the model plus a caller-supplied id onto a
-    `QuestionDTO`. Taking the id as a parameter rather than minting one keeps the model free of the
-    identifier policy that [`QuestionCreate`](#questioncreate) applies.
+    switch (`.../Pages/Questions/QuestionFormFields.razor:21`, parameter at `:63`).
+  - `ToNew()` (lines 23-33) projects the model onto a `QuestionDTO` with `Id = default` (line 27); the
+    in-code comment (line 26) records that the create handler always allocates the id inside the
+    reserved range. Neither the model nor [`QuestionCreate`](#questioncreate) carries any identifier
+    policy: [`CreateQuestionHandler`](group-18-conference-application.md#createquestionhandler) owns it.
 - **Why it's built this way**: an entity/type pair chosen at creation determines how every answer to the
   question will be captured, so it belongs to the create form only; putting it on the create model rather
   than the shared base is what makes [`QuestionEditModel`](#questioneditmodel) structurally unable to
   change it.
 - **Where it's used**: the `_model` field of [`QuestionCreate`](#questioncreate)
-  (`.../Pages/Question/QuestionCreate.razor.cs:39`), read at the post
-  (`.../Pages/Question/QuestionCreate.razor.cs:68`).
+  (`.../Pages/Questions/QuestionCreate.razor.cs:33`), read at the post
+  (`.../Pages/Questions/QuestionCreate.razor.cs:42`).
 
 ### QuestionEditModel
 
@@ -4638,8 +4724,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   both fields are displayed but never edited; leaving them off the model makes that a compile-time fact
   rather than a markup discipline.
 - **Where it's used**: the `_model` field of [`QuestionDetail`](#questiondetail)
-  (`.../Pages/Question/QuestionDetail.razor.cs:49`), loaded at `StartEditing` (line 105) and read at the
-  save (line 133).
+  (`.../Pages/Questions/QuestionDetail.razor.cs:61`), loaded at `StartEditingAsync` (line 105, the
+  `LoadFrom` call at line 120) and read at the save (line 148).
 
 ### RoomCreateModel
 
@@ -4663,14 +4749,14 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Rooms/RoomService.cs:29-31`).
   The controller passes `request.RoomId` into
   [`AddRoomCommand`](group-18-conference-application.md#addroomcommand)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:224`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:225`),
   and [`AddRoomHandler`](group-18-conference-application.md#addroomhandler), on `command.RoomId is null`,
   takes the highest id already in the reserved range
   `EventInvariants.RoomManualIdRangeStart` to `RoomManualIdRangeEnd` (999_999_000 to 999_999_999,
   [`EventInvariants`](group-17-conference-domain.md#eventinvariants) at
   `.../MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:66,69`) plus one, or the range start when it
   is empty, failing with `Room.ManualIdRangeExhausted` past the end
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/AddRoom/AddRoomHandler.cs:125-144`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/AddRoom/AddRoomHandler.cs:108-121`).
   [`RoomSyncStrategy`](group-18-conference-application.md#roomsyncstrategy) skips any Sessionize room
   whose id falls in that range (`.../Events/UseCases/RefreshFromSessionize/RoomSyncStrategy.cs:95-97`),
   so organizer rooms and imported rooms cannot collide.
@@ -4693,8 +4779,13 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`.../Pages/Rooms/RoomCreate.razor.cs:95`). Covered by
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Rooms/RoomCreateModelTests.cs`.
 - **Caveats / not-in-source**: the next id is computed as max-plus-one from a read of the reserved range
-  (`AddRoomHandler.cs:128-138`), so two organizer creates racing each other could compute the same id;
-  how that surfaces (a key violation on save, a retry) is not determinable from this section's source.
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/ManualIdAllocator.cs:28-44`),
+  so two organizer creates racing each other can compute the same id. The handler absorbs that: an
+  organizer create runs through `ManualIdAllocator.RetryOnCollisionAsync`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/AddRoom/AddRoomHandler.cs:69-74`),
+  which re-runs the whole attempt in a fresh DI scope on a duplicate-key violation of the room id, up to
+  `MaxAttempts = 3` (`ManualIdAllocator.cs:16,60-90`); a room-name uniqueness violation is deliberately
+  not treated as a collision (`AddRoomHandler.cs:147-167`).
 
 ### RoomEditModel
 
@@ -4709,37 +4800,42 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Concept introduced, load-then-project as the edit contract.** A create model needs one direction
   (form to DTO); an edit model needs both, and the pair is deliberately asymmetric about which fields
   survive. `LoadFrom` copies only editable values in; `ToUpdated` puts the edited values back over the
-  identity and the owning event **taken from the originally loaded DTO**, never from the form. That is
-  what makes "the event is displayed but never edited here" (class doc, lines 8-9) structurally true
-  rather than a UI convention: there is no path by which a form field could change `EventId`.
-  `[Rubric §24, Forms, Validation & UX Safety]` assesses whether a form can express only legal input:
-  moving a room between events is defined as a create plus a delete (doc, lines 8-9), so the edit model
-  simply cannot express the illegal operation.
+  identity, the owning event and the row version **taken from the originally loaded DTO**, never from
+  the form. That is what makes "the event is displayed but never edited here" (class doc, lines 8-9)
+  structurally true rather than a UI convention: there is no path by which a form field could change
+  `EventId`. `[Rubric §24, Forms, Validation & UX Safety]` assesses whether a form can express only
+  legal input: moving a room between events is defined as a create plus a delete (doc, lines 8-9), so
+  the edit model simply cannot express the illegal operation.
 - **Walkthrough**
   - `LoadFrom(RoomDTO room)` (lines 15-25) null-guards with `ArgumentNullException.ThrowIfNull`
-    (line 17), then assigns the six editable properties (lines 19-24). It does not touch `Id` or
-    `EventId`, because the model has no such properties.
-  - `ToUpdated(RoomDTO room)` (lines 33-48) null-guards again (line 35) and returns a new
-    [`RoomDTO`](group-17-conference-domain.md#roomdto) whose `Id` (line 39) and `EventId` (line 41)
-    come from the passed-in loaded room while everything else comes from the form (lines 40, 42-46).
-  - Note what is absent: no `RowVersion`. [`RoomDTO`](group-17-conference-domain.md#roomdto) does not
-    implement `IConcurrencyAware` and declares no such property
-    (`.../MMCA.ADC.Conference.Shared/Events/RoomDTO.cs:13-49`), unlike
-    [`SponsorDTO`](group-17-conference-domain.md#sponsordto)
-    (`.../MMCA.ADC.Conference.Shared/Sponsors/SponsorDTO.cs:15,42`).
-    [`SponsorEditModel`](#sponsoreditmodel) carries the token; this one has nothing to carry.
+    (line 17), then assigns the six editable properties (lines 19-24). It does not touch `Id`,
+    `EventId` or `RowVersion`, because the model has no such properties.
+  - `ToUpdated(RoomDTO room)` (lines 34-49) null-guards again (line 36) and returns a new
+    [`RoomDTO`](group-17-conference-domain.md#roomdto) whose `Id` (line 40), `RowVersion` (line 41) and
+    `EventId` (line 43) come from the passed-in loaded room while everything else comes from the form
+    (lines 42, 44-48).
+  - The row version is the client half of optimistic concurrency.
+    [`RoomDTO`](group-17-conference-domain.md#roomdto) implements `IConcurrencyAware` and declares
+    `RowVersion` (`.../MMCA.ADC.Conference.Shared/Rooms/RoomDTO.cs:13,31`), the same shape as
+    [`SponsorDTO`](group-17-conference-domain.md#sponsordto), so this model carries the token exactly as
+    [`SponsorEditModel`](#sponsoreditmodel) does. The method's doc comment (lines 27-31) states the
+    contract: the row version travels as the PUT's `If-Match` precondition
+    ([ADR-035](https://ivanball.github.io/docs/adr/035-optimistic-concurrency.html)), so a save over
+    another organizer's newer edit answers 412 instead of silently overwriting it.
+    `[Rubric §8, Data Architecture]`.
 - **Why it's built this way**: the DTO is a `record class` with `init`-only members
   (`RoomDTO.cs:13,28`), so "edit" cannot mean mutating the loaded object. Projecting a new DTO from the
-  form over the loaded identity is the shape immutability forces, and it makes the set of fields an
-  edit is allowed to change readable at a glance.
+  form over the loaded identity and version is the shape immutability forces, and it makes the set of
+  fields an edit is allowed to change readable at a glance.
 - **Where it's used**: instantiated once as `_model` on [`RoomDetail`](#roomdetail)
-  (`.../Pages/Room/RoomDetail.razor.cs:51`); `LoadFrom` runs in `StartEditing`
-  (`.../Pages/Room/RoomDetail.razor.cs:119`) and `ToUpdated` in `SaveChangesAsync`
-  (`.../Pages/Room/RoomDetail.razor.cs:147`).
+  (`.../Pages/Rooms/RoomDetail.razor.cs:65`); `LoadFrom` runs in `StartEditingAsync`
+  (`.../Pages/Rooms/RoomDetail.razor.cs:175`) and `ToUpdated` in `SaveChangesAsync`
+  (`.../Pages/Rooms/RoomDetail.razor.cs:203`). Covered by
+  `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Rooms/RoomEditModelTests.cs`.
 
 ### QuestionCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Questions/QuestionCreate.razor.cs:9` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Questions/QuestionCreate.razor.cs:9` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the organizer form that defines a feedback question: its text, the entity it attaches to
   (`Event` or `Session`), its input type (`Rating`, `Text`, or `Email`), its sort order, and whether an
@@ -4750,36 +4846,37 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:21-56`);
   [`IQuestionUIService`](#iquestionuiservice) (line 11),
   [`QuestionCreateModel`](#questioncreatemodel) (line 33),
-  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 53),
-  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 24, 51, 55),
+  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 48),
+  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 24, 46, 50),
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 29). Externals: MudBlazor (`BreadcrumbItem`, `Icons`),
-  `System.Security.Cryptography.RandomNumberGenerator` (line 45), the `UnsavedChangesGuard` and
+  (line 29). Externals: MudBlazor (`BreadcrumbItem`, `Icons`), the `UnsavedChangesGuard` and
   `ErrorSummary` components (`.../Pages/Questions/QuestionCreate.razor:12,38`), and the
   `IStringLocalizer<QuestionCreate>` injected as `L` (`.../Pages/Questions/QuestionCreate.razor:7`).
-- **Concept introduced, the client-minted identifier in a reserved range.**
-  [`QuestionDTO`](group-17-conference-domain.md#questiondto)`.Id` is a non-nullable alias over `int`, so the
-  form has to put something there. This page fabricates a value with
-  `RandomNumberGenerator.GetInt32(999_999_000, 999_999_999)` (line 45), which is the user-created question
-  band recorded on the domain side as `QuestionInvariants.ManualIdRangeStart` and `ManualIdRangeEnd`
-  ([`QuestionInvariants`](group-17-conference-domain.md#questioninvariants),
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:49,52`),
-  the range that sits above every Sessionize-assigned id. The server does not trust the value either way:
-  [`CreateQuestionHandler`](group-18-conference-application.md#createquestionhandler) allocates the next
-  free id in that range and overwrites the request, with "Caller-provided IDs are ignored" written on the
-  line (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Questions/UseCases/Create/CreateQuestionHandler.cs:72-87`).
-  The page is written to tolerate that: it navigates using `created.Id` read back from the response
-  (line 51), not the value it sent, and the in-code comment (lines 39-41) notes the id is drawn only
-  once the form validated, inside the save. Compare
-  [`ConferenceCategoryCreate`](#conferencecategorycreate), which posts `Id = default` instead.
+- **Concept introduced, the server-allocated identifier in a reserved range.**
+  [`QuestionDTO`](group-17-conference-domain.md#questiondto)`.Id` is a non-nullable alias over `int`, but
+  the page does not choose it: it posts `_model.ToNew()` (line 42), which leaves `Id` at its default
+  ([`QuestionCreateModel`](#questioncreatemodel)). Identity is assigned on the server.
+  [`CreateQuestionHandler`](group-18-conference-application.md#createquestionhandler) always allocates the
+  next free id in the user-created question band, `QuestionInvariants.ManualIdRangeStart` to
+  `ManualIdRangeEnd` (999_999_000 to 999_999_999,
+  [`QuestionInvariants`](group-17-conference-domain.md#questioninvariants),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:70,73`),
+  the range that sits above every Sessionize-assigned id, and overwrites the request with it, with
+  "Caller-provided IDs are ignored" written on the line
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Questions/UseCases/Create/CreateQuestionHandler.cs:52-64`).
+  Two concurrent creates that compute the same id are retried in a fresh scope on the unique-key
+  violation (`CreateQuestionHandler.cs:36-44`). The page therefore navigates using `created.Id` read back
+  from the response (line 46). This is the same shape as
+  [`ConferenceCategoryCreate`](#conferencecategorycreate) and [`RoomCreate`](#roomcreate), which also
+  post a default id.
   `[Rubric §8, Data Architecture]` (assesses who owns identifier assignment): identity is server-owned
   inside a reserved range, because the same table also holds rows imported from Sessionize under
   externally assigned ids.
   `[Rubric §24, Forms, Validation & UX Safety]`: the validate-then-submit, dirty-guard, and
   cancel-on-disposal rails are not written on this page at all; they live once in
   [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase), and `CreateQuestionAsync`
-  (lines 42-53) is a single `SubmitAsync` call. The base ignores a submit while the form is unbound or a
+  (lines 41-48) is a single `SubmitAsync` call. The base ignores a submit while the form is unbound or a
   save is in flight, clears `SaveResult`, validates and toasts `ErrorMessages.ValidationError` on an
   invalid form (`.../Pages/Common/CreatePageBase.cs:61-73`), runs the optional pre-check (lines 75-80),
   sets `IsSaving` and calls the page's save delegate with the inherited `PageToken` (lines 82-85). On
@@ -4799,19 +4896,20 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     [`Result`](group-01-result-error-handling.md#result) are inherited from
     [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase). The defaults for target entity
     and type live on the model, not the page (see [`QuestionCreateModel`](#questioncreatemodel)).
-  - `CreateQuestionAsync` (lines 42-53) returns `Task<bool>`. Its save delegate mints the id (line 45) and
-    posts `_model.ToNew(id)` with the token the base hands it (line 46); its success step toasts
-    `Snackbar.Created` (line 50) and redirects to `ConferenceRoutePaths.QuestionDetails(created.Id)`
-    (line 51); its options set `Localizer = L` (line 53).
-  - `NavigateToList` (line 55) is the cancel path back to `/questions`.
+  - `CreateQuestionAsync` (lines 41-48) returns `Task<bool>`. Its save delegate posts `_model.ToNew()`
+    with the token the base hands it (line 42); its success step toasts `Snackbar.Created` (line 45) and
+    redirects to `ConferenceRoutePaths.QuestionDetails(created.Id)` (line 46); its options set
+    `Localizer = L` (line 48). The in-code comment (lines 39-40) notes that a failed save is kept for the
+    `ErrorSummary` and toasted.
+  - `NavigateToList` (line 50) is the cancel path back to `/questions`.
 - **Why it's built this way**: questions are the schema behind every feedback screen in both the Conference
   and Engagement modules, so they are organizer-authored data rather than configuration. The reserved id
   band is what lets hand-authored questions and imported ones share a table without collisions.
 - **Where it's used**: the `/questions/create` organizer route, gated by
   `HasPagePermission(ConferencePermissions.QuestionsManage)`
   (`.../Pages/Questions/QuestionCreate.razor:1-2`), reached from [`QuestionList`](#questionlist)'s create
-  button; on success it hands off to [`QuestionDetail`](#questiondetail). It is also the one page in this
-  unit with a bUnit component test class,
+  button; on success it hands off to [`QuestionDetail`](#questiondetail). It has a bUnit component test
+  class (as does [`RoomCreate`](#roomcreate)),
   [`QuestionCreateTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Questions/QuestionCreateTests.cs:19`),
   which asserts that a blank submit shows the model's own required message without MudBlazor's duplicate,
@@ -4872,7 +4970,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### RoomCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Rooms` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomCreate.razor.cs:10` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Rooms` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomCreate.razor.cs:10` · Level 10 · class (Blazor code-behind)
 
 - **What it is**: the organizer form that adds a room to an event's venue. It collects the name, the
   owning event, the display order, an optional capacity, floor, location and accessibility note, then
@@ -4885,13 +4983,15 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`CancellablePageBase`](group-15-common-ui-framework.md#cancellablepagebase) the `PageToken`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:21-56`);
   [`IRoomUIService`](#iroomuiservice) (line 12),
-  [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (lines 13, 25),
-  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 36, 82, 93),
+  [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (lines 13, 26),
+  [`EventInfoDefaults`](#eventinfodefaults) (line 54),
+  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 37, 82, 93),
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 41), [`RoomCreateModel`](#roomcreatemodel) (line 20), and
+  (line 42), [`RoomCreateModel`](#roomcreatemodel) (line 21), and
   [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (lines 84-88).
-  Externals: Blazor (`[Inject]`, `NavigationManager`), MudBlazor (`BreadcrumbItem`, `Icons`), and the
+  Externals: Blazor (`[Inject]`, `NavigationManager`), `TimeProvider` (line 14), MudBlazor
+  (`BreadcrumbItem`, `Icons`), and the
   `IStringLocalizer<RoomCreate>` injected by the template (`.../Pages/Rooms/RoomCreate.razor:6`).
   The markup also uses `UnsavedChangesGuard` and `ErrorSummary` from `MMCA.Common.UI.Components`
   (`.../Pages/Rooms/RoomCreate.razor:11`, `:34`) and the ADC-local `RoomFormFields`
@@ -4902,9 +5002,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`.../Pages/Rooms/RoomCreate.razor:22-27`), passes the model, the delegate and the localizer, and
   that same component is rendered by [`RoomDetail`](#roomdetail)'s editor
   (`.../Pages/Rooms/RoomDetail.razor:32-35`). The delegate itself is one field on the page,
-  `Func<object, string, IEnumerable<string>> _validate` (line 29), built at line 41 from the model and
+  `Func<object, string, IEnumerable<string>> _validate` (line 30), built at line 42 from the model and
   a localizing validator. MudBlazor calls it with `(model, memberPath)` and the model's own
-  DataAnnotations decide the outcome, which the in-code comment states directly (lines 27-28).
+  DataAnnotations decide the outcome, which the in-code comment states directly (lines 28-29).
   `[Rubric §18, UI Architecture]` assesses whether presentation is decomposed so that a change lands in
   one place: the create page and the edit page share the fields, the rules and the localizer wiring,
   and differ only in whether the event picker is offered.
@@ -4921,21 +5021,27 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`.../Pages/Common/CreatePageBase.cs:94-98`), so the wording survives a snackbar that times out while
   the organizer is still reading the form.
 - **Walkthrough**
-  - `OnInitializedAsync` (lines 31-60) builds the three breadcrumbs (Home, Rooms, Create, with the last
-    `disabled: true` so it renders as the current page, lines 33-38), then builds the validation
-    delegate (line 41, with the ADR-027 comment at line 40).
-  - It then loads the event lookup through the inherited `PageToken` (line 45). A failed lookup is
-    **fatal to initialization** here: it toasts `Snackbar.LoadEventsFailed` and returns (lines 47-48).
+  - `OnInitializedAsync` (lines 32-60) builds the three breadcrumbs (Home, Rooms, Create, with the last
+    `disabled: true` so it renders as the current page, lines 34-39), then builds the validation
+    delegate (line 42, with the ADR-027 comment at line 41).
+  - It then loads the event lookup through the inherited `PageToken` (line 46). A failed lookup is
+    **fatal to initialization** here: it toasts `Snackbar.LoadEventsFailed` and returns (lines 48-49).
     Contrast [`SponsorCreate`](#sponsorcreate), which treats the same failure as non-critical.
-  - The default-event rule is the simple one: `if (_eventLookup.Count == 1)` pick that event
-    (lines 51-54), assigning the nullable `_eventId`. There is no current-or-next resolution on this page, unlike
-    [`SponsorCreate`](#sponsorcreate) (`.../Pages/Sponsor/SponsorCreate.razor.cs:58-65`).
+  - The default event is the current or next one: `_eventId ??=
+    EventInfoDefaults.SelectCurrentOrNextId(_eventLookup, TimeProvider.GetUtcNow().UtcDateTime)`
+    (line 54, with the in-code comment at lines 52-53), the same rule
+    [`SponsorCreate`](#sponsorcreate) applies (`.../Pages/Sponsors/SponsorCreate.razor.cs:55`).
+    [`EventInfoDefaults`](#eventinfodefaults) picks the event live now, else the next upcoming, else the
+    most recently ended, and returns `null` when there is no event to pick
+    (`.../Services/Events/EventInfoDefaults.cs:14-20`). Reading the clock through the injected
+    `TimeProvider` keeps the choice testable. The `??=` leaves an already chosen event alone.
   - The picker is only rendered when there is a real choice: `ShowEventPicker` is bound to
     `_eventLookup is not null && _eventLookup.Count > 1` (`.../Pages/Rooms/RoomCreate.razor:25`), so a
-    single-event deployment never shows a one-option dropdown.
-  - `_eventId` is a nullable `EventIdentifierType?` (line 23, with the in-code comment at lines 21-22):
-    it stays `null` until an event is picked or the only one is preselected, so a failed lookup or an
-    untouched picker cannot post the default id 0.
+    single-event deployment never shows a one-option dropdown; with two or more events the picker opens
+    on the defaulted one.
+  - `_eventId` is a nullable `EventIdentifierType?` (line 24, with the in-code comment at lines 22-23):
+    it stays `null` until an event is picked or defaulted, so a failed lookup or an untouched picker
+    cannot post the default id 0.
   - `CreateRoomAsync` (lines 68-89) returns `Task<bool>`; the in-code comment (lines 62-67) states its
     order. When no event is chosen, the form is bound and no save is in flight, it validates the form
     itself so the field errors show inline, toasts `EventRequiredMessage` (the localized
@@ -4963,9 +5069,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   successful save, come from the shared base instead of being re-implemented on the page.
 - **Where it's used**: reached from [`RoomList`](#roomlist)'s create button
   (`.../Pages/Rooms/RoomList.razor.cs:77`); on success it hands off to [`RoomDetail`](#roomdetail).
-- **Caveats / not-in-source**: the client-minted room id discussed on
-  [`RoomCreateModel`](#roomcreatemodel) is produced inside `ToNew`, so this page never sees or
-  validates it.
+- **Caveats / not-in-source**: the page never chooses the room id. `ToNew` posts a default id and the
+  server allocates one in the reserved manual range (see [`RoomCreateModel`](#roomcreatemodel)), so the
+  page navigates with the `created.Id` read back from the response (line 82).
 
 ### QuestionDetail
 
@@ -5496,7 +5602,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SponsorCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sponsors` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sponsors/SponsorCreate.razor.cs:16` · Level 9 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sponsors` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sponsors/SponsorCreate.razor.cs:15` · Level 10 · class (Blazor code-behind)
 
 - **What it is**: the form that records a sold sponsorship at `/sponsors/create`
   (`.../Pages/Sponsors/SponsorCreate.razor:1-2`, gated by
@@ -5507,37 +5613,44 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Depends on**: [`CreatePageBase`](group-15-common-ui-framework.md#createpagebase) (the `@inherits` base,
   `.../Pages/Sponsors/SponsorCreate.razor:8`: supplies `Toast`, `Form`, `IsSaving`, `IsDirty`,
   `SaveResult`, `MarkDirty`, the page-scoped `PageToken` and `SubmitAsync`),
-  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 89),
-  [`ISponsorUIService`](#isponsoruiservice) (line 18),
-  [`IEventLookupService`](#ieventlookupservice) with [`EventInfo`](#eventinfo) (lines 19, 71), an injected
-  BCL `TimeProvider` (line 21), [`SponsorCreateModel`](#sponsorcreatemodel) (line 72),
-  [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) (line 58),
-  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 33, 87, 95),
-  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 92), and
+  [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 81),
+  [`ISponsorUIService`](#isponsoruiservice) (line 17),
+  [`IEventLookupService`](#ieventlookupservice) with [`EventInfo`](#eventinfo) (lines 18, 63), an injected
+  BCL `TimeProvider` (line 20), [`SponsorCreateModel`](#sponsorcreatemodel) (line 64),
+  [`EventInfoDefaults`](#eventinfodefaults) (line 55, which wraps
+  [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector)),
+  [`ConferenceRoutePaths`](#conferenceroutepaths) (lines 32, 79, 87),
+  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 84), and
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) with
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 38). Externals: Blazor, MudBlazor (`MudForm`, `BreadcrumbItem`), and the
+  (line 37). Externals: Blazor, MudBlazor (`MudForm`, `BreadcrumbItem`), and the
   `IStringLocalizer<SponsorCreate>` from the template (`.../Pages/Sponsors/SponsorCreate.razor:7`).
 - **Concept introduced, the split initialization and the smart event default.** This page uses **both**
-  lifecycle hooks deliberately. `OnInitialized` (lines 27-39) does the synchronous work (breadcrumbs,
-  validation delegate) so the first render already has them, and `OnInitializedAsync` (lines 41-69)
+  lifecycle hooks deliberately. `OnInitialized` (lines 26-38) does the synchronous work (breadcrumbs,
+  validation delegate) so the first render already has them, and `OnInitializedAsync` (lines 40-61)
   does the network work. The pattern matters because the async hook runs after the first render and the
   page must not be blank or unvalidatable in between.
-  The default-event rule is the richer of the two idioms in this group. Rather than auto-selecting only
-  when exactly one event exists (which is what [`RoomCreate`](#roomcreate) does at
-  `.../Pages/Rooms/RoomCreate.razor.cs:51-53`), it calls
+  The default-event rule is the one every organizer create page shares. The page makes one call,
+  [`EventInfoDefaults.SelectCurrentOrNextId`](#eventinfodefaults), with the looked-up events and the
+  injected `TimeProvider.GetUtcNow().UtcDateTime` (line 55). That helper returns `null` when the lookup
+  failed and otherwise runs
   [`CurrentEventSelector.SelectCurrentOrNext`](group-17-conference-domain.md#currenteventselector) over
-  each event's start date, end date and IANA time zone against the injected
-  `TimeProvider.GetUtcNow().UtcDateTime` (lines 56-63), so the picker opens on the conference the
-  organizer is most likely selling against, and a test can pin "now" instead of depending on the wall
-  clock. The `??=` (line 56) means a value the organizer already picked is never overwritten, and the
-  picker stays open for the rest (`ShowEventPicker="true"`, `.../Pages/Sponsors/SponsorCreate.razor:30`).
-  The failure policy also differs from [`RoomCreate`](#roomcreate): a failed lookup here is
+  each event's start date, end date and IANA time zone
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventInfoDefaults.cs:20-30`),
+  picking the event live now, else the next upcoming, else the most recently ended (its doc, lines
+  13-15). [`RoomCreate`](#roomcreate) makes the identical call
+  (`.../Pages/Rooms/RoomCreate.razor.cs:54`), so the accessor triple is written once and the create pages
+  cannot pick their default differently. The picker opens on the conference the organizer is most likely
+  selling against, and a test can pin "now" instead of depending on the wall clock. The `??=` (line 55)
+  means a value the organizer already picked is never overwritten, and the picker stays open for the
+  rest (`ShowEventPicker="true"`, `.../Pages/Sponsors/SponsorCreate.razor:30`).
+  The failure policy differs from [`RoomCreate`](#roomcreate), which toasts `Snackbar.LoadEventsFailed`
+  and returns on a failed lookup (`.../Pages/Rooms/RoomCreate.razor.cs:46-50`): a failed lookup here is
   **non-critical** and silently leaves the picker empty, because the required-field error then guides
-  the user (in-code comment, lines 47-48).
+  the user (in-code comment, lines 46-47).
   `[Rubric §24, Forms, Validation & UX Safety]` assesses whether a form makes the common case cheap
   without hiding a field: the default is a pre-selection, not a lock, and the submit still checks the
-  event through the `PreCheck` option (line 92), which answers a cleared picker with the same
+  event through the `PreCheck` option (line 84), which answers a cleared picker with the same
   `ErrorMessages.ValidationError` warning an invalid form gets, so a cleared picker cannot post.
   `[Rubric §19, State Management]` assesses ownership of transient state: the page declares none of the
   submit state itself. The saving flag, the dirty flag and the last failed save result all live in
@@ -5546,24 +5659,24 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   `MarkDirty` to the `OnFieldChanged` callback of `SponsorFormFields` (`.../Pages/Sponsors/SponsorCreate.razor:27`),
   reads `IsDirty` in its `UnsavedChangesGuard` (`:12`), and feeds `SaveResult` to the `ErrorSummary`
   (`:38`) so a failed save renders inline alongside the form's own validation messages, because a
-  snackbar can time out while the organizer is still reading the form (comment, lines 79-81).
+  snackbar can time out while the organizer is still reading the form (comment, lines 71-73).
 - **Walkthrough**
-  - `OnInitialized` (lines 27-39): breadcrumbs Home, Sponsors, Create with the last `disabled: true`
-    (lines 30-35), then the validation delegate (line 38, ADR-027 comment at line 37).
-  - `OnInitializedAsync` (lines 41-69): awaits `base.OnInitializedAsync()` (line 43), loads the event
-    lookup with the base's `PageToken` (line 49), then resolves the default (lines 56-63).
-    `OperationCanceledException` is swallowed (lines 65-68).
-  - `CreateSponsorAsync` (lines 82-93) is one expression: a call to the base's `SubmitAsync` with three
+  - `OnInitialized` (lines 26-38): breadcrumbs Home, Sponsors, Create with the last `disabled: true`
+    (lines 29-34), then the validation delegate (line 37, ADR-027 comment at line 36).
+  - `OnInitializedAsync` (lines 40-61): awaits `base.OnInitializedAsync()` (line 42), loads the event
+    lookup with the base's `PageToken` (line 48), then resolves the default in one line (line 55).
+    `OperationCanceledException` is swallowed (lines 57-60).
+  - `CreateSponsorAsync` (lines 74-85) is one expression: a call to the base's `SubmitAsync` with three
     arguments. The save delegate posts `_model.ToNew(_eventId!.Value)` through `AddAsync` with the token
-    the base hands it (line 83); the success step toasts `Snackbar.Created` and routes to
-    `ConferenceRoutePaths.SponsorDetails(created.Id)` (lines 84-88); the options pass the page localizer
-    and the event `PreCheck` (lines 89-93). The base does the rest
+    the base hands it (line 75); the success step toasts `Snackbar.Created` and routes to
+    `ConferenceRoutePaths.SponsorDetails(created.Id)` (lines 76-80); the options pass the page localizer
+    and the event `PreCheck` (lines 81-85). The base does the rest
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:53-110`): it ignores a
     submit while one is in flight, clears `SaveResult`, validates the form, runs the pre-check, sets
     `IsSaving`, clears `IsDirty` before calling the success step, stores a failed
     [`Result`](group-01-result-error-handling.md#result) in `SaveResult` and toasts it through
     `NotifyOnFailure` with the page localizer, and clears `IsSaving` in a `finally`.
-  - `NavigateToList` (line 95) closes the page out. There is no dispose pair on the page: cancellation on
+  - `NavigateToList` (line 87) closes the page out. There is no dispose pair on the page: cancellation on
     navigation-away comes from the base's `PageToken`.
   - The template passes two extra localized strings into the shared field block, `LinksHeading` and
     `TwitterPlaceholder` (`.../Pages/Sponsors/SponsorCreate.razor:28-29`), which is how one
@@ -5907,11 +6020,12 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   app-assigned rather than database-generated, and something has to pick the number. The in-code comment
   (lines 23-24, tagged M162) records that the server does: when `command.Id == default`,
   [`CreateSessionHandler`](group-18-conference-application.md#createsessionhandler) allocates the next id
-  inside the reserved manual range (`SessionInvariants.ManualIdRangeStart` to `ManualIdRangeEnd`) and
-  fails with `Session.ManualIdRangeExhausted` past its end
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:79-94`),
-  retrying on a unique-constraint collision up to `MaxManualIdAttempts` (3) times
-  (`.../CreateSessionHandler.cs:33`, `:60`). The page reads `created.Id` back off the response
+  inside the reserved manual range (`SessionInvariants.ManualIdRangeStart` to `ManualIdRangeEnd`) through
+  `ManualIdAllocator.NextAsync` and fails with `Session.ManualIdRangeExhausted` past its end
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/Create/CreateSessionHandler.cs:65-77`),
+  retrying on a unique-constraint collision through `ManualIdAllocator.RetryOnCollisionAsync`
+  (`.../CreateSessionHandler.cs:46-51`) up to `ManualIdAllocator.MaxAttempts` (3) attempts
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/ManualIdAllocator.cs:16`). The page reads `created.Id` back off the response
   before navigating (`.../Pages/Sessions/SessionCreate.razor.cs:180`).
   `[Rubric §8, Data Architecture]`: identifier assignment is an explicit, documented policy per aggregate
   rather than an implicit database default or a client guess, which is what lets Sessionize-imported and
@@ -6045,7 +6159,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SessionCreate
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionCreate.razor.cs:18` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionCreate.razor.cs:18` · Level 10 · class (Blazor code-behind)
 
 - **What it is**: the organizer form that creates a session. It collects the shared
   [`SessionCreateModel`](#sessioncreatemodel) fields plus the owning event, posts the new record, and
@@ -6059,15 +6173,17 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   its `CancellablePageBase` parent, `PageToken` and the `Dispose(bool)` the page overrides;
   [`ISessionUIService`](#isessionuiservice) (line 20),
   [`IEventLookupService`](#ieventlookupservice) returning [`EventInfo`](#eventinfo) (line 21),
-  [`IRoomUIService`](#iroomuiservice) for the room dropdown (line 22),
-  [`SessionCreateModel`](#sessioncreatemodel) (line 35) and its base
-  [`SessionFormModel`](#sessionformmodel)'s `ScheduleErrorKey` for the schedule refusal (line 160),
-  [`RoomDTO`](group-17-conference-domain.md#roomdto) (line 43),
+  `TimeProvider` as the clock for the default-event choice (line 22),
+  [`IRoomUIService`](#iroomuiservice) for the room dropdown (line 23),
+  [`EventInfoDefaults`](#eventinfodefaults) for that default (line 74),
+  [`SessionCreateModel`](#sessioncreatemodel) (line 36) and its base
+  [`SessionFormModel`](#sessionformmodel)'s `ScheduleErrorKey` for the schedule refusal (line 163),
+  [`RoomDTO`](group-17-conference-domain.md#roomdto) (line 44),
   [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) plus
   [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator)
-  (line 59), [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 182),
+  (line 60), [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) (line 185),
   [`ConferenceRoutePaths`](#conferenceroutepaths), and the
-  [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) (`_roomsLoad`, line 28). The
+  [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) (`_roomsLoad`, line 29). The
   [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) validation toast and the
   [`ResultUiExtensions`](group-15-common-ui-framework.md#resultuiextensions)`.NotifyOnFailure` call that
   reports a failed [`Result`](group-01-result-error-handling.md#result) now live in the base
@@ -6077,58 +6193,61 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`.../Pages/Sessions/SessionCreate.razor:7`).
 - **Concept introduced, the dependent lookup.** The create-form shape itself is
   [`EventCreate`](#eventcreate)'s; what is new here is that one field's options depend on another field's
-  value. `LoadRoomsAsync` (lines 89-125) fetches rooms filtered by the selected event, and
-  `OnEventChangedAsync` (lines 129-145) reloads them and clears the previous choice whenever the event
-  changes. The doc comment (lines 84-88) records why this is not cosmetic: BR-130 rejects a room from
+  value. `LoadRoomsAsync` (lines 92-128) fetches rooms filtered by the selected event, and
+  `OnEventChangedAsync` (lines 132-148) reloads them and clears the previous choice whenever the event
+  changes. The doc comment (lines 87-91) records why this is not cosmetic: BR-130 rejects a room from
   another event server-side, so the dropdown must only ever offer rooms of the chosen event.
   `[Rubric §24, Forms, Validation & UX Safety]`: the client is shaped so it cannot compose a request the
   server will refuse, and the same applies to the owning event and the schedule: `PreCheckSchedule`
-  (lines 152-167) refuses a missing event first (O-115, lines 154-158, which also covers the case where
+  (lines 155-170) refuses a missing event first (O-115, lines 157-161, which also covers the case where
   the picker is hidden), then asks [`SessionFormModel`](#sessionformmodel)`.ScheduleErrorKey` for a
-  half-entered start or end or an end not after the start (BR-122, line 160), and the base runs it after
+  half-entered start or end or an end not after the start (BR-122, line 163), and the base runs it after
   the form validates and before anything is posted (`CreatePageBase.cs:75-80`).
   `[Rubric §19, State Management & Data Flow]`: `_rooms` is derived state, explicitly invalidated when
-  its input changes rather than left to go stale, and `_model.RoomId` is nulled alongside it (line 135)
+  its input changes rather than left to go stale, and `_model.RoomId` is nulled alongside it (line 138)
   with an in-code note that keeping it would have the server reject the save. The fetch is also
-  **last-writer-wins**: `LoadRoomsAsync` calls `_roomsLoad.Begin()` (line 97) for a token and a
+  **last-writer-wins**: `LoadRoomsAsync` calls `_roomsLoad.Begin()` (line 100) for a token and a
   generation, before the unset-event branch so clearing the event cancels a fetch in flight, and drops a
-  superseded answer after the await (`IsCurrent`, lines 111-114), so a slow earlier event's rooms can
-  never overwrite those of the event now selected (in-code comment, lines 25-27).
+  superseded answer after the await (`IsCurrent`, lines 114-117), so a slow earlier event's rooms can
+  never overwrite those of the event now selected (in-code comment, lines 26-28).
   A second idea belongs to the model rather than the page: [`SessionCreateModel`](#sessioncreatemodel)
   posts `Id = default` and leaves allocation in the reserved manual-id range to the server, the same
   choice as [`EventCreate`](#eventcreate)'s.
 - **Walkthrough**
-  - `OnInitializedAsync` (lines 49-82) builds the breadcrumb trail (lines 51-56), wires the validation
-    delegate (line 59), loads the event lookup through the base's `PageToken` and toasts
-    `Snackbar.LoadLookupsFailed` on failure (lines 63-69), **auto-selects the only event** when the
-    lookup has exactly one entry (lines 71-74, the same single-conference convenience as
-    [`RoomCreate`](#roomcreate)), then calls `LoadRoomsAsync` (line 76).
-  - `LoadRoomsAsync` (lines 89-125): returns at once when the page is disposed (lines 91-94), begins
-    the room-load generation (line 97), then with no event chosen clears `_rooms` and returns (lines
-    99-103); otherwise it fetches up to 500 rooms filtered by `EventId equals <selected>` (lines
-    105-110) with the guard's token. A stale generation returns silently (lines 111-114). On failure it
-    toasts and **leaves the previously offered rooms in place** (lines 116-122).
-  - `CreateSessionAsync` (lines 172-183) clears `_scheduleError` (line 174, declared at line 40) and
-    returns the base's `SubmitAsync` (lines 175-182) with three arguments: the save delegate, which posts
-    `_model.ToNew(_eventId)` with the token the base passes in (line 176); the success step, which toasts
-    `Snackbar.Created` and navigates to `ConferenceRoutePaths.SessionDetails(created.Id)` (lines 179-180);
+  - `OnInitializedAsync` (lines 50-85) builds the breadcrumb trail (lines 52-57), wires the validation
+    delegate (line 60), loads the event lookup through the base's `PageToken` and toasts
+    `Snackbar.LoadLookupsFailed` on failure (lines 64-70), **defaults to the current or next event**
+    through [`EventInfoDefaults`](#eventinfodefaults)`.SelectCurrentOrNextId(_eventLookup,
+    TimeProvider.GetUtcNow().UtcDateTime)` when it returns an id (lines 72-77; the in-code comment says
+    every organizer create page does this, so the common case is one click even with two editions
+    loaded, as in [`RoomCreate`](#roomcreate)), then calls `LoadRoomsAsync` (line 79). Reading "now"
+    from the injected `TimeProvider` lets a test pin the clock.
+  - `LoadRoomsAsync` (lines 92-128): returns at once when the page is disposed (lines 94-97), begins
+    the room-load generation (line 100), then with no event chosen clears `_rooms` and returns (lines
+    102-106); otherwise it fetches up to 500 rooms filtered by `EventId equals <selected>` (lines
+    108-113) with the guard's token. A stale generation returns silently (lines 114-117). On failure it
+    toasts and **leaves the previously offered rooms in place** (lines 119-125).
+  - `CreateSessionAsync` (lines 175-186) clears `_scheduleError` (line 177, declared at line 41) and
+    returns the base's `SubmitAsync` (lines 178-185) with three arguments: the save delegate, which posts
+    `_model.ToNew(_eventId)` with the token the base passes in (line 179); the success step, which toasts
+    `Snackbar.Created` and navigates to `ConferenceRoutePaths.SessionDetails(created.Id)` (lines 182-183);
     and a [`CreateSubmitOptions`](group-15-common-ui-framework.md#createsubmitoptions) carrying the page
-    localizer and `PreCheck = PreCheckSchedule` (line 182). The base does the rest: it ignores a submit
+    localizer and `PreCheck = PreCheckSchedule` (line 185). The base does the rest: it ignores a submit
     while the form is unbound or a save is in flight, validates the form and toasts
     `ErrorMessages.ValidationError` on failure, runs the pre-check and toasts its message as a warning,
     sets `IsSaving`, saves with `PageToken`, clears the dirty flag before the success step, keeps a failed
     result in `SaveResult` and reports it through `NotifyOnFailure`, treats `OperationCanceledException`
     as a stopped submit, and always clears `IsSaving` (`CreatePageBase.cs:61-109`).
     `PreCheckSchedule` returns the localized `Validation.EventRequired` text for a missing event without
-    touching `_scheduleError` (line 157); for a schedule refusal it stores the localized text of the key
-    `ScheduleErrorKey` returned in `_scheduleError` and returns it (lines 165-166), so that refusal is
+    touching `_scheduleError` (line 160); for a schedule refusal it stores the localized text of the key
+    `ScheduleErrorKey` returned in `_scheduleError` and returns it (lines 168-169), so that refusal is
     both toasted and rendered as an inline `MudAlert` until the next attempt
     (`.../Pages/Sessions/SessionCreate.razor:44-46`). A failed save renders inline too, through
     `<ErrorSummary Result="SaveResult">` (`.../Pages/Sessions/SessionCreate.razor:41`), which survives
     the snackbar timing out while the organizer is still reading the form (in-code comment, lines
-    169-171).
-  - `Dispose(bool)` (lines 191-200) overrides the base: it disposes `_roomsLoad` once (line 195), then
-    calls `base.Dispose(disposing)` (line 199), which cancels the page token (doc comment, line 189).
+    172-174).
+  - `Dispose(bool)` (lines 194-203) overrides the base: it disposes `_roomsLoad` once (line 198), then
+    calls `base.Dispose(disposing)` (line 202), which cancels the page token (doc comment, line 192).
   - The template shows the event picker only when it is worth showing,
     `ShowEventPicker="@(_eventLookup is not null && _eventLookup.Count > 1)"`
     (`.../Pages/Sessions/SessionCreate.razor:30`), and passes `_rooms` plus
@@ -6143,13 +6262,13 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   them defensively, and checks their order; and the event-scoped room reload keeps the client from ever offering a value the server
   will reject.
 - **Where it's used**: the `/sessions/create` route (`.../Pages/Sessions/SessionCreate.razor:1`), reached
-  from [`SessionList`](#sessionlist)'s create button (`.../Pages/Sessions/SessionList.razor.cs:217`); on
+  from [`SessionList`](#sessionlist)'s create button (`.../Pages/Sessions/SessionList.razor.cs:153`); on
   success it hands off to [`SessionDetail`](#sessiondetail). Its UI tests are
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Sessions/SessionCreateTests.cs`.
 
 ### SessionDetail
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionDetail.razor.cs:28` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionDetail.razor.cs:28` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the organizer's full **session editor**: load one session by route id, inline-edit it,
   delete it, and manage its two child collections (speakers and category items), with event, room,
@@ -6212,13 +6331,16 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
      so nothing stale is rendered.
   2. **Join management as an add/remove/available triple, factored once.** The same three-method pattern
      applies twice, to speakers and to category items, and both funnel through `MutateChildAsync`
-     (lines 333-355), which takes the operation, its own failure and success resource keys, and an
-     optional picker-clearing callback. Each mutation ends with a full `LoadAsync` (line 349) rather than
-     a local patch. Its failure toast depends on the error kind (lines 341-343, doc comment lines
-     326-332): an `ErrorType.Unexpected` fault (a 500, transport failure, or timeout) shows that
-     operation's fixed failure message rather than raw diagnostic text, while any refusal the API stated
-     (O-46, for example "already associated") shows the API's own localized message via
-     `LocalizedErrorMessage(L)`, falling back to the fixed key (ADR-027 Decision 9 carve-out).
+     (lines 333-353), which takes the operation, its own failure and success resource keys, and an
+     optional picker-clearing callback. Each mutation ends with a full `LoadAsync` (line 347) rather than
+     a local patch. Its failure toast is one call, `result.ActionErrorMessage(L, L[failureKey].Value)`
+     (line 341, doc comment lines 326-332), the shared
+     [`ResultUiExtensions`](group-15-common-ui-framework.md#resultuiextensions) helper
+     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:317`): an
+     `ErrorType.Unexpected` fault (a 500, transport failure, or timeout) shows that operation's fixed
+     failure message rather than raw diagnostic text, while any refusal the API stated (O-46, for
+     example "already associated") shows the API's own localized message, falling back to the fixed
+     key when that composes to nothing (ADR-027 Decision 9 carve-out).
   `[Rubric §8, Data Architecture]`: the update DTO re-sends the loaded `RowVersion` through
   [`SessionEditModel`](#sessioneditmodel)`.ToUpdated`, the client half of the optimistic-concurrency
   token (ADR-035). A save whose update committed but whose reload failed leaves the page stale through
@@ -6323,99 +6445,111 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`SessionSelectionDisplay`](#sessionselectiondisplay) share them instead of each page keeping its own
   copy of the same six-case switch.
 - **Where it's used**: [`SessionList`](#sessionlist) (`StatusLabel`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionList.razor.cs:94`)
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionList.razor.cs:88`)
   and `SessionSelectionDisplay`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/Selection/SessionSelectionDisplay.cs`).
 
 ### SessionList
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionList.razor.cs:21` · Level 10 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionList.razor.cs:26` · Level 10 · class (Blazor code-behind)
 
 - **What it is**: the organizer browse page for sessions and the richest list in the Conference UI. It
   carries three filters (free-text title search, session status, and event), enriches each row with room
   and speaker names, and color-codes the Sessionize status. It sits at the top of the group's dependency
   order because it transitively pulls in the most lookups and defaults.
 - **Depends on**: extends
-  [`DataGridListPageBase<TDto>`](group-15-common-ui-framework.md#datagridlistpagebasetdto) over
-  [`SessionDTO`](group-17-conference-domain.md#sessiondto) (line 21) and injects
-  [`ISessionUIService`](#isessionuiservice), [`IEventUIService`](#ieventuiservice), and
-  [`ISpeakerLookupService`](#ispeakerlookupservice) (lines 26-28), plus `TimeProvider` (line 30) as the
-  clock for the default-event computation. Its markup is one
+  [`EventFilteredListPageBase<TDto>`](#eventfilteredlistpagebasetdto) over
+  [`SessionDTO`](group-17-conference-domain.md#sessiondto) (line 26;
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs:25`),
+  itself a
+  [`DataGridListPageBase<TDto>`](group-15-common-ui-framework.md#datagridlistpagebasetdto), which owns the
+  event scope: the persisted `eventId` filter with its `"all"` sentinel, the default current or next
+  event, the pre-fetch wait and the bounded pre-render lookup (`<remarks>`, lines 20-25). The page
+  injects [`ISessionUIService`](#isessionuiservice), [`IRoomUIService`](#iroomuiservice) and
+  [`ISpeakerLookupService`](#ispeakerlookupservice) (lines 31-33), `NavigationManager` (line 34) and a
+  `TimeProvider` named `Clock` (line 35) for the pre-render budget. Its markup is one
   [`ListPageShell<TItem>`](group-15-common-ui-framework.md#listpageshelltitem)
-  (`.../Pages/Sessions/SessionList.razor:10-165`), held as `_shell` (line 32), which owns the grid, the
+  (`.../Pages/Sessions/SessionList.razor:10-165`), held as `_shell` (line 37), which owns the grid, the
   [`MobileInfiniteScrollList<TItem>`](group-15-common-ui-framework.md#mobileinfinitescrolllisttitem), and
   the delete dialog; the page hands the first two to the base through the `GridRef` and `MobileListRef`
-  overrides (lines 33-34). It uses
-  [`EventDTO`](group-17-conference-domain.md#eventdto), [`SpeakerInfo`](#speakerinfo),
+  overrides (lines 38-39). It uses [`SpeakerInfo`](#speakerinfo) (line 44),
+  [`PrerenderLookupBudget`](#prerenderlookupbudget) (lines 67-68),
   [`SessionStatusDisplay`](#sessionstatusdisplay) for the status-to-color mapping and the localized
-  status label (`StatusLabel`, line 94),
-  [`CurrentEventDefaults`](group-17-conference-domain.md#currenteventdefaults) (the `EventDTO`-typed
-  wrapper over [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector)),
-  [`ConferenceRoutePaths`](#conferenceroutepaths),
-  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 214), and
-  [`ListPageActions`](group-15-common-ui-framework.md#listpageactions) (line 208). Uses the
-  `Event`/`Room`/`Session`/`Speaker` aliases.
+  status label (`StatusLabel`, line 88), [`ConferenceRoutePaths`](#conferenceroutepaths),
+  [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (line 150), and
+  [`ListPageActions`](group-15-common-ui-framework.md#listpageactions) (line 144). The default event is
+  chosen in the base through
+  [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector)
+  (`EventFilteredListPageBase.cs:194`), not in this file. Uses the `Room`/`Session`/`Speaker` aliases.
 - **Concept introduced, the multi-filter enriched list.** `SessionList` layers three refinements on the
-  event-filtered shape [`RoomList`](#roomlist), [`SponsorList`](#sponsorlist), and
-  [`SpeakerList`](#speakerlist) share:
-  1. **A third filter with a sentinel.** `_searchString`, `_selectedStatus`, and `_selectedEventId`
-     persist together (`SaveFilters` lines 45-54, `RestoreFilters` lines 56-74) and are emitted as
-     `Title contains`, `Status equals`, and `EventId equals` server filters (`ApplyFilters`,
-     lines 194-202). The event filter needs three states, not two, so a saved `"all"` string
-     distinguishes an explicit clear from no saved state at all, which is what lets the computed default
-     apply only on a first visit (in-code comment, line 51).
-  2. **Enrichment from two bulk loads instead of per-row fetches.**
-     `LoadEventsAndResolveDefaultAsync` fetches events with `includeChildren: true` (line 100) and folds
-     every event's rooms into one `_roomNames` dictionary (`PopulateRoomNames`, lines 124-138), while the
-     speaker lookup loaded in `OnInitializedAsync` (line 84) backs `GetSpeakerList` (lines 140-148),
-     which maps a row's `SessionSpeakers` to display names and skips ids the lookup does not know. Both
-     loads are explicitly **non-critical**: a failed `Result` is simply not unwrapped, and the comments
-     (lines 83, 98-99) say the fallback is dash display and an unset default filter, not a broken page.
-     The paged fetch itself also passes `includeChildren: true` (line 184) so each row arrives with
-     its speaker joins.
+  shared event scope of [`EventFilteredListPageBase<TDto>`](#eventfilteredlistpagebasetdto):
+  1. **Two page filters on top of the inherited event filter.** `SavePageFilters` and
+     `RestorePageFilters` (lines 46-56) persist only `search` and `status`; the base persists `eventId`,
+     writing `"all"` for an explicit clear so it is told apart from no saved state, which is what lets
+     the computed default apply only on a first visit (`EventFilteredListPageBase.cs:112-113`, `:127`).
+     `ApplyFilters` (lines 131-138) emits `Title contains` and `Status equals`, then calls the base's
+     `ApplyEventFilter` (line 137; `EventFilteredListPageBase.cs:216-220`) for `EventId equals`.
+  2. **Enrichment from two bulk loads instead of per-row fetches.** `OnInitializedAsync` starts the
+     speaker lookup and an all-rooms `GetAllAsync` side by side with the event load, each through
+     `PrerenderLookupBudget.RunAsync`, bounded only while the page is not yet interactive (lines 66-68;
+     the budget is 5 seconds,
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/PrerenderLookupBudget.cs:17`).
+     The rooms fold into one `_roomNames` dictionary (lines 75-81), and the speakers back
+     `GetSpeakerList` (lines 90-98), which maps a row's `SessionSpeakers` to display names and skips ids
+     the lookup does not know. Both loads are explicitly **non-critical**: a failed `Result` is simply
+     not unwrapped, and the comment (lines 64-65) says the fallback is no speaker names and a dash for the
+     room, not a broken page. The paged fetch itself passes `includeChildren: true` (line 121) so each
+     row arrives with its speaker joins.
   3. **Status color and label, delegated rather than local.** The mapping is
      [`SessionStatusDisplay`](#sessionstatusdisplay)`.GetStatusColor`, called from both the mobile card
      and the grid's status chip (`.../Pages/Sessions/SessionList.razor:72, 147`), so this page and
      [`SessionSelectionDisplay`](#sessionselectiondisplay) share one copy of the switch. The chip text
-     goes through `StatusLabel` (line 94, comment lines 92-93, X-01), which calls
+     goes through `StatusLabel` (line 88, comment lines 86-87, X-01), which calls
      `SessionStatusDisplay.GetStatusLabel(status, L)`, so a chip shows the same localized label as the
      status filter and an unrecognized free-text status is shown as stored.
-  The startup race guard is the same one [`RoomList`](#roomlist) uses, with the clearest explanation in
-  this file: `_eventsLoadTask` is started **before the first await** (line 81, comment lines 78-80), and
-  the page overrides the base's `OnBeforeFetchAsync` hook (line 179;
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1077`) to return
-  that task, so every fetch the base runs, grid and phone list alike, waits for it before `ApplyFilters`
-  reads the default event, because the grid's first `ServerData` call can race ahead of initialization
-  completing (doc comment, lines 172-178).
+  The startup race guard now lives in the base: the page calls `BeginEventsLoad()` **before the first
+  await** (line 62, comment lines 60-61), and the base's `OnBeforeFetchAsync` override
+  (`EventFilteredListPageBase.cs:213`, over
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1077`) returns
+  `WaitForEventsAsync()` (`EventFilteredListPageBase.cs:204`), so every fetch the base runs, grid and
+  phone list alike, waits for the event load before `ApplyFilters` reads the selected event, because the
+  grid's first `ServerData` call can race ahead of initialization completing (comment, lines 117-118).
   `[Rubric §18, UI Architecture & Component Design]`: the status filter surfaces the program-committee
-  workflow inline instead of hiding it behind a separate screen.
-  `[Rubric §23, Front-End Performance & Rendering]`: one children-loaded events fetch plus one speaker
-  lookup replace what would otherwise be per-row enrichment calls.
+  workflow inline instead of hiding it behind a separate screen, and the event scope is written once in
+  a base shared by the event-filtered lists rather than per page.
+  `[Rubric §23, Front-End Performance & Rendering]`: one all-rooms fetch plus one speaker lookup, run
+  concurrently, replace what would otherwise be per-row enrichment calls.
   `[Rubric §25, Navigation & Information Architecture]`: all three filters survive navigation through the
-  base class's persistence contract, with the `"all"` sentinel and the computed default.
-  `[Rubric §29, Resilience & Business Continuity]`: both enrichment loads degrade rather than fail.
+  base classes' persistence contract, with the `"all"` sentinel and the computed default.
+  `[Rubric §29, Resilience & Business Continuity]`: both enrichment loads degrade rather than fail, and
+  the pre-render budget keeps an outage from stalling the first visit.
 - **Walkthrough**
-  - `OnInitializedAsync` (lines 76-90): start the events task, load the speaker lookup (tolerating
-    failure), then await the events task.
-  - `ResolveDefaultEventFilter` (lines 110-122): keep a restored id that still **exists** in `_events`,
-    otherwise fall back to
-    `CurrentEventDefaults.SelectCurrentOrNext(_events, TimeProvider.GetUtcNow().UtcDateTime)?.Id`
-    (line 120). Reading "now" from the injected `TimeProvider` rather than `DateTime.UtcNow` is what lets
-    a test pin the clock and assert which event becomes the default. The comment (lines 112-113) records
-    the case this covers: a dangling saved id would otherwise silently show an empty grid.
-  - `OnSearchChanged`, `OnStatusChanged`, and `OnEventFilterChanged` (lines 153-170) are non-async methods
-    that each update one filter and return the reload of whichever layout is active through the page's
-    `ReloadActiveLayoutAsync` (lines 150-151), which passes the shell's mobile list to the base's
-    `ReloadActiveLayoutAsync(MobileInfiniteScrollList<TDto>?)` (`DataGridListPageBase.cs:1879`).
-  - Both layouts share one fetch, `FetchSessionsAsync` (lines 182-184, comment line 181), which calls
-    `GetPagedAsync` with `includeChildren: true`. `LoadServerData` (lines 186-187) hands it and
-    `ApplyFilters` to the base's `LoadServerDataAsync` for the grid; `FetchMobilePage` (lines 191-192) is
+  - `OnInitializedAsync` (lines 58-84): begin the event load (line 62), start the two bounded lookups
+    (lines 66-68), adopt the speakers and fold in the rooms when they succeed (lines 70-81), then
+    `await WaitForEventsAsync()` (line 83).
+  - Default event: the base's `ResolveDefaultEventFilter`
+    (`EventFilteredListPageBase.cs:181-201`) keeps a restored id that still **exists** in the loaded
+    events, otherwise falls back to `CurrentEventSelector.SelectCurrentOrNext` over them with the base's
+    `TimeProvider` (`EventFilteredListPageBase.cs:194-199`), so a dangling saved id never silently shows
+    an empty grid and a test can pin the clock (`SessionListCurrentEventClockTests`).
+  - `OnSearchChanged` and `OnStatusChanged` (lines 105-115) are non-async methods that each update one
+    filter and return the page's `ReloadActiveLayoutAsync` (lines 100-101), which passes the shell's
+    mobile list to the base's `ReloadActiveLayoutAsync(MobileInfiniteScrollList<TDto>?)`
+    (`DataGridListPageBase.cs:1879`). The event picker binds the base's `OnEventFilterChanged`
+    (`EventFilteredListPageBase.cs:223-228`), which calls the page's `ReloadForEventFilterAsync`
+    override (line 103), the same reload.
+  - Both layouts share one fetch, `FetchSessionsAsync` (lines 119-121, comment lines 117-118), which
+    calls `GetPagedAsync` with `includeChildren: true`. `LoadServerData` (lines 123-124) hands it and
+    `ApplyFilters` to the base's `LoadServerDataAsync` for the grid; `FetchMobilePage` (lines 128-129) is
     a property built by the base's `MobilePageFetcher` (`DataGridListPageBase.cs:1101`) over the same pair,
-    with no default sort, so the phone list keeps the API's own order (comment, line 190).
-  - `DeleteSessionAsync` (lines 207-215) delegates the confirm, delete, toast, and reload sequence to
-    `ListPageActions.DeleteWithConfirmationAsync`, passing the shell's `DeleteDialog` (line 209);
-    `NavigateToCreate` and `NavigateToDetails` (lines 217-218) route to [`SessionCreate`](#sessioncreate)
-    and [`SessionDetail`](#sessiondetail), and `OnMobileCardClick` (line 204) opens the detail from a card.
+    with no default sort, so the phone list keeps the API's own order (comment, line 127).
+  - `DeleteSessionAsync` (lines 143-151) delegates the confirm, delete, toast, and reload sequence to
+    `ListPageActions.DeleteWithConfirmationAsync`, passing the shell's `DeleteDialog` (line 145);
+    `NavigateToCreate` and `NavigateToDetails` (lines 153-154) route to [`SessionCreate`](#sessioncreate)
+    and [`SessionDetail`](#sessiondetail), and `OnMobileCardClick` (line 140) opens the detail from a card.
+  - The event picker renders only when `CanRenderEventPicker` holds
+    (`.../Pages/Sessions/SessionList.razor:36`; interactive and more than one event,
+    `EventFilteredListPageBase.cs:80`).
   - The grid uses `PropertyColumn`s for the sortable fields (`Title`, `StartsAt`, `EndsAt`, `RoomName`,
     `Status`, `.../Pages/Sessions/SessionList.razor:85, 119, 125, 134, 142`) and `TemplateColumn`s only
     for the speakers and row actions (lines 92, 156). The status column keeps its chip inside a
@@ -6423,16 +6557,17 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
     (in-template comment, `.../Pages/Sessions/SessionList.razor:140-141`).
 - **Why it's built this way**: sessions are the central editable entity of the program, so the list has
   to answer "what is in this conference, in what state, presented by whom" at a glance; defaulting to the
-  active event and enriching from two bulk loads keeps that view both relevant and cheap. The shell and
-  the base's fetch hook leave the page with its filters, its enrichment and its one service call.
+  active event and enriching from two bulk loads keeps that view both relevant and cheap. The shell, the
+  event-scope base and the data-grid base's fetch hook leave the page with its two filters, its
+  enrichment and its one service call.
 - **Where it's used**: the `/sessions` organizer route (`.../Pages/Sessions/SessionList.razor:1-2`,
   `[HasPagePermission(ConferencePermissions.SessionsManage)]`); rows open
   [`SessionDetail`](#sessiondetail) and the create button opens [`SessionCreate`](#sessioncreate). Its UI
   tests are `SessionListEventFilterTests`, `SessionListCurrentEventClockTests` and
   `SessionListStatusChipTests` under `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Pages/Sessions/`.
-- **Caveats / not-in-source**: the page builds speaker names from its own lookup rather than trusting the
-  paged payload alone, so it degrades to a dash rather than a wrong name when a speaker id is unknown;
-  how the paged endpoint populates `SessionSpeakers` is a server-side concern outside this file.
+- **Caveats / not-in-source**: the page builds speaker and room names from its own lookups rather than
+  trusting the paged payload alone, so it degrades to a dash rather than a wrong name when an id is
+  unknown; how the paged endpoint populates `SessionSpeakers` is a server-side concern outside this file.
 
 ### IOrganizerEventFeedbackUIService
 
@@ -6461,13 +6596,13 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Why it's built this way**: exposing `IReadOnlyList<T>` keeps the Blazor grid simple, and the
   implementation absorbs the transport shape; see
   [OrganizerEventFeedbackService](#organizereventfeedbackservice)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:15-68`)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:14-54`)
   for the paged request it actually issues and the ceiling that comes with it.
 - **Where it's used**: implemented by [OrganizerEventFeedbackService](#organizereventfeedbackservice),
   registered scoped at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:42-43` (whose comment
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:40-41` (whose comment
   names BR-53 moderation), and injected into [OrganizerEventFeedback](#organizereventfeedback)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerEventFeedback.razor.cs:19`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerEventFeedback.razor.cs:20`).
 
 ### IOrganizerSessionFeedbackUIService
 
@@ -6490,10 +6625,10 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 - **Where it's used**: implemented by
   [OrganizerSessionFeedbackService](#organizersessionfeedbackservice)
-  (`OrganizerFeedbackService.cs:70-118`), registered scoped at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:44`, and
+  (`OrganizerFeedbackService.cs:56-91`), registered scoped at
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:42`, and
   injected into [OrganizerSessionFeedback](#organizersessionfeedback)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor.cs:19`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor.cs:20`).
 
 ### SpeakerFormModel
 
@@ -6513,72 +6648,94 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ---
 
+### SpeakerProfileEditModel
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerProfileEditModel.cs:18` · Level 3 · class (sealed)
+
+- **What it is**: the form model behind the speaker's self-service profile editor on [`SpeakerDashboard`](#speakerdashboard) (BR-214). It carries the six fields a speaker may edit, with the same rules the organizer form applies to them, plus the three operations the page needs: load from the profile, build the update, and detect an unsaved change (class doc, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerProfileEditModel.cs:7-17`).
+- **Depends on**: `System.ComponentModel.DataAnnotations` (`:1`); [`SpeakerDTO`](group-17-conference-domain.md#speakerdto) (`:2`) for every length constant and as the load and update shape; [`AbsoluteUrlAttribute`](group-15-common-ui-framework.md#absoluteurlattribute) from `MMCA.Common.UI.Validation` (`:3`, applied at `:32,37,42`). Its resource-key messages are resolved by the page's [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (doc, `:13-14`).
+- **Concept introduced, a narrower twin of the shared form model.** The rules are the ones [`SpeakerFormModel`](#speakerformmodel) already declares, and the doc says so (`:8-11`): the caps come from `SpeakerDTO` constants and the three links carry the absolute-URL rule. The class is not a subclass of that model, because the speaker edits six fields, not eleven: it has no members for the name, email or profile picture, so the dashboard editor cannot bind them. `[MaxLength(SpeakerDTO.XMaxLength, ErrorMessage = "Error.XMaxLength")]` caps `TagLine` (`:24`), `TwitterHandle` (`:28`) and the three URLs (`:33,38,43`); `[AbsoluteUrl(ErrorMessage = "Error.AbsoluteUrl")]` sits on `LinkedInUrl`, `GitHubUrl` and `WebsiteUrl` (`:32,37,42`). Every `ErrorMessage` is a resource key, not prose (ADR-027): the page builds its validator with its own localizer (`SpeakerDashboard.razor.cs:95`). `Bio` (`:20-21`) carries no rule for the reason the doc gives (`:14-15`): the biography is stored unbounded, so the markup's cap is a UI affordance only. `[Rubric §24, Forms, Validation & UX Safety]` (assesses whether a form refuses bad input before submit and names the field): a malformed URL is refused on the client instead of only by the API (`:11`). `[Rubric §26, Front-End Security]` (assesses that user-supplied URLs are constrained before they are rendered as links): the three social links are the public speaker page's outbound links. `[Rubric §14, Testability]` (assesses whether logic can be exercised without heavy infrastructure): the class has no component base and no injected service, and `SpeakerProfileEditModelTests` in the Conference UI test project covers it without a renderer.
+- **Walkthrough**
+  - Properties (`:20-44`): `Bio`, `TagLine`, `TwitterHandle`, `LinkedInUrl`, `GitHubUrl`, `WebsiteUrl`, all nullable strings.
+  - `LoadFrom(SpeakerDTO)` (`:48-58`): null-guards (`:50`), then copies the six editable values off the loaded profile (`:52-57`).
+  - `ToUpdated(SpeakerDTO)` (`:67-80`): returns `speaker with { ... }` (`:71-79`), overriding only the six edited values. The doc (`:60-64`) names what that preserves: every field this form does not edit, including the Top Speaker flag and the row version, round-trips. This is the same `with` shape [`SpeakerEditModel`](#speakereditmodel) uses for the organizer editor.
+  - `DiffersFrom(SpeakerDTO)` (`:88-95`): true when any of the six fields differs from the loaded profile, through the private static `Differs` (`:97-98`), which compares ordinally after mapping null to empty, so a field cleared back to empty matches a value that was never set (doc, `:82-85`).
+- **Why it's built this way**: holding the editor's fields, the update and the dirty check in a model gives the dashboard editor the organizer form's caps and URL rule through the same DataAnnotations path, keeps the code-behind to wiring, and makes the update and dirty logic testable in isolation.
+- **Where it's used**: [`SpeakerDashboard`](#speakerdashboard) holds one readonly instance (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:69`), wraps it in one validation delegate through [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation)`.For` (`:95`), seeds it in `StartEditingProfileAsync` (`:257`), reads `DiffersFrom` for the unsaved-changes signal (`:271`) and posts `ToUpdated` (`:295`). The markup binds it as the `MudForm` model (`SpeakerDashboard.razor:42`), with each of the six fields carrying `For` and the shared `Validation` delegate (`SpeakerDashboard.razor:44-62`).
+- **Caveats / not-in-source**: the rules are declared twice, here and on [`SpeakerFormModel`](#speakerformmodel); nothing in either file ties the two declarations together, so a changed cap or URL rule on one must be mirrored by hand on the other. The markup still applies MudBlazor `MaxLength` / `Counter` from `SpeakerDTO` constants on every field, `Bio` included (`SpeakerDashboard.razor:45`).
+
+---
+
 ### OrganizerEventFeedbackService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:15` · Level 4 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:14` · Level 5 · class (sealed)
 
 - **What it is**: an authenticated HTTP service that reads and deletes **event** feedback answers on
-  behalf of an organizer, who sees all answers (`OrganizerFeedbackService.cs:15-65`). It implements
+  behalf of an organizer, who sees all answers (`OrganizerFeedbackService.cs:14-51`). It implements
   [IOrganizerEventFeedbackUIService](#iorganizereventfeedbackuiservice).
 - **Depends on**: [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase)
-  (its base, supplying `CreateAuthenticatedClientAsync()` at
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:73` and the
-  shared static Polly `RetryPolicy` at `:41`),
+  (its base, supplying the two `SendRequestAsync` dispatch overloads at
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171` (with a
+  body) and `:201` (without), which wrap the authenticated client, the shared static Polly
+  `RetryPolicy` (`:41`), [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)),
   [ITokenStorageService](group-15-common-ui-framework.md#itokenstorageservice) (the bearer-token
   source), [PagedReadAll](group-15-common-ui-framework.md#pagedreadall) (the read-every-page loop,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:18`),
-  [HttpResultExecutor](group-15-common-ui-framework.md#httpresultexecutor) and
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (the railway conversion),
   [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) (the paged
   envelope) and [EventQuestionAnswerDTO](group-17-conference-domain.md#eventquestionanswerdto). BCL
-  `IHttpClientFactory`, `System.Globalization` (`OrganizerFeedbackService.cs:1-7`).
+  `IHttpClientFactory`, `System.Globalization` (`OrganizerFeedbackService.cs:1-6`).
 - **Concept introduced, the authenticated organizer read-service over a token-carrying HttpClient.**
   `[Rubric §18, UI Architecture]` and `[Rubric §11, Security]` assess how UI calls attach auth and
   handle failures. The class derives from
   [AuthenticatedServiceBase](group-15-common-ui-framework.md#authenticatedservicebase) through a primary
   constructor that forwards `IHttpClientFactory` and
   [ITokenStorageService](group-15-common-ui-framework.md#itokenstorageservice) to the base
-  (`OrganizerFeedbackService.cs:15-17`); every request goes through `CreateAuthenticatedClientAsync()`
-  (`:34,57`), so the JWT is attached centrally rather than per call. The doc comment
-  (`OrganizerFeedbackService.cs:11-14`) records the authorization intent: organizers see all answers
+  (`OrganizerFeedbackService.cs:14-16`); every request goes through the base's `SendRequestAsync`
+  (`:27`, `:47`), which creates the bearer-carrying client itself
+  (`AuthenticatedServiceBase.cs:184,212`), so the JWT is attached centrally rather than per call and the
+  service hands over only a lambda that issues the HTTP verb. The doc comment
+  (`OrganizerFeedbackService.cs:10-13`) records the authorization intent: organizers see all answers
   because the server-side specification is null for organizer users, so this client simply requests the
   full answer set and does no filtering of its own. Note the direction of trust: the client is not the
-  thing granting the wide view, the server is. The `filters[...]` query grammar it uses (`:32`) is the
+  thing granting the wide view, the server is. The `filters[...]` query grammar it uses (`:31`) is the
   same dynamic-filter contract the Conference REST controllers expose
   ([ADR-034](https://ivanball.github.io/docs/adr/034-generic-entity-query-layer.html)), so the client
   needs no bespoke endpoint for a one-off filter.
 - **Walkthrough**
-  - `Endpoint` (`OrganizerFeedbackService.cs:19`): the `private const string "eventquestionanswers"`
+  - `Endpoint` (`OrganizerFeedbackService.cs:18`): the `private const string "eventquestionanswers"`
     resource root.
-  - `GetAllAnswersAsync(eventId, ct)` (`:21-45`): hands a per-page delegate to
-    [PagedReadAll](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` (`:27`), which calls it
+  - `GetAllAnswersAsync(eventId, ct)` (`:20-38`): hands a per-page delegate to
+    [PagedReadAll](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` (`:26`), which calls it
     for pages 1, 2, ... until a page comes back empty or the accumulated count reaches the server's
     reported total, stopping after 40 pages regardless (`PagedReadAll.cs:33,53-88`). The in-code comment
-    (`:25-26`) names the reason: a single request would stop silently at the API's page-size clamp and the
-    organizer report would aggregate a truncated answer set. Each page builds
+    (`:24-25`) names the reason: a single request would stop silently at the API's page-size clamp and the
+    organizer report would aggregate a truncated answer set. Each page calls
+    `SendRequestAsync<PagedCollectionResult<EventQuestionAnswerDTO>>` (`:27`) with a lambda that receives
+    the client, builds
     `{Endpoint}/paged?filters[EventId].operator=equals&filters[EventId].value={eventId}&pageNumber={pageNumber}&pageSize={PagedReadAll.PageSize}&sortColumn=Id&sortDirection=asc&includeChildren=false`
-    with `string.Create(CultureInfo.InvariantCulture, ...)` (`:31-32`, culture-invariant so the id
+    with `string.Create(CultureInfo.InvariantCulture, ...)` (`:30-31`, culture-invariant so the id
     renders stably; `PageSize` is 500 at `PagedReadAll.cs:21`, and the stable `Id` ascending sort keeps
-    consecutive pages from skipping or repeating a row); runs the GET inside
-    `HttpResultExecutor.ExecuteAsync` (`:28`) with the request itself wrapped in
-    `RetryPolicy.ExecuteAsync` (`:35-37`); and reads the response through
-    `ProblemDetailsResultReader.ReadAsync<PagedCollectionResult<EventQuestionAnswerDTO>>` (`:38-39`).
-    The accumulated list is then `Map`ped to `IReadOnlyList<EventQuestionAnswerDTO>` (`:44`); the first
-    failed page short-circuits the loop and its failure comes back unchanged (`PagedReadAll.cs:78-82`).
-    The nesting order is the point: the reader turns any *response* into a
-    [Result](group-01-result-error-handling.md#result), the executor turns the *absence* of a response
-    into one, the retry policy sits inside both, and the paging loop sits outside all three.
-  - `DeleteAnswerAsync(eventId, answerId, ct)` (`:47-64`): builds `{Endpoint}/{answerId}?eventId={eventId}`
-    (`:52`, the event id is a required query argument, mirroring the parent-scoped delete shape of
-    [IRoomUIService](#iroomuiservice)), issues the DELETE through the same executor plus retry pair
-    (`:54-60`), and reads the valueless response through `ProblemDetailsResultReader.ReadAsync`
-    (`:61`). It returns a bare `Result`: success is "the server accepted the delete", and a domain
-    refusal comes back as a typed failure, not an exception. The method is a plain `Task<Result>`
-    passthrough, not `async` (`:47`, `:54`): it returns the executor's task directly because nothing runs
-    after the await.
-- **Why it's built this way**: inheriting the authenticated base means token attachment and the Polly
-  retry live in one shared place, and the service owns only the URL shapes and the organizer-sees-all
-  read. Delegating the page loop to the shared
+    consecutive pages from skipping or repeating a row), and returns only the GET task (`:32`). The base
+    runs that lambda under `RetryPolicy.ExecuteAsync` inside `HttpResultExecutor.ExecuteAsync` and reads
+    the response through `ProblemDetailsResultReader.ReadAsync<T>`
+    (`AuthenticatedServiceBase.cs:179-188`). The accumulated list is then `Map`ped to
+    `IReadOnlyList<EventQuestionAnswerDTO>` (`:37`); the first failed page short-circuits the loop and its
+    failure comes back unchanged (`PagedReadAll.cs:78-82`). The nesting order is the point: the reader
+    turns any *response* into a [Result](group-01-result-error-handling.md#result), the executor turns the
+    *absence* of a response into one, the retry policy sits inside both, and the paging loop sits outside
+    all three.
+  - `DeleteAnswerAsync(eventId, answerId, ct)` (`:40-50`): builds `{Endpoint}/{answerId}?eventId={eventId}`
+    (`:45`, the event id is a required query argument, mirroring the parent-scoped delete shape of
+    [IRoomUIService](#iroomuiservice)), and issues the DELETE through the base's body-less
+    `SendRequestAsync` (`:47-49`), which reads the valueless response through
+    `ProblemDetailsResultReader.ReadAsync` (`AuthenticatedServiceBase.cs:201-216`). It returns a bare
+    `Result`: success is "the server accepted the delete", and a domain refusal comes back as a typed
+    failure, not an exception. The method is a plain `Task<Result>` passthrough, not `async` (`:40`,
+    `:47`): it returns the base's task directly because nothing runs after the await.
+- **Why it's built this way**: inheriting the authenticated base means token attachment, the Polly
+  retry and the Result conversion live in one shared dispatch method, and the service owns only the URL
+  shapes, the HTTP verb and the organizer-sees-all read. Delegating the page loop to the shared
   [PagedReadAll](group-15-common-ui-framework.md#pagedreadall) keeps the organizer feedback grid
   simple (it still receives one complete list) without inheriting the silent truncation a single
   oversized request would suffer: per its remarks, the API clamps any requested page size to its own
@@ -6586,12 +6743,12 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: registered explicitly as
   [IOrganizerEventFeedbackUIService](#iorganizereventfeedbackuiservice) under a comment naming BR-53
   moderation
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:42-43`) and injected
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:40-41`) and injected
   into
   [OrganizerEventFeedback](#organizereventfeedback)
   (`Pages/Feedback/OrganizerEventFeedback.razor.cs:20`). Its structural twin
   [OrganizerSessionFeedbackService](#organizersessionfeedbackservice) shares the same file
-  (`OrganizerFeedbackService.cs:70`) and differs only in resource root, filter key and delete scope.
+  (`OrganizerFeedbackService.cs:56`) and differs only in resource root, filter key and delete scope.
   It is covered by `OrganizerEventFeedbackServiceTests` in the Conference UI test project.
 - **Caveats / not-in-source**: the read is bounded by `PagedReadAll`'s runaway guard of 40 pages of
   500 rows, 20,000 answers (`PagedReadAll.cs:21-33`); past that the loop stops. An event with more
@@ -6601,30 +6758,34 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### OrganizerSessionFeedbackService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:70` · Level 4 · class (sealed)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:56` · Level 5 · class (sealed)
 
 - **What it is**: the organizer-side read-and-moderate service for **session** feedback. It fetches every
   answer captured against one session and deletes an individual answer. It is the structural twin of
   [`OrganizerEventFeedbackService`](#organizereventfeedbackservice) in the same file, keyed on `SessionId`
-  and the `sessionquestionanswers` resource (`OrganizerFeedbackService.cs:70-120`), and it implements
+  and the `sessionquestionanswers` resource (`OrganizerFeedbackService.cs:56-93`), and it implements
   [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice).
 - **Depends on**: [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase)
-  as its base (`OrganizerFeedbackService.cs:72`), for `CreateAuthenticatedClientAsync()` and the shared
-  static Polly `RetryPolicy`; [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall) for the
-  read-every-page loop; [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)
-  and [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) for the two halves of
-  the Result conversion;
+  as its base (`OrganizerFeedbackService.cs:58`), for its two `SendRequestAsync` dispatch overloads
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171,201`),
+  which create the authenticated client and apply the shared static Polly `RetryPolicy`;
+  [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall) for the read-every-page loop;
+  [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor) and
+  [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), reached through that
+  base method, for the two halves of the Result conversion;
   [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt) as the paged
   envelope; [`SessionQuestionAnswerDTO`](group-17-conference-domain.md#sessionquestionanswerdto) as the
   row shape; [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) through the
   base; the `SessionIdentifierType` / `SessionQuestionAnswerIdentifierType` aliases; BCL
   `IHttpClientFactory` and `CultureInfo.InvariantCulture`.
 - **Concept introduced, the two-half Result conversion in a hand-rolled HTTP service.** This class does
-  not extend the CRUD base, so it must do for itself what
+  not extend the CRUD base, yet it still needs what
   [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
-  does for its leaves: turn every possible outcome into a
-  [`Result`](group-01-result-error-handling.md#result) instead of an exception. Two collaborators split
-  that job, and both are required for the signature to be honest.
+  gives its leaves: every possible outcome turned into a
+  [`Result`](group-01-result-error-handling.md#result) instead of an exception. It gets that from the
+  authenticated base's `SendRequestAsync`, which wraps each call
+  (`AuthenticatedServiceBase.cs:179-188,209-216`). Two collaborators split the job inside it, and both
+  are required for the signature to be honest.
   [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader) converts a **response**: it
   reads the API's ProblemDetails body and preserves the server's own
   [`ErrorType`](group-01-result-error-handling.md#errortype), so a refusal from the moderation policy
@@ -6645,33 +6806,35 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
   | Type | File:Line | Notes (what differs) |
   |------|-----------|----------------------|
-  | `OrganizerEventFeedbackService` | `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:15` | `eventquestionanswers` root (`:19`); filters on `EventId` (`:32`); delete scoped `?eventId=` (`:52`) |
-  | `OrganizerSessionFeedbackService` | `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:70` | `sessionquestionanswers` root (`:74`); filters on `SessionId` (`:87`); delete scoped `?sessionId=` (`:107`) |
+  | `OrganizerEventFeedbackService` | `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:14` | `eventquestionanswers` root (`:18`); filters on `EventId` (`:31`); delete scoped `?eventId=` (`:45`) |
+  | `OrganizerSessionFeedbackService` | `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:56` | `sessionquestionanswers` root (`:60`); filters on `SessionId` (`:73`); delete scoped `?sessionId=` (`:87`) |
 
 - **Walkthrough**
-  - `private const string Endpoint = "sessionquestionanswers"` (`OrganizerFeedbackService.cs:74`): the
+  - `private const string Endpoint = "sessionquestionanswers"` (`OrganizerFeedbackService.cs:60`): the
     resource root, held as a constant rather than passed to a base constructor, because there is no CRUD
     base to pass it to.
-  - `GetAllAnswersAsync(sessionId, ct)` (`OrganizerFeedbackService.cs:76-100`) hands a per-page delegate
-    to [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` (`:82`), which
+  - `GetAllAnswersAsync(sessionId, ct)` (`OrganizerFeedbackService.cs:62-80`) hands a per-page delegate
+    to [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall)`.ReadAllAsync` (`:68`), which
     keeps requesting pages until one is empty or the server's reported total is reached (the comment at
-    `:80-81` names the truncation it prevents). Each page builds
+    `:66-67` names the truncation it prevents). Each page calls
+    `SendRequestAsync<PagedCollectionResult<SessionQuestionAnswerDTO>>` (`:69`) with a lambda that builds
     `{Endpoint}/paged?filters[SessionId].operator=equals&filters[SessionId].value={sessionId}&pageNumber={pageNumber}&pageSize={PagedReadAll.PageSize}&sortColumn=Id&sortDirection=asc&includeChildren=false`
     with `string.Create(CultureInfo.InvariantCulture, ...)`, so the id never formats under the user's
-    locale (`:86-87`). It runs the call inside
-    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync` (`:83`),
-    creates the bearer-carrying client (`:89`), issues the GET through the inherited Polly `RetryPolicy`
-    (`:90-92`), and reads the response into a `Result<PagedCollectionResult<SessionQuestionAnswerDTO>>`
-    (`:93-94`). The loop accumulates each page's items, and the method maps the accumulated list to the
-    `IReadOnlyList<SessionQuestionAnswerDTO>` the page wants (`:99`). The filter goes to the server, not
-    to memory: the organizer's grid never pulls the whole answer table.
-  - `DeleteAnswerAsync(sessionId, answerId, ct)` (`OrganizerFeedbackService.cs:102-119`) builds
-    `{Endpoint}/{answerId}?sessionId={sessionId}` (`:107`) and DELETEs it through the same executor,
-    client and retry policy (`:109-115`), returning the valueless
-    [`Result`](group-01-result-error-handling.md#result) the reader produces (`:116`). The parent
-    `sessionId` is not decoration: the API removes a child row by loading the owning aggregate, so a
-    delete sent without it addresses nothing. Like its twin it is a plain `Task<Result>` passthrough, not
-    `async` (`:102`, `:109`): the executor's task is returned directly.
+    locale (`:72-73`), and returns only the GET task (`:74`). The base supplies the bearer-carrying
+    client, runs the GET through the inherited Polly `RetryPolicy` inside
+    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync`, and reads
+    the response into a `Result<PagedCollectionResult<SessionQuestionAnswerDTO>>`
+    (`AuthenticatedServiceBase.cs:179-188`). The loop accumulates each page's items, and the method maps
+    the accumulated list to the `IReadOnlyList<SessionQuestionAnswerDTO>` the page wants (`:79`). The
+    filter goes to the server, not to memory: the organizer's grid never pulls the whole answer table.
+  - `DeleteAnswerAsync(sessionId, answerId, ct)` (`OrganizerFeedbackService.cs:82-92`) builds
+    `{Endpoint}/{answerId}?sessionId={sessionId}` (`:87`) and DELETEs it through the base's body-less
+    `SendRequestAsync` (`:89-91`), returning the valueless
+    [`Result`](group-01-result-error-handling.md#result) the reader produces
+    (`AuthenticatedServiceBase.cs:214`). The parent `sessionId` is not decoration: the API removes a child
+    row by loading the owning aggregate, so a delete sent without it addresses nothing. Like its twin it
+    is a plain `Task<Result>` passthrough, not `async` (`:82`, `:89`): the base's task is returned
+    directly.
 - **Why it's built this way**: two small parallel classes are cheaper to read than one generic service
   parameterized over "the parent key", and each one's URL shape stays literal and greppable. The class
   extends the authenticated base rather than the CRUD base because moderation is a two-verb surface, not
@@ -6679,9 +6842,9 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: registered explicitly (it is not an `IEntityService<,>` implementation, so the
   assembly scan does not see it) as
   [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice) at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:44`, under the
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:42`, under the
   comment naming BR-53 moderation
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:42`), and injected
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:40`), and injected
   into
   [`OrganizerSessionFeedback`](#organizersessionfeedback)
   (`Pages/Feedback/OrganizerSessionFeedback.razor.cs:20`).
@@ -6708,52 +6871,6 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: called only by [`SpeakerDetail`](#speakerdetail)'s `SearchUsersAsync` (`SpeakerDetail.razor.cs:294-295`), which is bound to the `MudAutocomplete`'s `SearchFunc` (`SpeakerDetail.razor:146-148`).
 
 ---
-
-### IActivityUIService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Activities/IActivityUIService.cs:9` · Level 4 · interface
-
-- **What it is**: the UI-service contract for the `activities` REST resource (the conference's social
-  and networking programme). It is an empty marker interface,
-  `public interface IActivityUIService : IEntityService<ActivityDTO, ActivityIdentifierType>`
-  (`IActivityUIService.cs:9-11`), that adds no members of its own.
-- **Depends on**: [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype)
-  (the shared CRUD contract, imported from `MMCA.Common.UI.Common.Interfaces` at
-  `IActivityUIService.cs:2`) and [ActivityDTO](group-17-conference-domain.md#activitydto) (the
-  transported shape, from `MMCA.ADC.Conference.Shared.Activities` at `IActivityUIService.cs:1`).
-  `ActivityIdentifierType` is the module id alias.
-- **Concept introduced, the per-entity marker UI-service interface.** `[Rubric §18, UI Architecture]`
-  assesses whether the front end talks to a typed service abstraction rather than a raw `HttpClient`;
-  here every Blazor page injects an *interface*, never the concrete HTTP class. `[Rubric §1, SOLID]`
-  assesses interface segregation at the injection point: the marker gives each aggregate its own name to
-  depend on even though the shape is entirely inherited. The generic CRUD surface all comes from
-  [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype),
-  whose seven members (`GetAllAsync`, `GetPagedAsync`, `GetAllForLookupAsync`, `GetByIdAsync`,
-  `AddAsync`, `UpdateAsync`, `DeleteAsync`) every one return a
-  [Result](group-01-result-error-handling.md#result): the same railway value the server produced, read
-  back from its Problem Details response with the original
-  [ErrorType](group-01-result-error-handling.md#errortype) intact, so a page branches on an outcome
-  instead of catching an exception
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IEntityService.cs:10-16,25-68`).
-  There is a second, load-bearing reason for the body-less specialization: registration is done by a
-  Scrutor assembly scan, not by hand. `AddUIModule<ConferenceUIModule>()` scans the Conference UI
-  assembly for every `IEntityService<,>` implementation and registers it with a scoped lifetime
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:29-31`), so the
-  named marker is exactly what a page gets to inject. Every plain-CRUD sibling in this group repeats
-  this shape.
-- **Walkthrough**: no members. The whole contract is "be an `IEntityService` bound to `ActivityDTO` plus
-  `ActivityIdentifierType`, under a name pages can inject". The doc comment
-  (`IActivityUIService.cs:6-8`) states plainly that it "uses generic CRUD".
-- **Why it's built this way**: a named per-entity interface (rather than injecting the open generic
-  directly) keeps the scan's registration unambiguous, and it lets one entity later grow an extra method
-  without disturbing the others, which is exactly what [IEventUIService](#ieventuiservice),
-  [IRoomUIService](#iroomuiservice) and [ISpeakerUIService](#ispeakeruiservice) did.
-- **Where it's used**: implemented by [ActivityService](#activityservice); injected into the organizer
-  activity list, detail and create pages (`Pages/Activity/ActivityList.razor.cs:24`,
-  `Pages/Activity/ActivityDetail.razor.cs:23`, `Pages/Activity/ActivityCreate.razor.cs:20`) and into the
-  anonymous [PublicActivityList](#publicactivitylist)
-  (`Pages/Public/PublicActivityList.razor.cs:27`). Note that the *same* contract serves both audiences:
-  the client does not scope the data, the server does.
 
 ### SpeakerCreateModel
 
@@ -6782,55 +6899,6 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: [`SpeakerDetail`](#speakerdetail) holds one instance (`SpeakerDetail.razor.cs:63`), seeds it in `StartEditing` (`SpeakerDetail.razor.cs:202`) and posts `ToUpdated` from `SaveChangesAsync` (`SpeakerDetail.razor.cs:236`).
 
 ---
-
-### ActivityService
-
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Activities/ActivityService.cs:10` · Level 5 · class (sealed)
-
-- **What it is**: the concrete HTTP service for the `activities` resource, a body-less class that
-  inherits every CRUD method from the shared base and supplies only the endpoint name
-  (`ActivityService.cs:10-14`). It implements [`IActivityUIService`](#iactivityuiservice).
-- **Depends on**:
-  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
-  as its base (from `MMCA.Common.UI.Services`, `ActivityService.cs:2`);
-  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) (from
-  `MMCA.Common.UI.Services.Auth`, `ActivityService.cs:3`);
-  [`ActivityDTO`](group-17-conference-domain.md#activitydto); BCL `IHttpClientFactory`.
-- **Concept introduced, the four-line concrete UI service (Template Method with a supplied endpoint).**
-  The primary constructor forwards `IHttpClientFactory` and
-  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) plus the literal
-  resource name `"activities"` to
-  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
-  closed over [`ActivityDTO`](group-17-conference-domain.md#activitydto) and `ActivityIdentifierType`
-  (`ActivityService.cs:10-12`); the class body is empty (`:13-14`). Everything a page calls
-  (`GetAllAsync`, `GetPagedAsync`, `GetByIdAsync`, `GetAllForLookupAsync`, `AddAsync`, `UpdateAsync`,
-  `DeleteAsync`) lives on the base
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:90,108,154,165,184,210,237`),
-  along with the auth, the Polly retry, the read cache, the conditional-write header and the Result
-  conversion. Two base behaviors are worth knowing here, because the leaf inherits them for free: a
-  create attaches a fresh `Idempotency-Key` held constant across retries
-  (`EntityServiceBase.cs:193-198`), and an update sends the DTO's concurrency token as `If-Match`
-  (`EntityServiceBase.cs:205`, ADR-035). `[Rubric §2, Design Patterns]` (assesses whether a shared
-  algorithm is factored once and specialized by leaves; the base owns the CRUD algorithm and the leaf
-  supplies the resource name, a textbook Template Method) and `[Rubric §15, Best Practices & Code Quality]` (assesses
-  the cost of one more like-for-like feature; a new plain-CRUD resource costs one tiny class).
-- **Walkthrough**: no members. The whole class is the base call carrying the resource root `"activities"`
-  and the declaration that it satisfies [`IActivityUIService`](#iactivityuiservice)
-  (`ActivityService.cs:11-12`). The doc comment (`:7-9`) says only that it provides standard CRUD.
-- **Why it's built this way**: the endpoint name is the only thing that varies for a plain CRUD
-  aggregate, so the concrete class carries exactly that and nothing else. `sealed`
-  (`ActivityService.cs:10`) closes the leaf: specialization belongs on the interface or in the base, not
-  in a subclass of a subclass.
-- **Where it's used**: never named in DI by hand. Because it is an `IEntityService<,>` implementation in
-  the Conference UI assembly, the assembly scan inside `AddUIModule<ConferenceUIModule>()` registers it
-  under its implemented interfaces (`ScanRegistration.ImplementedInterfaces`) with a scoped lifetime
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31` calling
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:502-506`), which is what makes
-  [`IActivityUIService`](#iactivityuiservice) resolvable in [`ActivityList`](#activitylist)
-  (`Pages/Activity/ActivityList.razor.cs:24`), [`ActivityDetail`](#activitydetail)
-  (`Pages/Activity/ActivityDetail.razor.cs:23`), [`ActivityCreate`](#activitycreate)
-  (`Pages/Activity/ActivityCreate.razor.cs:20`) and [`PublicActivityList`](#publicactivitylist)
-  (`Pages/Public/PublicActivityList.razor.cs:27`).
 
 ### SpeakerQr
 
@@ -6922,30 +6990,31 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### SpeakerDashboard
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:26` · Level 9 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:27` · Level 9 · class (Blazor code-behind)
 
-- **What it is**: the signed-in speaker's own console. It shows their profile with an inline editor, the sessions they present at the current or next event, the bookmark count per session, and their per-session feedback on demand (class doc, `:18-25`).
-- **Depends on**: [`ISpeakerUIService`](#ispeakeruiservice) (`:28`), [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) (`:29`), [`IEventLookupService`](#ieventlookupservice) (`:30`), `AuthenticationStateProvider` (`:31`), [`IToastService`](group-15-common-ui-framework.md#itoastservice) (`:32`), `TimeProvider` (`:33`), [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) (`:44`), [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate) (`:50`), [`CommittedWriteReload`](#committedwritereload) (`:77`), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto) (`:52`), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SessionFeedbackDTO`](group-17-conference-domain.md#sessionfeedbackdto) (`:56-62`), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) with [`EventInfo`](#eventinfo) (`:224-238`), the `LifetimeToken()` extension from [`ComponentLifetimeExtensions`](group-15-common-ui-framework.md#componentlifetimeextensions) (`:40`), the framework's `DetailLoadStateContent` component in the markup (`SpeakerDashboard.razor:22-27`), and the `IStringLocalizer<SpeakerDashboard>` from the template.
+- **What it is**: the signed-in speaker's own console. It shows their profile with an inline editor, the sessions they present at the current or next event, the bookmark count per session, and their per-session feedback on demand (class doc, `:19-26`).
+- **Depends on**: [`ISpeakerUIService`](#ispeakeruiservice) (`:29`), [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) (`:30`), [`IEventLookupService`](#ieventlookupservice) (`:31`), `AuthenticationStateProvider` (`:32`), [`IToastService`](group-15-common-ui-framework.md#itoastservice) (`:33`), `TimeProvider` (`:34`), [`LatestLoadGuard`](group-15-common-ui-framework.md#latestloadguard) (`:45`), [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate) (`:51`), [`SpeakerProfileEditModel`](#speakerprofileeditmodel) (`:69`), [`ModelValidation`](group-15-common-ui-framework.md#modelvalidation) and [`DataAnnotationsModelValidator`](group-15-common-ui-framework.md#dataannotationsmodelvalidator) (`:95`), [`ErrorMessages`](group-15-common-ui-framework.md#errormessages) (`:285`), [`CommittedWriteReload`](#committedwritereload) (`:78`), [`SpeakerDTO`](group-17-conference-domain.md#speakerdto) (`:53`), [`SessionDTO`](group-17-conference-domain.md#sessiondto), [`SessionFeedbackDTO`](group-17-conference-domain.md#sessionfeedbackdto) (`:57-63`), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) with [`EventInfo`](#eventinfo) (`:228-242`), the `LifetimeToken()` extension from [`ComponentLifetimeExtensions`](group-15-common-ui-framework.md#componentlifetimeextensions) (`:41`), the framework's `DetailLoadStateContent` component in the markup (`SpeakerDashboard.razor:22-27`), and the `IStringLocalizer<SpeakerDashboard>` from the template.
 - **Concept introduced, the claim-scoped self-service page.** Five mechanisms distinguish this from the organizer pages in this unit.
-  1. **Identity comes from the token, not the route.** There is no `[Parameter]` id: the speaker is read from the `speaker_id` claim through the shared [`ClaimNames`](group-24-identity-module.md#claimnames)`.SpeakerId` constant (`:119-125`, defined at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Authorization/ClaimNames.cs:25`), and a missing or unparseable claim sets `_hasSpeakerId = false` with the load state `Loaded` (`:124-125`), which renders one informational alert (`SpeakerDashboard.razor:16-20`). The server enforces the same scope; the claim just decides what this page asks for. `[Rubric §11, Security]` (assesses that a self-service view derives its subject from the authenticated principal, [ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)) and `[Rubric §26, Front-End Security]`.
-  2. **Skip the loads on the prerender pass.** `OnInitializedAsync` returns `RendererInfo.IsInteractive ? LoadAsync() : Task.CompletedTask` (`:96`), with the comment recording exactly what that saves: the profile, the sessions and the per-session bookmark counts used to run twice per visit, once for SSR prerender and once for the interactive instance (`:93-95`). The prerender pass shows the loading skeleton instead. `[Rubric §23, Front-End Performance & Rendering]` and [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html).
-  3. **One batched count call.** `GetSessionBookmarkCountsAsync(_speakerId, sessionIds, token)` (`:214`) returns every count from one grouped query; the comment records that each count was previously its own cross-service hop, HTTP to Conference to gRPC to Engagement (`:207-209`). The result is best effort: a failure is ignored with no snackbar so the dashboard still renders (`:212-213`), and the counts are applied only when the call succeeded and its load is still current (`:215`). `[Rubric §12, Performance & Scalability]` and `[Rubric §29, Resilience & Business Continuity]`.
-  4. **Its own load guard and load state, because it has no route.** The page is not a [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase), so it carries a private `LatestLoadGuard _load` (`:44`), which the comment says supersedes a load still in flight when Retry starts another (`:42-43`), and a `DetailLoadState _loadState` (`:50`) that keeps a missing profile and a profile that could not be fetched as separate body states (`:48-49`). `LoadAsync` (`:103-164`) is both the initial load and the Retry action (doc, `:99-102`): it begins the guard (`:105`), resets the state to `Loading` (`:106`), and returns without touching page state if a newer load has started by the time the authentication state (`:112`, read once per load: the `BL0013` suppression at `:111` records that signing out or switching account navigates away, so the instance never outlives the identity it read) or the profile (`:135`) arrives. A failed profile fetch records `NotFound` or `Failed` (`:142`) and raises no toast; the markup renders `DetailLoadStateContent` for any state but `Loaded`, with Retry wired to `LoadAsync` (`SpeakerDashboard.razor:22-27`). The sessions are a secondary load, `LoadSessionsAsync` (`:170-222`): the profile is already on screen, so a failed session read keeps its `Snackbar.LoadFailed` toast (`:183`, doc `:166-169`), and each of its awaits re-checks the generation (`:176`, `:192`, `:215`). `[Rubric §19, State Management & Data Flow]`.
-  5. **Handlers read a safe lifetime token.** The page's `_cts` (`:35`) is cancelled and then disposed (`:388-389`), and reading `Token` off a disposed source throws `ObjectDisposedException`. A private `LifetimeToken` property (`:40`) forwards to the `LifetimeToken()` extension (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`), which returns an already-cancelled token once the source is cancelled, disposed or null, so a call that resumes after the user navigated away stops through its `OperationCanceledException` path instead of throwing. The user-driven calls pass it: the edit-time re-read (`:247`), the update (`:304`), the post-save reload (`:317`) and feedback (`:354`). The load path passes the guard's token instead (`:134`, `:175`, `:191`, `:214`), and `Dispose` disposes the guard as well (`:387`).
-  A smaller mechanism is the **unsaved-changes signal**. A private `IsDirty` property (`:83`) forwards to `HasUnsavedProfileEdits()` (`:271-275`), which is true only while the editor is open and any of the six `_edit*` fields differs from the loaded `Speaker`; `Differs` (`:278-279`) compares ordinally and treats null and empty as equal, so clearing a never-set field is not an edit. The check lives in a method because a property reading `_isEditingProfile` directly trips IDE0032 (comment at `:269-270`). Closing the editor, by save or cancel, clears the flag. `[Rubric §24, Forms, Validation & UX Safety]`.
-  The profile editor also follows the **committed-save rule** [`SpeakerDetail`](#speakerdetail) uses. After the update succeeds, `SaveProfileAsync` re-reads the profile (`:317`) and hands the result to [`CommittedWriteReload`](#committedwritereload)'s `TryAdopt` (`:318`): a successful reload is adopted and shows `Snackbar.ProfileUpdated`, a failed one marks the page stale and shows `Snackbar.SavedRefreshFailed`, and the editor closes either way (comment `:316`, `:324`). The next `StartEditingProfileAsync` then opens on a fresh read through `EnsureCurrentAsync` when the page is stale (`:247`, comment `:244-245`), so its fields and the row version the save posts come from what the server holds. `[Rubric §29, Resilience & Business Continuity]`.
-  The read scope is worth stating explicitly, because the class doc does (`:22-24`): a speaker is not a privileged reader, so the server returns only publicly visible sessions (accepted-or-unset), which means a submission still under review does not appear here. The empty-state copy names that. `[Rubric §11, Security]`.
-  Reads go through [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) rather than the shared sessions service on purpose: the comment at `:172-174` records that the dashboard path bypasses the shared sessions output cache, so a just-made speaker assignment shows immediately instead of lagging behind a cached public list.
+  1. **Identity comes from the token, not the route.** There is no `[Parameter]` id: the speaker is read from the `speaker_id` claim through the shared [`ClaimNames`](group-24-identity-module.md#claimnames)`.SpeakerId` constant (`:123-131`, defined at `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Authorization/ClaimNames.cs:25`), and a missing or unparseable claim sets `_hasSpeakerId = false` with the load state `Loaded` (`:128-129`), which renders one informational alert (`SpeakerDashboard.razor:16-20`). The server enforces the same scope; the claim just decides what this page asks for. `[Rubric §11, Security]` (assesses that a self-service view derives its subject from the authenticated principal, [ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)) and `[Rubric §26, Front-End Security]`.
+  2. **Skip the loads on the prerender pass.** `OnInitializedAsync` returns `RendererInfo.IsInteractive ? LoadAsync() : Task.CompletedTask` (`:100`), with the comment recording exactly what that saves: the profile, the sessions and the per-session bookmark counts used to run twice per visit, once for SSR prerender and once for the interactive instance (`:97-99`). The prerender pass shows the loading skeleton instead. `[Rubric §23, Front-End Performance & Rendering]` and [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html).
+  3. **One batched count call.** `GetSessionBookmarkCountsAsync(_speakerId, sessionIds, token)` (`:218`) returns every count from one grouped query; the comment records that each count was previously its own cross-service hop, HTTP to Conference to gRPC to Engagement (`:211-213`). The result is best effort: a failure is ignored with no snackbar so the dashboard still renders (`:216-217`), and the counts are applied only when the call succeeded and its load is still current (`:219`). `[Rubric §12, Performance & Scalability]` and `[Rubric §29, Resilience & Business Continuity]`.
+  4. **Its own load guard and load state, because it has no route.** The page is not a [`DetailPageBase`](group-15-common-ui-framework.md#detailpagebase), so it carries a private `LatestLoadGuard _load` (`:45`), which the comment says supersedes a load still in flight when Retry starts another (`:43-44`), and a `DetailLoadState _loadState` (`:51`) that keeps a missing profile and a profile that could not be fetched as separate body states (`:49-50`). `LoadAsync` (`:107-168`) is both the initial load and the Retry action (doc, `:103-106`): it begins the guard (`:109`), resets the state to `Loading` (`:110`), and returns without touching page state if a newer load has started by the time the authentication state (`:116`, read once per load: the `BL0013` suppression at `:115` records that signing out or switching account navigates away, so the instance never outlives the identity it read) or the profile (`:138`) arrives. A failed profile fetch records `NotFound` or `Failed` (`:146`) and raises no toast; the markup renders `DetailLoadStateContent` for any state but `Loaded`, with Retry wired to `LoadAsync` (`SpeakerDashboard.razor:22-27`). The sessions are a secondary load, `LoadSessionsAsync` (`:174-226`): the profile is already on screen, so a failed session read keeps its `Snackbar.LoadFailed` toast (`:187`, doc `:170-173`), and each of its awaits re-checks the generation (`:180`, `:196`, `:219`). `[Rubric §19, State Management & Data Flow]`.
+  5. **Handlers read a safe lifetime token.** The page's `_cts` (`:36`) is cancelled and then disposed (`:379-380`), and reading `Token` off a disposed source throws `ObjectDisposedException`. A private `LifetimeToken` property (`:41`) forwards to the `LifetimeToken()` extension (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`), which returns an already-cancelled token once the source is cancelled, disposed or null, so a call that resumes after the user navigated away stops through its `OperationCanceledException` path instead of throwing. The user-driven calls pass it: the edit-time re-read (`:251`), the update (`:297`), the post-save reload (`:308`) and feedback (`:345`). The load path passes the guard's token instead (`:138`, `:179`, `:195`, `:218`), and `Dispose` disposes the guard as well (`:378`).
+  A smaller mechanism is the **unsaved-changes signal**. A private `IsDirty` property (`:84`) forwards to `HasUnsavedProfileEdits()` (`:270-271`), which is true only while the editor is open and [`SpeakerProfileEditModel`](#speakerprofileeditmodel)`.DiffersFrom(Speaker)` reports a changed field; that method compares ordinally and treats null and empty as equal, so clearing a never-set field is not an edit. The check lives in a method because a property reading `_isEditingProfile` directly trips IDE0032 (comment at `:268-269`). Closing the editor, by save or cancel, clears the flag. `[Rubric §24, Forms, Validation & UX Safety]`.
+  The profile editor **validates on the client before it posts** (G21-16, comment `:280-281`). The six fields live on a readonly [`SpeakerProfileEditModel`](#speakerprofileeditmodel) (`:69`), which carries the organizer form's caps and absolute-URL rule (comment `:68`). `OnInitializedAsync` wraps it once in a single `Func<object, string, IEnumerable<string>>` delegate through `ModelValidation.For(_profile, new DataAnnotationsModelValidator(L))` (`:95`), whose localizer resolves the model's resource-key messages (comment `:94`, ADR-027); every field in the markup passes that delegate as its MudBlazor `Validation` (field `:73`, comment `:71-72`; `SpeakerDashboard.razor:44-62`). `SaveProfileAsync` returns early when there is no profile or no form (`:275-278`), awaits `_form.ValidateAsync()` (`:282`), and on an invalid form shows `Toast.Warning(ErrorMessages.ValidationError)` and posts nothing (`:283-287`), so a malformed URL is named on its field instead of coming back as an API refusal. `[Rubric §24, Forms, Validation & UX Safety]`.
+  The profile editor also follows the **committed-save rule** [`SpeakerDetail`](#speakerdetail) uses. After the update succeeds, `SaveProfileAsync` re-reads the profile (`:308`) and hands the result to [`CommittedWriteReload`](#committedwritereload)'s `TryAdopt` (`:309`): a successful reload is adopted and shows `Snackbar.ProfileUpdated`, a failed one marks the page stale and shows `Snackbar.SavedRefreshFailed`, and the editor closes either way (comment `:307`, `:315`). The next `StartEditingProfileAsync` then opens on a fresh read through `EnsureCurrentAsync` when the page is stale (`:251`, comment `:248-249`), so its fields and the row version the save posts come from what the server holds. `[Rubric §29, Resilience & Business Continuity]`.
+  The read scope is worth stating explicitly, because the class doc does (`:23-25`): a speaker is not a privileged reader, so the server returns only publicly visible sessions (accepted-or-unset), which means a submission still under review does not appear here. The empty-state copy names that. `[Rubric §11, Security]`.
+  Reads go through [`ISpeakerDashboardUIService`](#ispeakerdashboarduiservice) rather than the shared sessions service on purpose: the comment at `:176-178` records that the dashboard path bypasses the shared sessions output cache, so a just-made speaker assignment shows immediately instead of lagging behind a cached public list.
 - **Walkthrough**
-  - State (`:44-83`): the load guard and load state, the claim flag and id, the full session list and the event-narrowed one, the current event name, and four collections keyed by session id, `_bookmarkCounts`, `_sessionFeedback`, `_expandedSessions` and `_feedbackLoading`, plus the profile edit fields, the `_writeReload` tracker (`:77`) and the derived `IsDirty` (`:83`).
-  - `OnInitializedAsync` (`:85-97`): breadcrumbs, then the interactivity gate. `LoadAsync` (`:103-164`): the guard, the claim read, the profile load, then `LoadSessionsAsync` (`:149`). The outer `catch (Exception)` (`:155-163`) is explained in the justification of its `CA1031` suppression (`:155`): the authentication state provider is the one collaborator that still reports failure by throwing, so it lands here and sets `Failed` (for the current generation only, `:161`), while everything else returns a [`Result`](group-01-result-error-handling.md#result).
-  - `LoadSessionsAsync` (`:170-222`): the session load through the dashboard service (`:175`) ordered by `StartsAt` (`:187`), the current-event narrowing (`:191-205`), and the batched counts (`:214-221`).
-  - `ResolveCurrentEventAsync` (`:224-238`): takes the load's token, is non-critical by design (comment, `:226`), and returns null on a failed lookup, so the page then shows all of the speaker's sessions rather than none. "Now" is the injected `TimeProvider.GetUtcNow().UtcDateTime` (`:237`), not the static clock.
-  - Profile edit (`:240-334`): `StartEditingProfileAsync` copies six fields from the current record into `_edit*` shadow fields (`:253-258`); `CancelEditingProfile` (`:267`) just closes the editor, which also clears `IsDirty`; `SaveProfileAsync` (`:281`) builds the update as `Speaker with { ... }` over the loaded record (`:294-302`), overriding only the six edited fields, so the identity, `RowVersion` and every field the speaker may not edit round-trip unchanged. The comment (`:291-293`) names the case this protects: the Top Speaker flag is preserved, so an organizer who is also the linked speaker does not reset it by saving a bio. It then posts (`:304`). A failed update does not always show the fixed message: the comment (`:307-309`) says a refusal the API stated (an invalid social URL, say) shows the API's own localized message, and only an unexpected fault (a 500, a transport failure, a timeout) falls back to `Snackbar.ProfileUpdateFailed` (`:310-312`), by testing `HasErrorType(ErrorType.Unexpected)` and otherwise `LocalizedErrorMessage(L)` (ADR-027 Decision 9 carve-out). It then re-fetches (`:317`) and leaves edit mode (`:324`). This is the same `with` shape [`SpeakerEditModel`](#speakereditmodel) uses for the organizer editor.
-  - `ToggleFeedbackAsync` (`:336-374`): the `HashSet.Add` return value doubles as the toggle (`:338-342`), an already-cached session returns immediately (`:344-347`), and the fetch sets a per-session loading flag with an explicit `StateHasChanged()` (`:349-350`) because the spinner has to appear before the await. A not-found is treated as "no feedback captured yet" and left to the panel's empty state rather than reported (`:359-364`). `[Rubric §23, Front-End Performance & Rendering]`: feedback is fetched per session on first expand, never for the whole list.
+  - State (`:45-84`): the load guard and load state, the claim flag and id, the full session list and the event-narrowed one, the current event name, and four collections keyed by session id, `_bookmarkCounts`, `_sessionFeedback`, `_expandedSessions` and `_feedbackLoading`, plus the editing and saving flags (`:66-67`), the `_profile` model (`:69`), the `_validateProfile` delegate (`:73`), the `MudForm` reference (`:74`), the `_writeReload` tracker (`:78`) and the derived `IsDirty` (`:84`).
+  - `OnInitializedAsync` (`:86-101`): breadcrumbs, the validation delegate (`:95`), then the interactivity gate. `LoadAsync` (`:107-168`): the guard, the claim read, the profile load, then `LoadSessionsAsync` (`:153`). The outer `catch (Exception)` (`:160-167`) is explained in the justification of its `CA1031` suppression (`:159`): the authentication state provider is the one collaborator that still reports failure by throwing, so it lands here and sets `Failed` (for the current generation only, `:163-166`), while everything else returns a [`Result`](group-01-result-error-handling.md#result).
+  - `LoadSessionsAsync` (`:174-226`): the session load through the dashboard service (`:179`) ordered by `StartsAt` (`:191`), the current-event narrowing (`:195-209`), and the batched counts (`:218-225`).
+  - `ResolveCurrentEventAsync` (`:228-242`): takes the load's token, is non-critical by design (comment, `:230`), and returns null on a failed lookup, so the page then shows all of the speaker's sessions rather than none. "Now" is the injected `TimeProvider.GetUtcNow().UtcDateTime` (`:241`), not the static clock.
+  - Profile edit (`:244-325`): `StartEditingProfileAsync` seeds the model from the current record with `_profile.LoadFrom(current)` (`:257`); `CancelEditingProfile` (`:266`) just closes the editor, which also clears `IsDirty`; `SaveProfileAsync` (`:273`) validates first (above), then builds the update with `_profile.ToUpdated(Speaker)` (`:295`), a `with` expression over the loaded record that overrides only the six edited fields (`SpeakerProfileEditModel.cs:71-79`), so the identity, `RowVersion` and every field the speaker may not edit round-trip unchanged. The comment (`:292-294`) names the case this protects: the Top Speaker flag is preserved, so an organizer who is also the linked speaker does not reset it by saving a bio. It then posts (`:297`). A failed update does not always show the fixed message: the comment (`:300-302`) says a refusal the API stated (an invalid social URL, say) shows the API's own localized message, and only an unexpected fault (a 500, a transport failure, a timeout) falls back to `Snackbar.ProfileUpdateFailed`; the call is `updateResult.ActionErrorMessage(L, L["Snackbar.ProfileUpdateFailed"].Value)` (`:303`, ADR-027 Decision 9 carve-out). It then re-fetches (`:308`) and leaves edit mode (`:315`). This is the same `with` shape [`SpeakerEditModel`](#speakereditmodel) uses for the organizer editor.
+  - `ToggleFeedbackAsync` (`:327-365`): the `HashSet.Add` return value doubles as the toggle (`:329-333`), an already-cached session returns immediately (`:335-338`), and the fetch sets a per-session loading flag with an explicit `StateHasChanged()` (`:340-341`) because the spinner has to appear before the await. A not-found is treated as "no feedback captured yet" and left to the panel's empty state rather than reported (`:350-355`). `[Rubric §23, Front-End Performance & Rendering]`: feedback is fetched per session on first expand, never for the whole list.
 - **Why it's built this way**: the dashboard is the one page a speaker sees on conference day, so it favors rendering something useful over rendering everything: a failed count load, a failed event lookup, or missing feedback each degrade to a smaller view rather than an error page, and a failed profile fetch is a retryable page state rather than a dead end.
 - **Where it's used**: the `/speaker/dashboard` route with a bare `[Authorize]` (`SpeakerDashboard.razor:1-2`); the claim, not the role, decides what it can show. It reads the same aggregate [`SpeakerDetail`](#speakerdetail) edits.
-- **Caveats / not-in-source**: the profile editor here does **not** use [`SpeakerFormModel`](#speakerformmodel). It binds six loose `_edit*` fields (`:67-72`) and its caps come from `SpeakerDTO` constants applied as MudBlazor `MaxLength` / `Counter` affordances in markup (`SpeakerDashboard.razor:44-57`), so it has no DataAnnotations pass and its `MudForm` (`:73`) is never validated in the code-behind. The organizer create and edit forms share their rules; this third editing surface does not.
+- **Caveats / not-in-source**: the profile editor here does **not** use [`SpeakerFormModel`](#speakerformmodel). It binds [`SpeakerProfileEditModel`](#speakerprofileeditmodel), which declares the same caps and absolute-URL rule a second time for its six fields, so the organizer forms and this third editing surface agree by duplicated declaration rather than by sharing one. The markup also keeps MudBlazor `MaxLength` / `Counter` affordances from `SpeakerDTO` constants on every field (`SpeakerDashboard.razor:44-62`).
 
 ---
 
@@ -7008,14 +7077,16 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   `[Rubric §18, UI Architecture]`.
 - **Walkthrough**: no members (doc comment `IQuestionUIService.cs:6-8`).
 - **Where it's used**: implemented by [QuestionService](#questionservice); injected into the question
-  list, detail and create pages (`Pages/Question/QuestionList.razor.cs:16`,
-  `Pages/Question/QuestionDetail.razor.cs:18`, `Pages/Question/QuestionCreate.razor.cs:13`), into both
+  list, detail and create pages (`Pages/Questions/QuestionList.razor.cs:31`,
+  `Pages/Questions/QuestionDetail.razor.cs:18`, `Pages/Questions/QuestionCreate.razor.cs:11`), into both
   organizer feedback pages, which need the question text to label the answers
-  (`Pages/Feedback/OrganizerEventFeedback.razor.cs:19`,
-  `Pages/Feedback/OrganizerSessionFeedback.razor.cs:19`), taken as an argument by the shared
-  [FeedbackQuestionLoader](#feedbackquestionloader) (`Pages/Feedback/FeedbackQuestionLoader.cs:36`), and
+  (`Pages/Feedback/OrganizerEventFeedback.razor.cs:21`,
+  `Pages/Feedback/OrganizerSessionFeedback.razor.cs:21`), extended by the paged whole-set read
+  `QuestionUIServiceExtensions.GetAllForEntityAsync` (`Services/Questions/QuestionUIServiceExtensions.cs:20-21`)
+  that both feedback pages call (`Pages/Feedback/OrganizerEventFeedback.razor.cs:88`,
+  `Pages/Feedback/OrganizerSessionFeedback.razor.cs:85`), and
   composed as the third load inside [SpeakerDetailLookupService](#speakerdetaillookupservice)
-  (`Services/SpeakerDetailLookupService.cs:14,32`).
+  (`Services/Speakers/SpeakerDetailLookupService.cs:16,26`).
 
 ### IRoomUIService
 
@@ -7088,7 +7159,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   scoring feature switched off. The distinction is written on the contract rather than left in the
   implementation, and it matches the controller, which checks the event before scheduling so an
   unknown id is not told 202 for work that would be refused
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:121-130,146,161`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:70-79,95,110`).
   `[Rubric §6, CQRS & Event-Driven]` assesses read/write separation: `GetDashboardAsync` is a pure
   query and `ScoreSessionsAsync` is a command with an asynchronous completion.
 - **Walkthrough**: two members, both scoped by `EventIdentifierType`.
@@ -7099,8 +7170,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   The two map one to one onto two of the endpoints on
   [SessionSelectionController](group-20-conference-api-grpc.md#sessionselectioncontroller): the
   `GET dashboard/{eventId}` read
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:48`)
-  and the `POST score/{eventId}` command (`SessionSelectionController.cs:134`). The controller exposes
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:41`)
+  and the `POST score/{eventId}` command (`SessionSelectionController.cs:83`). The controller exposes
   three further analytical GETs (category distribution, speaker overlap, content similarity, `:62,76,90`)
   that this UI contract deliberately does not surface.
 - **Why it's built this way**: keeping the analytical surface on its own interface matches its
@@ -7111,7 +7182,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   second endpoint and no polling contract on the service: polling is a rendering decision, and it lives
   beside the page.
 - **Where it's used**: implemented by [SessionSelectionService](#sessionselectionservice), registered
-  explicitly (`DependencyInjection.cs:47`, explicit because it is not an `IEntityService<,>` and the
+  explicitly (`DependencyInjection.cs:45`, explicit because it is not an `IEntityService<,>` and the
   assembly scan would not find it), injected into
   [SessionSelectionDashboard](#sessionselectiondashboard)
   (`Pages/Sessions/Selection/SessionSelectionDashboard.razor.cs:18`) and taken as a constructor
@@ -7164,12 +7235,58 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Why it's built this way**: sponsor management is plain CRUD from the client's point of view, so the
   contract adds nothing; the named marker exists so the assembly scan inside
   `AddUIModule<ConferenceUIModule>()` can bind a concrete implementation to a name the pages inject
-  (`DependencyInjection.cs:31`).
+  (`DependencyInjection.cs:30`).
 - **Where it's used**: implemented by [SponsorService](#sponsorservice); injected into
   [SponsorList](#sponsorlist) (`Pages/Sponsor/SponsorList.razor.cs:23`),
   [SponsorDetail](#sponsordetail) (`Pages/Sponsor/SponsorDetail.razor.cs:22`),
   [SponsorCreate](#sponsorcreate) (`Pages/Sponsor/SponsorCreate.razor.cs:19`) and the anonymous
   [PublicSponsorList](#publicsponsorlist) (`Pages/Public/PublicSponsorList.razor.cs:26`).
+
+### IActivityUIService
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Activities/IActivityUIService.cs:9` · Level 4 · interface
+
+- **What it is**: the UI-service contract for the `activities` REST resource (the conference's social
+  and networking programme). It is an empty marker interface,
+  `public interface IActivityUIService : IEntityService<ActivityDTO, ActivityIdentifierType>`
+  (`IActivityUIService.cs:9-11`), that adds no members of its own.
+- **Depends on**: [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype)
+  (the shared CRUD contract, imported from `MMCA.Common.UI.Common.Interfaces` at
+  `IActivityUIService.cs:2`) and [ActivityDTO](group-17-conference-domain.md#activitydto) (the
+  transported shape, from `MMCA.ADC.Conference.Shared.Activities` at `IActivityUIService.cs:1`).
+  `ActivityIdentifierType` is the module id alias.
+- **Concept introduced, the per-entity marker UI-service interface.** `[Rubric §18, UI Architecture]`
+  assesses whether the front end talks to a typed service abstraction rather than a raw `HttpClient`;
+  here every Blazor page injects an *interface*, never the concrete HTTP class. `[Rubric §1, SOLID]`
+  assesses interface segregation at the injection point: the marker gives each aggregate its own name to
+  depend on even though the shape is entirely inherited. The generic CRUD surface all comes from
+  [IEntityService<TEntityDTO, TIdentifierType>](group-15-common-ui-framework.md#ientityservicetentitydto-tidentifiertype),
+  whose seven members (`GetAllAsync`, `GetPagedAsync`, `GetAllForLookupAsync`, `GetByIdAsync`,
+  `AddAsync`, `UpdateAsync`, `DeleteAsync`) every one return a
+  [Result](group-01-result-error-handling.md#result): the same railway value the server produced, read
+  back from its Problem Details response with the original
+  [ErrorType](group-01-result-error-handling.md#errortype) intact, so a page branches on an outcome
+  instead of catching an exception
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IEntityService.cs:10-16,25-68`).
+  There is a second, load-bearing reason for the body-less specialization: registration is done by a
+  Scrutor assembly scan, not by hand. `AddUIModule<ConferenceUIModule>()` scans the Conference UI
+  assembly for every `IEntityService<,>` implementation and registers it with a scoped lifetime
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:28-30`), so the
+  named marker is exactly what a page gets to inject. Every plain-CRUD sibling in this group repeats
+  this shape.
+- **Walkthrough**: no members. The whole contract is "be an `IEntityService` bound to `ActivityDTO` plus
+  `ActivityIdentifierType`, under a name pages can inject". The doc comment
+  (`IActivityUIService.cs:6-8`) states plainly that it "uses generic CRUD".
+- **Why it's built this way**: a named per-entity interface (rather than injecting the open generic
+  directly) keeps the scan's registration unambiguous, and it lets one entity later grow an extra method
+  without disturbing the others, which is exactly what [IEventUIService](#ieventuiservice),
+  [IRoomUIService](#iroomuiservice) and [ISpeakerUIService](#ispeakeruiservice) did.
+- **Where it's used**: implemented by [ActivityService](#activityservice); injected into the organizer
+  activity list, detail and create pages (`Pages/Activity/ActivityList.razor.cs:24`,
+  `Pages/Activity/ActivityDetail.razor.cs:23`, `Pages/Activity/ActivityCreate.razor.cs:20`) and into the
+  anonymous [PublicActivityList](#publicactivitylist)
+  (`Pages/Public/PublicActivityList.razor.cs:27`). Note that the *same* contract serves both audiences:
+  the client does not scope the data, the server does.
 
 ### PartnerService
 
@@ -7199,7 +7316,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   closes the leaf.
 - **Where it's used**: never named in DI by hand. Because it is an `IEntityService<,>` implementation in
   the Conference UI assembly, the same Scrutor scan inside `AddUIModule<ConferenceUIModule>()`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:29-31`) registers it
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:28-30`) registers it
   `AsImplementedInterfaces()` with a scoped lifetime, which
   is what makes [IPartnerUIService](#ipartneruiservice) resolvable in [PartnerCreate](#partnercreate)
   (`Pages/Partners/PartnerCreate.razor.cs:20`), [PartnerDetail](#partnerdetail)
@@ -7231,11 +7348,11 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`IQuestionUIService`](#iquestionuiservice) and keeps the resource name in exactly one place.
 - **Where it's used**: picked up automatically by the Scrutor scan inside
   `AddUIModule<ConferenceUIModule>()`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`), so no explicit
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`), so no explicit
   `AddScoped` line exists for it. Injected as [`IQuestionUIService`](#iquestionuiservice) into
-  [`QuestionList`](#questionlist) (`Pages/Question/QuestionList.razor.cs:16`),
-  [`QuestionDetail`](#questiondetail) (`Pages/Question/QuestionDetail.razor.cs:18`),
-  [`QuestionCreate`](#questioncreate) (`Pages/Question/QuestionCreate.razor.cs:13`),
+  [`QuestionList`](#questionlist) (`Pages/Questions/QuestionList.razor.cs:31`),
+  [`QuestionDetail`](#questiondetail) (`Pages/Questions/QuestionDetail.razor.cs:18`),
+  [`QuestionCreate`](#questioncreate) (`Pages/Questions/QuestionCreate.razor.cs:11`),
   [`OrganizerEventFeedback`](#organizereventfeedback)
   (`Pages/Feedback/OrganizerEventFeedback.razor.cs:19`) and
   [`OrganizerSessionFeedback`](#organizersessionfeedback)
@@ -7269,14 +7386,14 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   1. It **overrides** the base's `virtual AddAsync` (`EntityServiceBase.cs:168`) because the create
      endpoint's contract record `AddRoomRequest` binds a nullable `RoomIdentifierType? RoomId` property,
      not the DTO's `Id`
-     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:31,37`,
+     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:32,38`,
      bound at `:218` and read at `:224`). The override therefore posts an anonymous body that remaps the
      DTO id into `RoomId` alongside the remaining room fields (`RoomService.cs:27-39`), sending a default
      id as `null` so the handler allocates one instead of treating an explicit `0` as a client-chosen id
      (`RoomService.cs:29-31`), while still routing through the base `SendRequestAsync` so it keeps the
      Polly retry and the Result conversion. Like the base `AddAsync` (`EntityServiceBase.cs:177-180`), it
      passes `idempotencyKey: NewIdempotencyKey()` (`RoomService.cs:42`); the comment at
-     `RoomService.cs:21-23` gives the reason: the endpoint is `[Idempotent]` (`RoomsController.cs:215`)
+     `RoomService.cs:21-23` gives the reason: the endpoint is `[Idempotent]` (`RoomsController.cs:216`)
      and the server allocates the id, so without a key a create is never retried after a lost response
      and a manual retry lands a second room. The override is a plain `Task`-returning method that returns
      the base call's task directly rather than an `async` method that awaits it (`RoomService.cs:17,24`).
@@ -7307,7 +7424,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   those endpoints bind the parent id as a query argument, and every write that the server marks
   `[Idempotent]` carries a key so a retry is replayed instead of re-executed.
 - **Where it's used**: registered by the `AddUIModule<ConferenceUIModule>()` entity-service scan
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`) and injected as
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`) and injected as
   [`IRoomUIService`](#iroomuiservice) into [`RoomList`](#roomlist) (`Pages/Rooms/RoomList.razor.cs:17`),
   [`RoomDetail`](#roomdetail) (`Pages/Rooms/RoomDetail.razor.cs:20`, which also reads and rotates the
   check-in code at `:130,282`), [`RoomCreate`](#roomcreate) (`Pages/Rooms/RoomCreate.razor.cs:12`),
@@ -7317,13 +7434,62 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   (`Pages/Public/Sessions/PublicSessionDetail.razor.cs:29`) for room wayfinding, and taken as a
   parameter by [`SessionLookups`](#sessionlookups) (`Pages/Sessions/SessionLookups.cs:35`).
 
+### QuestionUIServiceExtensions
+
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Questions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Questions/QuestionUIServiceExtensions.cs:8` · Level 5 · static class (extension methods)
+
+- **What it is**: one extension method on [`IQuestionUIService`](#iquestionuiservice),
+  `GetAllForEntityAsync`, that reads **every** question of one owning entity type (for example `"Event"`
+  or `"Session"`), in display order, without silent truncation (`QuestionUIServiceExtensions.cs:8-47`).
+- **Depends on**: [`IQuestionUIService`](#iquestionuiservice) (its `GetPagedAsync` read);
+  [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall) for the paging loop;
+  [`QuestionDTO`](group-17-conference-domain.md#questiondto),
+  [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt),
+  [`PaginationMetadata`](group-01-result-error-handling.md#paginationmetadata) and
+  [`Result`](group-01-result-error-handling.md#result). No Blazor.
+- **Concept**: paging to exhaustion behind a bounded loop is taught at
+  [`PagedReadAll`](group-15-common-ui-framework.md#pagedreadall); this type is the question-specific
+  adapter onto it. The doc comment states the reason in one line (`QuestionUIServiceExtensions.cs:11-14`):
+  a single page read would truncate in silence because the API clamps the page size, and the shared
+  pager fails with `PagedReadAll.TruncatedCode` rather than returning a partial list when its runaway
+  guard stops the read.
+  `[Rubric §12, Performance & Scalability]` (assesses whether an unbounded read is actually bounded):
+  the loop asks for `PagedReadAll.PageSize = 500` rows per request and stops after at most 40 pages
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:21,33`).
+  `[Rubric §19, State Management & Data Flow]` (assesses whether data reaches the screen complete or
+  visibly failed): a page failure is passed through unchanged, and a read the guard stops is a named
+  `PagedReadAll.Truncated` failure rather than a short list (`PagedReadAll.cs:79-82,98-104`).
+- **Walkthrough**
+  - `GetAllForEntityAsync(this IQuestionUIService questions, string questionEntity, CancellationToken)`
+    (`QuestionUIServiceExtensions.cs:20-46`) guards the service argument (`:25`), then builds the single
+    server filter `QuestionEntity equals <questionEntity>` with an ordinal comparer (`:27-30`).
+  - It hands `PagedReadAll.ReadAllAsync` a page-fetch lambda (`:32-45`) that calls
+    `GetPagedAsync(filters, pageNumber, PagedReadAll.PageSize, "Sort", "asc", ...)` (`:35-36`), so
+    questions come back in their display order rather than insertion order.
+  - `GetPagedAsync` answers a rows-plus-total pair, while the pager reads the total off
+    [`PaginationMetadata`](group-01-result-error-handling.md#paginationmetadata), so the lambda adapts
+    one to the other: on success it wraps `rows.Items` in a
+    [`PagedCollectionResult<T>`](group-01-result-error-handling.md#pagedcollectionresultt) whose metadata
+    carries `rows.TotalItems` (`:38-42`); on failure it forwards `page.Errors` (`:43`).
+- **Why it's built this way**: a feedback report is one of the few screens where a missing row is worse
+  than a slow load, and both organizer reports need the same notion of "all questions". Putting the
+  adapter on the service interface as an extension keeps that notion in one place, and delegating the
+  loop to the shared pager keeps the stop conditions identical to every other read-all in the UI. The
+  filter-as-operator-plus-value shape is the client data-access contract of
+  `Website/docs-src/adr/094-client-entity-data-access.md`: the caller never touches `HttpClient`, only the
+  typed `I*UIService`.
+- **Where it's used**: [`OrganizerEventFeedback`](#organizereventfeedback)
+  (`Pages/Feedback/OrganizerEventFeedback.razor.cs:88`, with `"Event"`) and
+  [`OrganizerSessionFeedback`](#organizersessionfeedback)
+  (`Pages/Feedback/OrganizerSessionFeedback.razor.cs:85`, with `"Session"`).
+
 ### SessionSelectionService
 
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Sessions.Selection` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Sessions/Selection/SessionSelectionService.cs:14` · Level 5 · class (sealed)
 
 - **What it is**: the HTTP service behind the organizer's session-selection decision-support dashboard.
   It reads the dashboard projection for an event and starts an AI scoring run over that event's sessions
-  (`SessionSelectionService.cs:14-63`). It extends
+  (`SessionSelectionService.cs:14-62`). It extends
   [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase) and implements
   [`ISessionSelectionUIService`](#isessionselectionuiservice).
 - **Depends on**: [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase);
@@ -7334,52 +7500,67 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice); the
   `EventIdentifierType` alias; BCL `System.Net.HttpStatusCode`, `IHttpClientFactory` and
   `CultureInfo.InvariantCulture`.
-- **Concept introduced, retry is a per-verb decision, and 202 is an answer.** This class is the clearest
-  place in the group to see that the retry policy is not applied blanket-fashion.
-  - `GetDashboardAsync` is a read, so it runs inside the inherited Polly `RetryPolicy`
-    (`SessionSelectionService.cs:27-29`): a repeated GET costs nothing but latency.
-  - `ScoreSessionsAsync` deliberately does **not**: the inline comment states why
-    (`SessionSelectionService.cs:46-47`), starting a scoring run is not idempotent, so a retried POST
-    could queue a second run behind the first. The call goes straight to the `HttpClient` (`:48`).
-    Both methods are expression-bodied and return the `HttpResultExecutor.ExecuteAsync` task directly
-    instead of awaiting it (`:18-21,36-39`).
+- **Concept introduced, retry follows replay safety (not the verb), and 202 is an answer.** This class
+  shows that a POST can sit under the same retry policy as a GET once a replay is known to be harmless.
+  - `GetDashboardAsync` is a read and goes through the inherited `SendRequestAsync<T>` helper
+    (`SessionSelectionService.cs:21-27`), which creates the request client, runs the call inside the
+    shared Polly `RetryPolicy` and reads the body
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171-189`).
+  - `ScoreSessionsAsync` is a POST, and it **also** runs under `RetryPolicy`
+    (`SessionSelectionService.cs:45-47`). The inline comment states why that is safe
+    (`SessionSelectionService.cs:35-41`): the trigger only schedules the pass, and a replay is cheap and
+    self-deduplicating because the pass takes a per-event claim and skips sessions already scored. The
+    server endpoint records the same reasoning on its `[NonIdempotent(...)]` attribute
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:83-85`).
+    The client mints one idempotency key per click with `NewIdempotencyKey()` and builds the client with
+    `CreateRequestClientAsync(...)` (`SessionSelectionService.cs:42`; `AuthenticatedServiceBase.cs:65,232`),
+    which, per the comment, is what lets the policy resend a POST whose response was lost rather than
+    only one that never left the client.
     `[Rubric §29, Resilience & Business Continuity]` (assesses whether retry is applied only where the
-    operation can safely be repeated).
+    operation can safely be repeated): here the replay safety is argued on both sides of the wire rather
+    than assumed from the HTTP verb.
   The second idea is the **202 Accepted** path. Scoring runs in the background, so the endpoint can
   answer 202 with no body. A body-less 2xx would look like a failure to
-  [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), so the status is checked
-  **before** the reader is reached and answered with a sentinel
+  [`ProblemDetailsResultReader`](group-08-auth.md#problemdetailsresultreader), which is also why this
+  method is built by hand on [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)
+  rather than through `SendRequestAsync` (comment at `SessionSelectionService.cs:40-41`). The status is
+  checked **before** the reader is reached and answered with a sentinel
   [`ScoreEventSessionsResultDTO`](group-17-conference-domain.md#scoreeventsessionsresultdto) carrying
-  `SessionsScored = -1` (`SessionSelectionService.cs:50-57`). That sentinel is not a magic number left
+  `SessionsScored = -1` (`SessionSelectionService.cs:49-56`). That sentinel is not a magic number left
   for the reader to guess: the page turns it into a polling session rather than a finished-run report.
   `[Rubric §9, API & Contract Design]` (assesses whether an asynchronous operation is represented
   honestly at the boundary rather than being made to look synchronous).
 - **Walkthrough**
-  - `GetDashboardAsync(eventId, ct)` (`SessionSelectionService.cs:18-34`): inside
-    [`HttpResultExecutor`](group-15-common-ui-framework.md#httpresultexecutor)`.ExecuteAsync` (`:21`) it
-    creates the authenticated client (`:24`), builds `sessionselection/dashboard/{eventId}` with
-    `string.Create(CultureInfo.InvariantCulture, ...)` (`:26`), GETs it through the retry policy
-    (`:27-29`), and reads the body into a
-    `Result<`[`SessionSelectionDashboardDTO`](group-17-conference-domain.md#sessionselectiondashboarddto)`>`
-    (`:31-32`).
-  - `ScoreSessionsAsync(eventId, ct)` (`SessionSelectionService.cs:36-62`): same executor and client
-    (`:39,42`), URL `sessionselection/score/{eventId}` (`:44`), a bare POST with no retry (`:48`), the
-    202 short-circuit described above (`:54-57`), and otherwise the normal reader path (`:59-60`).
+  - `GetDashboardAsync(eventId, ct)` (`SessionSelectionService.cs:18-27`): expression-bodied, it returns
+    the `SendRequestAsync<`[`SessionSelectionDashboardDTO`](group-17-conference-domain.md#sessionselectiondashboarddto)`>`
+    task directly (`:21`). The lambda builds `sessionselection/dashboard/{eventId}` with
+    `string.Create(CultureInfo.InvariantCulture, ...)` (`:24`) and returns the `GetAsync` task (`:25`);
+    client creation, retry and body reading all live in the base helper.
+  - `ScoreSessionsAsync(eventId, ct)` (`SessionSelectionService.cs:29-61`): also expression-bodied,
+    returning the `HttpResultExecutor.ExecuteAsync` task (`:32`). Inside it creates a client carrying a
+    fresh idempotency key (`:42`), builds `sessionselection/score/{eventId}` (`:44`), POSTs with no body
+    through the retry policy (`:45-47`), takes the 202 short-circuit described above (`:53-56`), and
+    otherwise reads the body with `ProblemDetailsResultReader.ReadAsync` (`:58-59`).
 - **Why it's built this way**: decision support is a projection plus a long-running job, neither of which
-  is CRUD, so the service sits on the authenticated base and spells out both calls. Keeping the 202
-  branch inside the service means the page never sees an HTTP status code, only a typed result it can
-  branch on.
+  is CRUD, so the service sits on the authenticated base and spells out both calls. The read reuses the
+  base helper because nothing about it is special; the trigger is hand-built only because its 202 has no
+  body. Keeping the 202 branch inside the service means the page never sees an HTTP status code, only a
+  typed result it can branch on. The typed-service shape is the client data-access contract of
+  `Website/docs-src/adr/094-client-entity-data-access.md`.
 - **Where it's used**: registered explicitly as
   [`ISessionSelectionUIService`](#isessionselectionuiservice) at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:47`, and injected
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:45`, and injected
   into [`SessionSelectionDashboard`](#sessionselectiondashboard)
-  (`Pages/SessionSelection/SessionSelectionDashboard.razor.cs:17`), which loads the projection at `:123`,
-  starts a run at `:172` and branches on the `SessionsScored == -1` sentinel at `:180`.
+  (`Pages/Sessions/Selection/SessionSelectionDashboard.razor.cs:18`), which loads the projection at
+  `:152`, starts a run at `:217` and branches on the `SessionsScored == -1` sentinel at `:234`.
   [`ScorePollSession`](#scorepollsession) then re-reads the dashboard while the run proceeds
-  (`Pages/SessionSelection/ScorePollSession.cs:67`).
-- **Caveats / not-in-source**: what the server does with a second concurrent scoring request is not
-  visible here; the client simply declines to create one by not retrying. The `-1` sentinel is a
-  convention shared between this service and its page, not a value the DTO documents.
+  (`Pages/Sessions/Selection/ScorePollSession.cs:74`). Covered by `SessionSelectionServiceTests`
+  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/Services/SessionSelectionServiceTests.cs`).
+- **Caveats / not-in-source**: the retry behavior for a lost response depends on how the shared
+  `RetryPolicy` treats a request carrying an idempotency key, which lives in
+  [`AuthenticatedServiceBase`](group-15-common-ui-framework.md#authenticatedservicebase), not here. The
+  `-1` sentinel is a convention between this service and its page; it is documented on the interface
+  (`ISessionSelectionUIService.cs:18`), not on the DTO.
 
 ### SessionService
 
@@ -7408,7 +7589,7 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   services ([`SpeakerDashboardService`](#speakerdashboardservice) and
   [`PublicSessionScheduleService`](#publicsessionscheduleservice)) rather than as overrides here.
 - **Where it's used**: registered by the `AddUIModule<ConferenceUIModule>()` scan
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`), and injected
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`), and injected
   as [`ISessionUIService`](#isessionuiservice) into [`SessionList`](#sessionlist)
   (`Pages/Session/SessionList.razor.cs:24`), [`SessionDetail`](#sessiondetail)
   (`Pages/Session/SessionDetail.razor.cs:23`), [`SessionCreate`](#sessioncreate)
@@ -7454,126 +7635,138 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
   [`ISponsorUIService`](#isponsoruiservice) and keeps the resource name in exactly one place.
 - **Where it's used**: picked up automatically by the Scrutor scan inside
   `AddUIModule<ConferenceUIModule>()`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:31`), so no
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30`), so no
   explicit `AddScoped` line exists for it. Injected as [`ISponsorUIService`](#isponsoruiservice) into
   [`SponsorList`](#sponsorlist) (`Pages/Sponsor/SponsorList.razor.cs:23`),
   [`SponsorDetail`](#sponsordetail) (`Pages/Sponsor/SponsorDetail.razor.cs:22`),
   [`SponsorCreate`](#sponsorcreate) (`Pages/Sponsor/SponsorCreate.razor.cs:19`) and
   [`PublicSponsorList`](#publicsponsorlist) (`Pages/Public/PublicSponsorList.razor.cs:26`).
 
-### FeedbackQuestionLoader
+### ActivityService
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/FeedbackQuestionLoader.cs:16` · Level 5 · internal static class (helper)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Services.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Activities/ActivityService.cs:10` · Level 5 · class (sealed)
 
-- **What it is**: a one-method helper that reads **every** feedback question of one entity type
-  (`"Event"` or `"Session"`), paging until the server's reported total is reached, so an organizer
-  feedback report cannot silently truncate.
-- **Depends on**: [`IQuestionUIService`](#iquestionuiservice) (line 2),
-  [`QuestionDTO`](group-17-conference-domain.md#questiondto) (line 1), and
-  [`Result`](group-01-result-error-handling.md#result) (line 3). No Blazor.
-- **Concept introduced, paging to exhaustion behind a bounded loop.** A single page read is the obvious
-  thing to write and the wrong thing here, and the `<remarks>` (lines 11-16) explains why in operational
-  terms: the razor iterates only what it was handed, so questions past the page size, **and every answer
-  under them**, vanish from the report with nothing on screen to say so. Raising the requested size does
-  not fix it either, because the API base clamps any requested size to its own maximum. So the loop reads
-  `PageSize = 100` at a time (line 20) and stops on one of three conditions: an empty page (lines 59-62),
-  the accumulated count reaching the server's `TotalItems` (lines 66-69), or the `MaxPages = 20` ceiling
-  (line 49). That ceiling is a runaway guard, not a business limit: the comment (lines 22-25) notes 2000
-  questions is far past any real feedback form, and its job is to stop a server that keeps reporting a
-  larger total than it returns.
-  `[Rubric §12, Performance & Scalability]` assesses whether an unbounded read is actually bounded: this
-  one is, twice over, and the cost is capped at twenty round trips.
-  `[Rubric §19, State Management & Data Flow]`: the first page failure short-circuits the whole load with
-  `Result.Failure<List<QuestionDTO>>(result.Errors)` (line 56), so a partial read never reaches the page
-  disguised as a complete one.
-  `[Rubric §15, Best Practices & Code Quality]`: making this a shared internal static rather than a copy in each
-  feedback page means the two organizer reports cannot diverge in their notion of "all questions".
-- **Walkthrough**
-  - `LoadAllAsync(IQuestionUIService questions, string questionEntity, CancellationToken)` (lines 35-73)
-    guards the service argument (line 40), then builds the single server filter
-    `QuestionEntity equals <questionEntity>` with an ordinal comparer (lines 42-45).
-  - The loop (lines 49-70) calls `GetPagedAsync(filters, pageNumber, 100, "Sort", "asc", ...)` (lines
-    51-52), so questions come back in their display order rather than in insertion order.
-  - Accumulation is `AddRange` into a single list (line 64); the method returns
-    `Result.Success(accumulated)` (line 72).
-- **Why it's built this way**: a feedback report is one of the few screens where a missing row is worse
-  than a slow load. The paged-to-exhaustion read trades a handful of extra requests for the guarantee
-  that what an organizer sees is what attendees submitted. The filter-as-operator-plus-value shape is the
-  client data-access contract of `Website/docs-src/adr/094-client-entity-data-access.md`: the caller
-  never touches `HttpClient`, only the typed `I*UIService`.
-- **Where it's used**: [`OrganizerEventFeedback`](#organizereventfeedback)
-  (`.../Pages/Feedback/OrganizerEventFeedback.razor.cs:69-70`, with `"Event"`) and
-  [`OrganizerSessionFeedback`](#organizersessionfeedback)
-  (`.../Pages/Feedback/OrganizerSessionFeedback.razor.cs:66-67`, with `"Session"`).
-- **Caveats / not-in-source**: the API's own maximum page size is enforced server-side and is not visible
-  in this file; the 100 here is what the client asks for, not necessarily what it receives.
+- **What it is**: the concrete HTTP service for the `activities` resource, a body-less class that
+  inherits every CRUD method from the shared base and supplies only the endpoint name
+  (`ActivityService.cs:10-14`). It implements [`IActivityUIService`](#iactivityuiservice).
+- **Depends on**:
+  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
+  as its base (from `MMCA.Common.UI.Services`, `ActivityService.cs:2`);
+  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) (from
+  `MMCA.Common.UI.Services.Auth`, `ActivityService.cs:3`);
+  [`ActivityDTO`](group-17-conference-domain.md#activitydto); BCL `IHttpClientFactory`.
+- **Concept introduced, the four-line concrete UI service (Template Method with a supplied endpoint).**
+  The primary constructor forwards `IHttpClientFactory` and
+  [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) plus the literal
+  resource name `"activities"` to
+  [`EntityServiceBase<TEntityDTO, TIdentifierType>`](group-15-common-ui-framework.md#entityservicebasetentitydto-tidentifiertype)
+  closed over [`ActivityDTO`](group-17-conference-domain.md#activitydto) and `ActivityIdentifierType`
+  (`ActivityService.cs:10-12`); the class body is empty (`:13-14`). Everything a page calls
+  (`GetAllAsync`, `GetPagedAsync`, `GetByIdAsync`, `GetAllForLookupAsync`, `AddAsync`, `UpdateAsync`,
+  `DeleteAsync`) lives on the base
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:90,108,154,165,184,210,237`),
+  along with the auth, the Polly retry, the read cache, the conditional-write header and the Result
+  conversion. Two base behaviors are worth knowing here, because the leaf inherits them for free: a
+  create attaches a fresh `Idempotency-Key` held constant across retries
+  (`EntityServiceBase.cs:193-198`), and an update sends the DTO's concurrency token as `If-Match`
+  (`EntityServiceBase.cs:205`, ADR-035). `[Rubric §2, Design Patterns]` (assesses whether a shared
+  algorithm is factored once and specialized by leaves; the base owns the CRUD algorithm and the leaf
+  supplies the resource name, a textbook Template Method) and `[Rubric §15, Best Practices & Code Quality]` (assesses
+  the cost of one more like-for-like feature; a new plain-CRUD resource costs one tiny class).
+- **Walkthrough**: no members. The whole class is the base call carrying the resource root `"activities"`
+  and the declaration that it satisfies [`IActivityUIService`](#iactivityuiservice)
+  (`ActivityService.cs:11-12`). The doc comment (`:7-9`) says only that it provides standard CRUD.
+- **Why it's built this way**: the endpoint name is the only thing that varies for a plain CRUD
+  aggregate, so the concrete class carries exactly that and nothing else. `sealed`
+  (`ActivityService.cs:10`) closes the leaf: specialization belongs on the interface or in the base, not
+  in a subclass of a subclass.
+- **Where it's used**: never named in DI by hand. Because it is an `IEntityService<,>` implementation in
+  the Conference UI assembly, the assembly scan inside `AddUIModule<ConferenceUIModule>()` registers it
+  under its implemented interfaces (`ScanRegistration.ImplementedInterfaces`) with a scoped lifetime
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:30` calling
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:493-497`), which is what makes
+  [`IActivityUIService`](#iactivityuiservice) resolvable in [`ActivityList`](#activitylist)
+  (`Pages/Activity/ActivityList.razor.cs:24`), [`ActivityDetail`](#activitydetail)
+  (`Pages/Activity/ActivityDetail.razor.cs:23`), [`ActivityCreate`](#activitycreate)
+  (`Pages/Activity/ActivityCreate.razor.cs:20`) and [`PublicActivityList`](#publicactivitylist)
+  (`Pages/Public/PublicActivityList.razor.cs:27`).
 
 ### OrganizerEventFeedback
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerEventFeedback.razor.cs:17` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerEventFeedback.razor.cs:18` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the organizer's read-and-moderate view of event feedback. It loads every question and
   every answer submitted for one event, groups the answers under their question, averages the rating
-  questions, and lets the organizer delete an individual free-text answer.
-- **Depends on**: [`IOrganizerEventFeedbackUIService`](#iorganizereventfeedbackuiservice) (line 19),
-  [`IQuestionUIService`](#iquestionuiservice) (line 20),
-  [`IEventLookupService`](#ieventlookupservice) (line 21) returning [`EventInfo`](#eventinfo),
-  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 22), and
-  [`FeedbackQuestionLoader`](#feedbackquestionloader) (line 86); the
+  questions, and lets the organizer delete an individual free-text answer after confirming it.
+- **Depends on**: [`IOrganizerEventFeedbackUIService`](#iorganizereventfeedbackuiservice) (line 20),
+  [`IQuestionUIService`](#iquestionuiservice) (line 21) read through the
+  [`QuestionUIServiceExtensions`](#questionuiserviceextensions)`.GetAllForEntityAsync` extension (line 88),
+  [`IEventLookupService`](#ieventlookupservice) (line 22) returning [`EventInfo`](#eventinfo), and
+  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 23); the
   [`QuestionDTO`](group-17-conference-domain.md#questiondto) and
   [`EventQuestionAnswerDTO`](group-17-conference-domain.md#eventquestionanswerdto) shapes;
   [`ConferenceRoutePaths`](#conferenceroutepaths). Externals: Blazor
   `[Parameter]`, MudBlazor (`MudCard`, `MudIconButton`, `BreadcrumbItem`), and from `MMCA.Common.UI` the
-  `PageLoadingState` and `DetailLoadStateContent` components, the
+  `PageLoadingState`, `DetailLoadStateContent` and `DeleteConfirmation` components (the last held in
+  `_deleteAnswerConfirm`, line 45, and exposing `ShowAsync` at
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:24`), the
   [`DetailLoadState`](group-15-common-ui-framework.md#detailloadstate) enum, and
   [`RatingStars`](group-15-common-ui-framework.md#ratingstars).
 - **Concept introduced, the inline page-level error state with a classified Retry.** Unlike the create
-  and detail pages, which toast their failures, this page keeps a `_loadError` string (line 37) and
+  and detail pages, which toast their failures, this page keeps a `_loadError` string (line 38) and
   renders `DetailLoadStateContent` **instead of** the body when the load failed
   (`.../Pages/Feedback/OrganizerEventFeedback.razor:17-24`). The distinction is deliberate: a toast
   expires, and a feedback page that silently shows zero responses after a failed fetch reads as "nobody
-  answered". A second field, `_loadNotFound` (line 40), records whether the error is a missing record
+  answered". A second field, `_loadNotFound` (line 41), records whether the error is a missing record
   rather than a failed load: a missing event sets it together with `L["Error.EventNotFound"]`
-  (lines 79-80), and the template maps it to `DetailLoadState.NotFound` versus `DetailLoadState.Failed`
+  (lines 81-82), and the template maps it to `DetailLoadState.NotFound` versus `DetailLoadState.Failed`
   (`.../OrganizerEventFeedback.razor:20`). Only the failed state offers Retry, wired as
   `OnRetry="LoadAsync"` (`.../OrganizerEventFeedback.razor:23`): retrying a fetch can succeed, retrying
   a nonexistent event cannot.
   `[Rubric §19, State Management & Data Flow]` assesses where view state lives and how failure is
   represented: loading, not-found, failed, empty, and populated are distinct rendered states driven by
-  `IsLoading` (line 35), `_loadError`, `_loadNotFound`, and the two collections.
+  `IsLoading` (line 36), `_loadError`, `_loadNotFound`, and the two collections.
   `[Rubric §30, Compliance, Privacy & Data Governance]` assesses control over user-submitted content:
   answer deletion is the organizer's moderation lever over free-text feedback (BR-53, cited in the type's
-  own doc comment, lines 12-15).
+  own doc comment, lines 14-17), and because it removes an attendee's answer for good it sits behind a
+  confirmation dialog (lines 119-124).
   `[Rubric §23, Front-End Performance & Rendering]`: aggregation happens client-side over one bulk answer
-  fetch (line 97) rather than per-question round trips.
+  fetch (line 98) rather than per-question round trips, and a delete re-reads nothing.
 - **Walkthrough**
-  - The route id arrives already typed as `[Parameter] public EventIdentifierType EventId` (line 24), so
-    the page passes it straight to the event lookup and feedback calls (lines 73, 97, 120, 133) with no
+  - The route id arrives already typed as `[Parameter] public EventIdentifierType EventId` (line 25), so
+    the page passes it straight to the event lookup and feedback calls (lines 75, 98, 128) with no
     string parse step and no separate parsed-id field; the alias keeps the page compiling whichever
     primitive it maps to (ADR-048, revisited in ADR-085).
-  - Every awaited call takes `LifetimeToken` (line 31) instead of reading `_cts.Token` directly: reading
+  - Every awaited call takes `LifetimeToken` (line 32) instead of reading `_cts.Token` directly: reading
     `Token` off a disposed source throws `ObjectDisposedException`, and `Dispose` cancels before it
-    disposes (lines 151-165), so a load or handler resuming after the user navigated away gets a
+    disposes (lines 149-169), so a load or handler resuming after the user navigated away gets a
     cancelled token and stops through its `OperationCanceledException` path.
-  - `OnInitializedAsync` (lines 45-55) only builds breadcrumbs (lines 47-52) and returns `LoadAsync()`
-    (line 54). `LoadAsync` (lines 58-114) is both the first load and the Retry action, so it starts by
-    resetting `IsLoading`, `_loadError` and `_loadNotFound` (lines 60-62). It then resolves the event
-    name from the lookup dictionary, flagging a lookup failure as `Error.LoadFailed` (lines 67-71) and an
-    unknown id as not-found (lines 73-82), loads **every** event question through
-    [`FeedbackQuestionLoader`](#feedbackquestionloader)`.LoadAllAsync(QuestionService, "Event", ...)`
-    (lines 86-87), then loads all answers for the event (line 97). The `finally` always clears
-    `IsLoading` (lines 110-113).
+  - `OnInitializedAsync` (lines 47-57) only builds breadcrumbs (lines 49-54) and returns `LoadAsync()`
+    (line 56). `LoadAsync` (lines 60-115) is both the first load and the Retry action, so it starts by
+    resetting `IsLoading`, `_loadError` and `_loadNotFound` (lines 62-64). It then resolves the event
+    name from the lookup dictionary, flagging a lookup failure as `Error.LoadFailed` (lines 69-73) and an
+    unknown id as not-found (lines 75-84), loads **every** event question through
+    `QuestionService.GetAllForEntityAsync("Event", ...)` (line 88), then loads all answers for the event
+    (line 98). That extension filters on `QuestionEntity`, orders by `Sort`, and pages through
+    `PagedReadAll` so a form longer than one page is not truncated in silence
+    (`.../Services/Questions/QuestionUIServiceExtensions.cs:20-46`). The `finally` always clears
+    `IsLoading` (lines 111-114).
   - Rendering (`.../Pages/Feedback/OrganizerEventFeedback.razor:41-92`) pairs each question with
     `_answers.Where(a => a.QuestionId == question.Id)` (line 43). A question whose `QuestionType` is
     `"Rating"` (case-insensitive, line 59) parses the answer values to integers, drops the unparseable
     ones, and renders a `RatingStars` at the average with its own `AriaLabel`, plus the average to one
     decimal and the ratings count (lines 61-74). Anything else renders each answer as pre-wrapped text
-    with a delete icon button carrying an `aria-label` (lines 79-88). `[Rubric §21, Accessibility]`.
-  - `DeleteAnswerAsync` (lines 116-147) deletes one answer and, on failure, toasts
-    `Snackbar.AnswerDeleteFailed` and stops (lines 120-125). On success it drops the answer from
-    `_answers` locally and toasts `Snackbar.AnswerDeleted` immediately (lines 130-131), **then**
-    refetches the whole answer set to refresh the tallies (line 133). A failed refetch toasts
-    `Error.LoadFailed` (line 140), a load failure, never a failed delete.
+    with a delete icon button carrying an `aria-label` that hands the whole answer to the handler
+    (lines 79-88, `DeleteAnswerAsync(answer)` at line 84). `[Rubric §21, Accessibility]`.
+  - `DeleteAnswerAsync` (lines 117-145) takes the `EventQuestionAnswerDTO` (line 117) and first asks
+    `_deleteAnswerConfirm.ShowAsync(answer.AnswerValue)` (line 121), returning untouched when the
+    organizer backs out (lines 121-124); the dialog is the `DeleteConfirmation` rendered once below the
+    cards with its entity type from `L["Answer.EntityName"]`
+    (`.../Pages/Feedback/OrganizerEventFeedback.razor:95`). It then deletes by `answer.Id` (line 128) and,
+    on failure, toasts `Snackbar.AnswerDeleteFailed` and stops (lines 129-133). On success it drops the
+    answer from `_answers` locally and toasts `Snackbar.AnswerDeleted` (lines 138-139), and nothing
+    more: no re-read follows, because the per-question counts and rating averages are recomputed from
+    `_answers` on every render (comment at lines 135-137), so the local removal already updates them.
 - **Why it's built this way**: the organizer needs one screen that answers "what did attendees say about
   this event", and the aggregate-versus-free-text split follows from the question model itself: ratings
   are only meaningful in aggregate, free text is only meaningful individually (and is the only thing that
@@ -7581,8 +7774,8 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Where it's used**: the `/events/{EventId}/feedback` route
   (`.../Pages/Feedback/OrganizerEventFeedback.razor:1-2`, organizer-only), reached from the "view
   feedback" button on [`EventDetail`](#eventdetail), which links through
-  `ConferenceRoutePaths.EventFeedbackOrganizer` (`.../Pages/Events/EventDetail.razor:141-142`,
-  `.../ConferenceRoutePaths.cs:73`). The attendee-facing counterpart lives in the Engagement module
+  `ConferenceRoutePaths.EventFeedbackOrganizer` (`.../Pages/Events/EventDetail.razor:142-144`,
+  `.../ConferenceRoutePaths.cs:79`). The attendee-facing counterpart lives in the Engagement module
   ([`EventFeedback`](group-22-engagement-module.md#eventfeedback)).
 - **Caveats / not-in-source**: the delete affordance renders only in the non-rating branch
   (`.../Pages/Feedback/OrganizerEventFeedback.razor:79-88`), so a rating answer has no moderation button
@@ -7590,57 +7783,80 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 
 ### OrganizerSessionFeedback
 
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor.cs:17` · Level 6 · class (Blazor code-behind)
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Feedback` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor.cs:18` · Level 7 · class (Blazor code-behind)
 
 - **What it is**: the session-scoped twin of [`OrganizerEventFeedback`](#organizereventfeedback). Same
   load-group-aggregate-moderate flow, one level down the hierarchy: answers for a single session instead
   of a whole event.
-- **Depends on**: [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice) (line 19),
-  [`IQuestionUIService`](#iquestionuiservice) (line 20), and [`ISessionUIService`](#isessionuiservice)
-  (line 21) in place of the event lookup, plus
-  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 22) and
-  [`FeedbackQuestionLoader`](#feedbackquestionloader) (line 83); the
+- **Depends on**: [`IOrganizerSessionFeedbackUIService`](#iorganizersessionfeedbackuiservice) (line 20),
+  [`IQuestionUIService`](#iquestionuiservice) (line 21) read through
+  [`QuestionUIServiceExtensions`](#questionuiserviceextensions)`.GetAllForEntityAsync` (line 85), and
+  [`ISessionUIService`](#isessionuiservice) (line 22) in place of the event lookup, plus
+  [`IToastService`](group-15-common-ui-framework.md#itoastservice) (line 23) and the `MMCA.Common.UI`
+  `DeleteConfirmation` component (`_deleteAnswerConfirm`, line 45); the
   [`SessionQuestionAnswerDTO`](group-17-conference-domain.md#sessionquestionanswerdto) and
   [`QuestionDTO`](group-17-conference-domain.md#questiondto) shapes;
   [`ConferenceRoutePaths`](#conferenceroutepaths).
 - **Concept introduced**: none new. The page-level error state with its not-found-versus-failed Retry
-  split (`_loadNotFound`, line 40; `.../Pages/Feedback/OrganizerSessionFeedback.razor:18-25`), the
-  rating-versus-text rendering split, the `LifetimeToken` guard (line 31), and the
-  remove-then-refetch-after-delete rule are the ones taught in
+  split (`_loadNotFound`, line 41; `.../Pages/Feedback/OrganizerSessionFeedback.razor:18-25`), the
+  rating-versus-text rendering split, the `LifetimeToken` guard (line 32), and the
+  confirm-then-remove-locally delete rule are the ones taught in
   [`OrganizerEventFeedback`](#organizereventfeedback).
 - **Walkthrough** (only the differences from its twin):
   - The route parameter is typed directly as `[Parameter] public SessionIdentifierType SessionId`
-    (line 24), so there is no parse step and no parsed-id field; the id goes straight to the session fetch
-    and the feedback calls (lines 67, 94, 117, 130).
-  - `OnInitializedAsync` (lines 45-55) again only builds breadcrumbs and returns `LoadAsync()`, the
-    load that doubles as the Retry action (lines 58-111).
+    (line 25), so there is no parse step and no parsed-id field; the id goes straight to the session fetch
+    and the feedback calls (lines 69, 95, 125).
+  - `OnInitializedAsync` (lines 47-57) again only builds breadcrumbs and returns `LoadAsync()`, the
+    load that doubles as the Retry action (lines 60-112).
   - The title comes from the session itself rather than a lookup dictionary:
-    `SessionService.GetByIdAsync(SessionId, false, ...)` with `includeChildren: false` (line 67),
-    since only `session.Title` is needed (line 79).
+    `SessionService.GetByIdAsync(SessionId, false, ...)` with `includeChildren: false` (line 69),
+    since only `session.Title` is needed (line 81).
   - **Failure is classified, not flattened.** The load distinguishes a genuine miss from any other error:
-    `sessionResult.IsNotFound()` sets `_loadNotFound` (line 72), which chooses
+    `sessionResult.IsNotFound()` sets `_loadNotFound` (line 74), which chooses
     `L["Error.SessionNotFound"]` and suppresses Retry, while anything else keeps the generic
-    `L["Error.LoadFailed"]` with Retry (lines 73-75); the in-code comment (lines 70-71) records that
+    `L["Error.LoadFailed"]` with Retry (lines 75-77); the in-code comment (lines 72-73) records that
     this is the `Result`-based replacement for what used to arrive as a null success. The event twin
     makes the same split from a dictionary miss rather than from a fetch result.
-  - The question filter is `"Session"` (line 84), the other half of the same question table that the
+  - The question filter is `"Session"` (line 85), the other half of the same question table that the
     event page filters on `"Event"`.
-  - `DeleteAnswerAsync` (lines 113-144) takes a `SessionQuestionAnswerIdentifierType` and passes the
-    route session id alongside it (line 117); the local removal and success toast (lines 127-128) precede
-    the refetch (line 130), whose failure toasts `Error.LoadFailed` (line 137).
+  - `DeleteAnswerAsync` (lines 114-142) takes a `SessionQuestionAnswerDTO`, confirms through
+    `_deleteAnswerConfirm.ShowAsync(answer.AnswerValue)` (line 118), then passes the route session id
+    alongside `answer.Id` (line 125); on success it removes the answer locally and toasts
+    (lines 135-136) with no re-read, since the tallies are computed from `_answers` on every render.
   - The template renders the session title as a `MudLink` back to its detail page
-    (`.../Pages/Feedback/OrganizerSessionFeedback.razor:28`) where the event page renders plain text, and
-    ends with a back button to the same route (lines 96-100).
+    (`.../Pages/Feedback/OrganizerSessionFeedback.razor:28`) where the event page renders plain text,
+    places its `DeleteConfirmation` at line 96, and ends with a back button to the same route
+    (lines 98-102).
 - **Why it's built this way**: session and event feedback are two instances of one questionnaire model,
   so the two pages stay structurally identical rather than sharing a parameterized component. The cost is
   duplication; the benefit is that each page's queries and route contract read literally. The genuinely
-  shared part, the paged question read, was extracted into
-  [`FeedbackQuestionLoader`](#feedbackquestionloader) rather than duplicated.
+  shared part, the paged question read, lives once in the
+  [`QuestionUIServiceExtensions`](#questionuiserviceextensions)`.GetAllForEntityAsync` extension over
+  `IQuestionUIService` (`.../Services/Questions/QuestionUIServiceExtensions.cs:20`) rather than being
+  duplicated.
 - **Where it's used**: the `/sessions/{SessionId}/feedback` route
-  (`.../Pages/Feedback/OrganizerSessionFeedback.razor:1-2`), reached from the "view feedback" button on
-  [`SessionDetail`](#sessiondetail) through `ConferenceRoutePaths.SessionFeedbackOrganizer`
-  (`.../Pages/Sessions/SessionDetail.razor:183-184`, `.../ConferenceRoutePaths.cs:74`). The
+  (`.../Pages/Feedback/OrganizerSessionFeedback.razor:1-2`), reached from the Organizer-only "view
+  feedback" button on [`SessionDetail`](#sessiondetail) through
+  `ConferenceRoutePaths.SessionFeedbackOrganizer`
+  (`.../Pages/Sessions/SessionDetail.razor:188-191`, `.../ConferenceRoutePaths.cs:80`). The
   attendee-facing counterpart is [`SessionFeedback`](group-22-engagement-module.md#sessionfeedback).
+
+### PublicSponsorList
+> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Sponsors` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sponsors/PublicSponsorList.razor.cs:21` · Level 9 · class (Blazor code-behind)
+
+- **What it is**: the public sponsor and exhibitor page. It groups the current (or next) event's sponsors by tier, orders them within each tier, and renders them as logo cards. Read-only and anonymous, BR-43 (class doc, `PublicSponsorList.razor.cs:12-20`).
+- **Depends on**: [`ISponsorUIService`](#isponsoruiservice) and [`IEventLookupService`](#ieventlookupservice) (`:28-29`), [`SponsorDTO`](group-17-conference-domain.md#sponsordto) and [`SponsorTier`](group-17-conference-domain.md#sponsortier) (`:52`), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) (`:79-84`), and the injected `TimeProvider` (`:30`) that supplies "now" to the selector (`:84`); MudBlazor and the page's `IStringLocalizer` (`PublicSponsorList.razor:3`). Like [`PublicActivityList`](#publicactivitylist) it derives from `ComponentBase` directly (`:21`).
+- **Concept introduced, the deterministic grouped read and the graceful empty state.** Like [`PublicActivityList`](#publicactivitylist), this page is not a data grid: the roster is small and needs a fixed visual hierarchy, so the page fetches one bounded page and shapes it in memory.
+  - **Bounded read**: `MaxSponsors = 200` with the reasoning stated on the constant, a conference sells dozens, not thousands (`:23-24`). `[Rubric §12, Performance & Scalability]`.
+  - **Deterministic order**: sponsors are grouped by tier, tiers ordered ascending because that is package order (Platinum first), and each group ordered by `Sort` then `Name` (`:109-117`), so the strip does not depend on insertion order. The comment states the rule (`:106-108`).
+  - **Empty state with no dead link**: when the event has no sponsors the page falls back to the sponsorship-packet call to action, and when the event publishes no packet URL that call to action is hidden entirely rather than offering a dead link (class doc `:17-19`, field doc `:45-49`, assigned at `:88`). `[Rubric §24, Forms, Validation & UX Safety]` and `[Rubric §25, Navigation & Information Architecture]`: a missing value removes an affordance instead of producing a broken one.
+  - **The event lookup fails closed; the sponsor fetch fails soft.** A failed event lookup sets `_loadFailed` and returns before any fetch is issued (`:71-75`), and the markup hands that flag to `ListNoRecordsContent` with `OnRetry="LoadAsync"` (`PublicSponsorList.razor:26-27`), so the reader gets an error with a retry. The doc on `LoadAsync` states the reason (`:59-64`): falling through to a fetch with no event filter would show every edition's sponsors; a *successful* lookup that genuinely finds no current or next event still keeps the unscoped fetch, matching [`PublicSpeakerList`](#publicspeakerlist). A failed sponsor fetch (`:104`) stays non-fatal and falls back to the sponsorship call to action (`:102-103`). Only `OperationCanceledException` is caught (`:120-123`) as expected teardown or an InteractiveAuto transition, and the `finally` always clears `_isLoading` (`:124-127`). `[Rubric §29, Resilience & Business Continuity]` and `[Rubric §11, Security]` (an audience-scoped read never silently widens).
+  - **Only a published event can be featured.** The selector is fed `events.Values.Where(e => e.IsPublished)` (`:80`): the event lookup is unscoped for staff callers, so it can hold a draft that is live today, and the comment at `:77-78` (OBS-7) records why. The class doc now says the same (`:15-16`): the server scopes non-privileged callers and the page features only a published event for staff too.
+  - **Disposal-safe token.** Every call passes `LifetimeToken` (`:37`) rather than `_cts.Token`, because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels first, so a late-resuming load gets a cancelled token and stops through the `OperationCanceledException` path (comment `:34-36`; used at `:71` and `:100`).
+- **Walkthrough**: `OnInitializedAsync` (`:57`) delegates to `LoadAsync` (`:65-128`), which is also the retry target. It resets `_isLoading` and `_loadFailed` (`:67-68`), loads the event lookup and stops on the error state when it fails (`:71-75`), resolves the current or next event among published events with [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) passing the four accessors explicitly and `TimeProvider.GetUtcNow().UtcDateTime` as the clock (`:79-84`), remembers its name and sponsorship packet URL (`:87-88`), builds an `EventId equals` filter when an event resolved (`:90-92`), fetches one page sorted by `Sort` ascending (`:94-100`), and materializes `_tiers` as an ordered list of tier-to-sponsors pairs (`:109-117`). `HasSocialLinks` (`:130-133`, SP-01) is a static guard that is true when a sponsor has a LinkedIn URL or a Twitter handle, so the card's social row renders only when there is something to link. `TierLabel` (`:55`) localizes each tier name through the page's `IStringLocalizer` with a `Tier.{tier}` key, so the tier enum never reaches the screen untranslated (`[Rubric §27, Internationalization]`). Disposal (`:135-157`) is the standard cancel-on-disposal pattern over the `CancellationTokenSource` at `:32`.
+- **Why it's built this way**: the sponsor page is a marketing surface with a fixed hierarchy, so it wants deterministic grouping rather than sortable columns, and it must look intentional on an event that has not sold a sponsorship yet.
+- **Where it's used**: the `/conference/sponsors` route (`PublicSponsorList.razor:1`, matching `ConferenceRoutePaths.PublicSponsors` at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceRoutePaths.cs:53`). The roster it renders is authored by the organizer through the sponsor admin pages in this module.
+- **Caveats / not-in-source**: the page relies on the server scoping non-privileged callers to published events (class doc, `:15-16`); that scoping is enforced in the Conference API, not here. For staff callers the page adds its own published-only filter (`:80`).
 
 ### PublicActivityList
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Activities/PublicActivityList.razor.cs:22` · Level 9 · class (Blazor code-behind)
@@ -7662,23 +7878,6 @@ The companion [`DependencyInjection`](#dependencyinjection) extension `AddConfer
 - **Why it's built this way**: a fixed-order programme wants a readable timeline, not sortable columns, and the read is small enough that one bounded call beats the machinery of server paging.
 - **Where it's used**: the `/conference/activities` route (`PublicActivityList.razor:1`, the same string as `ConferenceRoutePaths.PublicActivities` at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceRoutePaths.cs:54`), reached from [`PublicEventDetail`](#publiceventdetail)'s `ViewActivities` action (`PublicEventDetail.razor.cs:191`).
 - **Caveats / not-in-source**: the page relies on the server scoping non-privileged callers to published events (class doc, `:15-17`); that scoping is enforced in the Conference API, not here. For staff callers the page adds its own published-only filter (`:81`).
-
-### PublicSponsorList
-> MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Sponsors` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sponsors/PublicSponsorList.razor.cs:21` · Level 9 · class (Blazor code-behind)
-
-- **What it is**: the public sponsor and exhibitor page. It groups the current (or next) event's sponsors by tier, orders them within each tier, and renders them as logo cards. Read-only and anonymous, BR-43 (class doc, `PublicSponsorList.razor.cs:12-20`).
-- **Depends on**: [`ISponsorUIService`](#isponsoruiservice) and [`IEventLookupService`](#ieventlookupservice) (`:28-29`), [`SponsorDTO`](group-17-conference-domain.md#sponsordto) and [`SponsorTier`](group-17-conference-domain.md#sponsortier) (`:52`), [`EventInfo`](#eventinfo) (through the lookup), [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) (`:79-84`), and the injected `TimeProvider` (`:30`) that supplies "now" to the selector (`:84`); MudBlazor and the page's `IStringLocalizer` (`PublicSponsorList.razor:3`). Like [`PublicActivityList`](#publicactivitylist) it derives from `ComponentBase` directly (`:21`).
-- **Concept introduced, the deterministic grouped read and the graceful empty state.** Like [`PublicActivityList`](#publicactivitylist), this page is not a data grid: the roster is small and needs a fixed visual hierarchy, so the page fetches one bounded page and shapes it in memory.
-  - **Bounded read**: `MaxSponsors = 200` with the reasoning stated on the constant, a conference sells dozens, not thousands (`:23-24`). `[Rubric §12, Performance & Scalability]`.
-  - **Deterministic order**: sponsors are grouped by tier, tiers ordered ascending because that is package order (Platinum first), and each group ordered by `Sort` then `Name` (`:109-117`), so the strip does not depend on insertion order. The comment states the rule (`:106-108`).
-  - **Empty state with no dead link**: when the event has no sponsors the page falls back to the sponsorship-packet call to action, and when the event publishes no packet URL that call to action is hidden entirely rather than offering a dead link (class doc `:17-19`, field doc `:45-49`, assigned at `:88`). `[Rubric §24, Forms, Validation & UX Safety]` and `[Rubric §25, Navigation & Information Architecture]`: a missing value removes an affordance instead of producing a broken one.
-  - **The event lookup fails closed; the sponsor fetch fails soft.** A failed event lookup sets `_loadFailed` and returns before any fetch is issued (`:71-75`), and the markup hands that flag to `ListNoRecordsContent` with `OnRetry="LoadAsync"` (`PublicSponsorList.razor:26-27`), so the reader gets an error with a retry. The doc on `LoadAsync` states the reason (`:59-64`): falling through to a fetch with no event filter would show every edition's sponsors; a *successful* lookup that genuinely finds no current or next event still keeps the unscoped fetch, matching [`PublicSpeakerList`](#publicspeakerlist). A failed sponsor fetch (`:104`) stays non-fatal and falls back to the sponsorship call to action (`:102-103`). Only `OperationCanceledException` is caught (`:120-123`) as expected teardown or an InteractiveAuto transition, and the `finally` always clears `_isLoading` (`:124-127`). `[Rubric §29, Resilience & Business Continuity]` and `[Rubric §11, Security]` (an audience-scoped read never silently widens).
-  - **Only a published event can be featured.** The selector is fed `events.Values.Where(e => e.IsPublished)` (`:80`): the event lookup is unscoped for staff callers, so it can hold a draft that is live today, and the comment at `:77-78` (OBS-7) records why. The class doc now says the same (`:15-16`): the server scopes non-privileged callers and the page features only a published event for staff too.
-  - **Disposal-safe token.** Every call passes `LifetimeToken` (`:37`) rather than `_cts.Token`, because reading `Token` off a disposed source throws `ObjectDisposedException`; `Dispose` cancels first, so a late-resuming load gets a cancelled token and stops through the `OperationCanceledException` path (comment `:34-36`; used at `:71` and `:100`).
-- **Walkthrough**: `OnInitializedAsync` (`:57`) delegates to `LoadAsync` (`:65-128`), which is also the retry target. It resets `_isLoading` and `_loadFailed` (`:67-68`), loads the event lookup and stops on the error state when it fails (`:71-75`), resolves the current or next event among published events with [`CurrentEventSelector`](group-17-conference-domain.md#currenteventselector) passing the four accessors explicitly and `TimeProvider.GetUtcNow().UtcDateTime` as the clock (`:79-84`), remembers its name and sponsorship packet URL (`:87-88`), builds an `EventId equals` filter when an event resolved (`:90-92`), fetches one page sorted by `Sort` ascending (`:94-100`), and materializes `_tiers` as an ordered list of tier-to-sponsors pairs (`:109-117`). `HasSocialLinks` (`:130-133`, SP-01) is a static guard that is true when a sponsor has a LinkedIn URL or a Twitter handle, so the card's social row renders only when there is something to link. `TierLabel` (`:55`) localizes each tier name through the page's `IStringLocalizer` with a `Tier.{tier}` key, so the tier enum never reaches the screen untranslated (`[Rubric §27, Internationalization]`). Disposal (`:135-157`) is the standard cancel-on-disposal pattern over the `CancellationTokenSource` at `:32`.
-- **Why it's built this way**: the sponsor page is a marketing surface with a fixed hierarchy, so it wants deterministic grouping rather than sortable columns, and it must look intentional on an event that has not sold a sponsorship yet.
-- **Where it's used**: the `/conference/sponsors` route (`PublicSponsorList.razor:1`, matching `ConferenceRoutePaths.PublicSponsors` at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceRoutePaths.cs:53`). The roster it renders is authored by the organizer through the sponsor admin pages in this module.
-- **Caveats / not-in-source**: the page relies on the server scoping non-privileged callers to published events (class doc, `:15-16`); that scoping is enforced in the Conference API, not here. For staff callers the page adds its own published-only filter (`:80`).
 
 ### PublicSpeakerDetail
 > MMCA.ADC.Conference.UI · `MMCA.ADC.Conference.UI.Pages.Public.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerDetail.razor.cs:21` · Level 10 · class (Blazor code-behind)
