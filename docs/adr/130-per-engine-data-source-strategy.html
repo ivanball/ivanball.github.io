@@ -270,7 +270,9 @@
           Revision (2026-10-25) below). Revised 2026-10-26: anchors refreshed after the v1.261.0 release.
           Revised 2026-10-28: anchors refreshed after the v1.265.1 release. Revised 2026-11-23: only the
           branching test&#39;s failure message names this record (the stale-entry test&#39;s does not); anchors
-          refreshed after the v1.315.0 release.</p>
+          refreshed after the v1.315.0 release.
+          Revised 2026-12-05 (v1.335.0): the branching gate&#39;s engine list is pinned to the <code>DataSource</code> enum,
+          and adding an engine includes extending it.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common persists through four engines named by one shipped public enum, <code>DataSource</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs:6</code>):
@@ -458,12 +460,17 @@
           <p>A source-scanning fitness test keeps new branches out:
           <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:76</code>
           fails on any <code>DataSource.&lt;Engine&gt;</code> reference or engine-context type check outside a file-level
-          allow-list of the reviewed remaining references (engine classes, sealed contexts naming themselves,
+          allow-list keyed by each file&#39;s path under <code>Source/</code> with forward slashes (<code>:29-32</code>), so an entry exempts
+          exactly one file, of the reviewed remaining references (engine classes, sealed contexts naming themselves,
           settings defaults, the design-time helper, the configuration shim bases, <code>IndexBuilderExtensions</code>&#39;
           default parameter, framework-default engine requests and <code>FrameworkDefaultEngine</code>), each entry
           carrying its reason, and <code>:88</code> fails on an allow-list entry that no longer has a hit, so the list
-          cannot go stale. The branching test&#39;s failure message names this record (<code>:19</code>, <code>:84</code>); the
-          stale-entry message tells the reader to remove the entry and does not name it (<code>:96-98</code>).</p>
+          cannot go stale. The branching test&#39;s failure message names this record (<code>:21</code>, <code>:84</code>); the
+          stale-entry message tells the reader to remove the entry and does not name it (<code>:97-99</code>). The
+          detector&#39;s engine names are a constant regex alternation, <code>DataSourceMembers</code> (<code>:27</code>), because a
+          generated regex needs a constant pattern, and <code>Detector_NamesEveryDataSourceMember</code> (<code>:111-123</code>) pins
+          that list to <code>Enum.GetNames&lt;DataSource&gt;()</code>, so a new engine fails the gate until the detector names it
+          (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:32</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One place per engine.</strong> An engine&#39;s behavior is now one class, and a fifth engine is one class
@@ -544,8 +551,10 @@
           Cosmos-default host, remove any <code>IRawSqlQueryExecutor</code> dependency; on SQLite with migrations, add a
           migration for the re-quoted filtered indexes.</li>
           <li><strong>Adding an engine.</strong> Append to <code>DataSource</code> (never insert, <code>IDataSourceService.cs:17-21</code>), write
-          one <code>IDataSourceEngine</code>, add it to <code>DataSourceEngines.Registered</code> (<code>DataSourceEngines.cs:22-28</code>), and
-          add one property per settings class.</li>
+          one <code>IDataSourceEngine</code>, add it to <code>DataSourceEngines.Registered</code> (<code>DataSourceEngines.cs:22-28</code>),
+          add one property per settings class, and add the member (and its context-type name) to
+          <code>DataSourceMembers</code> in <code>DataSourceBranchingFitnessTests</code> (<code>:27</code>, <code>:161-163</code>), which
+          <code>Detector_NamesEveryDataSourceMember</code> fails until it is there (<code>:111-123</code>).</li>
           <li><strong>What to watch.</strong> Allow-list growth in <code>DataSourceBranchingFitnessTests</code>: a new entry is a new
           engine-specific site outside the strategy and needs the same justification as the existing ones.</li>
           </ul>

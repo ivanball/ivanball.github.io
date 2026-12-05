@@ -418,12 +418,13 @@ means the unit/arch job stays fast while accessibility remains enforced.
    env:
      E2E_HEADLESS: "true"
      E2E_BROWSER: ${{ matrix.browser }}
-   run: dotnet test --project Tests/Presentation/MMCA.Common.UI.E2E.Tests/MMCA.Common.UI.E2E.Tests.csproj -c Release --no-build -- --minimum-expected-tests 1
+   run: dotnet test --project Tests/Presentation/MMCA.Common.UI.E2E.Tests/MMCA.Common.UI.E2E.Tests.csproj -c Release --no-build -- --minimum-expected-tests 145
    ```
    `E2E_HEADLESS: true` runs the browser without a display server (no Xvfb needed). `E2E_BROWSER` selects
    the engine; `MMCA.Common.Testing.E2E`'s `PlaywrightFixture` reads this env var. The
-   `-- --minimum-expected-tests 1` suffix is the MTP filter separator, the same class of guard as in
-   `build-and-test` though at a floor of 1 rather than 2000.
+   `--` separates the MTP options, and `--minimum-expected-tests 145` is the same class of guard as in
+   `build-and-test`: the floor sits about 5 percent under the measured per-engine total of 153, so a
+   discovery fault that runs a fraction of the gallery fails instead of passing on one test (`ci.yml:516-519`).
 
    The suite self-hosts the gallery (`MMCA.Common.UI.Gallery`) in-process, then scans the Login and
    Register pages plus a primitives showcase with **axe-core** (via `Deque.AxeCore.Playwright`) at
@@ -1253,34 +1254,38 @@ cache hit is authoritative because the restore cannot resolve anything the key d
 **Step 2, Build** (`deploy.yml:403-405`): `dotnet build MMCA.ADC.CI.slnf --no-restore -c Release`, same
 TreatWarningsAsErrors + five-analyzer enforcement as Common.
 
-**Navigation contract fetch** (`deploy.yml:440-450`). Before the tests run, the job downloads the published
-`adc-NavigationFlow.md` from the Website repository's `main` branch and exports its path as
-`ADC_NAVIGATION_DOC` (`deploy.yml:446-450`). `NavigationContractTests` compares ADC's `@page` routes and
-their access attributes with that document's Route Contract table (`deploy.yml:442-444`). Because the
-contract lives in another repository, the comment states the ordering rule outright: a route or guard
-change needs its Website doc PR merged first, or this run fails on the drift (`deploy.yml:444-445`). The
-step runs under `set -euo pipefail` with `curl -fsSL` (`deploy.yml:447-448`), so an HTTP error fails the
-step instead of handing the test a missing file.
+**Navigation contract fetch** (`deploy.yml:470-489`). Before the tests run, the job downloads
+`adc-NavigationFlow.md` from the Website repository at the pinned commit `NAVIGATION_DOC_SHA`, a workflow
+env value (`deploy.yml:45`), and exports its path as `ADC_NAVIGATION_DOC` (`deploy.yml:487-489`).
+`NavigationContractTests` compares ADC's `@page` routes and their access attributes with that document's
+Route Contract table (`deploy.yml:472-473`). The copy is never read from the Website's moving `main`:
+that branch is unprotected and a push publishes at once, so reading it would let anyone able to push there
+bless a page that lost its guard with no review in ADC (`deploy.yml:474-477`). The comment states the
+ordering rule outright: a route or guard change lands its Website doc PR first, then bumps
+`NAVIGATION_DOC_SHA` to that merge commit in the same ADC PR that changes the route, so the baseline moves
+only through a reviewed change in ADC (`deploy.yml:477-480`). The step rejects a value that is not a full
+40-hex SHA (`deploy.yml:483-486`) and runs under `set -euo pipefail` with `curl -fsSL`
+(`deploy.yml:482`, `:487`), so an HTTP error fails the step instead of handing the test a missing file.
 
 [Rubric §14, Testability & Test Strategy] (assesses whether the important behavior is pinned by automated
 tests) is served: the route and guard map a reader relies on in the navigation guide is checked against
 the code on every PR, so the document cannot silently drift from the `@page` attributes it describes.
 
-**Step 3, Unit and architecture tests with coverage** (`deploy.yml:452-468`):
+**Step 3, Unit and architecture tests with coverage** (`deploy.yml:491-507`):
 ```bash
 dotnet tool install --global dotnet-coverage
 dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
-  "dotnet test --solution MMCA.ADC.CI.slnf --no-build -c Release --minimum-expected-tests 5000"
+  "dotnet test --solution MMCA.ADC.CI.slnf --no-build -c Release --minimum-expected-tests 6800"
 ```
 As in Common's CI, the run is wrapped in `dotnet-coverage collect` (it returns the inner exit code so a
 failure still gates) and uploaded as the `coverage-unit` artifact (`deploy.yml:470-478`, retention trimmed
-to 14 days) for the report-only `coverage` job. Coverage is not checked in this step: the two floor steps below fail the build (`deploy.yml:454-457`). The
-`--minimum-expected-tests 5000` floor is solution-wide (`dotnet test` aggregates it across every test app):
-5000 is the `MMCA.ADC.CI.slnf` total of 5032 measured on one PR run, rounded down to the nearest 50 so a few
+to 14 days) for the report-only `coverage` job. Coverage is not checked in this step: the two floor steps below fail the build (`deploy.yml:494-496`). The
+`--minimum-expected-tests 6800` floor is solution-wide (`dotnet test` aggregates it across every test app):
+6800 is the `MMCA.ADC.CI.slnf` total of 6827 measured on one PR run, rounded down to the nearest 50 so a few
 deleted tests do not trip it while a discovery or filter breakage that silently drops a whole project does
-(`deploy.yml:458-462`). The same comment records why this step is the production test gate: branch
+(`deploy.yml:497-501`). The same comment records why this step is the production test gate: branch
 protection enforces admins and requires an up-to-date branch, so this run covers the exact tree that merges
-and no post-merge job repeats it (`deploy.yml:462-464`). Every global tool this workflow installs is pinned to an exact
+and no post-merge job repeats it (`deploy.yml:501-503`). Every global tool this workflow installs is pinned to an exact
 version (`dotnet-coverage` 18.11.0 and `dotnet-reportgenerator-globaltool` 5.5.11, at `deploy.yml:438`
 and `:503`; the CycloneDX tool is installed inside the shared SBOM action), so a tool release cannot
 change what a gate measures between two runs of the same commit.
@@ -1503,10 +1508,14 @@ Both of its steps that matter are gates, and the comment above the job splits th
   on a non-zero exit **or any output at all**, because the deploy's `arm-deploy` step runs with
   `failOnStdErr`, so even an INFO diagnostic would fail the production deploy after Azure had already
   applied it (the comment at `deploy.yml:773-778`).
-- **Workflow lint** (`deploy.yml:798-805`) runs `scripts/security/lint-workflows.ps1`: every `uses:` is a
-  40-hex commit SHA or a local path, no `${{ }}` expression sits inside a `run:` body, and every checkout
-  sets `persist-credentials: false` or states why it needs git credentials. It runs here because
-  `supply-chain` is a required check, the same placement as MMCA.Store.
+- **Workflow lint** (`deploy.yml:851-862`) runs MMCA.Common's shared `lint-workflows` composite action,
+  pinned to the v1.335.0 release commit (`deploy.yml:860`;
+  `MMCA.Common/.github/actions/lint-workflows/action.yml`, one copy that Common, ADC, Store and Helpdesk
+  all run, Helpdesk also over its template overlay workflows): every `uses:` is a 40-hex commit SHA, a
+  local path or a digest-pinned `docker://` image, no `${{ }}` expression sits inside a `run:` body
+  (comment lines included), and every checkout sets `persist-credentials: false` or states why it needs
+  git credentials. It runs here because `supply-chain` is a required check, the same placement as
+  MMCA.Store.
 - **Template policy** (`deploy.yml:807-822`) compiles both templates to ARM JSON and runs
   `scripts/security/check-template-policy.ps1` (`deploy.yml:822`), which fails on a storage account or
   blob container open to anonymous reads that it does not record as intended, a Key Vault without RBAC
@@ -1630,19 +1639,19 @@ connection error. The loop exits early on success rather than running the full 1
 exits 1 if the server never answers, so a container that failed to boot is a job failure rather than a
 confusing downstream test error.
 
-**Integration test run** (command at `deploy.yml:1063`): like the unit tier, the test command is wrapped in
+**Integration test run** (command at `deploy.yml:1122`): like the unit tier, the test command is wrapped in
 `dotnet-coverage collect` (emitting the `coverage.integration.cobertura.xml` artifact at
 `deploy.yml:1096-1104`):
 ```yaml
 env:
   ADC_TEST_SQL_BASE: "Server=localhost,1433;User Id=sa;Password=${{ env.MSSQL_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False;"
-run: dotnet test --solution MMCA.ADC.Integration.slnf --no-build -c Release --minimum-expected-tests 450
+run: dotnet test --solution MMCA.ADC.Integration.slnf --no-build -c Release --minimum-expected-tests 650
 ```
 The `ADC_TEST_SQL_BASE` connection string is consumed by `IntegrationTestBase` to provision per-test
 databases (each test gets a fresh database, reset between tests). `MMCA.ADC.Integration.slnf` is a
 separate solution filter that includes only the four integration test projects; the restore and build
 steps immediately before (`deploy.yml:1001-1009`) target the same filter, restore in `--locked-mode` like
-`build-and-test`. The run floors at 450 discovered tests, and the same job enforces its own coverage
+`build-and-test`. The run floors at 650 discovered tests, the filter's measured total of 687 rounded down to the nearest 50 (`deploy.yml:1117-1118`), and the same job enforces its own coverage
 floor: 42.5% line coverage over the Infrastructure and API assemblies, read from the integration report
 (`deploy.yml:1092`), failing as well when that report covers fewer than six assemblies
 (`deploy.yml:1087-1090`), so a filter that matches nothing cannot pass.
@@ -2752,12 +2761,13 @@ on:
     - cron: "0 6 1 * *" # 06:00 UTC, 1st of each month (off-peak)
 ```
 
-The default `peak_vus: "67"` is explicitly annotated as "observed 2026 conference-day peak", the actual
-measured concurrent-user count from the 2026 conference (recorded in `project_adc_2026_actual_load.md`).
-This makes the load test meaningful rather than arbitrary: it verifies that the system can handle *what it
-actually handled* in production.
-
-The monthly schedule runs at 06:00 UTC on the 1st, off-peak, minimizing interference with real users.
+The two triggers run at two different loads. The monthly schedule runs at 06:00 UTC on the 1st, off-peak,
+and the header calls it modest load (`load-test.yml:5`): a scheduled run has no inputs, so it runs at the
+40 VUs of the `PEAK_VUS` fallback (`load-test.yml:101`). A manual dispatch overrides the peak, and its
+default `peak_vus` is annotated as the observed 2026 conference-day peak (`load-test.yml:16-18`). The
+venue-scale test is a separate workflow, `conference-day-load-test.yml`, which writes synthetic attendees
+to production at a default of 400 VUs and stays separate so its expected baseline failure never feeds
+`deploy.yml`'s load-freshness gate (`conference-day-load-test.yml:3-10`, `:28-30`).
 
 ### Job: `k6`
 
@@ -2785,7 +2795,7 @@ the `LOAD_TEST_ALLOWED_HOSTS` repository variable (`load-test.yml:74-79`), becau
 rate-limit bypass key to whatever host it targets. A non-production target is therefore a variable
 change, not a workflow change. (The resolve step's validation is elided from the snippet above.)
 
-**Step, Run k6** (`load-test.yml:86-106`):
+**Step, Run k6** (`load-test.yml:86-116`):
 ```bash
 docker run --rm -i \
   -e BASE_URL="$BASE_URL" \
@@ -2795,24 +2805,27 @@ docker run --rm -i \
   grafana/k6@sha256:23f2279054c3e01535455c4d92914a625df12aeb631ea0e3ea7a43f96bcbc843 run /scripts/conference-read-load.js
 
 ```
-k6 runs in Docker, and the image is **pinned by digest** rather than by name (`load-test.yml:106`): an
+k6 runs in Docker, and the image is **pinned by digest** rather than by name (`load-test.yml:116`): an
 unpinned `grafana/k6` resolved `:latest` at run time, and this step is handed the synthetic-traffic key
 that skips both Gateway rate limiters, so the version comment above the command and the digest are bumped
-together (`load-test.yml:87-93`). The script directory is mounted as a volume. `BASE_URL`, `PEAK_VUS` and
+together (`load-test.yml:87-89`, `:110`). The script directory is mounted as a volume. `BASE_URL`, `PEAK_VUS` and
 `SYNTHETIC_TRAFFIC_KEY` reach the container as environment variables, each first declared in the step's
-own `env:` block and referenced as `"$VAR"` (`load-test.yml:94-97`), so a secret containing a quote cannot
+own `env:` block and referenced as `"$VAR"` (`load-test.yml:91-93`, `:99-102`), so a secret containing a quote cannot
 break the command apart and no secret is part of the command line the runner logs. The last of the three
 is what the script sends as the `X-Synthetic-Traffic-Key` header described above.
  The k6 script is at
 `Tests/Load/k6/conference-read-load.js`. Note: the content of the k6 script (thresholds, ramping
 profile, endpoint list) is not determinable from the workflow file alone, it lives in the script.
 
-The `|| '40'` fallback in `PEAK_VUS` (`load-test.yml:96`) is a safety net: if the scheduled run (which
-has no `inputs.peak_vus` value because inputs are only set on `workflow_dispatch`) reaches this
-expression, it defaults to 40 VUs rather than empty, which k6 would interpret as 0.
+The `|| '40'` fallback in `PEAK_VUS` (`load-test.yml:101`) is what sets the scheduled load: inputs are
+only set on `workflow_dispatch`, so the monthly run takes 40 VUs. A dispatched value is free text, so the
+step validates it as an integer from 1 to 1000 before k6 sees it (`load-test.yml:95-98`, `:104-109`): a
+non-numeric value would run k6 with NaN, and a huge one a runaway VU count against production with the
+bypass key attached.
 
-[Rubric §12, Performance & Scalability] is served: the load test documents the observed conference-day
-peak as the benchmark VU count and verifies the system can sustain it within the defined thresholds.
+[Rubric §12, Performance & Scalability] is served: the monthly run keeps a modest baseline current within
+the defined thresholds, a dispatch can replay the observed conference-day peak, and the venue-scale
+rehearsal lives in its own workflow.
 [Rubric §29, Resilience, Reliability & Business Continuity] is also touched: a load test that catches
 a threshold regression before the next conference is a proactive resilience measure.
 
@@ -3100,9 +3113,9 @@ writes synthetic attendees to production (`conference-day-load-test.yml:43-45`).
 per-branch group that does cancel. All Azure access uses OIDC federated identity (no static client
 secrets), and every job that logs in declares `environment: production` because the federated
 credential's subject is scoped to it. The `.slnf`/`.slnx` test runs pass `--minimum-expected-tests` to
-prevent empty or silently-truncated test suites from passing: ADC's unit run floors at 5000
-(`deploy.yml:468`), its integration run at 450 (`deploy.yml:1063`) and its Playwright run at 223
-(`e2e.yml:481`), while MMCA.Common's `build-and-test` legs floor at 11250 per framework against about
+prevent empty or silently-truncated test suites from passing: ADC's unit run floors at 6800
+(`deploy.yml:507`, and `:686` for the net10.0 leg), its integration run at 650 (`deploy.yml:1122`) and its Playwright run at 223
+(`e2e.yml:488`), while MMCA.Common's `build-and-test` legs floor at 11250 per framework against about
 12,579 (`MMCA.Common/.github/workflows/ci.yml:185`), its release run at 22500 for both frameworks
 together, and its Helpdesk canary at 40 against roughly 91, so a discovery regression that drops
 thousands of tests fails instead of reporting green. ADC adds coverage floors on top: 55.5% line on its
@@ -3130,9 +3143,9 @@ run, or on it having run recently.
 |---|---|
 | §8 Data Architecture | `deploy.yml` build-time EF model-drift gate (migrations applied by services at startup, not by `deploy.yml`); the expand/contract migration guard in `build-and-test` ([ADR-057](https://ivanball.github.io/docs/adr/057-expand-contract-schema-evolution-gate.html)); the real `dotnet ef database update` plus schema assertions in `ci.yml`'s Helpdesk canary |
 | §11 Security | OIDC in `deploy.yml`/`load-test.yml`/`cost-guard.yml`, each job scoped by `environment: production` to match the federated credential subject; the GitHub token as a BuildKit secret (never a layer) in `build-images`; ephemeral RSA key in `e2e.yml`; least-privilege tokens in `release.yml`; read-only permissions plus SHA-pinned actions in both repositories' Claude workflows |
-| §12 Performance & Scalability | `load-test.yml` k6 baseline at observed peak VUs with the synthetic-traffic bypass so it measures backend capacity rather than the rate limiter, kept current by the `load-freshness` deploy gate (35 days); client-side Web Vitals budgets measured by `WebVitalsTests` inside the deploy-gating chromium `e2e-gate` |
+| §12 Performance & Scalability | `load-test.yml` k6 baseline (40 VUs monthly, the observed peak on dispatch) with the synthetic-traffic bypass so it measures backend capacity rather than the rate limiter, kept current by the `load-freshness` deploy gate (35 days); client-side Web Vitals budgets measured by `WebVitalsTests` inside the deploy-gating chromium `e2e-gate` |
 | §13 Observability & Operability | Revision-activation polling output, six-endpoint smoke-gate output and rollback log (including the partial-rollback step summary) in `deploy.yml`; AppHost log and per-failed-test traces in `e2e.yml` |
-| §14 Testability & Test Strategy | `--minimum-expected-tests` floors in all test steps (2000 for MMCA.Common's suite, 40 for the Helpdesk canary, 1 for ADC's); the 68.3% unit coverage floor in `ci.yml` `coverage`, ADC's 55.5% line floor and 77.5% Application-layer branch floor in `deploy.yml` `build-and-test`; the PR's required `build-and-test` as the test gate for every deploy, since branch protection enforces admins and strict up-to-date checks so the PR run covers the exact merged tree; the golden replay and prompt-contract tiers in that PR pass, plus the paid live judge of `ai-eval-gate` on a scoring-code deploy, for the AI session scorer, whose behavior can move with no code change; architecture fitness functions in `build-and-test` |
+| §14 Testability & Test Strategy | `--minimum-expected-tests` floors in all test steps (11250 per framework leg for MMCA.Common's suite, 40 for the Helpdesk canary, 6800 for ADC's unit and architecture run); the 68.3% unit coverage floor in `ci.yml` `coverage`, ADC's 55.5% line floor and 77.5% Application-layer branch floor in `deploy.yml` `build-and-test`; the PR's required `build-and-test` as the test gate for every deploy, since branch protection enforces admins and strict up-to-date checks so the PR run covers the exact merged tree; the golden replay and prompt-contract tiers in that PR pass, plus the paid live judge of `ai-eval-gate` on a scoring-code deploy, for the AI session scorer, whose behavior can move with no code change; architecture fitness functions in `build-and-test` |
 | §17 DevOps & Deployment | The full workflow set collectively; SHA-tagged images with per-image dirty gating and registry-side re-tagging; the `foundation`/`build-images`/`deploy` phase split that hides image builds under the e2e gate; revision-activation gate plus smoke and rollback; the four proof-of-recency gates in `deploy.needs` and their justification-required break-glass ([ADR-064](https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html)) |
 | §21 Accessibility | `ci.yml` `ui-e2e` axe-core WCAG 2.1 AA gate on every MMCA.Common pull request, across all three browser engines |
 | §28 Front-End Testing & Quality | `ci.yml` `ui-e2e` render smoke; `e2e.yml` full Playwright suite, deploy-gating on chromium via `deploy.yml`'s `e2e-gate`, with the firefox/webkit legs of the alternating weekly matrix made mandatory by the `cross-browser-freshness` recency gate |

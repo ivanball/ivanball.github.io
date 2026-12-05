@@ -31,9 +31,10 @@ chapters and the ADRs that recorded the underlying decisions.
 > **What `scripts/` actually contains today.** Five files and one folder: `azure-setup.sh`,
 > `dr-restore-drill.ps1`, `play-store-capture.ps1`, `play-store-compose.ps1`,
 > `set-local-jwt-secrets.ps1`, and `security/` (`bootstrap-identities.ps1`,
-> `check-template-policy.ps1`, `lint-workflows.ps1`). `set-local-jwt-secrets.ps1` is a
-> local-development helper rather than an operational runbook and is not walked here, and two of the
-> `security/` scripts are CI checks on workflows and templates. The third,
+> `check-template-policy.ps1`). `set-local-jwt-secrets.ps1` is a
+> local-development helper rather than an operational runbook and is not walked here, and
+> `check-template-policy.ps1` is a CI check on templates (the workflow lint is MMCA.Common's shared
+> `lint-workflows` action, not a script here). The other,
 > `bootstrap-identities.ps1`, is operational: the out-of-band bootstrap for one identity per app. It
 > creates the six per-app identities and every grant they need (AcrPull, Key Vault Secrets User on
 > each secret an app reads, Storage Blob Data Contributor on the containers each app writes, and for
@@ -816,14 +817,15 @@ answer for who reacts to it.
 
 ### The operational alerts, and why their headings use four hashes
 
-Sixteen further alerts are provisioned outside the gated window (`OPERATIONS.md:178-190`,
-`:966-968`): the nine entries of `scheduledQueryAlertSpecs` (`main.bicep:681-739`), materialized at
-severity 2 with a 15-minute evaluation over a 15-minute window (`main.bicep:741-773`); five
-standalone scheduled query rules, for the log-ingestion cap (`main.bicep:860`), the auth-failure
-spike (`main.bicep:943`), the 403 burst (`main.bicep:984`), key-ring access (`main.bicep:1043`) and
-failed SQL sign-ins (`main.bicep:1087`, off by default); and two metric alerts, the broker
-dead-letter rule over the Service Bus namespace (`main.bicep:796`) and the Sev 1
-gateway-availability rule (`main.bicep:1166`). The section preamble explains the heading depth, and
+Eighteen further alerts are provisioned outside the gated window (`OPERATIONS.md:182-194`,
+`:1016-1020`): the nine entries of `scheduledQueryAlertSpecs` (`main.bicep:684`), materialized by one
+loop (`main.bicep:744`); seven standalone scheduled query rules, for the log-ingestion cap
+(`main.bicep:863`), the auth-failure spike (`main.bicep:946`), the 403 burst (`main.bicep:987`),
+key-ring access (`main.bicep:1047`), and three behind the opt-in `enableSecuritySignalAlerts` flag
+(`main.bicep:172`, default `false`): failed SQL sign-ins (`main.bicep:1092`), Key Vault secret reads
+(`main.bicep:1151`) and registry pushes (`main.bicep:1191`); and two metric alerts, the broker
+dead-letter rule over the Service Bus namespace (`main.bicep:799`) and the Sev 1
+gateway-availability rule (`main.bicep:1270`). The section preamble explains the heading depth, and
 it is worth understanding rather than copying: the gate's heading regex
 (`ObservabilityConventionTestsBase.cs:197`) matches only a line that starts with exactly three hashes
 followed by whitespace, so a `####` heading does not match it at all. That makes these sections
@@ -1023,14 +1025,14 @@ session without touching the request path at all.
 ### The one gap the gate cannot see
 
 The pairing gate covers the six SLO specs, not the alert surface as a whole, and the governance note
-says so: the sixteen operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on
-the honour system: keep them in step by hand" (`OPERATIONS.md:960-968`). All sixteen carry triage
-(`OPERATIONS.md:968`), and the preamble that names them counts the same sixteen
-(`OPERATIONS.md:178-190`). That agreement is kept by hand: nothing fails the build when the prose and
-the bicep disagree, and nothing would fail it if a seventeenth alert were added without a section. Count from
-the bicep, not the prose: nine `scheduledQueryAlertSpecs` entries (`main.bicep:681-739`), five
-standalone scheduled-query rules (`main.bicep:860`, `:943`, `:984`, `:1043`, `:1087`, the last off
-by default) and two metric alerts (`main.bicep:796`, `:1166`).
+says so: the eighteen operational alerts sit outside `sloAlertSpecs` by design (ADR-062) and are "on
+the honour system: keep them in step by hand" (`OPERATIONS.md:1013-1020`). All eighteen carry triage
+(`OPERATIONS.md:1020`), and the preamble that names them counts the same eighteen
+(`OPERATIONS.md:182-194`). That agreement is kept by hand: nothing fails the build when the prose and
+the bicep disagree, and nothing would fail it if a nineteenth alert were added without a section. Count from
+the bicep, not the prose: nine `scheduledQueryAlertSpecs` entries (`main.bicep:684`), seven
+standalone scheduled-query rules (`main.bicep:863`, `:946`, `:987`, `:1047`, `:1092`, `:1151`,
+`:1191`, the last three off by default) and two metric alerts (`main.bicep:799`, `:1270`).
 
 ### Conference day
 

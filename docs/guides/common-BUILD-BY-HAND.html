@@ -895,7 +895,9 @@ handler.Invocations.Should().Be(<span class="hljs-number">2</span>);</code></pre
           after it throws at startup instead of running unwrapped. Registrations that are not handlers
           (<code>AddInfrastructure</code>, <code>AddAPI</code>, error resources, health checks) stay outside the call, because their
           order relative to the decorators does not matter:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">using</span> MMCA.Common.API.Startup.Auth;  <span class="hljs-comment">// JwtAudience</span>
+
+<span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
 builder.AddServiceDefaults();        <span class="hljs-comment">// from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience</span>
 
 <span class="hljs-keyword">var</span> services = builder.Services;
@@ -919,13 +921,14 @@ services.AddCommonResponseCompression();
 
 <span class="hljs-comment">// Auth. Issuer-less by default: with no Authentication:JwtBearer:Authority configured, register a bare</span>
 <span class="hljs-comment">// scheme so the pipeline is satisfied and [AllowAnonymous] endpoints work. Set the authority (after you</span>
-<span class="hljs-comment">// add Identity) to validate RS256 tokens against its JWKS instead.</span>
+<span class="hljs-comment">// add Identity) to validate RS256 tokens against its JWKS instead, and set Jwt:Audience with it: there is</span>
+<span class="hljs-comment">// no fallback audience, so a host with an authority and no audience fails at startup.</span>
 <span class="hljs-keyword">var</span> jwtAuthority = builder.Configuration[<span class="hljs-string">&quot;Authentication:JwtBearer:Authority&quot;</span>];
 <span class="hljs-keyword">if</span> (!<span class="hljs-built_in">string</span>.IsNullOrWhiteSpace(jwtAuthority))
 {
     services.AddForwardedJwtBearer(
         authority: jwtAuthority,
-        audience: builder.Configuration[<span class="hljs-string">&quot;Jwt:Audience&quot;</span>] ?? <span class="hljs-string">&quot;support&quot;</span>,
+        audience: JwtAudience.RequireConfigured(builder.Configuration[JwtAudience.ConfigKey]),
         configuration: builder.Configuration,
         environment: builder.Environment);
 }

@@ -777,8 +777,9 @@
           <code>MMCA.Store/.github/workflows/deploy.yml:541,635,649,912,922</code>). Store states the policy in its
           header: first-party composite actions are pinned to a release tag&#39;s commit like third-party ones,
           so a change merged to MMCA.Common <code>main</code> reaches the pipeline only through a consumer PR, and
-          <code>scripts/security/lint-workflows.ps1</code> fails a <code>uses:</code> that is not a 40-hex SHA or a local path
-          (<code>MMCA.Store/.github/workflows/deploy.yml:9-14</code>). The Decision now records the pin, so the
+          the shared MMCA.Common <code>lint-workflows</code> action (<code>MMCA.Common/.github/actions/lint-workflows/action.yml</code>,
+          which Common, ADC, Store and Helpdesk all run) fails a <code>uses:</code> that is not a 40-hex SHA, a local
+          path or a digest-pinned <code>docker://</code> image (<code>MMCA.Store/.github/workflows/deploy.yml:9-15</code>). The Decision now records the pin, so the
           2026-10-01 note that &quot;a merge to MMCA.Common <code>main</code> changes both apps&#39; deploy gates with no
           consumer-side change&quot; describes past state only.</li>
           <li>Anchors re-verified against current source: <code>deploy.needs</code> ADC <code>:1571</code>, Store <code>:1318</code>; deploy

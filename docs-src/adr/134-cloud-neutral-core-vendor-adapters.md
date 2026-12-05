@@ -46,6 +46,10 @@ entries). Source is unchanged, because MMCA.Common.Azure still references MMCA.C
 and the namespace stays `MMCA.Common.Azure`; only a host binary compiled against an older
 MMCA.Common.Azure is rebuilt (`MMCA.Common/UPGRADING.md:39-47`). The Decision's MMCA.Common.Azure
 bullet is corrected in place.
+Revised 2026-12-05 (MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:30`): the adapters keep the
+Result contract under credential, transport and wire-format failures, SQS host queues keep messages
+14 days, SNS sends to 16 users at a time, and the first GCP telemetry token fetch is bounded; see
+Revision (2026-12-05) at the end.
 
 ## Context
 Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
@@ -616,3 +620,32 @@ UPGRADING, AGENTS, ci.yml, Directory.Packages.props and the adapter sources thro
    `:24-28`, registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:244-246`;
    and `HostIntegrationTripwire` registered at
    `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:50-52`.
+
+## Revision (2026-12-05)
+MMCA.Common v1.335.0 tightens what each cloud adapter does under failure and load. The decision is
+unchanged: the core references no cloud SDK and every adapter keeps its call and gate.
+
+1. **SQS host queues keep messages 14 days**, the SQS maximum: the topology provisioner sets
+   `MessageRetentionPeriod` to 1,209,600 seconds on the host queue and its error queue when it
+   creates them (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs:31`, `:195`, `:202`);
+   a queue that already exists keeps the attributes it was created with (`:188-189`).
+2. **SNS native push sends with bounded parallelism.** `SnsNativePushSender` runs each user's registry
+   lookup and publishes 16 users at a time
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs:48`, `Parallel.ForEachAsync` at
+   `:67-69`) instead of one after another.
+3. **Credential and transport failures are failed Results.** The S3 store and the SNS registrar report
+   an `AmazonClientException` (a credential chain that cannot resolve) as well as a service error
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25`; `SnsPushDeviceRegistrar.cs:70`, `:110`, `:145`);
+   Blob storage reports `AuthenticationFailedException` (ADR-045); the FCM registrar catches the
+   transport-failure set the SNS and Notification Hubs registrars use
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:68`, `:96`, `:121`); and the
+   Notification Hubs REST client wraps an unreadable success body (`JsonException`,
+   `FormatException`, `XmlException`) in `NotificationHubException` as its interface promises
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubWireFormat.cs:241-242`,
+   `NotificationHubRestClient.cs:121-124`, `:177`). The GCS client is the exception by design: it is
+   built and validated at host start (ADR-045), so a missing credential fails the boot rather than
+   hiding behind per-call failures.
+4. **The first GCP telemetry token fetch is bounded.** `GoogleCloudTelemetryAccessToken.StartAsync`
+   waits at most 10 seconds for the first token, then logs and lets the background refresh loop keep
+   trying, so an unreachable metadata server no longer holds the host start
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:45`, `:51-69`).

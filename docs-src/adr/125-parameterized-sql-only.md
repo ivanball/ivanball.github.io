@@ -160,8 +160,12 @@ EF members in module code with a fitness test rather than a guideline.
 - **`AllowedFiles` matches on file name, not path** (`:82`). Exempting `DbContextFactory.cs` exempts
   every file with that name inside the scanned directories, which is a wider hole than the entry reads.
 - **The default scan covers module code only** (`:49-64`). Host and service projects, migrations
-  projects and test projects are outside it unless a subclass adds them, which is what MMCA.Common's
-  subclass does for the framework projects.
+  projects and test projects are outside it unless a subclass widens it. MMCA.Common's subclass
+  replaces the scan with exactly two framework projects, `MMCA.Common.Application` and
+  `MMCA.Common.Infrastructure`
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs:17-23`),
+  so the framework's API, hosting, Aspire, MCP and testing packages are outside it too; no consumer
+  widens its scan.
 - **One source, the default one.** The executor resolves the host's default physical source
   (`EFRawSqlQueryExecutor.cs:51`), so a statement that must run against a named non-default source has
   no route through this interface today.

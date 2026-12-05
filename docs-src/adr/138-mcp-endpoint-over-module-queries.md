@@ -10,6 +10,7 @@ scoped to one event with a `list_events` tool. See the Revision (2026-11-08) at 
 Revised 2026-11-08 (MMCA.Common v1.282.0): a tool now declares `[McpToolPublic]` or `[McpToolPermission]`, enforced at test time; the runtime rule is unchanged. See the Revision (2026-11-08, access declaration) at the end.
 Revised 2026-11-17 (MMCA.Common v1.300.0): the `mcp` policy no longer sits beside a `UserPolicy`, which was removed with `FixedPolicy` because no consumer named them; `auth-ip` and `mcp` are the only named rate-limit policies, and the rate-limit anchors are refreshed. See the Revision (2026-11-17) at the end.
 Revised 2026-11-23: `MapCommonMcp` now refuses startup when a registered tool declares neither access attribute (MMCA.Common v1.313.0), so the declaration is enforced at startup as well as by the test, superseding the 2026-11-08 test-time-only sentence above; `McpHiddenText` is public with a `Strip` for tool results (v1.315.0); ADC has adopted the endpoint and wraps speaker-written result text as untrusted. See the Revision (2026-11-23) at the end.
+Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC's two list tools report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
 
 ## Context
 AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
@@ -76,14 +77,18 @@ when any description hides text or any tool leaves its access undeclared.**
      not see the tool in `tools/list` (`:38`) and is refused with `Mcp.Forbidden` (`:68-74`).
    - **Rate.** `Mcp:Tools:<name>:PermitsPerMinute` (`McpToolSettings.cs:17`; validated to be 1 or more,
      `McpHostingExtensions.cs:60-62`) limits one caller per tool, keyed by user id, else client IP, else
-     one shared `anonymous` key (`McpToolGovernance.cs:147-150`), in a one-minute fixed window with no
-     queue (`McpToolRateLimiter.cs:16-25`); the call after the limit is refused with `Mcp.RateLimited`
+     one shared `anonymous` key (`McpToolGovernance.cs:147-150`), in a one-minute window with no queue,
+     each partition built by the same factory as the endpoint-wide `mcp` policy
+     (`McpToolRateLimiter.cs:14-21`, `:38-45`;
+     `WebApplicationBuilderExtensions.RateLimiting.cs:281`), so with `RateLimiting:Distributed` and a
+     registered Redis client every replica counts against one shared allowance and a Redis fault fails
+     open; the call after the limit is refused with `Mcp.RateLimited`
      (`McpToolGovernance.cs:76-83`).
    - **Refusals are tool results, not exceptions.** Each is an `IsError` result whose text carries the
      code (`:154-158`), so the model reads it and stops rather than retrying blindly. The filtered
      `tools/list` is marked private to the caller (`:46-47`), since it depends on who asked.
    - The filters read `IOptionsMonitor<McpSettings>.CurrentValue` on every request (`:32`, `:61`), and a
-     changed permit count starts a fresh window (`McpToolRateLimiter.cs:13-18`).
+     changed permit count starts a fresh window (`McpToolRateLimiter.cs:35-40`).
 5. **The endpoint is metered as a whole too.** `AddCommonRateLimiting` registers the `mcp` policy beside
    the global limiter (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:57`,
    `:442`), and `MapCommonMcp` requires it on the mapped endpoint
@@ -141,9 +146,12 @@ permission and callable with it, the per-tool limit, and 404 when disabled
 - **A new public surface per consumer that opts in.** Mitigated by read-only tools, the per-tool and
   endpoint limits, and anonymous access limited to data already public over HTTP; it is still one more
   endpoint to monitor.
-- **The per-tool limit is per instance.** `McpToolRateLimiter` is an in-memory partitioned limiter, so N
-  replicas allow up to N times `PermitsPerMinute` per caller; the endpoint-wide `mcp` policy can use the
-  shared Redis counters when `RateLimiting:Distributed` is on (`WebApplicationBuilderExtensions.RateLimiting.cs:224`, `:268`).
+- **The per-tool limit is shared only when rate limiting is distributed.** `McpToolRateLimiter` counts
+  where the `mcp` policy counts (`McpToolRateLimiter.cs:14-21`): on the shared Redis counters when
+  `RateLimiting:Distributed` is on and a Redis client is registered, otherwise in memory, where N
+  replicas allow up to N times `PermitsPerMinute` per caller
+  (`WebApplicationBuilderExtensions.RateLimiting.cs:281-300`). A Redis fault fails open for the tool limit
+  as for the policy (`McpToolRateLimiter.cs:45`).
 - **Anonymous callers behind one address share a bucket.** The per-tool key falls back to the client IP,
   so users behind one NAT share a public tool's limit, and a caller with neither identity shares the
   `anonymous` key.
@@ -326,6 +334,23 @@ class with a cleaner for tool results, and ADC has adopted the endpoint.
    `ConferenceMcpResults.cs:94-101`. The Consequences name `MMCA.Common/FACTS.md` for the package list
    and drop the package ordinal and its line anchors there; the 2026-11-07 Status sentence keeps its
    as-accepted ordinal and anchors, and `MMCA.Common/FACTS.md` holds the current package list.
+
+## Revision (2026-12-05)
+
+1. **The per-tool limit counts where the `mcp` policy counts.** `McpToolRateLimiter` builds each
+   partition with the shared rate-limit factory from the settings `AddCommonRateLimiting` registered
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:30-46`;
+   `WebApplicationBuilderExtensions.RateLimiting.cs:281`, the registered settings record at `:524`),
+   so with `RateLimiting:Distributed` and a Redis client every replica counts against one shared
+   allowance per tool and caller, and a host that never called `AddCommonRateLimiting` counts in
+   memory with the default settings (`McpToolRateLimiter.cs:17-21`, `:32-33`). Shipped in MMCA.Common
+   v1.335.0 (`MMCA.Common/CHANGELOG.md:31`).
+2. **ADC's list tools say when they are capped.** `list_sessions` and `list_speakers` return
+   `{sessions, total, truncated}` and `{speakers, total, truncated}`: at most 100 rows
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:68`), `total`
+   counting every match and `truncated` true when more matched than were returned (`:153`, `:238`;
+   `ConferenceMcpResults.cs:69-72`, `:82-85`), and the tool descriptions tell the model to narrow the
+   filters (`ConferenceMcpTools.cs:54`, `:92`).
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline every tool call goes through),

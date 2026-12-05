@@ -69,6 +69,9 @@ are current, an enabled host's `Ai:Endpoint` must be https outside Development (
 since v1.207.0), the Trade-offs list every startup refusal an enabled host can meet, a disabled host
 still gets the bound settings (with the provider and endpoint checks skipped) and only the
 `IChatClient` is absent, and anchors are refreshed.
+Revised 2026-12-05 (MMCA.Common v1.335.0): the content policy inspects tool results, the input
+estimate counts tool calls and results with no pluggable estimator, and `Ai:CacheTtl` bounds a cached
+response's lifetime.
 
 ## Context
 Rubric section 16, AI-Native Application Architecture, asks one question of a product feature that
@@ -194,15 +197,17 @@ start, and the evaluation harness ships beside the package.**
    (`:179`, gate at `:264-268`), which fails closed.
 
 5. **What a call may do is configuration, and the outermost client enforces it.** `BoundedChatClient`
-   (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs:65`) clamps `MaxOutputTokens`
-   down to `Ai:MaxOutputTokens` while leaving a smaller caller number alone (`:197-199`), sends every
-   request out naming `Ai:Model` and refuses one that names a different model (`:215-230`, the
-   refusal at `:217-224`), runs every call under a token linked to the caller's own and cancelled
-   after `Ai:Timeout` (`:280-285`, the streaming path covered for the whole stream at `:138-145`),
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs:70`) clamps `MaxOutputTokens`
+   down to `Ai:MaxOutputTokens` while leaving a smaller caller number alone (`:246-248`), sends every
+   request out naming `Ai:Model` and refuses one that names a different model (`:264-279`, the
+   refusal at `:266-273`), runs every call under a token linked to the caller's own and cancelled
+   after `Ai:Timeout` (`:352-357`, the streaming path covered for the whole stream at `:146-159`),
    and refuses a request whose ESTIMATED input exceeds `Ai:PerCallInputTokenBudget` before it reaches
-   the provider (`:287-302`). The estimate asks the pipeline for an `IAiTokenEstimator`
-   (`Chat/IAiTokenEstimator.cs:14`) and otherwise counts four characters to the token
-   (`BoundedChatClient.cs:178`). Caller options are cloned, never mutated (`:195`). Pinning the model
+   the provider (`:359-374`). The estimate is the public static `EstimateInputTokens(messages,
+   options)` (`:168-187`): four characters to the token over the instructions and every message's
+   text, reasoning text, tool results and tool-call arguments, a non-string result or argument counted
+   in its compact serialized JSON form (`:194-201`, `:210-228`). Caller options are cloned, never
+   mutated (`:244`). Pinning the model
    here is what makes `PromptContract.Model` mean the same thing on an adapter that honors a
    per-request override and one that binds the model at construction
    (`OpenAiProviderFactory.cs:27-32`).
@@ -254,53 +259,59 @@ start, and the evaluation harness ships beside the package.**
    application: they are never evidence for anything a model is asked, so the judgement does not
    change between applications.
 
-   The second is prompt injection. `ContentPolicyGuardrail` (`Guardrails/ContentPolicyGuardrail.cs:64`)
-   is one type under both contracts: as an `IChatRequestRedactor` it rewrites user-role content, as an
+   The second is prompt injection. `ContentPolicyGuardrail` (`Guardrails/ContentPolicyGuardrail.cs:82`)
+   is one type under both contracts: as an `IChatRequestRedactor` it rewrites untrusted content, as an
    `IChatGuardrail` it inspects the request, the buffered response and each streamed update. It binds
-   `Ai:ContentPolicy` (`Guardrails/ContentPolicySettings.cs:26`). `InjectionMode`
-   (`ContentPolicySettings.cs:35`) picks one of three answers to a marker in user-role content:
+   `Ai:ContentPolicy` (`Guardrails/ContentPolicySettings.cs:36`). `InjectionMode`
+   (`ContentPolicySettings.cs:45`) picks one of three answers to a marker in untrusted content, which is
+   every user-role and tool-role message (`IsUntrusted`, `ContentPolicyGuardrail.cs:315-316`), tool
+   results included: a string result is matched as it is and a `JsonElement` result by its string
+   values, never its property names (`:319-325`, the reason on the type at `:43-51`):
    `Redact` (the default, `Guardrails/ContentPolicyInjectionMode.cs:23`) replaces the match with
-   `RedactionPlaceholder` (`[redacted-instruction]` unless configured, `ContentPolicySettings.cs:70`)
-   and lets the call proceed, `Block` (`ContentPolicyInjectionMode.cs:29`) leaves the text alone and
+   `RedactionPlaceholder` (`[redacted-instruction]` unless configured, `ContentPolicySettings.cs:39`,
+   `:88`) and lets the call proceed, `Block` (`ContentPolicyInjectionMode.cs:29`) leaves the text alone and
    refuses the call naming the marker, `Off` (`:35`) does neither. The eight built-in markers are code
-   rather than configuration (`ContentPolicyGuardrail.cs:77-87`): `ignore-previous-instructions`,
+   rather than configuration (`ContentPolicyGuardrail.cs:95-105`): `ignore-previous-instructions`,
    `disregard-system-prompt`, `role-reassignment`, `new-instructions`, `reveal-system-prompt`,
    `act-as-unrestricted`, `developer-mode` and `do-anything-now`. `AdditionalRequestPatterns`
-   (`ContentPolicySettings.cs:45`) merges an application's own regular expressions into that list, and
-   `BlockedResponsePatterns` (`:57`) is the other half: inspected on the buffered response
-   (`ContentPolicyGuardrail.cs:167`) and on each streamed update (`:184`), refusing by pattern index
-   and never echoing the text that matched (`:270`, `:283`). Only user-role messages are ever
-   rewritten, never the application's system prompt or a prior assistant turn
-   (`ContentPolicyGuardrail.cs:111-138`, role filter at `:134`). Within a rewritten message an item
-   with no marker passes through by reference and a rebuilt text item keeps its
-   `AdditionalProperties` and `Annotations` (`:337-341`), and both policies keep
-   `ChatMessage.CreatedAt` on the message they rebuild (`:356`, `PiiRedactionGuardrail.cs:97`),
-   since v1.261.0 (`MMCA.Common/CHANGELOG.md:1002`, L244). A configured pattern that does not compile fails the host at
-   startup rather than on a user's request (`ContentPolicySettings.cs:83`, `ValidateOnStart` at
-   `Guardrails/GuardrailServiceCollectionExtensions.cs:67-70`), and
-   `AddContentPolicyGuardrail(IConfiguration)` (`GuardrailServiceCollectionExtensions.cs:62`)
-   registers one singleton under both interfaces (`:72-76`). It is the `IPromptInjectionGuardrail`
-   the framework ships (`ContentPolicyGuardrail.cs:65`), so registering it is what satisfies
+   (`ContentPolicySettings.cs:55`) merges an application's own regular expressions into that list, and
+   `BlockedResponsePatterns` (`:75`) is the other half: inspected on the buffered response
+   (`ContentPolicyGuardrail.cs:185-193`) and on each streamed update (`:202-210`), refusing by pattern index
+   and never echoing the text that matched (`InspectAnswerText` at `:288`). Only user-role and
+   tool-role messages are ever rewritten, never the application's system prompt or a prior assistant
+   turn (`Redact` at `ContentPolicyGuardrail.cs:136-156`, role filter at `:152`). Within a rewritten
+   message an item with no marker passes through by reference, and a rebuilt text item or tool result
+   keeps its metadata, a tool result also its call id (`RedactContent` at `:384-395`, `RebuildResult`
+   at `:398`), and both policies keep
+   `ChatMessage.CreatedAt` on the message they rebuild (`:373`, `PiiRedactionGuardrail.cs:98`),
+   since v1.261.0 (`MMCA.Common/CHANGELOG.md:1558`, L244). A configured pattern that does not compile fails the host at
+   startup rather than on a user's request (`ContentPolicySettings.cs:101`, `ValidateOnStart` at
+   `Guardrails/GuardrailServiceCollectionExtensions.cs:69-72`), and
+   `AddContentPolicyGuardrail(IConfiguration)` (`GuardrailServiceCollectionExtensions.cs:64`)
+   registers one singleton under both interfaces (`:74-78`). It is the `IPromptInjectionGuardrail`
+   the framework ships (`ContentPolicyGuardrail.cs:82`), so registering it is what satisfies
    `Ai:RequireGuardrail`; the PII policy alone does not, because it strips contact details and lets
    injected instructions through. `BlockedResponsePatterns` is empty by default
    (`ContentPolicySettings.cs:75`) by design: which responses to refuse is a domain judgement, so the
    framework ships the mechanism and each host supplies its patterns or its own response gate (the
-   reason is on the type and the property, `:16`, `:61`). `PiiRedactionGuardrail` ships from
-   MMCA.Common v1.207.0 and `ContentPolicyGuardrail` from v1.208.0 (`MMCA.Common/CHANGELOG.md:2310-2312`,
-   `:2265-2266`).
+   reason is on the type and the property, `:22-30`, `:66-72`). `PiiRedactionGuardrail` ships from
+   MMCA.Common v1.207.0 and `ContentPolicyGuardrail` from v1.208.0 (`MMCA.Common/CHANGELOG.md:2868`,
+   `:2822`), and the tool-result inspection from v1.335.0 (`MMCA.Common/CHANGELOG.md:31`).
 
 8. **The configuration surface is one section, validated, and the switch is the registration.**
    `AiSettings` (`MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23`) binds `Ai` (`:26`) and
-   carries `Enabled` (`:47`), `Provider` (`:56`), `Model` (`:66`), `ApiKey` (`:78`), `Endpoint`
-   (`:85`), `MaxOutputTokens` (`:92`, default 1024 at `:29`), `Timeout` (`:98`, default 30 seconds at
-   `:32`), `AllowTools` (`:105`), `RequireGuardrail` (`:119`), `EnableCache` (`:125`) and
-   `PerCallInputTokenBudget` (`:133`). `Provider`, `Model` and `ApiKey` are required, and the
-   `Endpoint` rules checked, only once `Enabled` is true (`:153-201`, early exit at `:155-158`), so
-   the section ships in every appsettings file. When `Ai:Enabled` is false the host still gets the
-   bound `AiSettings` (`DependencyInjection.cs:123-128`, and the provider validator on the
-   configuration overload, `:94`, which passes a disabled host at once,
-   `Providers/AiProviderValidator.cs:27-30`, so only the `[Range]` annotations at `AiSettings.cs:91`
-   and `:132` still apply) but **no `IChatClient` is registered** (`:130-134`): a consumer gates on
+   carries `Enabled` (`:50`), `Provider` (`:59`), `Model` (`:69`), `ApiKey` (`:81`), `Endpoint`
+   (`:88`), `MaxOutputTokens` (`:95`, default 1024 at `:29`), `Timeout` (`:101`, default 30 seconds at
+   `:32`), `AllowTools` (`:108`), `RequireGuardrail` (`:125`), `EnableCache` (`:131`), `CacheTtl`
+   (`:143`, the lifetime of a cached response, default one hour at `:42`, applied by the namespaced
+   cache wrapper because the caching client writes no expiry of its own, `DependencyInjection.cs:179-189`)
+   and `PerCallInputTokenBudget` (`AiSettings.cs:151`). `Provider`, `Model` and `ApiKey` are required, and the
+   `Endpoint` rules checked, only once `Enabled` is true (`:171-226`, early exit at `:173-176`), so
+   the section ships in every appsettings file; `CacheTtl` must be positive (`:220-225`). When `Ai:Enabled` is false the host still gets the
+   bound `AiSettings` (`DependencyInjection.cs:124-129`, and the provider validator on the
+   configuration overload, `:95`, which passes a disabled host at once,
+   `Providers/AiProviderValidator.cs:27-30`, so only the `[Range]` annotations at `AiSettings.cs:94`
+   and `:150` still apply) but **no `IChatClient` is registered** (`DependencyInjection.cs:131-135`): a consumer gates on
    `GetService<IChatClient>()` being present, not on a flag it has to read, so a feature with no key
    in a given environment is off by construction.
 
@@ -424,9 +435,9 @@ start, and the evaluation harness ships beside the package.**
   call instead: a `PromptContract` that disagrees with `Ai:Model` becomes a refused call
   (`MMCA.Common/UPGRADING.md:1927-1938`). That is the intended direction, and each default that can
   refuse was a breaking one.
-- **The input budget is an estimate, and says so.** It reads message text plus instructions only, so
-  images, tool schemas, provider-side additions and non-Latin scripts are under-counted
-  (`BoundedChatClient.cs:52-58`). It is a runaway guardrail with headroom, never a billing figure.
+- **The input budget is an estimate, and says so.** It reads the instructions, message and reasoning
+  text, tool results and tool-call arguments, so images, tool schemas, provider-side additions and
+  non-Latin scripts are under-counted (`BoundedChatClient.cs:54-61`). It is a runaway guardrail with headroom, never a billing figure.
   The authoritative numbers arrive after the call.
 - **A cache hit still records usage.** `UsageRecordingChatClient` sits inside the optional response
   cache, so a hit counts what the call would have cost rather than what was billed
@@ -434,16 +445,16 @@ start, and the evaluation harness ships beside the package.**
   distinguishable, but a spend graph read without that context over-reports.
 - **The framework ships two content policies, and both are narrow.** Contact-detail redaction
   (`PiiRedactionGuardrail.cs:40`) and the injection and blocked-response policy
-  (`ContentPolicyGuardrail.cs:64`) are shipped because neither judgement varies by application: a
+  (`ContentPolicyGuardrail.cs:82`) are shipped because neither judgement varies by application: a
   phone number is never evidence for anything a model is asked, and an imperative aimed at the model
   is never the input's own argument. The built-in marker list stays deliberately small (eight
-  phrases, `ContentPolicyGuardrail.cs:77-87`) so ordinary prose about instructions or an initial
+  phrases, `ContentPolicyGuardrail.cs:95-105`) so ordinary prose about instructions or an initial
   prompt survives it (`ContentPolicyGuardrailTests.cs:37`); a list broad enough to catch every
   phrasing would redact the evidence it was protecting. Everything that depends on what the input IS
   stays where ADR-111 put it, in the feature that knows: delimiting untrusted input, escaping it,
   constraining the response schema, and any domain-specific check (`IChatGuardrail.cs:9-14`). A
   second feature still makes those decisions for itself, and an application with a stricter idea of
-  its own content adds `Ai:ContentPolicy:AdditionalRequestPatterns` (`ContentPolicySettings.cs:45`)
+  its own content adds `Ai:ContentPolicy:AdditionalRequestPatterns` (`ContentPolicySettings.cs:55`)
   or registers a guardrail of its own.
 - **The streamed path inspects fragments, not the answer.** Per-update inspection stops a stream at
   the offending update, but the caller has already seen everything yielded before it, and a rule that
@@ -666,6 +677,17 @@ The empty default of `BlockedResponsePatterns` is kept and its reason is written
 `GoldenReplayCase` gains the prompt-contract hash it was recorded against, and `GoldenReplayTestsBase`
 gains the `CurrentContract` member and a fact that fails a recording made against a different contract.
 Consumer changes are in `MMCA.Common/UPGRADING.md` under 1.317.0.
+
+## Revision (2026-12-05)
+
+MMCA.Common v1.335.0 removes `IAiTokenEstimator`: `BoundedChatClient.EstimateInputTokens(messages,
+options)` is the only estimate, and it counts tool results and tool-call arguments in their
+serialized form beside the text (`BoundedChatClient.cs:168-228`). `ContentPolicyGuardrail` treats a
+tool-role message and a tool result as untrusted input, matched and redacted like user text
+(`ContentPolicyGuardrail.cs:43-51`, `:315-325`, `:384-395`). `Ai:CacheTtl` (`AiSettings.cs:143`,
+default one hour at `:42`) is the lifetime the namespaced cache wrapper gives every cached response
+(`DependencyInjection.cs:176-189`). Consumer changes are in `MMCA.Common/UPGRADING.md` under 1.335.0.
+The earlier revisions keep their anchors as written.
 
 ## Related
 [ADR-111](111-ai-session-scoring-governance.md) (the record this one extends: every scoring-specific

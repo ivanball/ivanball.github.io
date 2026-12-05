@@ -181,9 +181,10 @@
           <p><strong>What <code>scripts/</code> actually contains today.</strong> Five files and one folder: <code>azure-setup.sh</code>,
           <code>dr-restore-drill.ps1</code>, <code>play-store-capture.ps1</code>, <code>play-store-compose.ps1</code>,
           <code>set-local-jwt-secrets.ps1</code>, and <code>security/</code> (<code>bootstrap-identities.ps1</code>,
-          <code>check-template-policy.ps1</code>, <code>lint-workflows.ps1</code>). <code>set-local-jwt-secrets.ps1</code> is a
-          local-development helper rather than an operational runbook and is not walked here, and two of the
-          <code>security/</code> scripts are CI checks on workflows and templates. The third,
+          <code>check-template-policy.ps1</code>). <code>set-local-jwt-secrets.ps1</code> is a
+          local-development helper rather than an operational runbook and is not walked here, and
+          <code>check-template-policy.ps1</code> is a CI check on templates (the workflow lint is MMCA.Common&#39;s shared
+          <code>lint-workflows</code> action, not a script here). The other,
           <code>bootstrap-identities.ps1</code>, is operational: the out-of-band bootstrap for one identity per app. It
           creates the six per-app identities and every grant they need (AcrPull, Key Vault Secrets User on
           each secret an app reads, Storage Blob Data Contributor on the containers each app writes, and for
@@ -925,14 +926,15 @@
           the same pairing gate as the availability SLOs means an AI spend alert cannot ship without a written
           answer for who reacts to it.</p>
           <h3 id="the-operational-alerts-and-why-their-headings-use-four-hashes">The operational alerts, and why their headings use four hashes</h3>
-          <p>Sixteen further alerts are provisioned outside the gated window<span class="cite"><span> (<code>OPERATIONS.md:178-190</code>,
-          <code>:966-968</code>)</span></span>: the nine entries of <code>scheduledQueryAlertSpecs</code><span class="cite"><span> (<code>main.bicep:681-739</code>)</span></span>, materialized at
-          severity 2 with a 15-minute evaluation over a 15-minute window<span class="cite"><span> (<code>main.bicep:741-773</code>)</span></span>; five
-          standalone scheduled query rules, for the log-ingestion cap<span class="cite"><span> (<code>main.bicep:860</code>)</span></span>, the auth-failure
-          spike<span class="cite"><span> (<code>main.bicep:943</code>)</span></span>, the 403 burst<span class="cite"><span> (<code>main.bicep:984</code>)</span></span>, key-ring access<span class="cite"><span> (<code>main.bicep:1043</code>)</span></span> and
-          failed SQL sign-ins (<span class="cite"><span><code>main.bicep:1087</code></span></span>, off by default); and two metric alerts, the broker
-          dead-letter rule over the Service Bus namespace<span class="cite"><span> (<code>main.bicep:796</code>)</span></span> and the Sev 1
-          gateway-availability rule<span class="cite"><span> (<code>main.bicep:1166</code>)</span></span>. The section preamble explains the heading depth, and
+          <p>Eighteen further alerts are provisioned outside the gated window<span class="cite"><span> (<code>OPERATIONS.md:182-194</code>,
+          <code>:1016-1020</code>)</span></span>: the nine entries of <code>scheduledQueryAlertSpecs</code><span class="cite"><span> (<code>main.bicep:684</code>)</span></span>, materialized by one
+          loop<span class="cite"><span> (<code>main.bicep:744</code>)</span></span>; seven standalone scheduled query rules, for the log-ingestion cap<span class="cite"><span>
+          (<code>main.bicep:863</code>)</span></span>, the auth-failure spike<span class="cite"><span> (<code>main.bicep:946</code>)</span></span>, the 403 burst<span class="cite"><span> (<code>main.bicep:987</code>)</span></span>,
+          key-ring access<span class="cite"><span> (<code>main.bicep:1047</code>)</span></span>, and three behind the opt-in <code>enableSecuritySignalAlerts</code> flag
+          (<span class="cite"><span><code>main.bicep:172</code></span></span>, default <code>false</code>): failed SQL sign-ins<span class="cite"><span> (<code>main.bicep:1092</code>)</span></span>, Key Vault secret reads<span class="cite"><span>
+          (<code>main.bicep:1151</code>)</span></span> and registry pushes<span class="cite"><span> (<code>main.bicep:1191</code>)</span></span>; and two metric alerts, the broker
+          dead-letter rule over the Service Bus namespace<span class="cite"><span> (<code>main.bicep:799</code>)</span></span> and the Sev 1
+          gateway-availability rule<span class="cite"><span> (<code>main.bicep:1270</code>)</span></span>. The section preamble explains the heading depth, and
           it is worth understanding rather than copying: the gate&#39;s heading regex<span class="cite"><span>
           (<code>ObservabilityConventionTestsBase.cs:197</code>)</span></span> matches only a line that starts with exactly three hashes
           followed by whitespace, so a <code>####</code> heading does not match it at all. That makes these sections
@@ -1127,14 +1129,14 @@
           session without touching the request path at all.</p>
           <h3 id="the-one-gap-the-gate-cannot-see">The one gap the gate cannot see</h3>
           <p>The pairing gate covers the six SLO specs, not the alert surface as a whole, and the governance note
-          says so: the sixteen operational alerts sit outside <code>sloAlertSpecs</code> by design (ADR-062) and are &quot;on
-          the honour system: keep them in step by hand&quot;<span class="cite"><span> (<code>OPERATIONS.md:960-968</code>)</span></span>. All sixteen carry triage<span class="cite"><span>
-          (<code>OPERATIONS.md:968</code>)</span></span>, and the preamble that names them counts the same sixteen<span class="cite"><span>
-          (<code>OPERATIONS.md:178-190</code>)</span></span>. That agreement is kept by hand: nothing fails the build when the prose and
-          the bicep disagree, and nothing would fail it if a seventeenth alert were added without a section. Count from
-          the bicep, not the prose: nine <code>scheduledQueryAlertSpecs</code> entries<span class="cite"><span> (<code>main.bicep:681-739</code>)</span></span>, five
-          standalone scheduled-query rules (<span class="cite"><span><code>main.bicep:860</code></span></span>, <span class="cite"><span><code>:943</code></span></span>, <span class="cite"><span><code>:984</code></span></span>, <span class="cite"><span><code>:1043</code></span></span>, <span class="cite"><span><code>:1087</code></span></span>, the last off
-          by default) and two metric alerts<span class="cite"><span> (<code>main.bicep:796</code>, <code>:1166</code>)</span></span>.</p>
+          says so: the eighteen operational alerts sit outside <code>sloAlertSpecs</code> by design (ADR-062) and are &quot;on
+          the honour system: keep them in step by hand&quot;<span class="cite"><span> (<code>OPERATIONS.md:1013-1020</code>)</span></span>. All eighteen carry triage<span class="cite"><span>
+          (<code>OPERATIONS.md:1020</code>)</span></span>, and the preamble that names them counts the same eighteen<span class="cite"><span>
+          (<code>OPERATIONS.md:182-194</code>)</span></span>. That agreement is kept by hand: nothing fails the build when the prose and
+          the bicep disagree, and nothing would fail it if a nineteenth alert were added without a section. Count from
+          the bicep, not the prose: nine <code>scheduledQueryAlertSpecs</code> entries<span class="cite"><span> (<code>main.bicep:684</code>)</span></span>, seven
+          standalone scheduled-query rules (<span class="cite"><span><code>main.bicep:863</code></span></span>, <span class="cite"><span><code>:946</code></span></span>, <span class="cite"><span><code>:987</code></span></span>, <span class="cite"><span><code>:1047</code></span></span>, <span class="cite"><span><code>:1092</code></span></span>, <span class="cite"><span><code>:1151</code></span></span>,
+          <span class="cite"><span><code>:1191</code></span></span>, the last three off by default) and two metric alerts<span class="cite"><span> (<code>main.bicep:799</code>, <code>:1270</code>)</span></span>.</p>
           <h3 id="conference-day">Conference day</h3>
           <p><span class="cite"><span><code>OPERATIONS.md:746-827</code></span></span> turns the conference-day surge from a set of <code>az</code> commands into one switch.
           The surge is declared in <code>main.bicep</code> as <code>conferenceMode</code> (<span class="cite"><span><code>main.bicep:190</code></span></span>, default <code>false</code>) and

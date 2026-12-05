@@ -414,8 +414,12 @@
           <li><strong><code>AllowedFiles</code> matches on file name, not path</strong> (<code>:82</code>). Exempting <code>DbContextFactory.cs</code> exempts
           every file with that name inside the scanned directories, which is a wider hole than the entry reads.</li>
           <li><strong>The default scan covers module code only</strong> (<code>:49-64</code>). Host and service projects, migrations
-          projects and test projects are outside it unless a subclass adds them, which is what MMCA.Common&#39;s
-          subclass does for the framework projects.</li>
+          projects and test projects are outside it unless a subclass widens it. MMCA.Common&#39;s subclass
+          replaces the scan with exactly two framework projects, <code>MMCA.Common.Application</code> and
+          <code>MMCA.Common.Infrastructure</code>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs:17-23</code>),
+          so the framework&#39;s API, hosting, Aspire, MCP and testing packages are outside it too; no consumer
+          widens its scan.</li>
           <li><strong>One source, the default one.</strong> The executor resolves the host&#39;s default physical source
           (<code>EFRawSqlQueryExecutor.cs:51</code>), so a statement that must run against a named non-default source has
           no route through this interface today.</li>

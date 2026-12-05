@@ -23,6 +23,8 @@ Revised 2026-10-28: the three adapters answer a transport failure with no servic
 Revised 2026-11-23: the avatar contract records the fourth path that schedules a blob delete (the orphaned new upload after a failed save), the Consequences say the framework's two audit suppressions are net11.0 false positives rather than an empty list, and the anchors are refreshed after MMCA.Common v1.315.0; see Revision (2026-11-23).
 Revised 2026-11-24: the framework carries no audit suppression again (MMCA.Common 1.318.0 drops the
 Pkcs pin and its two net11.0 entries); the Consequences bullet is corrected in place.
+Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
+
 ## Context
 The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
 BR-116 to include user avatar photos. That needs binary blob storage (the databases store
@@ -49,23 +51,33 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
     (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:59`), for Amazon
     S3, Cloudflare R2, MinIO and the GCS XML API.
   - `AddGoogleCloudStorage(configuration)` (MMCA.Common.Gcp,
-    `MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:49`) when `GcsBucket`
-    (`.../MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs:18`) is present (`:57`), over
-    Application Default Credentials with no HMAC keys (`:38-39`). A section carrying only the S3
-    `Bucket` or the Azure `ContainerName` leaves it a no-op (`:39-41`). Its delete answers success
-    for any HTTP 404 (`.../Storage/GcsFileStorageService.cs:94-99`); the filter does not tell a
+    `MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:50`) when `GcsBucket`
+    (`.../MMCA.Common.Gcp/Storage/GcsFileStorageSettings.cs:18`) is present (`:58`), over
+    Application Default Credentials with no HMAC keys (`:38-39`). The `StorageClient` is built and
+    validated when the host starts (`:63-70`), so a host with no usable credentials fails its boot
+    rather than every upload. A section carrying only the S3
+    `Bucket` or the Azure `ContainerName` leaves it a no-op (`:40-41`). Its delete answers success
+    for any HTTP 404 (`.../Storage/GcsFileStorageService.cs:87-92`); the filter does not tell a
     missing object from a missing bucket, so a delete against a missing bucket also reads as success.
 
   All three adapters answer a service failure, and a transport failure that never produced a service
   response (`HttpRequestException`, `IOException`, or a timeout the caller did not request), with a
   `FileStorage.UploadFailed` / `FileStorage.DeleteFailed` Result rather than an exception; the
-  caller's own cancellation still propagates (`IsTransportFailure` at
-  `.../MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:124-126`,
-  `.../MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:107-109` and
-  `.../MMCA.Common.Aws/Storage/S3FileStorageService.cs:147-149`).
+  caller's own cancellation still propagates
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs:23`; one catch
+  per operation at `.../MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:69`, `:93`,
+  `.../MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:59`, `:78` and
+  `.../MMCA.Common.Aws/Storage/S3FileStorageService.cs:79`, `:101`). A credential that cannot produce
+  a token is a failed Result too: Blob storage reports `AuthenticationFailedException` (and
+  `CredentialUnavailableException`, which derives from it) and S3 reports `AmazonClientException`,
+  the credential-chain failure that never reaches the service
+  (`AzureBlobFileStorageService.cs:95-98`;
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25`), while GCS fails at start-up
+  instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
+  `MMCA.Common/CHANGELOG.md:30`).
 
   The container or bucket is provisioned by infrastructure, never created by the app (the GCS
-  identity needs only object create and delete, `GcpServiceCollectionExtensions.cs:43-45`).
+  identity needs only object create and delete, `GcpServiceCollectionExtensions.cs:44-46`).
 - **`IImageProcessor`** is ADC's, not the framework's: the interface is declared in the Identity
   application layer
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/IImageProcessor.cs:11`,

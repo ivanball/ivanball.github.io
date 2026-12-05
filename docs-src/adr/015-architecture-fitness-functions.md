@@ -68,6 +68,10 @@ Amended 2026-11-24 (MMCA.Common 1.318.0): the runtime layer no longer runs on Ne
 the same verdicts, and the IL-reading rules read method bodies through the same engine instead of
 Mono.Cecil. "Via NetArchTest" in the Decision and "the NetArchTest suite" in the Rationale are
 superseded. See Amendment (2026-11-24) at the end.
+Revised 2026-12-05 (MMCA.Common v1.335.0): four shipped bases tighten (the domain-event-handler save
+walk enters framework helpers, raw-queryable exemptions are repo-relative paths, the error catalog
+reads module API and Infrastructure assemblies, the cryptography rule scans module layers and fails a
+stale entry), and the hub exemption names the full type. See Revision (2026-12-05) at the end.
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -1064,6 +1068,45 @@ its own NetArchTest rules either keeps its own NetArchTest reference or moves th
 suite" in Rationale read as "the package's own metadata engine". The revisions above keep the
 NetArchTest wording as recorded; the namespace-segment behavior the 2026-10-25 and 2026-10-26 entries
 attribute to NetArchTest holds for the engine unchanged.
+
+## Revision (2026-12-05): five bases tighten
+
+MMCA.Common v1.335.0 changes what five shipped bases accept (`MMCA.Common/CHANGELOG.md:15`, the
+consumer fixes in `MMCA.Common/UPGRADING.md` under 1.335.0):
+
+- **The domain-event-handler save walk enters the framework.** `DomainEventHandlerSaveTestsBase`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22`) unions a fixed `FrameworkWalkExclusions` list,
+  the two `IEventBus` implementations and `ProcessDomainEventHandlerBase` (`:37-42`, reason at
+  `:26-36`), with the repo's own `AllowedSavingTypes`, which is empty by default (`:51`, union at
+  `:60-65`). Every other framework type is walked, so a handler that saves through the internal-command
+  scheduler, the audit-trail writer or the inbox store is reported, and a consumer never restates a
+  `MMCA.Common` entry.
+- **Raw-queryable exemptions are repo-relative paths.** `RawQueryableConventionTestsBase.AllowedFiles`
+  entries are paths from `RepoRoot` with forward slashes, so an entry exempts exactly one file
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:36-44`); `RepoRoot` is virtual and defaults to the
+  directory holding `{RepoToken}.slnx` (`:46-50`). An entry that names no scanned file, or a file with
+  no raw-queryable use left, fails as stale (`:109`).
+- **The error catalog reads every module layer except UI.** `ErrorCatalogTestsBase` reads codes from
+  each module's Domain, Application, Shared, API and Infrastructure assemblies
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ErrorCatalogTestsBase.cs:9-17`), because a controller, an MCP reader or an adapter
+  hands its code to a client exactly as a handler does.
+- **The cryptography rule scans module layers and fails stale entries.** `CryptographyUsageTestsBase`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/CryptographyUsageTestsBase.cs:22`) scans only module layers when the map declares
+  modules, so a consumer lists its own key-holding types and never the framework's, and an entry that
+  names no scanned type fails (`:9-19`). The restricted set adds HKDF, KMAC (including the XOF
+  variants) and the post-quantum `MLKem`, `MLDsa`, `SlhDsa` and `CompositeMLDsa` families with their
+  Cng and OpenSsl variants
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Cryptography.cs:51-66`).
+  ADC, Store and Helpdesk subclass it
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs`,
+  `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/CryptographyUsageTests.cs`,
+  `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Security/CryptographyUsageTests.cs`).
+- **The hub exemption names the full type.** `CancellationTokenConventionTestsBase.FrameworkExemptMethods`
+  lists `MMCA.Common.Infrastructure.Notifications.NotificationHub.JoinChannelAsync` and
+  `.LeaveChannelAsync` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs:35-39`), so a consumer type
+  that happens to be called `NotificationHub` is checked like any other (`:30-33`). The `"TypeName.MethodName"`
+  wording in the 2026-08-18 and 2026-10-01 entries describes the consumer-supplied list, which keeps
+  that form (`:43-50`).
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the

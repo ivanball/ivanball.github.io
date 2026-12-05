@@ -300,7 +300,11 @@
           entries). Source is unchanged, because MMCA.Common.Azure still references MMCA.Common.Azure.Startup
           and the namespace stays <code>MMCA.Common.Azure</code>; only a host binary compiled against an older
           MMCA.Common.Azure is rebuilt (<code>MMCA.Common/UPGRADING.md:39-47</code>). The Decision&#39;s MMCA.Common.Azure
-          bullet is corrected in place.</p>
+          bullet is corrected in place.
+          Revised 2026-12-05 (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:30</code>): the adapters keep the
+          Result contract under credential, transport and wire-format failures, SQS host queues keep messages
+          14 days, SNS sends to 16 users at a time, and the first GCP telemetry token fetch is bounded; see
+          Revision (2026-12-05) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Before v1.255.0 the core packages carried the Azure SDKs themselves: MMCA.Common.Infrastructure,
           MMCA.Common.Aspire, MMCA.Common.API and MMCA.Common.Testing each referenced Azure packages, and
@@ -875,6 +879,35 @@
           and <code>HostIntegrationTripwire</code> registered at
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:50-52</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
+          <p>MMCA.Common v1.335.0 tightens what each cloud adapter does under failure and load. The decision is
+          unchanged: the core references no cloud SDK and every adapter keeps its call and gate.</p>
+          <ol>
+          <li><strong>SQS host queues keep messages 14 days</strong>, the SQS maximum: the topology provisioner sets
+          <code>MessageRetentionPeriod</code> to 1,209,600 seconds on the host queue and its error queue when it
+          creates them (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTopologyProvisioner.cs:31</code>, <code>:195</code>, <code>:202</code>);
+          a queue that already exists keeps the attributes it was created with (<code>:188-189</code>).</li>
+          <li><strong>SNS native push sends with bounded parallelism.</strong> <code>SnsNativePushSender</code> runs each user&#39;s registry
+          lookup and publishes 16 users at a time
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsNativePushSender.cs:48</code>, <code>Parallel.ForEachAsync</code> at
+          <code>:67-69</code>) instead of one after another.</li>
+          <li><strong>Credential and transport failures are failed Results.</strong> The S3 store and the SNS registrar report
+          an <code>AmazonClientException</code> (a credential chain that cannot resolve) as well as a service error
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25</code>; <code>SnsPushDeviceRegistrar.cs:70</code>, <code>:110</code>, <code>:145</code>);
+          Blob storage reports <code>AuthenticationFailedException</code> (ADR-045); the FCM registrar catches the
+          transport-failure set the SNS and Notification Hubs registrars use
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:68</code>, <code>:96</code>, <code>:121</code>); and the
+          Notification Hubs REST client wraps an unreadable success body (<code>JsonException</code>,
+          <code>FormatException</code>, <code>XmlException</code>) in <code>NotificationHubException</code> as its interface promises
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NotificationHubWireFormat.cs:241-242</code>,
+          <code>NotificationHubRestClient.cs:121-124</code>, <code>:177</code>). The GCS client is the exception by design: it is
+          built and validated at host start (ADR-045), so a missing credential fails the boot rather than
+          hiding behind per-call failures.</li>
+          <li><strong>The first GCP telemetry token fetch is bounded.</strong> <code>GoogleCloudTelemetryAccessToken.StartAsync</code>
+          waits at most 10 seconds for the first token, then logs and lets the background refresh loop keep
+          trying, so an unreachable metadata server no longer holds the host start
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:45</code>, <code>:51-69</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -895,6 +928,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             </ul>
           </nav>
         </aside>

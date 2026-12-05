@@ -12,6 +12,7 @@ Revised 2026-10-26: anchors refreshed after the v1.261.0 consumer sweep (the loc
 Revised 2026-10-28: the lockstep `MMCA.Common.Shared` pin is now 1.265.1, and the inventory of MMCA.Common's own conformance self-tests names the tenancy-base and breaking-change-detector tests; see the Revision (2026-10-28) below.
 Amended 2026-11-12: the test tier gains `ServiceHostTestFactory` and `ReplaceWithFake`, and the structural package gains the cache-invalidation and process-timeout convention bases; see the Revision (2026-11-12) below.
 Revised 2026-11-23: four consumer-host bases outside the seven (`AuthPreferencesTestsBase`, `FallbackAuthorizationTestsBase`, `UiHostHardeningTestsBase`, `AppHostBicepParityTestsBase`) are recorded with their ADC and Store subclasses, Store Catalog's own 412 test and Helpdesk's webhook-delivery registration are added, the lockstep pin is 1.315.0, and anchors are refreshed; see the Revision (2026-11-23) below.
+Revised 2026-12-05: MMCA.Helpdesk's UI host gains a booted-host test project that subclasses `SecurityHeadersTestsBase` and `UiHostHardeningTestsBase<Program, BoundedCircuitHandler>`, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
 
 ## Context
 ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
@@ -166,13 +167,15 @@ both consumers is now guarded for this one contract. The versioning contract is 
 repo, on ADC Conference (`ApiVersioningTests.cs:14`) and Store Catalog
 (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/ApiVersioningTests.cs:15`),
 which is enough to keep the machinery exercised but leaves the other five REST hosts unguarded. The
-security-headers suite is subclassed on **all four browser-facing hosts**: the two Gateway hosts
+security-headers suite is subclassed on **all five browser-facing hosts**: the two Gateway hosts
 (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/SecurityHeadersTests.cs:12`,
-`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/SecurityHeadersTests.cs:12`) and, since 2026-09-10, both
-UI web hosts (`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs:17-18`,
-`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SecurityHeadersTests.cs:17-18`, each over a
-Production-pinned factory: `StorefrontHostApplicationFactory` and
-`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs:17`). Graceful
+`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/SecurityHeadersTests.cs:12`), the two consumer UI web
+hosts (`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs:17-18`,
+`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SecurityHeadersTests.cs:17-18`) and the Helpdesk UI host
+(`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/SecurityHeadersTests.cs:12-13`), each over a Production-pinned factory:
+`StorefrontHostApplicationFactory`,
+`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs:17` and
+`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/HelpdeskUiHostApplicationFactory.cs:12`. Graceful
 shutdown remains Gateway-only (the two `GracefulShutdownTests` above); no service host asserts it
 today. The gateway-hardening suite is
 subclassed on both Gateway hosts and nowhere else, which is its whole addressable surface: it asserts
@@ -238,10 +241,16 @@ and never boots the AppHost (`AppHostBicepParityTestsBase.cs:18`). ADC and Store
 `AppHostBicepParityTests`
 (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/AppHostBicepParityTests.cs:11`,
 `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/AppHostBicepParityTests.cs:11`). MMCA.Helpdesk
-subclasses none of them.
+subclasses one of them, `UiHostHardeningTestsBase<Program, BoundedCircuitHandler>` over its UI host
+(`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs:21-22`), and records the other three as not applicable in its
+architecture suite's not-adopted block: `AuthPreferencesTestsBase` and the parity base need the
+Identity endpoints, a Gateway and `infra/` Bicep the monolith does not ship, and
+`FallbackAuthorizationTestsBase` pins a fallback policy on a UI host that registers no authentication
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:321-326`).
 
-**MMCA.Helpdesk adopts exactly one of them, the decorator suite**, having adopted none of them when
-this record was written. Its architecture-test project now references `MMCA.Common.Testing` alongside the
+**MMCA.Helpdesk adopts two of them, the decorator suite and the security-headers suite**, having
+adopted none of them when this record was written. The security-headers subclass sits with the UI
+host's booted-host tier, described at the end of this paragraph. Its architecture-test project now references `MMCA.Common.Testing` alongside the
 structural package
 (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:26`)
 and subclasses `DecoratorPipelineOrderTestsBase` against a real Tickets pair: the framework's generic
@@ -261,11 +270,17 @@ one-line subclass of `MiddlewarePipelineOrderTestsBase`
 guarding the ADR-079 shared HTTP edge-pipeline order, not one of the seven contract bases above.
 The package reference the domain-test project
 carries (`MMCA.Helpdesk/Tests/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain.Tests/MMCA.Helpdesk.Tickets.Domain.Tests.csproj:8`)
-is still unused. The six booted-host bases have no Helpdesk subclass, so the seed's three test
-projects remain the Tickets domain and application suites plus the architecture suite, which now
-carries both tiers: the ADR-015 structural bases from the separate `MMCA.Common.Testing.Architecture`
-package (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/GlobalUsings.cs:3`), and
-from `MMCA.Common.Testing` one base from this record's set plus the ADR-079 edge-pipeline base.
+is still unused. The seed has four test projects: the Tickets domain and application suites, the
+architecture suite, which carries both tiers (the ADR-015 structural bases from the separate
+`MMCA.Common.Testing.Architecture` package,
+`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/GlobalUsings.cs:3`, and from
+`MMCA.Common.Testing` the decorator suite plus the ADR-079 edge-pipeline base), and
+`MMCA.Helpdesk.UI.Web.Tests`, a booted-host tier over the Production-pinned UI host that subclasses
+`SecurityHeadersTestsBase` and `UiHostHardeningTestsBase` (`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/SecurityHeadersTests.cs:12-13`,
+`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs:21-22`). The other five booted-host bases (problem details, OpenAPI,
+versioning, graceful shutdown, gateway hardening) have no Helpdesk subclass: the first four boot the
+API through a database the test run does not have, and the monolith ships no Gateway, each recorded in
+the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:317-322`).
 
 ## Rationale
 - **Runtime conformance is the half ADR-015 excluded.** Structural rules answer "is the code shaped
@@ -299,11 +314,11 @@ from `MMCA.Common.Testing` one base from this record's set plus the ADR-079 edge
   once someone writes the subclass. That is the same audit-the-inventory caveat, and the adoption
   inventory above is the current answer to it, not a claim of completeness.
 - **Coverage is uneven by suite.** Graceful shutdown is Gateway-only, versioning
-  is one host per repo, and Helpdesk has only the decorator suite. Problem details and OpenAPI are the two
+  is one host per repo, and Helpdesk has the decorator and security-headers suites. Problem details and OpenAPI are the two
   suites subclassed on every REST host in both consumers (ADC Notification closed the last
   problem-details gap on 2026-08-13).
   Security headers is complete over the hosts it addresses rather than over all of them: both Gateway
-  hosts and both UI web hosts subclass it, which is every host that serves a browser, and the seven
+  hosts and all three UI web hosts subclass it, which is every host that serves a browser, and the seven
   extracted REST services (four ADC, three Store) are reached through a gateway that stamps the headers for them.
   Gateway hardening is Gateway-only by construction rather than by omission: it asserts the shared
   gateway kit, so a service host has nothing for it to check. Every remaining hole is an unguarded host
