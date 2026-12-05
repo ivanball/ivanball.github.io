@@ -265,7 +265,8 @@
           Amended 2026-11-12: the composed service-host call (<code>AddMmcaServiceHost</code> / <code>UseMmcaServiceHostAsync</code>, package <code>MMCA.Common.ServiceHost</code>) owns the host registration order around <code>AddMmcaApplicationPipeline</code>, every Store and ADC service host calls it, and the host anchors are re-pointed into its options.
           Amended 2026-11-17: the UI heads read the same <code>Modules</code> switch with the same rule (a module missing from configuration is off), and the Blazor server head forwards its enabled flags to the WebAssembly client through <code>/client-config</code>, so one switch decides a module&#39;s UI on every head (MMCA.Common v1.301.0). See the Revision (2026-11-17) at the end.
           Revised 2026-11-23: ADC <code>EngagementModule</code> registers three stubs (adding <code>IPendingTicketInvitationService</code>) and ADC <code>IdentityModule</code> two (adding <code>IVerifiedUserLookupService</code>), the Trade-offs list of silently degrading stubs names both, the undeclared gRPC edges add Engagement&#39;s verified-user lookup client into Identity and Identity&#39;s ticket-invitation client into Engagement (still five consuming modules), and anchors are refreshed.
-          Amended 2026-12-01: the loader adds no per-module <code>modules.{name}.json</code> configuration source and <code>DiscoverAndRegister</code> takes no environment name, <code>ValidateRemoteDependencies</code> is removed (an extracted host never discovers its peers, so it could never fire), <code>ModulesSettings</code> matches module names case-insensitively like the loader, and <code>AddModuleHost</code> no longer registers <code>IOptions&lt;ModulesSettings&gt;</code> (MMCA.Common v1.326.0). See the Revision (2026-12-01) at the end.</p>
+          Amended 2026-12-01: the loader adds no per-module <code>modules.{name}.json</code> configuration source and <code>DiscoverAndRegister</code> takes no environment name, <code>ValidateRemoteDependencies</code> is removed (an extracted host never discovers its peers, so it could never fire), <code>ModulesSettings</code> matches module names case-insensitively like the loader, and <code>AddModuleHost</code> no longer registers <code>IOptions&lt;ModulesSettings&gt;</code> (MMCA.Common v1.326.0). See the Revision (2026-12-01) at the end.
+          Amended 2026-12-05: <code>IModule.RegisterDisabledStubs</code> is removed, so a disabled module registers nothing and a contract an enabled module still resolves is the host&#39;s to register (a remote client); the conformance base drops its stub assertion and the consumers delete their <code>Disabled*</code> stubs (owner decision Q1 A). See the Revision (2026-12-05) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s headline claim is that an application is built as a modular monolith and later
           extracted into services without rewriting business logic. ADR-008 states the extracted shape in one
@@ -284,14 +285,13 @@
           the module code knowing which shape it is running in.</p>
           <h2 id="decision">Decision</h2>
           <p>Make <code>IModule</code> the single composition contract, discover implementations by reflection, register
-          them in topological dependency order, and represent a disabled module by <strong>stub registrations</strong>
-          rather than by absence.</p>
+          them in topological dependency order, and represent a disabled module by
+          absence (amended 2026-12-05: stub registrations are removed).</p>
           <ul>
-          <li><strong><code>IModule</code> is five members, three of which have defaults.</strong> <code>Name</code> and
+          <li><strong><code>IModule</code> is four members, two of which have defaults.</strong> <code>Name</code> and
           <code>Register(IServiceCollection, IConfigurationBuilder, ApplicationSettings)</code> are the only members a
-          module must supply; <code>Dependencies</code> defaults to an empty list, <code>RequiresDependencies</code> to <code>false</code>,
-          and <code>RegisterDisabledStubs(IServiceCollection)</code> to a no-op
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7,12,17,23,28,34</code>). A leaf
+          module must supply; <code>Dependencies</code> defaults to an empty list and <code>RequiresDependencies</code> to <code>false</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7,12,17,24,29</code>). A leaf
           module is therefore two members: <code>TicketsModule</code> implements exactly <code>Name</code> and <code>Register</code>
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/TicketsModule.cs:13-19</code>).</li>
           <li><strong>Discovery is a reflection scan over the assemblies the host names.</strong> <code>moduleAssemblies</code> is a
@@ -425,20 +425,15 @@
           own <code>Modules</code> section. Both sides match names the same way: the UI rule reads <code>IConfiguration</code>,
           whose keys are case-insensitive, and <code>ModulesSettings</code> keys its dictionary with
           <code>StringComparer.OrdinalIgnoreCase</code> (<code>ModulesSettings.cs:18-21</code>).</li>
-          <li><strong>Disabled means stubs, not absence.</strong> For a disabled module the loader calls
-          <code>RegisterDisabledStubs</code> and never calls <code>Register</code>, logs the skip and records the name
-          (<code>ModuleLoader.cs:108-113</code>). The stubs are
-          null-object implementations of the owning module&#39;s cross-module contracts, shipped in that module&#39;s
-          <code>*.Shared</code> project: <code>DisabledProductVariantService</code> answers <code>false</code> for existence checks, <code>null</code> for
-          the SKU lookup, an empty collection for the batch existence query and an empty dictionary for the
-          batch price and catalog-info queries
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/DisabledProductVariantService.cs:10-50</code>);
-          <code>DisabledCustomerService</code> returns <code>null</code>
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/DisabledCustomerService.cs:8-15</code>).
-          ADC&#39;s modules ship no stubs: none of them overrides <code>RegisterDisabledStubs</code>, so the <code>IModule</code>
-          default no-op applies (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:34</code>).
-          Where a stub exists, the dependent&#39;s code path does not branch on &quot;is the module here&quot;: it resolves the interface and
-          gets a documented degraded answer.</li>
+          <li><strong>Disabled means absence.</strong> For a disabled module the loader never calls <code>Register</code>: it logs the
+          skip, records the name and registers nothing (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>).
+          A contract of the disabled module that an enabled module still resolves must be registered by the
+          host (a remote client such as a typed gRPC client), and when the dependent sets
+          <code>RequiresDependencies</code> the consumer also lists the module under <code>RemoteDependencies</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-24</code>). The framework has no stub path: <code>IModule</code>
+          has no member for one, so the dependent resolves either the real implementation or the host&#39;s
+          remote client, and a contract nobody registered fails at resolution rather than answering a
+          degraded default.</li>
           <li><strong><code>Dependencies</code> declares the graph; <code>RequiresDependencies</code> decides whether a gap is fatal.</strong> The
           loader computes the module&#39;s disabled dependencies, then narrows them to &quot;unsatisfied&quot; by removing
           any name the consumer listed under <code>Modules:{Module}:RemoteDependencies</code>
@@ -470,36 +465,29 @@
           <code>AddModuleHealthChecks</code> publishes one <code>module-{Name}</code> check per module, Healthy when enabled and
           Degraded when disabled (<code>DependencyInjection.cs:220-242</code>).</li>
           </ul>
-          <p>The module inventory is small and explicit. <strong>MMCA.Store has three:</strong> <code>CatalogModule</code> (leaf, stubs
-          <code>IProductVariantService</code> and <code>IUserCatalogExportService</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:15-48</code>, the stubs at
-          <code>:31-32</code>), <code>IdentityModule</code>
-          (leaf, stubs <code>ICustomerService</code>,
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:16-47</code>, the stub at
-          <code>:27-28</code>) and <code>SalesModule</code>, which declares <code>[&quot;Catalog&quot;, &quot;Identity&quot;]</code> with
+          <p>The module inventory is small and explicit. <strong>MMCA.Store has three:</strong> <code>CatalogModule</code> (leaf,
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:13-31</code>), <code>IdentityModule</code>
+          (leaf,
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:16-38</code>) and <code>SalesModule</code>, which declares <code>[&quot;Catalog&quot;, &quot;Identity&quot;]</code> with
           <code>RequiresDependencies = true</code> and publishes one cross-module contract of its own,
-          <code>IUserSalesExportService</code> stubbed by <code>DisabledUserSalesExportService</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:25-94</code>, the stub registration at
-          <code>:47-48</code>,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Exports/DisabledUserSalesExportService.cs:7-12</code>).
+          <code>IUserSalesExportService</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:25-89</code>, dependencies at <code>:31</code>, strictness at <code>:38</code>).
           Store has two data-subject export edges into Identity, Sales and Catalog, which is why Store&#39;s
           <code>IdentityModule.Register</code> adds both <code>AddUserDataExportSection&lt;SalesUserDataExportSection&gt;()</code> and
           <code>AddUserDataExportSection&lt;CatalogUserDataExportSection&gt;()</code>
-          (<code>MMCA.Store.Identity.API/IdentityModule.cs:40,45</code>). <strong>MMCA.ADC has four:</strong>
-          <code>IdentityModule</code> (leaf, stubs <code>IAttendeeQueryService</code> and <code>IVerifiedUserLookupService</code>,
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModule.cs:13-28</code>, the stubs at
-          <code>:21-22</code>), <code>ConferenceModule</code>
-          (no declared dependencies, three stubs including the <code>IUserConferenceExportService</code> export contract,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:16-32</code>, the stubs at
-          <code>:24-26</code>),
-          <code>EngagementModule</code> (<code>[&quot;Conference&quot;]</code>, strict, three stubs including the
-          <code>IPendingTicketInvitationService</code> invitation contract,
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/EngagementModule.cs:15-37</code>, the stubs at
-          <code>:33-35</code>) and
-          <code>NotificationModule</code> (<code>[&quot;Identity&quot;]</code>, strict, one stub,
-          <code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/NotificationModule.cs:15-36</code>).
+          (<code>MMCA.Store.Identity.API/IdentityModule.cs:31,36</code>). <strong>MMCA.ADC has four:</strong>
+          <code>IdentityModule</code> (leaf,
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModule.cs:12-20</code>), <code>ConferenceModule</code>
+          (no declared dependencies,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:13-21</code>),
+          <code>EngagementModule</code> (<code>[&quot;Conference&quot;]</code>, strict,
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/EngagementModule.cs:12-26</code>, <code>:18</code>, <code>:21</code>) and
+          <code>NotificationModule</code> (<code>[&quot;Identity&quot;]</code>, strict,
+          <code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/NotificationModule.cs:14-31</code>, <code>:20</code>, <code>:23</code>).
+          No module in either app registers a stub: <code>IModule</code> has no member for one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30</code>).
           <strong>MMCA.Helpdesk has exactly one, <code>TicketsModule</code></strong>: the single-module seed, a leaf that overrides
-          none of the three defaulted members, ships no <code>Disabled*</code> stub and no <code>IModuleSeeder</code>, and is enabled
+          neither defaulted member and ships no <code>IModuleSeeder</code>, and is enabled
           by the one host with <code>&quot;Tickets&quot;: { &quot;Enabled&quot;: true }</code>
           (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-15</code>). Seeders exist for five of
           the eight modules (Store Catalog, Identity, Sales; ADC Identity, Conference).</p>
@@ -567,7 +555,8 @@
           <code>ModulesSettings.cs:29-30</code>), not as an error. The trade is deliberate: an ambient scan would make
           the same omission depend on whether some code path happened to load the assembly first
           (<code>ModuleLoader.cs:46-51</code>).</li>
-          <li><strong>Stubs degrade silently by design.</strong> A stub answers success-shaped defaults: no product variant
+          <li><strong>Stubs degraded silently by design (superseded 2026-12-05: stubs are removed, so a contract no
+          host registered fails at resolution instead).</strong> A stub answered success-shaped defaults: no product variant
           and no customer (the two lookups above) and empty exports
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Exports/DisabledUserSalesExportService.cs:10-11</code>,
           <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Exports/DisabledUserCatalogExportService.cs:7-12</code>).
@@ -599,10 +588,10 @@
           <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:132-133</code>). Neither the
           topological sort nor the <code>RequiresDependencies</code> check knows about those edges. Nothing derives
           <code>Dependencies</code> from the interfaces a module actually resolves. What is pinned is the declaration
-          against a written expectation: <code>ModuleConformanceTestsBase&lt;TModule&gt;</code> asserts <code>Name</code>, <code>Dependencies</code>,
+          against a written expectation: <code>ModuleConformanceTestsBase&lt;TModule&gt;</code> asserts <code>Name</code>, <code>Dependencies</code> and
           <code>RequiresDependencies</code> (read through the <code>IModule</code> interface, so a leaf module is checked against
-          the framework defaults too) and what <code>RegisterDisabledStubs</code> puts in the container
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:21-64</code>).
+          the framework defaults too)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:21</code>, facts at <code>:38-58</code>).
           That turns a silent edit of a declaration into a red test, but it is opt-in per module and seven of
           the eight subclass it today: every Store module (Catalog, Identity and Sales) and every ADC module
           (Conference, Engagement, Identity and Notification,
@@ -946,12 +935,37 @@
           stubs and says ADC ships none, and the Trade-offs bullet &quot;Stubs degrade silently by design&quot; lists
           only Store&#39;s. The dated Revisions keep their wording, so the ADC stubs they name are historical.</li>
           </ol>
+          <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
+          <p>MMCA.Common removes the disabled-module stub hook (owner decision Q1 A). Discovery, the sort, the
+          strictness rules and the controller filter are unchanged.</p>
+          <ol>
+          <li><strong><code>IModule</code> loses <code>RegisterDisabledStubs</code>.</strong> The contract is <code>Name</code>, <code>Dependencies</code>,
+          <code>RequiresDependencies</code> and <code>Register</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30</code>). The
+          loader&#39;s disabled branch logs the skip, records the name in <code>DisabledModuleNames</code> and continues
+          without registering anything (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>). A
+          contract of a disabled module that an enabled module still resolves is the host&#39;s to register (a
+          remote client), with the module listed under <code>Modules:{Module}:RemoteDependencies</code> when the
+          dependent sets <code>RequiresDependencies</code> (<code>IModule.cs:19-24</code>; the dependency check at
+          <code>ModuleLoader.cs:181-189</code>).</li>
+          <li><strong><code>ModuleConformanceTestsBase</code> drops its stub assertion</strong> (<code>Module_ShouldRegister_ExpectedDisabledStubs</code>
+          and the <code>AssertDisabledStubs</code> hook). It asserts <code>Name</code>, <code>Dependencies</code> and <code>RequiresDependencies</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:38-58</code>).</li>
+          <li><strong>The consumers delete their stubs.</strong> Store&#39;s four (<code>DisabledProductVariantService</code>,
+          <code>DisabledCustomerService</code>, <code>DisabledUserSalesExportService</code>, <code>DisabledUserCatalogExportService</code>),
+          the three module overrides that registered them and their tests go; ADC, which shipped no stubs
+          since the 2026-12-01 revision, drops its four empty <code>AssertDisabledStubs</code> overrides.</li>
+          <li>Marked in place: the Decision summary, the <code>IModule</code> bullet (four members, two defaults), the
+          bullet &quot;Disabled means stubs, not absence&quot; (now &quot;Disabled means absence&quot;), the module
+          inventory paragraph (Store and ADC, anchors refreshed), the conformance sentence in the Trade-offs, the Trade-offs bullet &quot;Stubs degrade
+          silently by design&quot; (superseded) and Related. The dated Revisions keep their wording, so the
+          stubs, the loader&#39;s <code>RegisterDisabledStubs</code> call and the anchors they name (the 2026-12-01
+          revision included) are historical.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-008 (the extraction topology that consumes this model: &quot;Each service is the monolith with one
-          module enabled&quot; is a statement about <code>ModuleLoader</code>, cited there as pre-existing context, plus the
-          <code>Disabled*</code> stubs its Strangler Fig step relies on), ADR-006 (the database axis of the same split;
-          a module&#39;s data source is orthogonal to its composition), ADR-007 (the typed gRPC clients that replace a disabled module&#39;s stubs at the host
-          level), ADR-014 (<code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, which is why
+          module enabled&quot; is a statement about <code>ModuleLoader</code>, cited there as pre-existing context, while the
+          <code>Disabled*</code> stubs its Strangler Fig step once relied on are removed, 2026-12-05), ADR-006 (the database axis of the same split;
+          a module&#39;s data source is orthogonal to its composition), ADR-007 (the typed gRPC clients a host registers for a disabled module&#39;s contracts), ADR-014 (<code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, which is why
           module registration is a distinct, ordered startup step, and the step the composed
           <code>AddMmcaServiceHost</code> call keeps as a host callback), ADR-134 (the cloud vendor boundary that keeps
           vendor registrations out of the composed service-host call and in its callbacks), ADR-015 (the module-isolation fitness
@@ -983,6 +997,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#revision-2026-12-01-1">Revision (2026-12-01)</a></li>
+            <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

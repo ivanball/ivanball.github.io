@@ -380,8 +380,8 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           <p>A <strong>module</strong> is the unit of cohesion above a feature slice. It implements <code>IModule</code>: a display <code>Name</code>,
           an optional <code>Dependencies</code> list of other module names, a <code>RequiresDependencies</code> flag, and a single
           <code>Register(services, configuration, applicationSettings)</code> method that wires all of the module&#39;s services.
-          The interface ships default-implemented members (<code>Dependencies =&gt; []</code>, <code>RequiresDependencies =&gt; false</code>,
-          an empty <code>RegisterDisabledStubs</code>), so a minimal module implements only <code>Name</code> and <code>Register</code>:</p>
+          The interface ships default-implemented members (<code>Dependencies =&gt; []</code> and
+          <code>RequiresDependencies =&gt; false</code>), so a minimal module implements only <code>Name</code> and <code>Register</code>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// API layer (representative): the module&#x27;s entry point</span>
 <span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">PromotionsModule</span> : <span class="hljs-title">IModule</span>
 {
@@ -409,10 +409,10 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           <p><code>Dependencies</code> is what lets the framework do something genuinely useful: <code>ModuleLoader</code> discovers every
           <code>IModule</code> in the assemblies the host names and registers them in <strong>topological order</strong> (Kahn&#39;s
           algorithm) based on declared dependencies, so a module is always wired after the modules it depends on.
-          <code>ModulesSettings</code> (the <code>&quot;Modules&quot;</code> config section) can disable a module; disabled modules receive stub
-          registrations so cross-module interfaces stay resolvable. That last detail is the extraction boundary: a
-          module that depends on a now-remote module keeps compiling and resolving because the stub stands in
-          until a gRPC client takes over.</p>
+          <code>ModulesSettings</code> (the <code>&quot;Modules&quot;</code> config section) can disable a module; a disabled module registers nothing, and the host registers a remote client for
+          the interfaces other modules still resolve. That last detail is the extraction boundary: a module that
+          depends on a now-remote module keeps compiling and resolving because the gRPC client stands in for the
+          in-process implementation.</p>
           <h2 id="step-6-register-in-the-exact-di-sequence">Step 6: register in the exact DI sequence</h2>
           <p>This is the step the most experienced developers still get wrong, because one ordering rule is
           load-bearing. <code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, because Scrutor&#39;s

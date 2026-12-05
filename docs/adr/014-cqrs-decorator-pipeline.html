@@ -313,7 +313,8 @@
           host&#39;s <code>AddQueryCaching()</code> opt-in (ADR-026), <code>VerifyDecoratorPipeline</code> also reports an open generic
           handler registration, and <code>RegistrationGraphSnapshot</code> lets a host pin its composed registration graph.
           The order is unchanged. The Decision&#39;s Scrutor wording and the reverse-registration Trade-off are
-          corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.</p>
+          corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
+          Amended 2026-12-05: <code>AuthorizationGate</code> evaluates <code>ClaimsPrincipal.HoldsPermission</code>, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal&#39;s role claims. See the Revision (2026-12-05) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
           logging / timing, and feature gating. Putting that logic inside each handler scatters it, makes the
@@ -640,6 +641,19 @@
           <li>Anchors re-verified against current source: <code>TimeoutCommandDecorator.cs:14-19</code>, <code>:65</code>,
           <code>:68-69</code>, <code>:73</code>, <code>:75</code>, <code>:78</code>, <code>:81-86</code>; <code>TimeoutQueryDecorator.cs:65-86</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-05">Revision (2026-12-05)</h2>
+          <p>The gate&#39;s capability test is now the framework&#39;s single registry-OR-claim rule.
+          <code>AuthorizationGate.Evaluate</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:41</code>) denies an
+          <code>IRequiresPermission</code> request unless <code>currentUser.User.HoldsPermission(permissionRegistry, permission)</code>
+          is true (<code>:47-48</code>). <code>HoldsPermission</code> requires an authenticated principal AND either the permission
+          as a claim or a role, read from the principal&#39;s own role claims, that the registry grants it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160</code>, rule stated at <code>:141-146</code>). Two
+          consequences: an unauthenticated principal is denied even when it carries a permission claim or a
+          granting role, and <code>ICurrentUserService.Roles</code> is no longer consulted. A restored outbox or broker
+          origin is an authenticated principal, so deferred work passes as the request did (<code>AuthorizationGate.cs:38-39</code>).
+          The denial is unchanged: <code>Error.Forbidden(&quot;Authorization.PermissionDenied&quot;, ...)</code> with the request
+          type name as the source (<code>:52-55</code>). The &quot;grants on either source&quot; wording of the earlier Revision
+          is superseded on the authentication leg only.</p>
           <h2 id="related">Related</h2>
           <p>ADR-013 (Result, the short-circuit currency of the pipeline, and the <code>Unavailable</code> error type the
           timeout decorators return for an expired budget), ADR-003 (handlers raise domain events
@@ -1062,6 +1076,7 @@
             <li><a href="#revision-2026-08-26">Revision (2026-08-26)</a></li>
             <li><a href="#revision-2026-09-07">Revision (2026-09-07)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#related">Related</a></li>
             <li><a href="#revision-2026-09-11">Revision (2026-09-11)</a></li>
             <li><a href="#revision-2026-09-19">Revision (2026-09-19)</a></li>

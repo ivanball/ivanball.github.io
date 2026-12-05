@@ -274,11 +274,10 @@ services.AddEngagementBookmarkCountClient();   <span class="hljs-comment">// shi
           explicit HTTP/2 so the resilience handler cannot defeat the h2c negotiation.</li>
           </ul>
           <p>The <code>services.Replace(...)</code> is deliberate and uses <code>Replace</code>, not <code>TryAdd</code>. By the time this runs (after
-          <code>ModuleLoader</code>), the container holds one of three things: the real in-process <code>IBookmarkCountService</code>
-          (if Engagement is enabled in this host), a <code>Disabled*</code> stub (registered by the module&#39;s
-          <code>RegisterDisabledStubs()</code> when the peer is disabled in configuration), or nothing at all (a dedicated
-          service host names only its own module to <code>ModuleLoader</code>, so the peer is never discovered and no stub
-          is registered). <code>Replace</code> covers all three, so after the call the resolved interface is always the gRPC
+          <code>ModuleLoader</code>), the container holds either the real in-process <code>IBookmarkCountService</code>
+          (if Engagement is enabled in this host) or nothing at all (a disabled module registers nothing, and a
+          dedicated service host names only its own module to <code>ModuleLoader</code>, so the peer is never discovered).
+          <code>Replace</code> covers both, so after the call the resolved interface is always the gRPC
           adapter pointing at the extracted peer. That is why the call comes
           after module discovery.</p>
           <h2 id="step-4-flip-the-message-bus-from-in-process-to-broker">Step 4: flip the message bus from in-process to broker</h2>

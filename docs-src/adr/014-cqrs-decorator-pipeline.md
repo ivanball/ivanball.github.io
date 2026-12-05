@@ -58,6 +58,7 @@ host's `AddQueryCaching()` opt-in (ADR-026), `VerifyDecoratorPipeline` also repo
 handler registration, and `RegistrationGraphSnapshot` lets a host pin its composed registration graph.
 The order is unchanged. The Decision's Scrutor wording and the reverse-registration Trade-off are
 corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
+Amended 2026-12-05: `AuthorizationGate` evaluates `ClaimsPrincipal.HoldsPermission`, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal's role claims. See the Revision (2026-12-05) at the end.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -387,6 +388,20 @@ are unchanged; the error type an expired budget returns moved with MMCA.Common v
    corrected in place; the code `Request.TimedOut` is unchanged.
 2. Anchors re-verified against current source: `TimeoutCommandDecorator.cs:14-19`, `:65`,
    `:68-69`, `:73`, `:75`, `:78`, `:81-86`; `TimeoutQueryDecorator.cs:65-86`.
+
+## Revision (2026-12-05)
+The gate's capability test is now the framework's single registry-OR-claim rule.
+`AuthorizationGate.Evaluate` (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:41`) denies an
+`IRequiresPermission` request unless `currentUser.User.HoldsPermission(permissionRegistry, permission)`
+is true (`:47-48`). `HoldsPermission` requires an authenticated principal AND either the permission
+as a claim or a role, read from the principal's own role claims, that the registry grants it
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`, rule stated at `:141-146`). Two
+consequences: an unauthenticated principal is denied even when it carries a permission claim or a
+granting role, and `ICurrentUserService.Roles` is no longer consulted. A restored outbox or broker
+origin is an authenticated principal, so deferred work passes as the request did (`AuthorizationGate.cs:38-39`).
+The denial is unchanged: `Error.Forbidden("Authorization.PermissionDenied", ...)` with the request
+type name as the source (`:52-55`). The "grants on either source" wording of the earlier Revision
+is superseded on the authentication leg only.
 
 ## Related
 ADR-013 (Result, the short-circuit currency of the pipeline, and the `Unavailable` error type the

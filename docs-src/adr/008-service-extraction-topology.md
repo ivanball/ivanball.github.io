@@ -27,6 +27,7 @@ refreshed against current source. Revised 2026-11-23: the service hosts are desc
 composed `AddMmcaServiceHost` call (module list, gRPC client and Key Vault passed as options) instead
 of `AddModuleHost`, the session-asset upload cap is recorded as YARP route configuration rather than
 Gateway pipeline code, and anchors are refreshed.
+Amended 2026-12-05: the `Disabled*` stubs are gone (`IModule.RegisterDisabledStubs` is removed, ADR-059), so in Strangler Fig step (1) the combined host registers the extracted module's contracts as gRPC clients itself; see the Revision (2026-12-05) at the end.
 
 ## Context
 ADC began as a modular monolith: one `MMCA.ADC.WebAPI` host loaded every module (Identity, Conference,
@@ -60,8 +61,9 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Extraction follows the Strangler Fig route; a rewrite is never the plan.** Nothing in the topology
   needs a big-bang switch. A module is extracted by (1) starting its single-module service host beside
   the combined host, which keeps running with that module turned off (`Modules:{Module}:Enabled=false`)
-  and its peers satisfied by the `Disabled*` stubs the `ModuleLoader` registers for disabled modules
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:12-14`, `:121`); (2) moving
+  and the contracts of that module its peers still resolve registered by the combined host as typed
+  gRPC clients to the new service, because a disabled module registers nothing
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`); (2) moving
   that module's route prefix at the Gateway from the combined host's cluster to the new service's, one
   YARP `ReverseProxy` configuration change under ADR-089 and no client change, because the Gateway is
   the only entry point; and (3) retiring the combined host once no route points at it. Old path and
@@ -353,6 +355,17 @@ the anchors moved; the dated revisions above keep their anchors as written.
    `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:35`; Store Gateway by-design comment at
    `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:46-50` and the first `anonymous`
    policy at `:55`.
+
+## Revision (2026-12-05)
+MMCA.Common removes `IModule.RegisterDisabledStubs` (ADR-059, owner decision Q1 A). The topology is
+unchanged. A module turned off in configuration now registers nothing: the loader logs the skip,
+records the name and continues (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`).
+Strangler Fig step (1) therefore needs the combined host to register, for each contract of the
+extracted module that an enabled peer resolves, the same typed gRPC client an extracted service host
+registers, and to list the module under `Modules:{Module}:RemoteDependencies` when the peer sets
+`RequiresDependencies` (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-24`).
+The Decision bullet is corrected in place. The 2026-10-01 Revision's "`ModuleLoader` stub path" and
+the stub anchors in the dated Revisions are historical.
 
 ## Related
 ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database

@@ -258,8 +258,8 @@
           <p>ADR-008 names the payoff precisely: each extracted service is just <strong>the monolith with one module
           enabled.</strong> The <code>ModuleLoader</code> still runs, but each service host names only its own module assembly,
           so peer modules are never discovered and their interfaces are wired by gRPC clients the host
-          registers. (The <code>Disabled*</code> stubs belong to a combined host that discovers a module and finds it
-          disabled.) Because the host names its module list in code, folding services back together is a
+          registers. (A combined host that
+          discovers a module and finds it disabled does the same: the disabled module registers nothing.) Because the host names its module list in code, folding services back together is a
           host-level change, not configuration alone. The Domain,
           Application, and Shared code is byte-for-byte identical whether it runs in-process or extracted.</p>
           <h2 id="what-the-boundary-looks-like-in-code">What the boundary looks like in code</h2>
@@ -278,7 +278,7 @@
 <span class="hljs-comment">//   -&gt; IBookmarkCountService = the concrete Engagement service. Delivery is a method call.</span>
 
 <span class="hljs-comment">// EXTRACTED host: it names only the Conference assembly, so no Engagement registration exists here,</span>
-<span class="hljs-comment">// and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over a stub):</span>
+<span class="hljs-comment">// and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over an in-process registration):</span>
 services.Replace(ServiceDescriptor.Scoped&lt;IBookmarkCountService, BookmarkCountServiceGrpcAdapter&gt;());
 <span class="hljs-comment">//   -&gt; same interface, now a gRPC call. GetSessionBookmarkCountHandler does not change.</span></code></pre>
           <p>The transport choice is one line at the composition edge. Everything above it is untouched.</p>

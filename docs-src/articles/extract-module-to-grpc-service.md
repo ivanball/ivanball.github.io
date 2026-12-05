@@ -144,11 +144,10 @@ and resilience details ride along automatically:
   explicit HTTP/2 so the resilience handler cannot defeat the h2c negotiation.
 
 The `services.Replace(...)` is deliberate and uses `Replace`, not `TryAdd`. By the time this runs (after
-`ModuleLoader`), the container holds one of three things: the real in-process `IBookmarkCountService`
-(if Engagement is enabled in this host), a `Disabled*` stub (registered by the module's
-`RegisterDisabledStubs()` when the peer is disabled in configuration), or nothing at all (a dedicated
-service host names only its own module to `ModuleLoader`, so the peer is never discovered and no stub
-is registered). `Replace` covers all three, so after the call the resolved interface is always the gRPC
+`ModuleLoader`), the container holds either the real in-process `IBookmarkCountService`
+(if Engagement is enabled in this host) or nothing at all (a disabled module registers nothing, and a
+dedicated service host names only its own module to `ModuleLoader`, so the peer is never discovered).
+`Replace` covers both, so after the call the resolved interface is always the gRPC
 adapter pointing at the extracted peer. That is why the call comes
 after module discovery.
 

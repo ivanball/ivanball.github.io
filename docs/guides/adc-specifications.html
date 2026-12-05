@@ -1141,7 +1141,7 @@
           </tr>
           <tr>
           <td>LinkMethod</td>
-          <td><code>VerifiedEmail</code> or <code>Barcode</code>, or null while unlinked</td>
+          <td><code>VerifiedEmail</code>, <code>Barcode</code> or <code>Organizer</code> (an organizer reassignment, UC-58), or null while unlinked</td>
           </tr>
           </tbody></table></div>
           <p>Filtered unique indexes on (EventId, ExternalTicketId) and (EventId, Barcode), plus an index on OrderEmail. Change history is recorded (audited entity).</p>
@@ -1511,7 +1511,7 @@
           </tr>
           <tr>
           <td>BR-107</td>
-          <td><strong>Feedback submission:</strong> Feedback (EventQuestionAnswer, SessionQuestionAnswer, or SpeakerQuestionAnswer) is submitted per-question via the entity&#39;s <code>POST</code> endpoint. Each answer is a <code>{ QuestionId, AnswerValue }</code> pair associated with the target entity and the authenticated user. <code>POST</code> performs an <strong>upsert</strong>: if no answer exists for the (CreatedBy, QuestionId, EntityId) combination, a new record is created; if one already exists, its <code>AnswerValue</code> is overwritten. Both outcomes answer HTTP 201 with the answer and its location (the controllers return <code>CreatedAtRoute</code> on either path). This is not standard create-only semantics: <code>POST</code> is explicitly an upsert to simplify the client (no need to check existence or switch between POST/PUT). <code>PUT</code> on an existing answer also updates it (standard update). A whole feedback form can also be submitted in one call (<code>POST .../batch</code> on the Event and Session answer endpoints): every answer is upserted under one transaction, so a refusal leaves nothing written. <strong>Deferred capability:</strong> SpeakerQuestionAnswer exists in the domain model only; no REST controller or attendee UI ships today (see Section 10.29), so only the Event and Session answer endpoints are live.</td>
+          <td><strong>Feedback submission:</strong> Feedback (EventQuestionAnswer, SessionQuestionAnswer, or SpeakerQuestionAnswer) is submitted through the entity&#39;s <code>POST .../batch</code> endpoint, its only create endpoint (at most 100 answers per call, each answer value at most 2000 characters; there is no single-answer <code>POST</code>). Each answer is a <code>{ QuestionId, AnswerValue }</code> pair associated with the target entity and the authenticated user. Each answer is an <strong>upsert</strong>: if no answer exists for the (CreatedBy, QuestionId, EntityId) combination, a new record is created; if one already exists, its <code>AnswerValue</code> is overwritten. The batch call answers HTTP 200 with the saved answers. This is not standard create-only semantics: <code>POST</code> is explicitly an upsert to simplify the client (no need to check existence or switch between POST/PUT). <code>PUT</code> on an existing answer also updates it (standard update). A whole feedback form can also be submitted in one call (<code>POST .../batch</code> on the Event and Session answer endpoints): every answer is upserted under one transaction, so a refusal leaves nothing written. <strong>Deferred capability:</strong> SpeakerQuestionAnswer exists in the domain model only; no REST controller or attendee UI ships today (see Section 10.29), so only the Event and Session answer endpoints are live.</td>
           </tr>
           <tr>
           <td>BR-108</td>
@@ -1807,7 +1807,7 @@
           </tr>
           <tr>
           <td>BR-264</td>
-          <td><strong>An organizer can lock an account and change its role</strong> (ADR-116). User administration (<code>Admin/Users</code>, permission <code>users:manage</code>, which only <code>Organizer</code> holds) locks and unlocks an account through <code>POST /Admin/Users/{userId}/lock</code> and <code>/unlock</code>, which set or clear <code>User.LockedOn</code>; a locked account keeps every row it owns and can be unlocked, unlike erasure (BR-56). A locked account is refused at password login (only after the password is proven) and at token refresh with HTTP 401 <code>Auth.AccountLocked</code>; at external sign-in the OAuth completion instead redirects back to the login page carrying <code>error=Auth.AccountLocked</code>. A role change (<code>PUT /Admin/Users/{userId}/roles</code>) must name exactly one of <code>Attendee</code>, <code>Organizer</code> or <code>ContentEditor</code>, because an ADC account holds exactly one role (otherwise 400 <code>User.Role.ExactlyOne</code>). Both locking and a real role change revoke the account&#39;s live refresh sessions, so the change takes effect within one access-token lifetime (BR-12). Both operations are idempotent: a repeated lock keeps the original <code>LockedOn</code> instant, and re-applying the current role writes nothing.</td>
+          <td><strong>An organizer can lock an account and change its role</strong> (ADR-116). User administration (<code>Admin/Users</code>, permission <code>users:manage</code>, which only <code>Organizer</code> holds) locks and unlocks an account through <code>POST /Admin/Users/{userId}/lock</code> and <code>/unlock</code>, which set or clear <code>User.LockedOn</code>; a locked account keeps every row it owns and can be unlocked, unlike erasure (BR-56). A locked account is refused at password login (only after the password is proven) and at token refresh with HTTP 401 <code>Auth.AccountLocked</code>; at external sign-in the OAuth completion instead redirects back to the login page carrying <code>error=Auth.AccountLocked</code>. A role change (<code>PUT /Admin/Users/{userId}/roles</code>) must name exactly one of <code>Attendee</code>, <code>Organizer</code> or <code>ContentEditor</code>, because an ADC account holds exactly one role (otherwise 400 <code>User.Role.ExactlyOne</code>). Both locking and a real role change revoke the account&#39;s live refresh sessions, so the change takes effect within one access-token lifetime (BR-12). Both operations are idempotent: a repeated lock keeps the original <code>LockedOn</code> instant, and re-applying the current role writes nothing. A locked account is also left out of organizer broadcasts (no inbox row, no native push) until it is unlocked.</td>
           </tr>
           <tr>
           <td>BR-265</td>
@@ -1831,7 +1831,7 @@
           </tr>
           <tr>
           <td>BR-270</td>
-          <td><strong>Invites go out one per distinct order email per event, and only from an organizer&#39;s button.</strong> <code>POST /Tickets/invites</code> selects the eligible tickets: Live, unlinked, not yet invited, and carrying an email. It groups them by order email, so a buyer holding several tickets gets one email. A run is capped at <code>Tickets:MaxInvitesPerRun</code> (200, leaving headroom under the mail relay&#39;s daily limit), and the response reports how many remain for the next run. The handler stamps <code>InvitedOn</code> and publishes <code>TicketHolderInvited</code> through the outbox in the same transaction (ADR-003), so a re-run emails only tickets not yet invited or linked. A dry run reports the counts and sends nothing.</td>
+          <td><strong>Invites go out one per distinct order email per event, and only from an organizer&#39;s button.</strong> <code>POST /Tickets/invites</code> selects the eligible tickets: Live, unlinked, not yet invited, and carrying an email. It groups them by order email, so a buyer holding several tickets gets one email. A run is capped at <code>Tickets:MaxInvitesPerRun</code> (200, leaving headroom under the mail relay&#39;s daily limit), and the response reports how many remain for the next run. The handler stamps <code>InvitedOn</code> and publishes <code>TicketHolderInvited</code> through the outbox in the same transaction (ADR-003), so a re-run emails only tickets not yet invited or linked. A roster upload that changes an unlinked ticket&#39;s order email clears its invite stamp, so the next run invites the new address. A dry run reports the counts and sends nothing.</td>
           </tr>
           <tr>
           <td>BR-271</td>
@@ -1839,11 +1839,11 @@
           </tr>
           <tr>
           <td>BR-272</td>
-          <td><strong>A ticket links to an account only on a verified address.</strong> Engagement links tickets on <code>UserRegistered</code> when <code>EmailVerified</code> is true, and on <code>UserEmailVerified</code>. Identity raises <code>UserEmailVerified</code> when an address is confirmed, when an external login with a verified address is attached, and when a sign-in link is redeemed. One order email can cover several tickets, so the handler links the ticket whose attendee name matches the account name. When no name matches and the order email has exactly one ticket, it links that ticket. Otherwise it leaves the tickets unlinked for a barcode claim (BR-273). A link records <code>LinkMethod = VerifiedEmail</code>.</td>
+          <td><strong>A ticket links to an account only on a verified address.</strong> Engagement links tickets on <code>UserRegistered</code> when <code>EmailVerified</code> is true, and on <code>UserEmailVerified</code>. Identity raises <code>UserEmailVerified</code> when an address is confirmed, when an external login with a verified address is attached, and when a sign-in link is redeemed. One order email can cover several tickets, so the handler links the ticket whose attendee name matches the account name. When no name matches and the order email has exactly one ticket, it links that ticket. Otherwise it leaves the tickets unlinked for a barcode claim (BR-273). A link records <code>LinkMethod = VerifiedEmail</code>. Only unlinked tickets are considered, so a ticket an organizer reassigned (BR-273, UC-58) is never moved back.</td>
           </tr>
           <tr>
           <td>BR-273</td>
-          <td><strong>An attendee can claim a ticket by its barcode.</strong> <code>POST /Tickets/claim</code> (authenticated; the caller is taken from the token) links a Live, unlinked ticket of the event to the caller with <code>LinkMethod = Barcode</code>. A ticket already linked to another account answers HTTP 409. An erased account is refused before anything is written (BR-56).</td>
+          <td><strong>An attendee can claim a ticket by its barcode.</strong> <code>POST /Tickets/claim</code> (authenticated; the caller is taken from the token) links a Live, unlinked ticket of the event to the caller with <code>LinkMethod = Barcode</code>. A ticket already linked to another account answers HTTP 409. An erased account is refused before anything is written (BR-56). <strong>An organizer can move a ticket to another account</strong> with <code>POST /Tickets/reassign</code> (<code>engagement:tickets:manage</code>, UC-58): the ticket is linked to the named account with <code>LinkMethod = Organizer</code>, replacing any previous link in the same step. The named address must belong to a confirmed account, and an unknown ticket ID or an address with no confirmed account answers 404; a voided ticket or an erased holder&#39;s ticket answers 409; an unreachable Identity answers 503 and nothing changes. Reassigning to the account already linked changes nothing. Because the ticket stays linked, neither the verified-email runs (BR-272, BR-277) nor a barcode claim can take it afterwards.</td>
           </tr>
           <tr>
           <td>BR-274</td>
@@ -1851,7 +1851,7 @@
           </tr>
           <tr>
           <td>BR-277</td>
-          <td><strong>Tickets link to accounts that already exist.</strong> <code>POST /Tickets/link-existing</code> takes the event&#39;s Live, unlinked tickets that carry an order email and asks Identity, over gRPC (<code>VerifiedUserLookupService</code>, at most 500 addresses per call), for the active accounts whose confirmed address matches one of them. It then applies the BR-272 rules: the ticket whose attendee name matches the account name, else the only ticket for that email, else none (left for a barcode claim, BR-273). Erased accounts are skipped, and a link records <code>LinkMethod = VerifiedEmail</code>. The response counts the tickets linked, the tickets left for a barcode claim and the tickets with no account, and a re-run links nothing new. When Identity cannot be reached the run fails and links nothing. A committed (not dry-run) roster upload runs the same step and reports how many tickets it linked; there an unreachable Identity is logged and reported as none linked, and the upload still succeeds.</td>
+          <td><strong>Tickets link to accounts that already exist.</strong> <code>POST /Tickets/link-existing</code> takes the event&#39;s Live, unlinked tickets that carry an order email and asks Identity, over gRPC (<code>VerifiedUserLookupService</code>, at most 500 addresses per call), for the active accounts whose confirmed address matches one of them. It then applies the BR-272 rules: the ticket whose attendee name matches the account name, else the only ticket for that email, else none (left for a barcode claim, BR-273). Erased accounts are skipped, and a link records <code>LinkMethod = VerifiedEmail</code>. The response counts the tickets linked, the tickets left for a barcode claim and the tickets with no account, and a re-run links nothing new. A linked ticket, an organizer reassignment (BR-273) included, is never taken by this step. When Identity cannot be reached the run fails and links nothing. A committed (not dry-run) roster upload runs the same step and reports how many tickets it linked; there an unreachable Identity is logged and reported as none linked, and the upload still succeeds.</td>
           </tr>
           <tr>
           <td>BR-278</td>
@@ -1859,11 +1859,11 @@
           </tr>
           <tr>
           <td>BR-279</td>
-          <td><strong>The roster reports describe the imported roster</strong> (<code>GET /Tickets/insights/roster</code>). Funnel by ticket type: tickets, invited, linked, percent linked, and the split between <code>VerifiedEmail</code> and <code>Barcode</code> links. Adoption over time: invites sent and accounts linked per day from the first invite or link, the cumulative percent linked, and the median days from invite to link. Follow-up queue: tickets invited 3 or more and 7 or more days ago and still unlinked, split into single-ticket orders (reminder candidates) and multi-ticket orders (barcode-claim candidates). Group orders: order emails holding 2 or more tickets, a tickets-per-order histogram and the unlinked group tickets. Roster health: voided, blank attendee name, duplicate attendee names, erased, and when a ticket was last added and last changed. Email domain mix: personal webmail against company domains, with the top 10 company domains by ticket count; a company domain with fewer than 3 tickets is folded into Other. Days are counted in the event&#39;s UTC offset, derived from the event&#39;s first day, or in UTC when the event cannot be read; the report names the basis.</td>
+          <td><strong>The roster reports describe the imported roster</strong> (<code>GET /Tickets/insights/roster</code>). Funnel by ticket type: tickets, invited, linked (organizer reassignments included), percent linked, and the split between <code>VerifiedEmail</code> and <code>Barcode</code> links (a reassigned ticket counts as linked but in neither). Adoption over time: invites sent and accounts linked per day from the first invite or link, the cumulative percent linked, and the median days from invite to link. Follow-up queue: tickets invited 3 or more and 7 or more days ago and still unlinked, split into single-ticket orders (reminder candidates) and multi-ticket orders (barcode-claim candidates). Group orders: order emails holding 2 or more tickets, a tickets-per-order histogram and the unlinked group tickets. Roster health: voided, blank attendee name, duplicate attendee names, erased, and when a ticket was last added and last changed. Email domain mix: personal webmail against company domains, with the top 10 company domains by ticket count; a company domain with fewer than 3 tickets is folded into Other. Days are counted in the event&#39;s UTC offset, derived from the event&#39;s first day, or in UTC when the event cannot be read; the report names the basis.</td>
           </tr>
           <tr>
           <td>BR-280</td>
-          <td><strong>The engagement reports describe the linked holders, by ticket type</strong> (<code>GET /Tickets/insights/engagement</code>). Engagement: the share with an event check-in, the average session check-ins, and the share with a bookmark, with session or event feedback (from the points ledger), with a poll vote and with a question asked, each scoped to the event. Ticketed against present: linked holders with no event check-in, and checked-in accounts holding no linked ticket (speakers, sponsors, complimentary and walk-in guests). Sponsor reach: unique sponsor-booth check-ins per sponsor, split by ticket type. Arrival curve: event check-ins per 30 minutes on the event&#39;s days. Session and sponsor names come from Conference; when Conference cannot be reached, sessions fall back to the ones local activity names and sponsors to their IDs, and the report says so. An account holding several ticket types counts in each type and once in the all-types row.</td>
+          <td><strong>The engagement reports describe the linked holders, by ticket type</strong> (<code>GET /Tickets/insights/engagement</code>). Engagement: the share with an event check-in, the average session check-ins, and the share with a bookmark, with session or event feedback (from the points ledger), with a poll vote and with a question asked, each scoped to the event. The feedback shares are read from the points ledger, so feedback given while feedback points were off is not counted: when a feedback rule or its points are off now, the page and the CSV (a trailing <code>#</code> comment row) say so, and the counts are still shown. Ticketed against present: linked holders with no event check-in, and checked-in accounts holding no linked ticket (speakers, sponsors, complimentary and walk-in guests). Sponsor reach: unique sponsor-booth check-ins per sponsor, split by ticket type. Arrival curve: event check-ins per 30 minutes on the event&#39;s days, each day starting at local midnight in the event&#39;s UTC offset (the offset read at the first day&#39;s 08:00 start). Session and sponsor names come from Conference; when Conference cannot be reached, sessions fall back to the ones local activity names and sponsors to their IDs, and the report says so. An account holding several ticket types counts in each type and once in the all-types row.</td>
           </tr>
           </tbody></table></div>
           <h3 id="inferred-rules">Inferred Rules</h3>
@@ -1960,12 +1960,12 @@
           <p><strong>Main Flow:</strong></p>
           <ol>
           <li>Attendee opens the event feedback page (<code>/feedback/event/{eventId}</code>), which loads the caller&#39;s own answers for that event (<code>GET /EventQuestionAnswers/mine?eventId={eventId}</code>)</li>
-          <li>Attendee submits feedback per-question via <code>POST /EventQuestionAnswers</code> (BR-107), or the whole form in one call via <code>POST /EventQuestionAnswers/batch</code>, which applies every answer in one transaction so a refusal leaves nothing written</li>
+          <li>Attendee submits the form in one call via <code>POST /EventQuestionAnswers/batch</code> (BR-107; at most 100 answers, each answer value at most 2000 characters), which applies every answer in one transaction so a refusal leaves nothing written</li>
           <li>System validates that the question exists and targets events (BR-128) and validates each <code>AnswerValue</code> against the question&#39;s <code>QuestionType</code> (BR-124)</li>
           <li>Each answer is associated with the event and question, with <code>CreatedBy</code> set to the current user ID</li>
           <li>If the user has previously submitted an answer for the same (QuestionId, EventId), the existing answer is overwritten (BR-123)</li>
           </ol>
-          <p><strong>Business Rule:</strong> Users can only view their own event feedback (BR-8). BR-107 (per-question submission).</p>
+          <p><strong>Business Rule:</strong> Users can only view their own event feedback (BR-8). BR-107 (whole-form submission).</p>
           <hr>
           <h3 id="uc-5-submit-session-feedback">UC-5: Submit Session Feedback</h3>
           <p><strong>Actors:</strong> Authenticated attendee
@@ -1973,13 +1973,13 @@
           <p><strong>Main Flow:</strong></p>
           <ol>
           <li>Attendee opens the session feedback page (<code>/feedback/session/{sessionId}</code>), which loads the caller&#39;s own answers for that session (<code>GET /SessionQuestionAnswers/mine?sessionId={sessionId}</code>)</li>
-          <li>Attendee submits feedback per-question via <code>POST /SessionQuestionAnswers</code> (BR-107), or the whole form in one call via <code>POST /SessionQuestionAnswers/batch</code>, applied in one transaction</li>
+          <li>Attendee submits the form in one call via <code>POST /SessionQuestionAnswers/batch</code> (BR-107; at most 100 answers, each answer value at most 2000 characters), applied in one transaction</li>
           <li>System validates that the session is not a service session (BR-91), has an eligible status: Accepted or null (BR-49), is scheduled (BR-16), and belongs to a published event (BR-108)</li>
           <li>System validates that the question exists, targets sessions and is an attendee-feedback question (BR-128), and validates each <code>AnswerValue</code> against the question&#39;s <code>QuestionType</code> (BR-124)</li>
           <li>Each answer is associated with the session and question, with <code>CreatedBy</code> set to the current user ID</li>
           <li>If the user has previously submitted an answer for the same (QuestionId, SessionId), the existing answer is overwritten (BR-123)</li>
           </ol>
-          <p><strong>Business Rule:</strong> Users can only view their own session feedback (BR-9). BR-107 (per-question submission).</p>
+          <p><strong>Business Rule:</strong> Users can only view their own session feedback (BR-9). BR-107 (whole-form submission).</p>
           <hr>
           <h3 id="uc-6-refresh-event-data-from-sessionize">UC-6: Refresh Event Data from Sessionize</h3>
           <p><strong>Actors:</strong> Organizer (via API call)
@@ -2583,6 +2583,22 @@
           UC-54 (sign in with an emailed link) is an authentication flow, so it lives in Section 12.2.</p>
           </blockquote>
           <hr>
+          <h3 id="uc-58-reassign-a-ticket">UC-58: Reassign a Ticket</h3>
+          <p><strong>Actors:</strong> Organizer</p>
+          <p><strong>Main Flow:</strong></p>
+          <ol>
+          <li>Organizer opens the event&#39;s ticket roster and reassigns a ticket, entering its TicketLeap ticket ID and the address of the account that should hold it</li>
+          <li>System sends <code>POST /Tickets/reassign</code> (permission <code>engagement:tickets:manage</code>; honors an <code>Idempotency-Key</code>)</li>
+          <li>System asks Identity for the confirmed account with that address and links the ticket to it with <code>LinkMethod = Organizer</code>, replacing any previous link in the same step</li>
+          <li>System answers 204; reassigning to the account already linked changes nothing</li>
+          </ol>
+          <p><strong>Alternative Flows:</strong></p>
+          <ul>
+          <li>A1: Unknown ticket ID, or the address has no confirmed account: 404, nothing changes</li>
+          <li>A2: The ticket is voided, or its holder was erased: 409</li>
+          <li>A3: Identity cannot be reached: 503, nothing changes</li>
+          </ul>
+          <h2 id="business-rules-br-269-br-272-br-273"><strong>Business Rules:</strong> BR-269, BR-272, BR-273</h2>
           <h3 id="actor-action-matrix">Actor-Action Matrix</h3>
           <p>This section maps every action in the system to the actor(s) that can perform it. Actions include formal use cases (UC-*), implicit CRUD from Key Capability #1, and capabilities mentioned in UC postconditions or business rules.</p>
           <h4 id="actors">Actors</h4>
@@ -2850,7 +2866,7 @@
           <td>18</td>
           <td>Submit event feedback</td>
           <td>UC-4, BR-42, BR-107</td>
-          <td><code>POST /EventQuestionAnswers</code>; per-question submission; records <code>CreatedBy</code>; overwrites existing answers (BR-123)</td>
+          <td><code>POST /EventQuestionAnswers/batch</code> (no single-answer <code>POST</code>); at most 100 answers per call; records <code>CreatedBy</code>; overwrites existing answers (BR-123)</td>
           </tr>
           <tr>
           <td>18a</td>
@@ -2880,7 +2896,7 @@
           <td>22</td>
           <td>Submit session feedback</td>
           <td>UC-5, BR-42, BR-49, BR-107</td>
-          <td><code>POST /SessionQuestionAnswers</code>; per-question submission; records <code>CreatedBy</code>; only for Accepted/null, scheduled sessions (BR-49, BR-16); overwrites existing (BR-123)</td>
+          <td><code>POST /SessionQuestionAnswers/batch</code> (no single-answer <code>POST</code>); at most 100 answers per call; records <code>CreatedBy</code>; only for Accepted/null, scheduled sessions (BR-49, BR-16); overwrites existing (BR-123)</td>
           </tr>
           <tr>
           <td>22a</td>
@@ -3104,7 +3120,7 @@
           <td>91</td>
           <td>View session bookmark counts (public)</td>
           <td>BR-210</td>
-          <td><code>AllowAnonymous</code>, publicly accessible; no auth or <code>speaker_id</code> matching required</td>
+          <td><code>AllowAnonymous</code>, publicly accessible; no auth or <code>speaker_id</code> matching required; a caller outside Organizer and ContentEditor counts only publicly visible sessions; at most 100 session ids per call (400 above)</td>
           </tr>
           <tr>
           <td>92</td>
@@ -3719,6 +3735,12 @@
           <td><code>POST /Tickets/link-existing?eventId=</code>; counts linked, left for barcode and no account</td>
           </tr>
           <tr>
+          <td>147a</td>
+          <td>Reassign a ticket to another account</td>
+          <td>UC-58, BR-273</td>
+          <td><code>POST /Tickets/reassign</code>; <code>engagement:tickets:manage</code>; 204, or 404, 409 or 503 with nothing changed</td>
+          </tr>
+          <tr>
           <td>148</td>
           <td>View the roster insights</td>
           <td>UC-56, BR-278, BR-279</td>
@@ -3828,8 +3850,8 @@
           </tr>
           <tr>
           <td><strong>Organizer</strong></td>
-          <td>UC-6-UC-9, UC-19, UC-21, UC-22, UC-25, UC-27, UC-36-UC-44, UC-48, UC-49, UC-52, UC-53, UC-55, UC-56, UC-57</td>
-          <td>+ Attendee actions + Conference CRUD (speaker question answer endpoints are domain-only, not exposed via REST) + user list/delete/admin + role admin + publish/unpublish + speaker link/unlink + live layer, check-in, points, selection, ticket roster, invites and insights + feature flag overrides</td>
+          <td>UC-6-UC-9, UC-19, UC-21, UC-22, UC-25, UC-27, UC-36-UC-44, UC-48, UC-49, UC-52, UC-53, UC-55, UC-56, UC-57, UC-58</td>
+          <td>+ Attendee actions + Conference CRUD (speaker question answer endpoints are domain-only, not exposed via REST) + user list/delete/admin + role admin + publish/unpublish + speaker link/unlink + live layer, check-in, points, selection, ticket roster, invites, reassignment and insights + feature flag overrides</td>
           <td>Attendee + 71</td>
           </tr>
           <tr>
@@ -5875,7 +5897,7 @@
           <p>Display orders such as <code>Sort</code> for rooms, categories and questions are requested by the client (for example <code>sortColumn=Sort&amp;sortDirection=asc</code>) or applied in the UI, not defaulted by the server. The unpaged <code>GET /{Entities}</code> read applies no order of its own other than the Session default above.</p>
           <hr>
           <h3 id="115-feedback-submission-br-107">11.5 Feedback Submission (BR-107)</h3>
-          <p>Feedback answers are submitted via <code>POST</code> on the <code>EventQuestionAnswers</code> and <code>SessionQuestionAnswers</code> endpoints (<code>SpeakerQuestionAnswer</code> is a deferred capability: domain model only, no controller or UI; see Section 10.29 and BR-107). <code>POST</code> performs an <strong>upsert</strong> (see BR-107 for semantics). A whole feedback form is submitted in one call with <code>POST /EventQuestionAnswers/batch</code> or <code>POST /SessionQuestionAnswers/batch</code> (an entity id plus a list of <code>{ questionId, answerValue }</code>, at most one per question): every answer is upserted under one transaction, so a refusal writes nothing, and the call answers HTTP 200 with the saved answers. Both create endpoints honor an <code>Idempotency-Key</code>. A caller reads back their own answers with <code>GET /EventQuestionAnswers/mine</code> and <code>GET /SessionQuestionAnswers/mine</code>.</p>
+          <p>Feedback answers are submitted via <code>POST .../batch</code> on the <code>EventQuestionAnswers</code> and <code>SessionQuestionAnswers</code> endpoints, the only create endpoint each has (<code>SpeakerQuestionAnswer</code> is a deferred capability: domain model only, no controller or UI; see Section 10.29 and BR-107). Each answer is upserted (see BR-107 for semantics). A whole feedback form is submitted in one call with <code>POST /EventQuestionAnswers/batch</code> or <code>POST /SessionQuestionAnswers/batch</code> (an entity id plus a list of <code>{ questionId, answerValue }</code>, at most one per question and at most 100 answers): every answer is upserted under one transaction, so a refusal writes nothing, and the call answers HTTP 200 with the saved answers. Both create endpoints honor an <code>Idempotency-Key</code>. A caller reads back their own answers with <code>GET /EventQuestionAnswers/mine</code> and <code>GET /SessionQuestionAnswers/mine</code>.</p>
           <p><strong>Authentication:</strong> Required (BR-42)</p>
           <p><strong>Validation:</strong></p>
           <ul>
@@ -6791,7 +6813,7 @@
           <td>View bookmark counts in bulk</td>
           <td><code>GET /Speakers/{speakerId}/sessions/bookmarks/counts?sessionIds=...</code></td>
           <td>Public (<code>AllowAnonymous</code>)</td>
-          <td>Counts for several of the speaker&#39;s sessions in one call (only sessions assigned to that speaker are counted). Output-cached for 60 seconds</td>
+          <td>Counts for several of the speaker&#39;s sessions in one call (only sessions assigned to that speaker are counted, and a caller outside Organizer and ContentEditor counts only publicly visible sessions; at most 100 session ids per call, 400 above). Output-cached for 60 seconds</td>
           </tr>
           <tr>
           <td>Update own speaker profile</td>
@@ -7022,6 +7044,7 @@
             <li><a href="#2-domain-model">2. Domain Model</a></li>
             <li><a href="#3-business-rules">3. Business Rules</a></li>
             <li><a href="#4-use-cases--business-processes">4. Use Cases / Business Processes</a></li>
+            <li><a href="#business-rules-br-269-br-272-br-273">Business Rules: BR-269, BR-272, BR-273</a></li>
             <li><a href="#5-workflows--state-transitions">5. Workflows &amp; State Transitions</a></li>
             <li><a href="#6-events--side-effects">6. Events &amp; Side Effects</a></li>
             <li><a href="#7-business-constraints--invariants">7. Business Constraints &amp; Invariants</a></li>

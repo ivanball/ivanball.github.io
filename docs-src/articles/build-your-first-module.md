@@ -277,8 +277,8 @@ validator is auto-discovered by convention scanning in the next step, so you do 
 A **module** is the unit of cohesion above a feature slice. It implements `IModule`: a display `Name`,
 an optional `Dependencies` list of other module names, a `RequiresDependencies` flag, and a single
 `Register(services, configuration, applicationSettings)` method that wires all of the module's services.
-The interface ships default-implemented members (`Dependencies => []`, `RequiresDependencies => false`,
-an empty `RegisterDisabledStubs`), so a minimal module implements only `Name` and `Register`:
+The interface ships default-implemented members (`Dependencies => []` and
+`RequiresDependencies => false`), so a minimal module implements only `Name` and `Register`:
 
 ```csharp
 // API layer (representative): the module's entry point
@@ -311,10 +311,10 @@ to a single line that delegates to an `Add{Module}Module` extension making those
 `Dependencies` is what lets the framework do something genuinely useful: `ModuleLoader` discovers every
 `IModule` in the assemblies the host names and registers them in **topological order** (Kahn's
 algorithm) based on declared dependencies, so a module is always wired after the modules it depends on.
-`ModulesSettings` (the `"Modules"` config section) can disable a module; disabled modules receive stub
-registrations so cross-module interfaces stay resolvable. That last detail is the extraction boundary: a
-module that depends on a now-remote module keeps compiling and resolving because the stub stands in
-until a gRPC client takes over.
+`ModulesSettings` (the `"Modules"` config section) can disable a module; a disabled module registers nothing, and the host registers a remote client for
+the interfaces other modules still resolve. That last detail is the extraction boundary: a module that
+depends on a now-remote module keeps compiling and resolving because the gRPC client stands in for the
+in-process implementation.
 
 ## Step 6: register in the exact DI sequence
 

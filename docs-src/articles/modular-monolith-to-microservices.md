@@ -123,8 +123,8 @@ discovery, the service-token key, and the per-service data sources for the extra
 ADR-008 names the payoff precisely: each extracted service is just **the monolith with one module
 enabled.** The `ModuleLoader` still runs, but each service host names only its own module assembly,
 so peer modules are never discovered and their interfaces are wired by gRPC clients the host
-registers. (The `Disabled*` stubs belong to a combined host that discovers a module and finds it
-disabled.) Because the host names its module list in code, folding services back together is a
+registers. (A combined host that
+discovers a module and finds it disabled does the same: the disabled module registers nothing.) Because the host names its module list in code, folding services back together is a
 host-level change, not configuration alone. The Domain,
 Application, and Shared code is byte-for-byte identical whether it runs in-process or extracted.
 
@@ -147,7 +147,7 @@ public sealed class GetSessionBookmarkCountHandler(
 //   -> IBookmarkCountService = the concrete Engagement service. Delivery is a method call.
 
 // EXTRACTED host: it names only the Conference assembly, so no Engagement registration exists here,
-// and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over a stub):
+// and the .Contracts DI helper adds the gRPC adapter (Replace, so it would also win over an in-process registration):
 services.Replace(ServiceDescriptor.Scoped<IBookmarkCountService, BookmarkCountServiceGrpcAdapter>());
 //   -> same interface, now a gRPC call. GetSessionBookmarkCountHandler does not change.
 ```
@@ -246,11 +246,9 @@ onto Default described at :212 and :289, unmapped-name fallback to `DataSourceKe
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/DataSourceKey.cs:15`,
 `DefaultName` at :18) and `EntityDataSourceRegistry`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:21`) are
-audit-confirmed. Modules: `module.RegisterDisabledStubs(services)` at
-`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:121` (the class at :16 and
-`DisabledBookmarkCountService` at
-`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/UserSessionBookmarks/DisabledBookmarkCountService.cs:7`
-audit-confirmed). The extracted Conference host calls `AddMmcaServiceHost`
+audit-confirmed. Modules: the loader's disabled branch logs the skip, records the name and registers nothing
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`, the class at :16;
+`IModule` has no stub member, `MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30`). The extracted Conference host calls `AddMmcaServiceHost`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82`) with `ModuleAssemblies` holding only the
 Conference module assembly (:89), and registers `AddEngagementBookmarkCountClient()` in the `ConfigurePipeline`
 option (:357, the call at :359; comments at :37 and :332). ADR-008's payoff "the monolith with one module enabled"

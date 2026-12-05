@@ -50,6 +50,7 @@ couples every guarded endpoint to a role *name*, and it has two concrete failure
 Endpoints should depend on **capabilities** (fine-grained permissions) rather than role names, with
 the role-to-capability mapping declared in one place, and a host should be free to invent whatever
 roles its domain needs without the framework having an opinion on their names.
+Amended 2026-12-05: the HTTP policy handler and the CQRS gate evaluate one rule, `ClaimsPrincipal.HoldsPermission` (authenticated AND (permission claim OR a registry-granted role)). See the Revision (2026-12-05) at the end.
 
 ## Decision
 Authorize on **capabilities resolved from roles**: a permission layer over RBAC, and the framework's
@@ -160,11 +161,11 @@ host's `IPermissionRegistry`
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:24`) per permission granted to the
 token's role, ordinally ordered and never duplicating a claim the caller already supplied
 (`TokenService.cs:163-171`); stored grants ([ADR-116](116-identity-completions-opt-in.md)) ride along
-because the registry it resolves is the layered one. The HTTP policy handler evaluates the same
-capability through the registry, and the CQRS `AuthorizationGate` passes a request whose permission
-the registry grants to the caller's roles OR that the principal carries as a claim
-(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:46-48`,
-over `ClaimsPrincipalExtensions.HasPermissionClaim`, `.../Shared/Auth/ClaimsPrincipalExtensions.cs:95`).
+because the registry it resolves is the layered one. The HTTP policy handler and the CQRS `AuthorizationGate`
+evaluate one rule, `ClaimsPrincipalExtensions.HoldsPermission` (amended 2026-12-05): the principal is
+authenticated AND either carries the permission as a claim or holds, in its own role claims, a role
+the registry grants it (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`,
+the gate at `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`).
 One qualification: when a host lists a role under `Authorization:MultiFactor:RequiredForRoles` and
 the session carries no `mfa` claim, the API withholds that role, and the permission claims it alone
 carried, from the validated bearer principal, marking each with `MultiFactorWithheldRole` /
@@ -394,6 +395,17 @@ role setting was missing from the Decision. The earlier dated revisions keep the
    `MMCA.ADC.Identity.API/DependencyInjection.cs:49`; Store Identity `RolesManage` at
    `IdentityPermissions.cs:35` and `All` at `:38`; the ADC grant test
    `All_ListsOnlyTheCapabilitiesAdcDefines` at `IdentityPermissionGrantsTests.cs:49`.
+
+## Revision (2026-12-05)
+One registry-OR-claim rule. `ClaimsPrincipalExtensions.HoldsPermission(registry, permission)` answers
+true only for an authenticated principal that carries the permission as a claim or holds a role the
+registry grants it, roles read from its own role claims
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`). Its contract names the HTTP
+policy handler, the CQRS gate, the admin privilege ceilings and the output-cache bypass as its
+callers, and an app that gates in code calls it rather than re-spelling the two legs (`:141-146`).
+The CQRS gate now evaluates it (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`),
+so an unauthenticated principal is denied there even with a permission claim or a granting role, and
+`ICurrentUserService.Roles` is no longer consulted. The Decision paragraph is corrected in place.
 
 ## Related
 ADR-004 (the authenticated principal and claims this keys on, including the optional `permission`
