@@ -886,6 +886,8 @@ after it throws at startup instead of running unwrapped. Registrations that are 
 order relative to the decorators does not matter:
 
 ```csharp
+using MMCA.Common.API.Startup.Auth;  // JwtAudience
+
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();        // from MMCA.Common.Aspire: OpenTelemetry, health checks, resilience
 
@@ -910,13 +912,14 @@ services.AddCommonResponseCompression();
 
 // Auth. Issuer-less by default: with no Authentication:JwtBearer:Authority configured, register a bare
 // scheme so the pipeline is satisfied and [AllowAnonymous] endpoints work. Set the authority (after you
-// add Identity) to validate RS256 tokens against its JWKS instead.
+// add Identity) to validate RS256 tokens against its JWKS instead, and set Jwt:Audience with it: there is
+// no fallback audience, so a host with an authority and no audience fails at startup.
 var jwtAuthority = builder.Configuration["Authentication:JwtBearer:Authority"];
 if (!string.IsNullOrWhiteSpace(jwtAuthority))
 {
     services.AddForwardedJwtBearer(
         authority: jwtAuthority,
-        audience: builder.Configuration["Jwt:Audience"] ?? "support",
+        audience: JwtAudience.RequireConfigured(builder.Configuration[JwtAudience.ConfigKey]),
         configuration: builder.Configuration,
         environment: builder.Environment);
 }
