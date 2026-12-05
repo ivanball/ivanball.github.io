@@ -57,15 +57,13 @@ public interface IModule
     bool RequiresDependencies => false;           // default-implemented
     void Register(IServiceCollection services, IConfigurationBuilder configuration,
                   ApplicationSettings applicationSettings);
-    void RegisterDisabledStubs(IServiceCollection services) { } // default empty body
 }
 ```
 
-Three of the five members ship with default implementations, so a minimal module implements only
+Two of the four members ship with default implementations, so a minimal module implements only
 `Name` and `Register`. A real one is barely more than a dozen lines: ADC's `ConferenceModule` declares
 its name, forwards `Register` to an `AddConferenceModule(applicationSettings)` extension method,
-declares no dependencies (it is a foundational module the others build on), and (optionally) implements
-`RegisterDisabledStubs`. A module that *does* depend on another, like `EngagementModule`, simply adds
+and declares no dependencies (it is a foundational module the others build on). A module that *does* depend on another, like `EngagementModule`, simply adds
 `Dependencies => ["Conference"]` with `RequiresDependencies => true`. The module never says "register me
 third." It says "my name is Engagement and I depend on Conference." Position is derived, not declared.
 
@@ -159,28 +157,26 @@ disabled, so enabling a module is always an explicit line of configuration.
 }
 ```
 
-When the loader reaches a disabled module it does not skip it. It calls that module's
-`RegisterDisabledStubs(services)` and records the name in `DisabledModuleNames`. This is the crux. A
-disabled Engagement module still contributes stub registrations for the cross-module interfaces other
-modules depend on: `EngagementModule` registers `DisabledBookmarkCountService` as its
-`IBookmarkCountService`. So in a host that names the Engagement assembly but disables the module,
-Conference's `GetSessionBookmarkCountsHandler` still resolves `IBookmarkCountService`, because the
-disabled module left a `Disabled*` stub behind.
+When the loader reaches a disabled module it skips it: it never calls `Register`, registers nothing and
+records the name in `DisabledModuleNames`. This is the crux. Every cross-module interface is resolved
+through DI, so whoever composes the host decides what stands behind it. In a host that enables
+Engagement, Conference's `GetSessionBookmarkCountsHandler` resolves the in-process
+`IBookmarkCountService`. In a host that runs without Engagement, the host registers a typed gRPC client
+for the same interface (the Conference service host adds `AddEngagementBookmarkCountClient()`), and a
+dependent that declares `RequiresDependencies` needs the missing module listed under
+`RemoteDependencies`.
 
-That is a clean strategy plus null-object pairing (real service, disabled stub, or remote client) rather
-than `if (moduleEnabled)` checks scattered through the call sites. The handler does not know or care
-which of the three it got.
+That is a clean strategy pairing (real service or remote client) rather than `if (moduleEnabled)`
+checks scattered through the call sites. The handler does not know or care which of the two it got.
 
 Dependency validation is microservice-aware to match. A dependency that is disabled in-process but
 listed in this host's `ModuleSettings.RemoteDependencies` is treated as satisfied remotely (the host
 will wire a typed gRPC client to the extracted peer), and only a module with `RequiresDependencies =
-true` and a genuinely unsatisfied dependency throws at startup. Because a remote declaration is
-configuration the loader takes on trust, it also offers `ValidateRemoteDependencies(IServiceProvider)`,
-an opt-in check a host runs against the built provider: every service type a remote-declared
-dependency's disabled stubs registered must resolve (a miss throws), and one that still resolves to the
-stub logs a warning. The loader also loads per-module configuration by convention: before calling
-`module.Register(...)` it adds `modules.{name}.json` (and the environment-specific variant) to the
-configuration builder, so a module can ship its own config file.
+true` and a genuinely unsatisfied dependency throws at startup. A remote declaration is
+configuration the loader takes on trust: nothing at startup proves the host actually registered the
+client, so a missing one surfaces when something first resolves the interface. The loader hands each
+enabled module the host's own configuration builder unchanged, so a module reads the same configuration
+sources as the host (Key Vault and environment variables included) rather than shipping a file of its own.
 
 ## Convention scanning: what a module's Register actually wires
 
@@ -233,13 +229,14 @@ and the same self-ordering `ModuleLoader` registration runs at both ends of it. 
 enables every module and cross-module calls are in-process method calls: MMCA.Helpdesk is the framework's
 monolith-first reference app, a single `Tickets` module exercised end to end through all five layers to
 demonstrate the "build the monolith now, extract a service later" path. As a fleet, each service host
-names only its own module assembly to `ModuleLoader`, so its peers are never discovered and contribute
-no stubs; the host instead registers a typed gRPC client adapter for each cross-module interface it
+names only its own module assembly to `ModuleLoader`, so its peers are never discovered and register
+nothing; the host instead registers a typed gRPC client adapter for each cross-module interface it
 consumes, pointed at the real, extracted peer process. MMCA.ADC runs this way: four single-module
 service hosts (Identity, Conference, Engagement, Notification) behind a YARP gateway, with no combined
 monolith host at all. In its Conference host, `IBookmarkCountService` resolves to a
-`BookmarkCountServiceGrpcAdapter` that calls the Engagement service. The disabled-stub path serves the
-other shape: a host that names a peer's assembly and switches the module off. The Domain, Application,
+`BookmarkCountServiceGrpcAdapter` that calls the Engagement service. A host that names a peer's assembly and
+switches the module off is the same case: the disabled module registers nothing, and the host registers
+the gRPC client. The Domain, Application,
 and Shared code is identical in every topology. The transport choice lives entirely at the composition
 edge (ADR-008).
 
@@ -257,10 +254,10 @@ ADC's `ConferenceModule` changes when it moves from one host to its own process.
 - **Implicit order can surprise.** The convenience of "the framework figures out the order" is also a
   cost: the order is not visible as a list of lines. The structured startup log is the mitigation, but a
   developer used to reading the order off `Program.cs` has to learn to read it off the log instead.
-- **Stubs must be maintained.** `RegisterDisabledStubs` is a real obligation. Add a cross-module
-  interface and forget to register a stub for it, and a host that names that module's assembly but
-  disables it fails to resolve the interface the first time something asks for it. The loader does not
-  check stub coverage, so this is a discipline the contract assumes.
+- **Remote clients must be wired by hand.** Nothing derives the registrations a host needs from the
+  modules it disables. Disable a module whose interface an enabled module resolves, forget the host's
+  remote client, and the host fails to resolve that interface the first time something asks for it. The
+  loader does not check that coverage, so this is a discipline the contract assumes.
 - **Cycles are rejected, not resolved.** A dependency cycle is a hard startup failure by design. That is
   the correct behavior, but it means you cannot lean on lazy resolution to paper over a genuine circular
   design between modules.
@@ -278,8 +275,8 @@ The pattern ports cleanly to any DI container:
 3. Register decorators or pipeline behaviors **after** the things they wrap, and make that ordering a
    consequence of the sort rather than a comment. Better still, make the sequence one call that closes
    itself, so a late registration throws instead of running unwrapped.
-4. For anything you might disable per-environment, register a **null-object or stub** for its public
-   interfaces, so consumers resolve regardless. The branch lives at composition, not at every call site.
+4. For anything you might disable per-environment, have the **host** register a remote client for its
+   public interfaces, so consumers resolve regardless. The branch lives at composition, not at every call site.
 
 The takeaway: if the order between your modules matters for correctness, derive it from declared
 dependencies and verify it at startup. An ordering a human types by hand is an invariant with no check.
@@ -289,8 +286,8 @@ dependencies and verify it at startup. An ordering a human types by hand is an i
 **What we covered:** why module registration order is a correctness concern (the decorator pipeline
 wraps existing registrations), how `IModule` lets a module declare its name and dependencies instead of
 its position, how `ModuleLoader` discovers modules in the assemblies the host names and Kahn-sorts them
-(rejecting cycles by name), how disabled modules register stubs so cross-module interfaces stay
-resolvable, what `ScanModuleApplicationServices<T>()` wires by convention, and why the module is also
+(rejecting cycles by name), how a disabled module registers nothing and the host wires a remote
+client so cross-module interfaces stay resolvable, what `ScanModuleApplicationServices<T>()` wires by convention, and why the module is also
 the unit of service extraction.
 
 **Next in the series:** event-schema versioning, so an independently deployed consumer never breaks
@@ -329,7 +326,7 @@ text unchanged: `ModuleLoader` (`MMCA.Common.Application/Modules/ModuleLoader.cs
 `:16`, `Logger` default `NullLogger` `:34`, `DiscoverAndRegister` `:59`, two catches in the scan
 (`ReflectionTypeLoadException` `:81` keeping `ex.Types.OfType<Type>()` `:87`; broad `catch (Exception)`
 `:90`), both logged at Error (`:351`, `:354`), `TopologicalSort(allModules)` call `:110`,
-`RegisterDisabledStubs` `:121`, unsatisfied-dependency throw `:154`, `modules.{name}.json` `:187` and the
+unsatisfied-dependency throw `:154`, `modules.{name}.json` `:187` and the
 environment variant `:190`, `ValidateRemoteDependencies` `:214` (throw `:247`, still-stub warning `:357`),
 `SeedAllAsync` `:268` (called from `MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:137`),
 Kahn `TopologicalSort` `:284-334` (51 lines, so "about fifty lines" holds; zero-in-degree seed `:307`,
@@ -345,11 +342,11 @@ and calls `DiscoverAndRegister` inside a pipeline step (`:138-150`). `AddMmcaApp
 Convention scan `DependencyInjection.ModuleScanning.cs`: generic `:28`, `Assembly` overload `:46`, sealed
 check `:49`, domain and integration event handlers `:54`, `:61`, mapper `:67`, projector `:76`, request
 mapper `:82`, update appliers `:92`, `:101`, command and query handlers `:107`, `:113`, validators `:117`,
-`ICommandWithRequest<>` bridge `:125-134`. ADC modules: `ConferenceModule` `Name` `ConferenceModule.cs:19`,
-`RegisterDisabledStubs` `:22`, `AddConferenceModule(applicationSettings)` `:31`, no `Dependencies`
-override; `EngagementModule` `Dependencies => ["Conference"]` `EngagementModule.cs:21`,
-`RequiresDependencies => true` `:24`, `RegisterDisabledStubs` `:31` registering
-`DisabledBookmarkCountService` `:33`. Conference host comments: no Engagement stub in this host
+`ICommandWithRequest<>` bridge `:125-134`. ADC modules: `ConferenceModule` `Name` `ConferenceModule.cs:16`,
+`Register` `:19-20`, no `Dependencies`
+override; `EngagementModule` `Dependencies => ["Conference"]` `EngagementModule.cs:18`,
+`RequiresDependencies => true` `:21` (re-read 2026-12-05: `IModule` has no `RegisterDisabledStubs`,
+`MMCA.Common.Application/Modules/IModule.cs:7-30`, so neither module registers a stub). Conference host comments: no Engagement stub in this host
 (`Program.cs:33-38`, `:332-336`), `AddEngagementBookmarkCountClient` as a pipeline step `:359`. Left
 as-is (carried from earlier passes): the forgotten-stub failure timing, since framework-default
 `ValidateOnBuild` behavior is not determinable from repo source; `ModulesSettings`/`ModuleSettings`

@@ -15,6 +15,7 @@ Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
 Revised 2026-11-23: ADC now carries three service-token edges (Store's Customers edge is no longer
 the only one), the auth bullet records the service-only `ServiceCaller` policy, and ADC marks nine
 `[ServiceContract]` interfaces.
+Amended 2026-12-05: `IModule.RegisterDisabledStubs` and the `Disabled*` stubs are removed (ADR-059), so a multi-module host with a module switched off registers a gRPC client for that module's contracts, as an extracted host does. See the Revision (2026-12-05) at the end.
 
 ## Context
 Once modules became separate service processes, the in-process interface calls between them (e.g.
@@ -103,12 +104,12 @@ Use **gRPC**, exposed through `MMCA.Common.Grpc`, with a contract-package conven
   container-app secret `grpc-service-token-signing-key` (`MMCA.ADC/infra/main.bicep:2305`, `:2646`,
   `:2813`), which references the Key Vault secret `Grpc--ServiceToken--SigningKey`
   (`MMCA.ADC/infra/main.bicep:2082`).
-- **Disabled-module stubs**: when a multi-module host runs with a peer module switched off,
-  `ModuleLoader` registers that module's `Disabled*` stubs so resolution always succeeds
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:121`). The extracted
-  service hosts name only their own module assembly (for example
-  `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:65`), so peers are never
-  discovered, no stub is registered, and the gRPC adapter registration satisfies the interface.
+- **Disabled-module contracts are the host's to register** (amended 2026-12-05): a module switched
+  off in a multi-module host registers nothing
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`; `IModule.RegisterDisabledStubs`
+  and the `Disabled*` stubs are removed, ADR-059). A contract of that module that an enabled module
+  still resolves is satisfied by the typed gRPC client the host registers, as in an extracted service
+  host, where peer modules are never discovered.
 
 ## Rationale
 - **No business-logic rewrite**: the gRPC adapter implements the interface modules already depend
@@ -164,8 +165,9 @@ Use **gRPC**, exposed through `MMCA.Common.Grpc`, with a contract-package conven
   `ContractImplementationTestsBase`, subclassed in all four repos.
 - Federated auth: gateway-routed JWKS discovery is the AppHost wiring only; production bicep points
   the authority directly at Identity's internal cleartext URL.
-- Disabled-module stubs apply to multi-module hosts with a module switched off; extracted service
-  hosts never discover peers and rely on the gRPC adapter registration.
+- A multi-module host with a module switched off must register a gRPC client for every contract of
+  that module its enabled modules resolve; nothing registers a fallback, so a missing client fails at
+  dependency resolution (amended 2026-12-05).
 - h2c: Store Sales joins ADC Notification on the ADR-012 mixed profile (default `Http1AndHttp2` plus
   an `Http2`-only `grpc` endpoint).
 - Anchors re-verified against current source.
@@ -303,3 +305,10 @@ service-token adoption, the policy set and the ADC `[ServiceContract]` count mov
    `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:72-80`; Store Sales mixed
    profile to `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:65-70`
    (`appsettings.json:13`, `:17` still hold for both).
+
+## Revision (2026-12-05)
+MMCA.Common removes `IModule.RegisterDisabledStubs` (ADR-059, owner decision Q1 A): a disabled module
+registers nothing (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`). The two
+disabled-stub bullets are rewritten in place: a host that switches a module off registers a gRPC
+client for the contracts its enabled modules resolve, exactly as an extracted host does. The
+`RegisterDisabledStubs` anchor in the dated Revisions is historical.
