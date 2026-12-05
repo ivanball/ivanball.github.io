@@ -159,7 +159,7 @@
           plus a latency histogram on one framework-wide meter, all tagged by prompt name, version and
           provider, with the same prompt identity stamped on the trace). <em>Which exact prompt produced this
           answer?</em> (a versioned contract whose SHA-256 hash is what an evaluation gate records against). The
-          50 types answering those questions ship in five packages. The core <code>MMCA.Common.AI</code> holds the
+          49 types answering those questions ship in five packages. The core <code>MMCA.Common.AI</code> holds the
           settings, the composition entry point, four delegating clients (bounds, guardrails, metering, prompt
           tagging), the guardrail, redactor and tool-policy contracts, the prompt-injection marker interface,
           the two content policies the framework does ship (and the internal helper they share), the
@@ -198,12 +198,13 @@
           the next, and the provider is a strategy selected by name.</p>
           <h2 id="the-configuration-surface-is-the-contract">The configuration surface is the contract</h2>
           <p><a href="#aisettings">AiSettings</a><span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23</code>)</span></span> binds from the
-          <code>Ai</code> section<span class="cite"><span> (<code>AiSettings.cs:26</code>)</span></span> and holds every knob the package has: <code>Enabled</code><span class="cite"><span> (<code>:47</code>)</span></span>, <code>Provider</code><span class="cite"><span>
-          (<code>:56</code>)</span></span>, <code>Model</code><span class="cite"><span> (<code>:66</code>)</span></span>, <code>ApiKey</code><span class="cite"><span> (<code>:78</code>)</span></span>, the optional <code>Endpoint</code><span class="cite"><span> (<code>:85</code>)</span></span>, <code>MaxOutputTokens</code>
-          (<span class="cite"><span><code>:92</code></span></span>, defaulting to 1024 at <span class="cite"><span><code>:29</code></span></span> and range-checked 1 to 1,000,000 at <span class="cite"><span><code>:91</code></span></span>), <code>Timeout</code> (<span class="cite"><span><code>:98</code></span></span>,
-          defaulting to 30 seconds at <span class="cite"><span><code>:32</code></span></span>), <code>AllowTools</code><span class="cite"><span> (<code>:105</code>)</span></span>, <code>RequireGuardrail</code> (<span class="cite"><span><code>:122</code></span></span>, defaulting to
-          true), <code>EnableCache</code><span class="cite"><span> (<code>:128</code>)</span></span> and the optional <code>PerCallInputTokenBudget</code> (<span class="cite"><span><code>:136</code></span></span>, range 1 to
-          <code>int.MaxValue</code> at <span class="cite"><span><code>:135</code></span></span>). Every one of those is a bound rather than a suggestion: the settings doc
+          <code>Ai</code> section<span class="cite"><span> (<code>AiSettings.cs:26</code>)</span></span> and holds every knob the package has: <code>Enabled</code><span class="cite"><span> (<code>:50</code>)</span></span>, <code>Provider</code><span class="cite"><span>
+          (<code>:59</code>)</span></span>, <code>Model</code><span class="cite"><span> (<code>:69</code>)</span></span>, <code>ApiKey</code><span class="cite"><span> (<code>:81</code>)</span></span>, the optional <code>Endpoint</code><span class="cite"><span> (<code>:88</code>)</span></span>, <code>MaxOutputTokens</code>
+          (<span class="cite"><span><code>:95</code></span></span>, defaulting to 1024 at <span class="cite"><span><code>:29</code></span></span> and range-checked 1 to 1,000,000 at <span class="cite"><span><code>:94</code></span></span>), <code>Timeout</code> (<span class="cite"><span><code>:101</code></span></span>,
+          defaulting to 30 seconds at <span class="cite"><span><code>:32</code></span></span>), <code>AllowTools</code><span class="cite"><span> (<code>:108</code>)</span></span>, <code>RequireGuardrail</code> (<span class="cite"><span><code>:125</code></span></span>, defaulting to
+          true), <code>EnableCache</code><span class="cite"><span> (<code>:131</code>)</span></span>, <code>CacheTtl</code> (<span class="cite"><span><code>:143</code></span></span>, the lifetime of a cached response, one hour by
+          default at <span class="cite"><span><code>:42</code></span></span> and refused at startup unless positive, <span class="cite"><span><code>:220-225</code></span></span>) and the optional
+          <code>PerCallInputTokenBudget</code> (<span class="cite"><span><code>:151</code></span></span>, range 1 to <code>int.MaxValue</code> at <span class="cite"><span><code>:150</code></span></span>). Every one of those is a bound rather than a suggestion: the settings doc
           comment says so outright<span class="cite"><span> (<code>AiSettings.cs:8-15</code>)</span></span>, and the runtime enforcement lives one layer out in
           <a href="#boundedchatclient">BoundedChatClient</a>, so a caller cannot opt out by passing different
           <code>ChatOptions</code>. Nothing in the section names a vendor: <code>Provider</code> is a plain string matched against the
@@ -336,7 +337,10 @@
           turn every call into a resolve-time throw<span class="cite"><span> (<code>:174-179</code>)</span></span>. The store the caching layer receives is not
           the registered cache itself but a <a href="#namespaceddistributedcache">NamespacedDistributedCache</a> over it<span class="cite"><span>
           (<code>:181-187</code>)</span></span>: the response cache keys on a hash of the request, so two applications sending the same
-          prompt to one Redis server would otherwise share an entry<span class="cite"><span> (<code>:176-178</code>)</span></span>. That internal wrapper<span class="cite"><span>
+          prompt to one Redis server would otherwise share an entry<span class="cite"><span> (<code>:176-178</code>)</span></span>. The wrapper also gives every
+          entry the <code>Ai:CacheTtl</code> lifetime, because the caching client writes with no expiry at all
+          (<span class="cite"><span><code>DependencyInjection.cs:178-179</code></span></span>, the value passed at <span class="cite"><span><code>:189</code></span></span>), so a re-pointed endpoint or a model
+          alias moved to new weights cannot serve a stale answer forever<span class="cite"><span> (<code>AiSettings.cs:133-142</code>)</span></span>. That internal wrapper<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Chat/NamespacedDistributedCache.cs:26</code>)</span></span> prepends one prefix to
           every key on all eight <code>IDistributedCache</code> members (<code>Qualify</code>, <span class="cite"><span><code>:84</code></span></span>), built by <code>ResolvePrefix</code><span class="cite"><span>
           (<code>:44-53</code>)</span></span> from <code>Application:Namespace</code><span class="cite"><span> (<code>:29</code>)</span></span>, else the host&#39;s application name, else <code>app</code><span class="cite"><span>
@@ -400,21 +404,19 @@
           confirmed over the wire is not silently stripped as unconfirmed<span class="cite"><span> (<code>:91-93</code>)</span></span>.
           <code>[Rubric section 11, Security]</code> and <code>[Rubric section 16]</code>.</p>
           <p>The input-size bound is the one with a caveat baked into its own doc comment.
-          <code>EnforceInputBudget</code><span class="cite"><span> (<code>BoundedChatClient.cs:316-331</code>)</span></span> runs only when <code>PerCallInputTokenBudget</code> is set,
+          <code>EnforceInputBudget</code><span class="cite"><span> (<code>BoundedChatClient.cs:359-374</code>)</span></span> runs only when <code>PerCallInputTokenBudget</code> is set,
           estimates the request, and throws an <code>InvalidOperationException</code> naming the setting when the estimate
-          exceeds it<span class="cite"><span> (<code>:329-330</code>)</span></span>, which fails the call locally instead of paying for it remotely. The estimate
-          comes from the public static <code>EstimateInputTokens</code><span class="cite"><span> (<code>:154-185</code>)</span></span>, which concatenates the options&#39;
-          instructions and every message&#39;s text and then either defers to an
-          <a href="#iaitokenestimator">IAiTokenEstimator</a> or falls back to one token per four characters<span class="cite"><span> (<code>:184</code>)</span></span>.
-          <a href="#iaitokenestimator">IAiTokenEstimator</a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Chat/IAiTokenEstimator.cs:14</code>)</span></span> is optional and is resolved
-          <em>through the client pipeline</em> rather than from DI, via <code>this.GetService&lt;IAiTokenEstimator&gt;()</code><span class="cite"><span>
-          (<code>BoundedChatClient.cs:323</code>)</span></span>, so any inner client that knows its provider&#39;s tokenizer can offer one.
-          The package declines to take a tokenizer dependency for this on purpose<span class="cite"><span> (<code>IAiTokenEstimator.cs:8-12</code>)</span></span>,
-          and the source is blunt that the number is a guardrail and not a billing figure: images, tool schemas,
-          provider-side system additions and non-Latin scripts are all under-counted<span class="cite"><span>
-          (<code>BoundedChatClient.cs:55-61</code>)</span></span>. The under-count direction is chosen too: it lets a call through, it
-          never blocks one that would have fit<span class="cite"><span> (<code>:181-183</code>)</span></span>. Both entry points materialize the messages once,
+          exceeds it<span class="cite"><span> (<code>:372-373</code>)</span></span>, which fails the call locally instead of paying for it remotely. The estimate
+          comes from the public static <code>EstimateInputTokens(messages, options)</code><span class="cite"><span> (<code>:168-187</code>)</span></span>, the only
+          estimate there is: one token per four characters<span class="cite"><span> (<code>:186</code>)</span></span> over the options&#39; instructions and every
+          message&#39;s text, reasoning text, tool results and tool-call arguments, a result or argument that is not
+          a string counted in its compact serialized JSON form, the shape it is sent in (<code>CountCharacters</code> at
+          <span class="cite"><span><code>:194-201</code></span></span>, <span class="cite"><span><code>:210-228</code></span></span>). A tool returning a large payload therefore counts against the budget like the
+          same text typed by a user. The package declines to take a tokenizer dependency, and the source is
+          blunt that the number is a guardrail and not a billing figure: images, tool schemas, provider-side
+          system additions and non-Latin scripts are all under-counted<span class="cite"><span> (<code>BoundedChatClient.cs:54-62</code>)</span></span>. The
+          under-count direction is chosen too: it lets a call through, it never blocks one that would have fit<span class="cite"><span>
+          (<code>:183-185</code>)</span></span>. Both entry points materialize the messages once,
           then bound and budget-check <em>eagerly</em>, the streaming one outside the iterator<span class="cite"><span> (<code>:110-112</code>,
           <code>:129-133</code>)</span></span>, so a forbidden request is refused when it is made, not when somebody starts reading the
           stream.</p>
@@ -513,8 +515,13 @@
           one, and it implements three contracts: <code>IChatGuardrail</code>, <code>IChatRequestRedactor</code> and
           <a href="#ipromptinjectionguardrail">IPromptInjectionGuardrail</a>, which makes it the prompt-injection defense
           whose registration satisfies <code>RequireGuardrail</code><span class="cite"><span> (<code>:19-24</code>)</span></span>. On the request side it looks for
-          prompt-injection markers in <strong>user-role</strong> content only, since system and assistant messages are the
-          application&#39;s own text and the model&#39;s own turns<span class="cite"><span> (<code>:35-40</code>)</span></span>. The eight built-in markers<span class="cite"><span> (<code>:84-94</code>)</span></span> are
+          prompt-injection markers in <strong>untrusted</strong> content only, every user-role and tool-role message
+          (<code>IsUntrusted</code>, <span class="cite"><span><code>ContentPolicyGuardrail.cs:315-316</code></span></span>), since system and assistant messages are the
+          application&#39;s own text and the model&#39;s own turns<span class="cite"><span> (<code>:35-41</code>)</span></span>. A tool result is untrusted input too,
+          the main indirect-injection channel once tools are on: a string result is matched as it is and a
+          <code>JsonElement</code> result by its string values, never its property names, and a redacted result is
+          rebuilt keeping its call id, exception and metadata (<span class="cite"><span><code>:43-51</code></span></span>, <code>MatchableText</code> at <span class="cite"><span><code>:319-325</code></span></span>,
+          <code>RedactContent</code> at <span class="cite"><span><code>:384-395</code></span></span>). The eight built-in markers<span class="cite"><span> (<code>:84-94</code>)</span></span> are
           each anchored on an imperative verb aimed at the model rather than a noun a person might use, which
           makes the list a floor rather than a detector<span class="cite"><span> (<code>:60-68</code>)</span></span>. They are compiled case-insensitively and
           culture-invariantly with explicit capture, while a configured pattern gets the same options without
@@ -676,7 +683,9 @@
           Each entry is a <a href="#mcptoolsettings">McpToolSettings</a><span class="cite"><span> (<code>McpToolSettings.cs:4</code>)</span></span>: <code>Enabled</code> defaulting to
           true<span class="cite"><span> (<code>:10</code>)</span></span> and an optional <code>PermitsPerMinute</code><span class="cite"><span> (<code>:17</code>)</span></span>, counted per caller (keyed as the
           endpoint-wide <code>mcp</code> policy keys it: user id, else identity name, else client IP, else one shared
-          bucket) and in memory per instance<span class="cite"><span> (<code>:12-16</code>)</span></span>.</p>
+          bucket) on the same limiter the endpoint-wide policy uses, so with <code>RateLimiting:Distributed</code> and a
+          registered Redis client every replica counts against one shared allowance, and otherwise in memory per
+          instance<span class="cite"><span> (<code>McpToolRateLimiter.cs:14-21</code>)</span></span>.</p>
           <p>Access is declared on each tool method, and declaring it is mandatory.
           <a href="#mcptoolpermissionattribute">McpToolPermissionAttribute</a><span class="cite"><span> (<code>McpToolPermissionAttribute.cs:12</code>)</span></span> carries
           the <code>Permission</code><span class="cite"><span> (<code>:15</code>)</span></span> a caller must hold, checked through the same <code>perm:</code> authorization policy
@@ -702,12 +711,16 @@
           the client address key, else one shared unattributable bucket, so a caller with no address is limited
           rather than waved through<span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:16-22</code>, <code>:32-36</code>)</span></span>.
-          <a href="#mcptoolratelimiter">McpToolRateLimiter</a><span class="cite"><span> (<code>McpToolRateLimiter.cs:11</code>)</span></span> is the internal per-tool limit
-          underneath the endpoint-wide <code>mcp</code> policy<span class="cite"><span> (<code>:6-10</code>)</span></span>: a <code>PartitionedRateLimiter</code> of one-minute fixed
-          windows with no queue<span class="cite"><span> (<code>:16-25</code>)</span></span>, partitioned by tool, permit count and caller so idle partitions are
-          dropped and a configuration reload that changes a limit starts a fresh window<span class="cite"><span> (<code>:13-15</code>)</span></span>. <code>TryAcquire</code><span class="cite"><span>
-          (<code>:32-36</code>)</span></span> takes one permit for a caller key it receives from that shared key<span class="cite"><span> (<code>:29</code>)</span></span>, and
-          <a href="#toolcall">ToolCall</a><span class="cite"><span> (<code>:41</code>)</span></span> is the private <code>readonly record struct</code> of tool, caller and permit count
+          <a href="#mcptoolratelimiter">McpToolRateLimiter</a><span class="cite"><span> (<code>McpToolRateLimiter.cs:23</code>)</span></span> is the internal per-tool limit
+          underneath the endpoint-wide <code>mcp</code> policy<span class="cite"><span> (<code>:9-13</code>)</span></span>: a <code>PartitionedRateLimiter</code> of one-minute windows
+          with no queue whose every partition is built by the same factory as the <code>mcp</code> policy, from the
+          settings <code>AddCommonRateLimiting</code> registered, so the two count in the same place, on the shared Redis
+          counters when rate limiting is distributed and in memory otherwise, a Redis fault failing open<span class="cite"><span>
+          (<code>:14-21</code>, <code>:30-46</code>)</span></span>, partitioned by tool, permit count and caller so idle partitions are dropped and
+          a configuration reload that changes a limit starts a fresh window<span class="cite"><span> (<code>:35-40</code>)</span></span>. <code>TryAcquireAsync</code><span class="cite"><span>
+          (<code>:58-64</code>)</span></span> takes one permit for a caller key it receives from that shared key<span class="cite"><span> (<code>:50</code>)</span></span>, asynchronously
+          because the shared counter decides only on the asynchronous path<span class="cite"><span> (<code>:54-57</code>)</span></span>, and
+          <a href="#toolcall">ToolCall</a><span class="cite"><span> (<code>:69</code>)</span></span> is the private <code>readonly record struct</code> of tool, caller and permit count
           the limiter partitions on.
           <code>[Rubric section 11, Security]</code> and <code>[Rubric section 16]</code>.</p>
           <p>The last types answer a threat specific to this direction: text a model reads but a reviewer does
@@ -806,7 +819,7 @@
           and <span class="cite"><span><code>PromptContractTests.cs:180</code></span></span>.</p>
           <p>Read the per-type sections next in level order: the Level 0 contracts and values
           (<a href="#aisettings">AiSettings</a>, <a href="#promptcontract">PromptContract</a>, <a href="#guardrailverdict">GuardrailVerdict</a>,
-          <a href="#iaitokenestimator">IAiTokenEstimator</a>, <a href="#namespaceddistributedcache">NamespacedDistributedCache</a>,
+          <a href="#namespaceddistributedcache">NamespacedDistributedCache</a>,
           <a href="#ichatrequestredactor">IChatRequestRedactor</a>,
           <a href="#ipromptinjectionguardrail">IPromptInjectionGuardrail</a>, <a href="#toolauthorization">ToolAuthorization</a>,
           <a href="#chattoolpolicy">ChatToolPolicy</a>, <a href="#contentmetadata">ContentMetadata</a>,
@@ -880,7 +893,9 @@
           <a href="#piiredactionguardrail"><code>PiiRedactionGuardrail</code></a> on its own strips contact details but not injected
           instructions, so it does not. A host that deliberately wants none sets it <code>false</code>, which is a
           reviewable line rather than an absence nobody can see. <code>EnableCache</code><span class="cite"><span>
-          (<code>AiSettings.cs:124-128</code>)</span></span> is off by default and stays off when no <code>IDistributedCache</code> is registered.
+          (<code>AiSettings.cs:127-131</code>)</span></span> is off by default and stays off when no <code>IDistributedCache</code> is registered;
+          <code>CacheTtl</code> (<span class="cite"><span><code>AiSettings.cs:133-143</code></span></span>, default <code>DefaultCacheTtl</code>, one hour, at <span class="cite"><span><code>:42</code></span></span>) is the lifetime
+          of a cached response.
           <code>PerCallInputTokenBudget</code> (<code>[Range(1, int.MaxValue)]</code>, <span class="cite"><span><code>AiSettings.cs:135-136</code></span></span>) is <code>null</code> by default,
           leaving input unbounded, and is an ESTIMATE never a billing figure. The <code>internal</code>
           <code>IsDevelopmentHost</code><span class="cite"><span> (<code>AiSettings.cs:138-143</code>)</span></span> is not bound from configuration: <code>AddMmcaChatClient</code>
@@ -942,36 +957,6 @@
           by <a href="#guardrailchatclient"><code>GuardrailChatClient</code></a>, which throws
           <a href="#chatguardrailexception"><code>ChatGuardrailException</code></a> with <code>verdict.Reason ?? GuardrailVerdict.UnspecifiedReason</code>
           when <code>IsAllowed</code> is <code>false</code>.</li>
-          </ul>
-          <hr>
-          <h3 id="iaitokenestimator">IAiTokenEstimator</h3>
-          <blockquote>
-          <p>MMCA.Common.AI.Chat · <code>MMCA.Common.AI.Chat</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI/Chat/IAiTokenEstimator.cs:14</code></span></span> · Level 0 · interface</p>
-          </blockquote>
-          <ul>
-          <li><strong>What it is</strong>: a one-method extension point for estimating how many input tokens a piece of prompt
-          text will cost: <code>int EstimateTokenCount(string text)</code><span class="cite"><span> (<code>IAiTokenEstimator.cs:19</code>)</span></span>.</li>
-          <li><strong>Depends on</strong>: nothing first-party beyond the caller that resolves it.</li>
-          <li><strong>Concept introduced, a pluggable estimator behind a cheap built-in default.</strong>
-          <code>[Rubric §1, SOLID]</code> (assesses whether a dependency is inverted behind an abstraction rather than
-          hard-coded): <a href="#boundedchatclient"><code>BoundedChatClient</code></a> resolves this interface from DI
-          (<code>this.GetService&lt;IAiTokenEstimator&gt;()</code>, <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs:327</code></span></span>)
-          and falls back to a built-in heuristic when nothing is registered
-          (<code>BoundedChatClient.EstimateInputTokens</code>, <span class="cite"><span><code>BoundedChatClient.cs:185</code></span></span>), so a host that wants
-          provider-accurate tokenization can register a real tokenizer without changing the bounding logic.</li>
-          <li><strong>Walkthrough</strong>: the interface has no other members; the contract is the single method plus its two
-          doc-comment lines describing the parameter and return value<span class="cite"><span> (<code>IAiTokenEstimator.cs:17-18</code>)</span></span>.</li>
-          <li><strong>Why it&#39;s built this way</strong>: <code>BoundedChatClient.EstimateInputTokens</code> is <code>public static</code> precisely so a
-          caller (or the estimator implementation itself) can reproduce the same estimate the budget check uses<span class="cite"><span>
-          (<code>BoundedChatClient.cs:161-185</code>)</span></span>, and it deliberately rounds up with a cheap four-characters-per-token
-          heuristic when no estimator is registered, an under-count that only ever lets a call through, never
-          blocks one that would have fit<span class="cite"><span> (<code>BoundedChatClient.cs:182-185</code>)</span></span>.</li>
-          <li><strong>Where it&#39;s used</strong>: <a href="#boundedchatclient"><code>BoundedChatClient.EnforceInputBudget</code></a><span class="cite"><span>
-          (<code>BoundedChatClient.cs:316-331</code>)</span></span> is the only production call site; the test fixture
-          <code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Fixtures/StubChatClient.cs</code> supplies a stub implementation
-          for unit tests.</li>
-          <li><strong>Caveats / not-in-source</strong>: no built-in implementation ships in <code>MMCA.Common.AI</code>; every consumer today
-          relies on the character-based fallback rather than registering one.</li>
           </ul>
           <hr>
           <h3 id="namespaceddistributedcache">NamespacedDistributedCache</h3>
@@ -1200,8 +1185,8 @@
           of any response that calls a tool the request did not offer.</li>
           <li><strong>Depends on</strong>: <code>Microsoft.Extensions.AI.DelegatingChatClient</code>/<code>IChatClient</code>/<code>ChatOptions</code>/<code>AITool</code>/
           <code>AIContent</code>/<code>FunctionCallContent</code>, <a href="#aisettings"><code>AiSettings</code></a>, <code>IChatToolPolicy</code> (a group of every
-          registered one, injected through the constructor), <a href="#iaitokenestimator"><code>IAiTokenEstimator</code></a> (resolved,
-          not injected), <a href="#chatguardrailexception"><code>ChatGuardrailException</code></a> (thrown for an unoffered tool call),
+          registered one, injected through the constructor), <a href="#chatguardrailexception"><code>ChatGuardrailException</code></a>
+          (thrown for an unoffered tool call),
           <code>System.Globalization.CultureInfo</code>, <code>System.Text.StringBuilder</code>.</li>
           <li><strong>Concept introduced, a governance layer as a chat-client decorator.</strong> <code>[Rubric §12, Performance &amp; Scalability]</code> (assesses whether a resource-bounded dependency is protected against runaway cost or
           latency): every bound applied here (output tokens, timeout, input budget) exists to keep one call from
@@ -1226,9 +1211,9 @@
           timeout, because a provider that opens a response and then stalls is exactly the failure mode a
           per-call budget exists to bound, and runs <code>RefuseUnofferedToolCalls</code> over each update&#39;s contents before
           yielding it<span class="cite"><span> (<code>BoundedChatClient.cs:149</code>)</span></span>. The static
-          <code>EstimateInputTokens</code><span class="cite"><span> (<code>BoundedChatClient.cs:161-185</code>)</span></span> concatenates <code>options.Instructions</code> plus every
-          message&#39;s text and either runs the resolved <code>IAiTokenEstimator</code> or falls back to a four-characters-
-          per-token heuristic. <code>Bound</code><span class="cite"><span> (<code>BoundedChatClient.cs:199-239</code>)</span></span> clones
+          <code>EstimateInputTokens</code><span class="cite"><span> (<code>BoundedChatClient.cs:168-187</code>)</span></span> counts <code>options.Instructions</code> plus every
+          message&#39;s text, reasoning text, tool results and tool-call arguments<span class="cite"><span> (<code>:194-201</code>)</span></span> at four characters
+          per token; there is no pluggable estimator. <code>Bound</code><span class="cite"><span> (<code>BoundedChatClient.cs:199-239</code>)</span></span> clones
           the incoming <code>ChatOptions</code>, clamps <code>MaxOutputTokens</code> to the smaller of the request&#39;s own value and
           <code>_settings.MaxOutputTokens</code>, and when <code>AllowTools</code> is false nulls out <code>Tools</code>/<code>ToolMode</code> entirely: a
           model that cannot be handed a tool cannot be talked into using one. When <code>AllowTools</code> is true it instead
@@ -1585,7 +1570,8 @@
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: the three-way mode <a href="#contentpolicyguardrail"><code>ContentPolicyGuardrail</code></a> reads to
-          decide what to do with a prompt-injection marker found in user-role content.</li>
+          decide what to do with a prompt-injection marker found in user-role or tool-role content, tool
+          results included.</li>
           <li><strong>Depends on</strong>: read by <a href="#contentpolicysettings"><code>ContentPolicySettings</code></a> and
           <a href="#contentpolicyguardrail"><code>ContentPolicyGuardrail</code></a>.</li>
           <li><strong>Walkthrough</strong>: <code>Redact = 0</code> (<span class="cite"><span><code>ContentPolicyInjectionMode.cs:22-26</code></span></span>, the default) replaces every
@@ -2227,19 +2213,19 @@
           </ul>
           <h3 id="toolcall">ToolCall</h3>
           <blockquote>
-          <p>MMCA.Common.Mcp · <code>MMCA.Common.Mcp</code> · <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:41</code></span></span> · Level 0 · record struct (private, nested)</p>
+          <p>MMCA.Common.Mcp · <code>MMCA.Common.Mcp</code> · <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:69</code></span></span> · Level 0 · record struct (private, nested)</p>
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: the partition input of <a href="#mcptoolratelimiter"><code>McpToolRateLimiter</code></a>: tool name, caller
-          key and the tool&#39;s configured permit count<span class="cite"><span> (<code>McpToolRateLimiter.cs:41</code>)</span></span>.</li>
+          key and the tool&#39;s configured permit count<span class="cite"><span> (<code>McpToolRateLimiter.cs:69</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: nothing.</li>
           <li><strong>Concept</strong>: see <a href="#mcptoolratelimiter"><code>McpToolRateLimiter</code></a>.</li>
-          <li><strong>Walkthrough</strong>: a <code>private readonly record struct</code> with three positional members; <code>TryAcquire</code>
-          builds one per call<span class="cite"><span> (<code>McpToolRateLimiter.cs:34</code>)</span></span> and the partition factory turns it into the key
-          <code>&quot;{Tool}\n{PermitsPerMinute}\n{Caller}&quot;</code><span class="cite"><span> (<code>McpToolRateLimiter.cs:16-18</code>)</span></span>.</li>
+          <li><strong>Walkthrough</strong>: a <code>private readonly record struct</code> with three positional members; <code>TryAcquireAsync</code>
+          builds one per call<span class="cite"><span> (<code>McpToolRateLimiter.cs:61</code>)</span></span> and the partition factory turns it into the key
+          <code>&quot;{Tool}\n{PermitsPerMinute}\n{Caller}&quot;</code><span class="cite"><span> (<code>McpToolRateLimiter.cs:38-40</code>)</span></span>.</li>
           <li><strong>Why it&#39;s built this way</strong>: a value type avoids an allocation per call, and carrying the permit count
           in it lets the partition key include the count, so a configuration reload that changes the limit
-          starts a fresh window<span class="cite"><span> (<code>McpToolRateLimiter.cs:13-15</code>)</span></span>.</li>
+          starts a fresh window<span class="cite"><span> (<code>McpToolRateLimiter.cs:35-37</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: only inside <a href="#mcptoolratelimiter"><code>McpToolRateLimiter</code></a>.</li>
           </ul>
           <h3 id="invisiblerune">InvisibleRune</h3>
@@ -2289,35 +2275,49 @@
           </ul>
           <h3 id="mcptoolratelimiter">McpToolRateLimiter</h3>
           <blockquote>
-          <p>MMCA.Common.Mcp · <code>MMCA.Common.Mcp</code> · <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:11</code></span></span> · Level 1 · class (internal)</p>
+          <p>MMCA.Common.Mcp · <code>MMCA.Common.Mcp</code> · <span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolRateLimiter.cs:23</code></span></span> · Level 1 · class (internal)</p>
           </blockquote>
           <ul>
           <li><strong>What it is</strong>: the per-tool rate limit behind <code>Mcp:Tools:&lt;name&gt;:PermitsPerMinute</code>: a one-minute
-          fixed window per tool and caller, held in memory per instance<span class="cite"><span> (<code>McpToolRateLimiter.cs:6-10</code>)</span></span>.</li>
+          window per tool and caller that counts where the endpoint-wide <code>mcp</code> policy counts, on the shared
+          Redis counters when rate limiting is distributed and in memory per instance otherwise<span class="cite"><span>
+          (<code>McpToolRateLimiter.cs:9-21</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#toolcall"><code>ToolCall</code></a> (its partition input); <code>System.Threading.RateLimiting</code>&#39;s
-          <code>PartitionedRateLimiter</code> and <code>FixedWindowRateLimiterOptions</code> (external, <span class="cite"><span><code>McpToolRateLimiter.cs:2</code></span></span>).</li>
+          <code>PartitionedRateLimiter</code> (external, <span class="cite"><span><code>McpToolRateLimiter.cs:2</code></span></span>); the internal
+          <code>WebApplicationBuilderExtensions.CreateLimitedPartition</code> factory and the
+          <code>RegisteredRateLimitingSettings</code> record <code>AddCommonRateLimiting</code> registers<span class="cite"><span> (<code>:32-33</code>, <code>:38-45</code>;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:281</code>, <code>:524</code>)</span></span>.</li>
           <li><strong>Concept</strong>: a second, narrower rate limit under the endpoint-wide one. <code>[Rubric §12, Performance &amp; Scalability]</code> (assesses whether expensive work is bounded per caller): the <code>mcp</code> policy from
           <code>AddCommonRateLimiting</code> bounds a caller&#39;s total requests
           (<a href="https://ivanball.github.io/docs/adr/019-rate-limiting.html" target="_blank" rel="noopener">ADR-019</a>), while this limiter bounds one
-          expensive tool on its own<span class="cite"><span> (<code>McpToolRateLimiter.cs:8-9</code>)</span></span>.</li>
-          <li><strong>Walkthrough</strong>: <code>_limiter</code><span class="cite"><span> (<code>McpToolRateLimiter.cs:16</code>)</span></span> is a <code>PartitionedRateLimiter</code> that gives each
-          key a fixed-window limiter with <code>PermitLimit</code> from the call, a one-minute <code>Window</code>, <code>QueueLimit = 0</code>
-          (no waiting) and auto-replenishment<span class="cite"><span> (<code>McpToolRateLimiter.cs:17-25</code>)</span></span>. <code>TryAcquire</code><span class="cite"><span>
-          (<code>McpToolRateLimiter.cs:32</code>)</span></span> takes one permit via <code>AttemptAcquire</code> and returns whether the lease was
-          acquired, disposing the lease immediately<span class="cite"><span> (<code>McpToolRateLimiter.cs:34-35</code>)</span></span>; its <code>caller</code> argument is
-          the key <a href="group-12-api-hosting-mapping.html#mcpcallerkey"><code>McpCallerKey</code></a> produces, the same key the
-          endpoint policy partitions by<span class="cite"><span> (<code>McpToolRateLimiter.cs:29</code>)</span></span>. <code>Dispose</code><span class="cite"><span>
-          (<code>McpToolRateLimiter.cs:39</code>)</span></span> disposes the limiter.</li>
-          <li><strong>Why it&#39;s built this way</strong>: the partitioned limiter drops idle partitions, so a stream of distinct
-          callers does not grow memory without bound, and the permit count is part of the key so a reload that
-          changes it starts a fresh window<span class="cite"><span> (<code>McpToolRateLimiter.cs:13-15</code>)</span></span>. <code>QueueLimit = 0</code> makes an over-limit
-          call fail at once, which the governance filter turns into a readable error result.</li>
+          expensive tool on its own<span class="cite"><span> (<code>McpToolRateLimiter.cs:11-12</code>)</span></span>.</li>
+          <li><strong>Walkthrough</strong>: the constructor<span class="cite"><span> (<code>McpToolRateLimiter.cs:30-46</code>)</span></span> reads the settings
+          <code>AddCommonRateLimiting</code> registered, or the defaults when the host never called it<span class="cite"><span> (<code>:32-33</code>)</span></span>, and
+          builds <code>_limiter</code><span class="cite"><span> (<code>:25</code>)</span></span> as a <code>PartitionedRateLimiter</code> whose every partition comes from the shared
+          factory with scope <code>mcp-tool</code>, the tool&#39;s permit count, <code>queueLimit: 0</code> (no waiting) and
+          <code>countLocallyOnRedisFault: false</code>, so a Redis fault fails open as it does for the <code>mcp</code> policy<span class="cite"><span>
+          (<code>:38-45</code>)</span></span>. <code>TryAcquireAsync</code><span class="cite"><span> (<code>McpToolRateLimiter.cs:58-64</code>)</span></span> takes one permit and returns whether
+          the lease was acquired, disposing the lease immediately; it is asynchronous because the shared
+          counter decides only on the asynchronous path, its synchronous acquisition always answering &quot;not
+          acquired&quot; so a request thread never blocks on Redis<span class="cite"><span> (<code>:54-57</code>)</span></span>. Its <code>caller</code> argument is the key
+          <a href="group-12-api-hosting-mapping.html#mcpcallerkey"><code>McpCallerKey</code></a> produces, the same key the endpoint
+          policy partitions by<span class="cite"><span> (<code>McpToolRateLimiter.cs:50</code>)</span></span>. <code>Dispose</code><span class="cite"><span> (<code>McpToolRateLimiter.cs:67</code>)</span></span> disposes
+          the limiter.</li>
+          <li><strong>Why it&#39;s built this way</strong>: building each partition with the <code>mcp</code> policy&#39;s own factory keeps the
+          two limits in one place, so with <code>RateLimiting:Distributed</code> every replica counts against one shared
+          allowance (the limit is the configured value, not that value times the replica count,
+          <span class="cite"><span><code>McpToolRateLimiter.cs:16-19</code></span></span>). The partitioned limiter drops idle partitions, so a stream of
+          distinct callers does not grow memory without bound, and the permit count is part of the key so a
+          reload that changes it starts a fresh window<span class="cite"><span> (<code>McpToolRateLimiter.cs:35-37</code>)</span></span>. A queue limit of 0
+          makes an over-limit call fail at once, which the governance filter turns into a readable error
+          result.</li>
           <li><strong>Where it&#39;s used</strong>: registered as a singleton by <code>AddCommonMcpServer</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:74</code>)</span></span> and called from
           <a href="#mcptoolgovernance"><code>McpToolGovernance</code></a><code>.CallTool</code><span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:78</code>)</span></span>.</li>
-          <li><strong>Caveats / not-in-source</strong>: the count is per instance<span class="cite"><span> (<code>McpToolRateLimiter.cs:7-8</code>)</span></span>, so with several
-          replicas a caller&#39;s effective limit is the configured value times the replica count.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:79</code>)</span></span>.</li>
+          <li><strong>Caveats / not-in-source</strong>: without <code>RateLimiting:Distributed</code> (or without a registered Redis
+          client) the count is per instance, so with several replicas a caller&#39;s effective limit is the
+          configured value times the replica count<span class="cite"><span> (<code>McpToolRateLimiter.cs:19-21</code>)</span></span>.</li>
           </ul>
           <h3 id="invisibletext">InvisibleText</h3>
           <blockquote>

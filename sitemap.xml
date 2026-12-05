@@ -57,7 +57,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -107,7 +107,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/013-result-pattern.html</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -117,7 +117,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html</loc>
-    <lastmod>2026-11-24</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -262,12 +262,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/044-native-push-delivery.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -332,7 +332,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/058-runtime-conformance-suites-as-a-package.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -352,7 +352,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/062-slo-alerting-as-code.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -362,7 +362,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/064-deploy-recency-gates.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -642,7 +642,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html</loc>
-    <lastmod>2026-11-24</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -667,7 +667,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/125-parameterized-sql-only.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -692,7 +692,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -712,7 +712,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -732,7 +732,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/138-mcp-endpoint-over-module-queries.html</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1067,7 +1067,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-BUILD-BY-HAND.html</loc>
-    <lastmod>2026-11-24</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

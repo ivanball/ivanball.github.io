@@ -1946,7 +1946,7 @@ dotnet <span class="hljs-built_in">test</span> --project Tests/Modules/Identity/
           </tr>
           <tr>
           <td><code>RawQueryableConventionTests</code></td>
-          <td>Application code must not use the repository&#39;s raw <code>IQueryable</code> surfaces (EF-coupled handlers cannot move behind a gRPC boundary). <code>AllowedFiles</code> (line 16) is an adoption ratchet pinning existing deliberate uses so only NEW code is blocked; the base&#39;s <code>ApplicationSourceDirectories()</code> default (<code>Bases/Cqrs/RawQueryableConventionTestsBase.cs:48</code>) scans every declared module&#39;s Application project, so the thin Notification module is scanned under the same rule</td>
+          <td>Application code must not use the repository&#39;s raw <code>IQueryable</code> surfaces (EF-coupled handlers cannot move behind a gRPC boundary). <code>AllowedFiles</code> (line 16) is an adoption ratchet of repo-relative paths pinning existing deliberate uses so only NEW code is blocked, and an entry that no longer matches a raw use fails as stale; the base&#39;s <code>ApplicationSourceDirectories()</code> default (<code>Bases/Cqrs/RawQueryableConventionTestsBase.cs:57</code>) scans every declared module&#39;s Application project, so the thin Notification module is scanned under the same rule</td>
           </tr>
           <tr>
           <td><code>FormsConventionTests</code></td>

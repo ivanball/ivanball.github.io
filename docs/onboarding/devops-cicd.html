@@ -476,11 +476,12 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           <pre class="doc-pre" tabindex="0" data-lang="YAML"><code class="language-yaml hljs"><span class="hljs-attr">env:</span>
   <span class="hljs-attr">E2E_HEADLESS:</span> <span class="hljs-string">&quot;true&quot;</span>
   <span class="hljs-attr">E2E_BROWSER:</span> <span class="hljs-string">${{</span> <span class="hljs-string">matrix.browser</span> <span class="hljs-string">}}</span>
-<span class="hljs-attr">run:</span> <span class="hljs-string">dotnet</span> <span class="hljs-string">test</span> <span class="hljs-string">--project</span> <span class="hljs-string">Tests/Presentation/MMCA.Common.UI.E2E.Tests/MMCA.Common.UI.E2E.Tests.csproj</span> <span class="hljs-string">-c</span> <span class="hljs-string">Release</span> <span class="hljs-string">--no-build</span> <span class="hljs-string">--</span> <span class="hljs-string">--minimum-expected-tests</span> <span class="hljs-number">1</span></code></pre>
+<span class="hljs-attr">run:</span> <span class="hljs-string">dotnet</span> <span class="hljs-string">test</span> <span class="hljs-string">--project</span> <span class="hljs-string">Tests/Presentation/MMCA.Common.UI.E2E.Tests/MMCA.Common.UI.E2E.Tests.csproj</span> <span class="hljs-string">-c</span> <span class="hljs-string">Release</span> <span class="hljs-string">--no-build</span> <span class="hljs-string">--</span> <span class="hljs-string">--minimum-expected-tests</span> <span class="hljs-number">145</span></code></pre>
           <p><code>E2E_HEADLESS: true</code> runs the browser without a display server (no Xvfb needed). <code>E2E_BROWSER</code> selects
           the engine; <code>MMCA.Common.Testing.E2E</code>&#39;s <code>PlaywrightFixture</code> reads this env var. The
-          <code>-- --minimum-expected-tests 1</code> suffix is the MTP filter separator, the same class of guard as in
-          <code>build-and-test</code> though at a floor of 1 rather than 2000.</p>
+          <code>--</code> separates the MTP options, and <code>--minimum-expected-tests 145</code> is the same class of guard as in
+          <code>build-and-test</code>: the floor sits about 5 percent under the measured per-engine total of 153, so a
+          discovery fault that runs a fraction of the gallery fails instead of passing on one test<span class="cite"><span> (<code>ci.yml:516-519</code>)</span></span>.</p>
           <p>The suite self-hosts the gallery (<code>MMCA.Common.UI.Gallery</code>) in-process, then scans the Login and
           Register pages plus a primitives showcase with <strong>axe-core</strong> (via <code>Deque.AxeCore.Playwright</code>) at
           WCAG 2.1 AA conformance level. Any failing violation causes a test failure, which fails the job.</p>
@@ -1157,30 +1158,34 @@ dotnet <span class="hljs-built_in">test</span> --solution MMCA.Common.slnx -c Re
           cache hit is authoritative because the restore cannot resolve anything the key did not account for.</p>
           <p><strong>Step 2, Build</strong><span class="cite"><span> (<code>deploy.yml:403-405</code>)</span></span>: <code>dotnet build MMCA.ADC.CI.slnf --no-restore -c Release</code>, same
           TreatWarningsAsErrors + five-analyzer enforcement as Common.</p>
-          <p><strong>Navigation contract fetch</strong><span class="cite"><span> (<code>deploy.yml:440-450</code>)</span></span>. Before the tests run, the job downloads the published
-          <code>adc-NavigationFlow.md</code> from the Website repository&#39;s <code>main</code> branch and exports its path as
-          <code>ADC_NAVIGATION_DOC</code><span class="cite"><span> (<code>deploy.yml:446-450</code>)</span></span>. <code>NavigationContractTests</code> compares ADC&#39;s <code>@page</code> routes and
-          their access attributes with that document&#39;s Route Contract table<span class="cite"><span> (<code>deploy.yml:442-444</code>)</span></span>. Because the
-          contract lives in another repository, the comment states the ordering rule outright: a route or guard
-          change needs its Website doc PR merged first, or this run fails on the drift<span class="cite"><span> (<code>deploy.yml:444-445</code>)</span></span>. The
-          step runs under <code>set -euo pipefail</code> with <code>curl -fsSL</code><span class="cite"><span> (<code>deploy.yml:447-448</code>)</span></span>, so an HTTP error fails the
-          step instead of handing the test a missing file.</p>
+          <p><strong>Navigation contract fetch</strong><span class="cite"><span> (<code>deploy.yml:470-489</code>)</span></span>. Before the tests run, the job downloads
+          <code>adc-NavigationFlow.md</code> from the Website repository at the pinned commit <code>NAVIGATION_DOC_SHA</code>, a workflow
+          env value<span class="cite"><span> (<code>deploy.yml:45</code>)</span></span>, and exports its path as <code>ADC_NAVIGATION_DOC</code><span class="cite"><span> (<code>deploy.yml:487-489</code>)</span></span>.
+          <code>NavigationContractTests</code> compares ADC&#39;s <code>@page</code> routes and their access attributes with that document&#39;s
+          Route Contract table<span class="cite"><span> (<code>deploy.yml:472-473</code>)</span></span>. The copy is never read from the Website&#39;s moving <code>main</code>:
+          that branch is unprotected and a push publishes at once, so reading it would let anyone able to push there
+          bless a page that lost its guard with no review in ADC<span class="cite"><span> (<code>deploy.yml:474-477</code>)</span></span>. The comment states the
+          ordering rule outright: a route or guard change lands its Website doc PR first, then bumps
+          <code>NAVIGATION_DOC_SHA</code> to that merge commit in the same ADC PR that changes the route, so the baseline moves
+          only through a reviewed change in ADC<span class="cite"><span> (<code>deploy.yml:477-480</code>)</span></span>. The step rejects a value that is not a full
+          40-hex SHA<span class="cite"><span> (<code>deploy.yml:483-486</code>)</span></span> and runs under <code>set -euo pipefail</code> with <code>curl -fsSL</code><span class="cite"><span>
+          (<code>deploy.yml:482</code>, <code>:487</code>)</span></span>, so an HTTP error fails the step instead of handing the test a missing file.</p>
           <p>[Rubric §14, Testability &amp; Test Strategy] (assesses whether the important behavior is pinned by automated
           tests) is served: the route and guard map a reader relies on in the navigation guide is checked against
           the code on every PR, so the document cannot silently drift from the <code>@page</code> attributes it describes.</p>
-          <p><strong>Step 3, Unit and architecture tests with coverage</strong><span class="cite"><span> (<code>deploy.yml:452-468</code>)</span></span>:</p>
+          <p><strong>Step 3, Unit and architecture tests with coverage</strong><span class="cite"><span> (<code>deploy.yml:491-507</code>)</span></span>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">dotnet tool install --global dotnet-coverage
 dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
-  <span class="hljs-string">&quot;dotnet test --solution MMCA.ADC.CI.slnf --no-build -c Release --minimum-expected-tests 5000&quot;</span></code></pre>
+  <span class="hljs-string">&quot;dotnet test --solution MMCA.ADC.CI.slnf --no-build -c Release --minimum-expected-tests 6800&quot;</span></code></pre>
           <p>As in Common&#39;s CI, the run is wrapped in <code>dotnet-coverage collect</code> (it returns the inner exit code so a
           failure still gates) and uploaded as the <code>coverage-unit</code> artifact (<span class="cite"><span><code>deploy.yml:470-478</code></span></span>, retention trimmed
-          to 14 days) for the report-only <code>coverage</code> job. Coverage is not checked in this step: the two floor steps below fail the build<span class="cite"><span> (<code>deploy.yml:454-457</code>)</span></span>. The
-          <code>--minimum-expected-tests 5000</code> floor is solution-wide (<code>dotnet test</code> aggregates it across every test app):
-          5000 is the <code>MMCA.ADC.CI.slnf</code> total of 5032 measured on one PR run, rounded down to the nearest 50 so a few
+          to 14 days) for the report-only <code>coverage</code> job. Coverage is not checked in this step: the two floor steps below fail the build<span class="cite"><span> (<code>deploy.yml:494-496</code>)</span></span>. The
+          <code>--minimum-expected-tests 6800</code> floor is solution-wide (<code>dotnet test</code> aggregates it across every test app):
+          6800 is the <code>MMCA.ADC.CI.slnf</code> total of 6827 measured on one PR run, rounded down to the nearest 50 so a few
           deleted tests do not trip it while a discovery or filter breakage that silently drops a whole project does<span class="cite"><span>
-          (<code>deploy.yml:458-462</code>)</span></span>. The same comment records why this step is the production test gate: branch
+          (<code>deploy.yml:497-501</code>)</span></span>. The same comment records why this step is the production test gate: branch
           protection enforces admins and requires an up-to-date branch, so this run covers the exact tree that merges
-          and no post-merge job repeats it<span class="cite"><span> (<code>deploy.yml:462-464</code>)</span></span>. Every global tool this workflow installs is pinned to an exact
+          and no post-merge job repeats it<span class="cite"><span> (<code>deploy.yml:501-503</code>)</span></span>. Every global tool this workflow installs is pinned to an exact
           version (<code>dotnet-coverage</code> 18.11.0 and <code>dotnet-reportgenerator-globaltool</code> 5.5.11, at <span class="cite"><span><code>deploy.yml:438</code></span></span>
           and <span class="cite"><span><code>:503</code></span></span>; the CycloneDX tool is installed inside the shared SBOM action), so a tool release cannot
           change what a gate measures between two runs of the same commit.
@@ -1368,10 +1373,14 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           on a non-zero exit <strong>or any output at all</strong>, because the deploy&#39;s <code>arm-deploy</code> step runs with
           <code>failOnStdErr</code>, so even an INFO diagnostic would fail the production deploy after Azure had already
           applied it (the comment at <span class="cite"><span><code>deploy.yml:773-778</code></span></span>).</li>
-          <li><strong>Workflow lint</strong><span class="cite"><span> (<code>deploy.yml:798-805</code>)</span></span> runs <code>scripts/security/lint-workflows.ps1</code>: every <code>uses:</code> is a
-          40-hex commit SHA or a local path, no <code>${{ }}</code> expression sits inside a <code>run:</code> body, and every checkout
-          sets <code>persist-credentials: false</code> or states why it needs git credentials. It runs here because
-          <code>supply-chain</code> is a required check, the same placement as MMCA.Store.</li>
+          <li><strong>Workflow lint</strong><span class="cite"><span> (<code>deploy.yml:851-862</code>)</span></span> runs MMCA.Common&#39;s shared <code>lint-workflows</code> composite action,
+          pinned to the v1.335.0 release commit (<span class="cite"><span><code>deploy.yml:860</code></span></span>;
+          <code>MMCA.Common/.github/actions/lint-workflows/action.yml</code>, one copy that Common, ADC, Store and Helpdesk
+          all run, Helpdesk also over its template overlay workflows): every <code>uses:</code> is a 40-hex commit SHA, a
+          local path or a digest-pinned <code>docker://</code> image, no <code>${{ }}</code> expression sits inside a <code>run:</code> body
+          (comment lines included), and every checkout sets <code>persist-credentials: false</code> or states why it needs
+          git credentials. It runs here because <code>supply-chain</code> is a required check, the same placement as
+          MMCA.Store.</li>
           <li><strong>Template policy</strong><span class="cite"><span> (<code>deploy.yml:807-822</code>)</span></span> compiles both templates to ARM JSON and runs
           <code>scripts/security/check-template-policy.ps1</code><span class="cite"><span> (<code>deploy.yml:822</code>)</span></span>, which fails on a storage account or
           blob container open to anonymous reads that it does not record as intended, a Key Vault without RBAC
@@ -1478,17 +1487,17 @@ dotnet-coverage collect -f cobertura -o coverage.unit.cobertura.xml \
           connection error. The loop exits early on success rather than running the full 150-second maximum, and
           exits 1 if the server never answers, so a container that failed to boot is a job failure rather than a
           confusing downstream test error.</p>
-          <p><strong>Integration test run</strong> (command at <span class="cite"><span><code>deploy.yml:1063</code></span></span>): like the unit tier, the test command is wrapped in
+          <p><strong>Integration test run</strong> (command at <span class="cite"><span><code>deploy.yml:1122</code></span></span>): like the unit tier, the test command is wrapped in
           <code>dotnet-coverage collect</code> (emitting the <code>coverage.integration.cobertura.xml</code> artifact at
           <span class="cite"><span><code>deploy.yml:1096-1104</code></span></span>):</p>
           <pre class="doc-pre" tabindex="0" data-lang="YAML"><code class="language-yaml hljs"><span class="hljs-attr">env:</span>
   <span class="hljs-attr">ADC_TEST_SQL_BASE:</span> <span class="hljs-string">&quot;Server=localhost,1433;User Id=sa;Password=$<span class="hljs-template-variable">{{ env.MSSQL_SA_PASSWORD }}</span>;TrustServerCertificate=True;Encrypt=False;&quot;</span>
-<span class="hljs-attr">run:</span> <span class="hljs-string">dotnet</span> <span class="hljs-string">test</span> <span class="hljs-string">--solution</span> <span class="hljs-string">MMCA.ADC.Integration.slnf</span> <span class="hljs-string">--no-build</span> <span class="hljs-string">-c</span> <span class="hljs-string">Release</span> <span class="hljs-string">--minimum-expected-tests</span> <span class="hljs-number">450</span></code></pre>
+<span class="hljs-attr">run:</span> <span class="hljs-string">dotnet</span> <span class="hljs-string">test</span> <span class="hljs-string">--solution</span> <span class="hljs-string">MMCA.ADC.Integration.slnf</span> <span class="hljs-string">--no-build</span> <span class="hljs-string">-c</span> <span class="hljs-string">Release</span> <span class="hljs-string">--minimum-expected-tests</span> <span class="hljs-number">650</span></code></pre>
           <p>The <code>ADC_TEST_SQL_BASE</code> connection string is consumed by <code>IntegrationTestBase</code> to provision per-test
           databases (each test gets a fresh database, reset between tests). <code>MMCA.ADC.Integration.slnf</code> is a
           separate solution filter that includes only the four integration test projects; the restore and build
           steps immediately before<span class="cite"><span> (<code>deploy.yml:1001-1009</code>)</span></span> target the same filter, restore in <code>--locked-mode</code> like
-          <code>build-and-test</code>. The run floors at 450 discovered tests, and the same job enforces its own coverage
+          <code>build-and-test</code>. The run floors at 650 discovered tests, the filter&#39;s measured total of 687 rounded down to the nearest 50<span class="cite"><span> (<code>deploy.yml:1117-1118</code>)</span></span>, and the same job enforces its own coverage
           floor: 42.5% line coverage over the Infrastructure and API assemblies, read from the integration report<span class="cite"><span>
           (<code>deploy.yml:1092</code>)</span></span>, failing as well when that report covers fewer than six assemblies<span class="cite"><span>
           (<code>deploy.yml:1087-1090</code>)</span></span>, so a filter that matches nothing cannot pass.</p>
@@ -2410,11 +2419,13 @@ openssl rsa -pubout -<span class="hljs-keyword">in</span> artifacts/jwt-priv.pem
         <span class="hljs-attr">default:</span> <span class="hljs-string">&quot;&quot;</span>
   <span class="hljs-attr">schedule:</span>
     <span class="hljs-bullet">-</span> <span class="hljs-attr">cron:</span> <span class="hljs-string">&quot;0 6 1 * *&quot;</span> <span class="hljs-comment"># 06:00 UTC, 1st of each month (off-peak)</span></code></pre>
-          <p>The default <code>peak_vus: &quot;67&quot;</code> is explicitly annotated as &quot;observed 2026 conference-day peak&quot;, the actual
-          measured concurrent-user count from the 2026 conference (recorded in <code>project_adc_2026_actual_load.md</code>).
-          This makes the load test meaningful rather than arbitrary: it verifies that the system can handle <em>what it
-          actually handled</em> in production.</p>
-          <p>The monthly schedule runs at 06:00 UTC on the 1st, off-peak, minimizing interference with real users.</p>
+          <p>The two triggers run at two different loads. The monthly schedule runs at 06:00 UTC on the 1st, off-peak,
+          and the header calls it modest load<span class="cite"><span> (<code>load-test.yml:5</code>)</span></span>: a scheduled run has no inputs, so it runs at the
+          40 VUs of the <code>PEAK_VUS</code> fallback<span class="cite"><span> (<code>load-test.yml:101</code>)</span></span>. A manual dispatch overrides the peak, and its
+          default <code>peak_vus</code> is annotated as the observed 2026 conference-day peak<span class="cite"><span> (<code>load-test.yml:16-18</code>)</span></span>. The
+          venue-scale test is a separate workflow, <code>conference-day-load-test.yml</code>, which writes synthetic attendees
+          to production at a default of 400 VUs and stays separate so its expected baseline failure never feeds
+          <code>deploy.yml</code>&#39;s load-freshness gate<span class="cite"><span> (<code>conference-day-load-test.yml:3-10</code>, <code>:28-30</code>)</span></span>.</p>
           <h3 id="job-k6">Job: <code>k6</code></h3>
           <p><strong>Environment: <code>production</code></strong><span class="cite"><span> (<code>load-test.yml:37</code>)</span></span>: OIDC-scoped to the production federated credential
           so the Azure CLI step can discover the Gateway FQDN from the resource group.</p>
@@ -2436,7 +2447,7 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           the <code>LOAD_TEST_ALLOWED_HOSTS</code> repository variable<span class="cite"><span> (<code>load-test.yml:74-79</code>)</span></span>, because the run hands the
           rate-limit bypass key to whatever host it targets. A non-production target is therefore a variable
           change, not a workflow change. (The resolve step&#39;s validation is elided from the snippet above.)</p>
-          <p><strong>Step, Run k6</strong><span class="cite"><span> (<code>load-test.yml:86-106</code>)</span></span>:</p>
+          <p><strong>Step, Run k6</strong><span class="cite"><span> (<code>load-test.yml:86-116</code>)</span></span>:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Shell"><code class="language-bash hljs">docker run --<span class="hljs-built_in">rm</span> -i \
   -e BASE_URL=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL</span>&quot;</span> \
   -e PEAK_VUS=<span class="hljs-string">&quot;<span class="hljs-variable">$PEAK_VUS</span>&quot;</span> \
@@ -2444,22 +2455,25 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
   -v <span class="hljs-string">&quot;<span class="hljs-variable">$PWD</span>/Tests/Load/k6:/scripts&quot;</span> \
   grafana/k6@sha256:23f2279054c3e01535455c4d92914a625df12aeb631ea0e3ea7a43f96bcbc843 run /scripts/conference-read-load.js
 </code></pre>
-          <p>k6 runs in Docker, and the image is <strong>pinned by digest</strong> rather than by name<span class="cite"><span> (<code>load-test.yml:106</code>)</span></span>: an
+          <p>k6 runs in Docker, and the image is <strong>pinned by digest</strong> rather than by name<span class="cite"><span> (<code>load-test.yml:116</code>)</span></span>: an
           unpinned <code>grafana/k6</code> resolved <code>:latest</code> at run time, and this step is handed the synthetic-traffic key
           that skips both Gateway rate limiters, so the version comment above the command and the digest are bumped
-          together<span class="cite"><span> (<code>load-test.yml:87-93</code>)</span></span>. The script directory is mounted as a volume. <code>BASE_URL</code>, <code>PEAK_VUS</code> and
+          together<span class="cite"><span> (<code>load-test.yml:87-89</code>, <code>:110</code>)</span></span>. The script directory is mounted as a volume. <code>BASE_URL</code>, <code>PEAK_VUS</code> and
           <code>SYNTHETIC_TRAFFIC_KEY</code> reach the container as environment variables, each first declared in the step&#39;s
-          own <code>env:</code> block and referenced as <code>&quot;$VAR&quot;</code><span class="cite"><span> (<code>load-test.yml:94-97</code>)</span></span>, so a secret containing a quote cannot
+          own <code>env:</code> block and referenced as <code>&quot;$VAR&quot;</code><span class="cite"><span> (<code>load-test.yml:91-93</code>, <code>:99-102</code>)</span></span>, so a secret containing a quote cannot
           break the command apart and no secret is part of the command line the runner logs. The last of the three
           is what the script sends as the <code>X-Synthetic-Traffic-Key</code> header described above.
            The k6 script is at
           <code>Tests/Load/k6/conference-read-load.js</code>. Note: the content of the k6 script (thresholds, ramping
           profile, endpoint list) is not determinable from the workflow file alone, it lives in the script.</p>
-          <p>The <code>|| &#39;40&#39;</code> fallback in <code>PEAK_VUS</code><span class="cite"><span> (<code>load-test.yml:96</code>)</span></span> is a safety net: if the scheduled run (which
-          has no <code>inputs.peak_vus</code> value because inputs are only set on <code>workflow_dispatch</code>) reaches this
-          expression, it defaults to 40 VUs rather than empty, which k6 would interpret as 0.</p>
-          <p>[Rubric §12, Performance &amp; Scalability] is served: the load test documents the observed conference-day
-          peak as the benchmark VU count and verifies the system can sustain it within the defined thresholds.
+          <p>The <code>|| &#39;40&#39;</code> fallback in <code>PEAK_VUS</code><span class="cite"><span> (<code>load-test.yml:101</code>)</span></span> is what sets the scheduled load: inputs are
+          only set on <code>workflow_dispatch</code>, so the monthly run takes 40 VUs. A dispatched value is free text, so the
+          step validates it as an integer from 1 to 1000 before k6 sees it<span class="cite"><span> (<code>load-test.yml:95-98</code>, <code>:104-109</code>)</span></span>: a
+          non-numeric value would run k6 with NaN, and a huge one a runaway VU count against production with the
+          bypass key attached.</p>
+          <p>[Rubric §12, Performance &amp; Scalability] is served: the monthly run keeps a modest baseline current within
+          the defined thresholds, a dispatch can replay the observed conference-day peak, and the venue-scale
+          rehearsal lives in its own workflow.
           [Rubric §29, Resilience, Reliability &amp; Business Continuity] is also touched: a load test that catches
           a threshold regression before the next conference is a proactive resilience measure.</p>
           <hr>
@@ -2806,7 +2820,7 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           </tr>
           <tr>
           <td>§12 Performance &amp; Scalability</td>
-          <td><code>load-test.yml</code> k6 baseline at observed peak VUs with the synthetic-traffic bypass so it measures backend capacity rather than the rate limiter, kept current by the <code>load-freshness</code> deploy gate (35 days); client-side Web Vitals budgets measured by <code>WebVitalsTests</code> inside the deploy-gating chromium <code>e2e-gate</code></td>
+          <td><code>load-test.yml</code> k6 baseline (40 VUs monthly, the observed peak on dispatch) with the synthetic-traffic bypass so it measures backend capacity rather than the rate limiter, kept current by the <code>load-freshness</code> deploy gate (35 days); client-side Web Vitals budgets measured by <code>WebVitalsTests</code> inside the deploy-gating chromium <code>e2e-gate</code></td>
           </tr>
           <tr>
           <td>§13 Observability &amp; Operability</td>
@@ -2814,7 +2828,7 @@ url=<span class="hljs-string">&quot;<span class="hljs-variable">$BASE_URL_INPUT<
           </tr>
           <tr>
           <td>§14 Testability &amp; Test Strategy</td>
-          <td><code>--minimum-expected-tests</code> floors in all test steps (2000 for MMCA.Common&#39;s suite, 40 for the Helpdesk canary, 1 for ADC&#39;s); the 68.3% unit coverage floor in <code>ci.yml</code> <code>coverage</code>, ADC&#39;s 55.5% line floor and 77.5% Application-layer branch floor in <code>deploy.yml</code> <code>build-and-test</code>; the PR&#39;s required <code>build-and-test</code> as the test gate for every deploy, since branch protection enforces admins and strict up-to-date checks so the PR run covers the exact merged tree; the golden replay and prompt-contract tiers in that PR pass, plus the paid live judge of <code>ai-eval-gate</code> on a scoring-code deploy, for the AI session scorer, whose behavior can move with no code change; architecture fitness functions in <code>build-and-test</code></td>
+          <td><code>--minimum-expected-tests</code> floors in all test steps (11250 per framework leg for MMCA.Common&#39;s suite, 40 for the Helpdesk canary, 6800 for ADC&#39;s unit and architecture run); the 68.3% unit coverage floor in <code>ci.yml</code> <code>coverage</code>, ADC&#39;s 55.5% line floor and 77.5% Application-layer branch floor in <code>deploy.yml</code> <code>build-and-test</code>; the PR&#39;s required <code>build-and-test</code> as the test gate for every deploy, since branch protection enforces admins and strict up-to-date checks so the PR run covers the exact merged tree; the golden replay and prompt-contract tiers in that PR pass, plus the paid live judge of <code>ai-eval-gate</code> on a scoring-code deploy, for the AI session scorer, whose behavior can move with no code change; architecture fitness functions in <code>build-and-test</code></td>
           </tr>
           <tr>
           <td>§17 DevOps &amp; Deployment</td>
