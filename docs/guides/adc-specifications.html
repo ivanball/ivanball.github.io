@@ -412,7 +412,7 @@
           <li>May be linked to one <strong>User</strong> (via LinkedUserId: 1:1, see Section 12.4)</li>
           </ul>
           <p><strong>Visibility:</strong> a speaker is publicly visible only with at least one visible session (BR-49 eligible) in the scoped event set (BR-239): the selected event on event-scoped reads, all Published events otherwise. <code>EventSpeaker</code> rows grant no visibility: the Sessionize sync creates one for every imported speaker, so they carry no acceptance signal. Hidden speakers are filtered from list, paged, lookup, and junction reads, and a GET by id returns HTTP 404 for non-privileged callers, with one carve-out: the linked speaker can always read their own profile (the BR-214 self-edit form cannot load without it), and that self-read is never stored into the shared output cache. Privileged readers (<code>Organizer</code> or <code>ContentEditor</code>) see every speaker. <code>Email</code> stays redacted from public reads regardless of visibility (BR-66).</p>
-          <p><strong>Lifecycle:</strong> <code>Speaker.Create(id?, firstName, lastName, email?, bio?, tagLine?, profilePicture?, isTopSpeaker, twitterHandle?, linkedInUrl?, gitHubUrl?, websiteUrl?)</code> sets the profile, with the four social links optional at creation; a speaker created without an id is given a new GUID. <code>Update()</code> replaces the profile and social links but never <code>LinkedUserId</code>, which only <code>LinkUser()</code> and <code>UnlinkUser()</code> change (BR-208, BR-209). Soft-deleting a speaker clears <code>LinkedUserId</code> and leaves its category and question-answer children in place (BR-70, BR-71). A Sessionize refresh keeps a stored social link when the feed carries none for that field, the same rule it applies to Email.</p>
+          <p><strong>Lifecycle:</strong> <code>Speaker.Create(id?, firstName, lastName, email?, bio?, tagLine?, profilePicture?, isTopSpeaker, twitterHandle?, linkedInUrl?, gitHubUrl?, websiteUrl?)</code> sets the profile, with the four social links optional at creation; a speaker created without an id is given a new GUID. <code>Update()</code> replaces the profile and social links but never <code>LinkedUserId</code>, which only <code>LinkUser()</code> and <code>UnlinkUser()</code> change (BR-208, BR-209). Soft-deleting a speaker clears <code>LinkedUserId</code> and leaves its category and question-answer children in place (BR-70). A Sessionize refresh keeps a stored social link when the feed carries none for that field, the same rule it applies to Email.</p>
           <hr>
           <h4 id="category-aggregate-root">Category (Aggregate Root)</h4>
           <div class="table-wrap"><table>
@@ -1659,7 +1659,7 @@
           </tr>
           <tr>
           <td>BR-235</td>
-          <td><strong>One active upvote per (question, user)</strong>, enforced by a filtered unique index. Un-upvoting soft-deletes the row and re-upvoting reactivates it.</td>
+          <td><strong>One active upvote per (question, user)</strong>, enforced by a filtered unique index. Un-upvoting soft-deletes the row and re-upvoting reactivates it. An author cannot upvote their own question: an upvote (or an upvote removal) on the caller&#39;s own question answers HTTP 400 (<code>SessionQuestionUpvote.OwnQuestion</code>).</td>
           </tr>
           <tr>
           <td>BR-236</td>
@@ -1835,7 +1835,7 @@
           </tr>
           <tr>
           <td>BR-271</td>
-          <td><strong>An invite is a 14-day sign-in link that creates the account on first tap</strong> (ADR-116). Identity consumes <code>TicketHolderInvited</code> and schedules the idempotent internal command <code>Identity.SendSignInLink.v1</code> (ADR-114) with the <code>Invite</code> purpose and the attendee&#39;s name. The email (&quot;Your {Event} account is ready&quot;) carries a single-use link valid for 14 days. When the address has no account, redeeming the link creates an <code>Attendee</code> account with its email already confirmed, records Terms of Service acceptance, and publishes <code>UserRegistered</code> with <code>EmailVerified</code> true, which also drives the BR-207 speaker auto-link. When the address already has an account, the link signs that account in. Either way the attendee types no password.</td>
+          <td><strong>An invite is a 3-day sign-in link that creates the account on first tap</strong> (ADR-116). Identity consumes <code>TicketHolderInvited</code> and schedules the idempotent internal command <code>Identity.SendSignInLink.v1</code> (ADR-114) with the <code>Invite</code> purpose and the attendee&#39;s name. The email (&quot;Your {Event} account is ready&quot;) carries a single-use link valid for 3 days (<code>Authentication:SignInLinks:InviteLifetimeMinutes</code> = 4320 in the Identity host&#39;s settings, overriding the framework default of 14 days). When the address has no account, redeeming the link creates an <code>Attendee</code> account with its email already confirmed, records Terms of Service acceptance, and publishes <code>UserRegistered</code> with <code>EmailVerified</code> true, which also drives the BR-207 speaker auto-link. When the address already has an account, the link signs that account in. Either way the attendee types no password.</td>
           </tr>
           <tr>
           <td>BR-272</td>
@@ -1843,11 +1843,11 @@
           </tr>
           <tr>
           <td>BR-273</td>
-          <td><strong>An attendee can claim a ticket by its barcode.</strong> <code>POST /Tickets/claim</code> (authenticated; the caller is taken from the token) links a Live, unlinked ticket of the event to the caller with <code>LinkMethod = Barcode</code>. A ticket already linked to another account answers HTTP 409. An erased account is refused before anything is written (BR-56). <strong>An organizer can move a ticket to another account</strong> with <code>POST /Tickets/reassign</code> (<code>engagement:tickets:manage</code>, UC-58): the ticket is linked to the named account with <code>LinkMethod = Organizer</code>, replacing any previous link in the same step. The named address must belong to a confirmed account, and an unknown ticket ID or an address with no confirmed account answers 404; a voided ticket or an erased holder&#39;s ticket answers 409; an unreachable Identity answers 503 and nothing changes. Reassigning to the account already linked changes nothing. Because the ticket stays linked, neither the verified-email runs (BR-272, BR-277) nor a barcode claim can take it afterwards.</td>
+          <td><strong>An attendee can claim a ticket by its barcode.</strong> <code>POST /Tickets/claim</code> (authenticated; the caller is taken from the token) links a Live, unlinked ticket of the event to the caller with <code>LinkMethod = Barcode</code>. So that the claim never confirms a barcode exists, an unknown barcode, a ticket already linked to another account and a voided ticket all answer the same HTTP 404 (<code>Ticket.NotFound</code>); claiming a ticket already linked to the caller answers success again. An erased account is refused before anything is written (BR-56). <strong>An organizer can move a ticket to another account</strong> with <code>POST /Tickets/reassign</code> (<code>engagement:tickets:manage</code>, UC-58): the ticket is linked to the named account with <code>LinkMethod = Organizer</code>, replacing any previous link in the same step. The named address must belong to a confirmed account, and an unknown ticket ID or an address with no confirmed account answers 404; a voided ticket or an erased holder&#39;s ticket answers 409; an unreachable Identity answers 503 and nothing changes. Reassigning to the account already linked changes nothing. Because the ticket stays linked, neither the verified-email runs (BR-272, BR-277) nor a barcode claim can take it afterwards.</td>
           </tr>
           <tr>
           <td>BR-274</td>
-          <td><strong>The roster is deleted after the event, and erasure unlinks.</strong> An organizer deletes an event&#39;s roster (<code>DELETE /Tickets/roster</code>) once the event is over, so the imported TicketLeap data is retained no longer than the invites need. Erasing an account (<code>UserDeleted</code>) unlinks the account&#39;s tickets, and a user&#39;s linked tickets are part of their GDPR export alongside the other engagement data (BR-254).</td>
+          <td><strong>The roster is meant to be deleted after the event, and erasure unlinks.</strong> An organizer deletes an event&#39;s roster (<code>DELETE /Tickets/roster</code>) once the event is over, so the imported TicketLeap data is retained no longer than the invites need. The timing is the organizer&#39;s call: the endpoint checks no event date, so it works at any time. It soft-deletes every ticket of the event, deleting an event with no roster also answers 204, and while the event&#39;s roster import run is active the delete is refused with HTTP 409. Erasing an account (<code>UserDeleted</code>) unlinks the account&#39;s tickets, and a user&#39;s linked tickets are part of their GDPR export alongside the other engagement data (BR-254).</td>
           </tr>
           <tr>
           <td>BR-277</td>
@@ -2226,6 +2226,7 @@
           <ul>
           <li>Attendee removes their upvote (<code>DELETE /SessionQuestions/{id}/upvotes</code>): the row is soft-deleted; re-upvoting
           reactivates it rather than inserting a second (BR-235)</li>
+          <li>The question is the caller&#39;s own: refused with HTTP 400 (<code>SessionQuestionUpvote.OwnQuestion</code>, BR-235)</li>
           <li>Question not Approved, or the live window has passed: invariant failure (BR-237)</li>
           </ul>
           <p><strong>Postconditions:</strong> At most one active upvote exists for this (question, user). Broadcasts carry only
@@ -2462,10 +2463,12 @@
           <ol>
           <li>Organizer opens <code>/organizer/tickets</code>, picks the event and chooses the TicketLeap CSV export</li>
           <li>The system parses the file as a dry run (<code>POST /Tickets/roster</code> with <code>DryRun</code> set) and shows the resulting counts without writing anything</li>
-          <li>Organizer confirms, and the same request without <code>DryRun</code> upserts the tickets in one transaction (BR-268)</li>
+          <li>Organizer confirms, and the same request without <code>DryRun</code> checks the file synchronously (the event exists, the file parses, no barcode collides with a ticket outside the file), then answers HTTP 202 with a queued import run; a background run upserts the tickets in batches of 100, each batch committed with the run&#39;s progress (BR-268)</li>
+          <li>The page follows the run through <code>GET /Tickets/roster/import</code>, which reports its status and how many of the file&#39;s tickets it has processed</li>
           </ol>
           <p><strong>Alternate Flows:</strong></p>
           <ul>
+          <li>A second commit while the event&#39;s import run is still active: HTTP 409, nothing queued</li>
           <li>The file carries no <code>Event Name</code>, or more than one: the upload is refused and nothing is written</li>
           <li>The text is not well-formed CSV: the request fails naming the line (<code>Csv.Malformed</code>), nothing written</li>
           <li>The same file uploaded twice: every ticket reports unchanged</li>
@@ -2480,7 +2483,7 @@
           <ol>
           <li>Organizer reviews the funnel on <code>/organizer/tickets</code> and selects &quot;Send invites (N)&quot;</li>
           <li>After a confirm dialog, the system groups the eligible tickets by order email and sends one invite per address, up to <code>Tickets:MaxInvitesPerRun</code> (<code>POST /Tickets/invites</code>, BR-270)</li>
-          <li>The system stamps each ticket&#39;s <code>InvitedOn</code> and publishes <code>TicketHolderInvited</code> in the same transaction; Identity emails a 14-day sign-in link (BR-271)</li>
+          <li>The system stamps each ticket&#39;s <code>InvitedOn</code> and publishes <code>TicketHolderInvited</code> in the same transaction; Identity emails a 3-day sign-in link (BR-271)</li>
           <li>The response reports how many were sent and how many remain for the next run</li>
           </ol>
           <p><strong>Alternate Flows:</strong></p>
@@ -2502,7 +2505,7 @@
           </ol>
           <p><strong>Alternate Flows:</strong></p>
           <ul>
-          <li>The ticket is already linked to another account: HTTP 409</li>
+          <li>The barcode is unknown, or the ticket is already linked to another account or voided: HTTP 404 (<code>Ticket.NotFound</code>), the same answer for all three, so the claim never confirms that a barcode exists</li>
           <li>The caller&#39;s account was erased: refused (BR-56)</li>
           </ul>
           <p><strong>Business Rules:</strong> BR-272, BR-273</p>
@@ -2531,9 +2534,14 @@
           <strong>Preconditions:</strong> The <code>Engagement.Tickets</code> feature is enabled; the caller holds <code>engagement:tickets:manage</code></p>
           <p><strong>Main Flow:</strong></p>
           <ol>
-          <li>After the event, the organizer deletes the event&#39;s roster (<code>DELETE /Tickets/roster</code>)</li>
-          <li>The system removes the event&#39;s roster, so the imported TicketLeap data is not kept past the event (BR-274)</li>
+          <li>Once the event is over, the organizer deletes the event&#39;s roster (<code>DELETE /Tickets/roster</code>); the endpoint checks no event date, so the timing is the organizer&#39;s call</li>
+          <li>The system soft-deletes every ticket of the event&#39;s roster, so the imported TicketLeap data is not kept past the event (BR-274)</li>
           </ol>
+          <p><strong>Alternate Flows:</strong></p>
+          <ul>
+          <li>The event has no roster: HTTP 204, nothing changes</li>
+          <li>The event&#39;s roster import run is still active (UC-48): HTTP 409, nothing deleted</li>
+          </ul>
           <p><strong>Business Rules:</strong> BR-269, BR-274</p>
           <hr>
           <h3 id="uc-55-link-existing-accounts">UC-55: Link Existing Accounts</h3>
@@ -3055,7 +3063,7 @@
           <td>141</td>
           <td>Claim a ticket by barcode</td>
           <td>UC-50, BR-273</td>
-          <td><code>POST /Tickets/claim</code>; Live, unlinked tickets only; 409 when linked to another account</td>
+          <td><code>POST /Tickets/claim</code>; Live, unlinked tickets only; 404 when unknown, linked to another account or voided</td>
           </tr>
           <tr>
           <td>142</td>
@@ -4251,7 +4259,7 @@
           <tr>
           <td><code>TicketHolderInvited</code> (integration event)</td>
           <td>Identity</td>
-          <td>Schedules the idempotent internal command <code>Identity.SendSignInLink.v1</code> (ADR-114) with the <code>Invite</code> purpose, the attendee&#39;s name and the event name and date, which emails the 14-day invite link (BR-271).</td>
+          <td>Schedules the idempotent internal command <code>Identity.SendSignInLink.v1</code> (ADR-114) with the <code>Invite</code> purpose, the attendee&#39;s name and the event name and date, which emails the 3-day invite link (BR-271).</td>
           </tr>
           <tr>
           <td><code>UserRegistered</code> (only when <code>EmailVerified</code> is true) / <code>UserEmailVerified</code> (integration events)</td>
@@ -4385,7 +4393,7 @@
           </tr>
           <tr>
           <td>Ticket uniqueness</td>
-          <td>Only one active Ticket per (EventId, ExternalTicketId) and per (EventId, Barcode), each backed by a filtered unique index; a re-upload updates the matched row rather than adding one (BR-268). A ticket links to at most one account, and a claim on a ticket linked to another account answers 409 (BR-273).</td>
+          <td>Only one active Ticket per (EventId, ExternalTicketId) and per (EventId, Barcode), each backed by a filtered unique index; a re-upload updates the matched row rather than adding one (BR-268). A ticket links to at most one account, and a claim on a ticket linked to another account answers 404, the same as an unknown barcode (BR-273).</td>
           </tr>
           <tr>
           <td>Engagement aggregate independence</td>
@@ -4653,7 +4661,7 @@
           </tr>
           <tr>
           <td><strong>Sign-in Link</strong></td>
-          <td>A single-use link emailed to an address that signs its owner in without a password: 15 minutes when requested from the sign-in page, 14 days when sent as a ticket-holder invite (BR-271, BR-275)</td>
+          <td>A single-use link emailed to an address that signs its owner in without a password: 15 minutes when requested from the sign-in page, 3 days when sent as a ticket-holder invite (BR-271, BR-275)</td>
           </tr>
           <tr>
           <td><strong>Organizer</strong></td>
@@ -5242,7 +5250,7 @@
           </thead>
           <tbody><tr>
           <td>BR-70</td>
-          <td>Soft-deleting a <strong>Speaker</strong> soft-deletes the Speaker record only. Associated <code>EventSpeaker</code>, <code>SessionSpeaker</code>, and <code>SpeakerCategoryItem</code> records are <strong>not cascade-deleted</strong>: they remain active but reference a soft-deleted speaker. <strong>Query filtering for dangling references:</strong> Top-level read endpoints for join entities (<code>GET /Eventspeakers</code>, <code>GET /SessionSpeakers</code>, <code>GET /SpeakerCategoryItems</code>) must filter results to exclude records where the referenced Speaker is soft-deleted, in addition to the standard <code>IsDeleted</code> filter on the join entity itself. Similarly, <code>includeChildren</code> responses for Event and Session aggregates exclude join entity records referencing soft-deleted speakers. This prevents consumers from receiving join records that point to unfetchable (soft-deleted) speakers. <strong>Speaker-user link cleanup (via domain event):</strong> If the speaker is linked to a User (via <code>LinkedUserId</code>/<code>LinkedSpeakerId</code>), <code>Speaker.LinkedUserId</code> is cleared within the Conference context during the soft-delete operation. After persistence, the <code>SpeakerChanged</code> domain event (with DomainEntityState.Deleted, carrying the previous linked user id) is dispatched to a Conference handler, which publishes the <code>SpeakerUnlinkedFromUser</code> integration event; a handler in the <strong>Identity context</strong> consumes it and clears <code>User.LinkedSpeakerId</code> when it still points at that speaker. This is an eventually-consistent cross-context operation over the outbox and broker rather than a direct cross-context write, maintaining bounded context isolation (see Section 6 Event Handlers). The eventual consistency window is negligible in practice: the user&#39;s current JWT retains the stale <code>speaker_id</code> claim until expiry (BR-12) regardless of when the User record is updated, and speaker-specific endpoints return HTTP 404 for the soft-deleted speaker immediately. The <code>speaker_id</code> claim will be absent from the user&#39;s next JWT issued at login or token refresh.</td>
+          <td>Soft-deleting a <strong>Speaker</strong> soft-deletes the Speaker record only. Associated <code>EventSpeaker</code>, <code>SessionSpeaker</code>, <code>SpeakerCategoryItem</code>, and <code>SpeakerQuestionAnswer</code> records are <strong>not cascade-deleted</strong>: they remain active but reference a soft-deleted speaker. <strong>Query filtering for dangling references:</strong> Top-level read endpoints for join entities (<code>GET /Eventspeakers</code>, <code>GET /SessionSpeakers</code>, <code>GET /SpeakerCategoryItems</code>) must filter results to exclude records where the referenced Speaker is soft-deleted, in addition to the standard <code>IsDeleted</code> filter on the join entity itself. Similarly, <code>includeChildren</code> responses for Event and Session aggregates exclude join entity records referencing soft-deleted speakers. This prevents consumers from receiving join records that point to unfetchable (soft-deleted) speakers. <strong>Speaker-user link cleanup (via domain event):</strong> If the speaker is linked to a User (via <code>LinkedUserId</code>/<code>LinkedSpeakerId</code>), <code>Speaker.LinkedUserId</code> is cleared within the Conference context during the soft-delete operation. After persistence, the <code>SpeakerChanged</code> domain event (with DomainEntityState.Deleted, carrying the previous linked user id) is dispatched to a Conference handler, which publishes the <code>SpeakerUnlinkedFromUser</code> integration event; a handler in the <strong>Identity context</strong> consumes it and clears <code>User.LinkedSpeakerId</code> when it still points at that speaker. This is an eventually-consistent cross-context operation over the outbox and broker rather than a direct cross-context write, maintaining bounded context isolation (see Section 6 Event Handlers). The eventual consistency window is negligible in practice: the user&#39;s current JWT retains the stale <code>speaker_id</code> claim until expiry (BR-12) regardless of when the User record is updated, and speaker-specific endpoints return HTTP 404 for the soft-deleted speaker immediately. The <code>speaker_id</code> claim will be absent from the user&#39;s next JWT issued at login or token refresh.</td>
           </tr>
           <tr>
           <td>BR-71</td>
@@ -6996,7 +7004,7 @@
           </tr>
           <tr>
           <td>BR-275</td>
-          <td><strong>Sign-in links</strong> (ADR-116). The sign-in page offers &quot;Email me a sign-in link&quot; (<code>SignIn:OfferSignInLink</code>). <code>POST /auth/sign-in-link</code> answers <strong>HTTP 202</strong> for every well-formed request and never creates an account: an address with no account, a throttled address and a failed send all report accepted and send nothing, so the response never reveals whether an address is registered. The link is single use, held only as a SHA-256 hash, and valid for <strong>15 minutes</strong> (an invite, BR-271, lives <strong>14 days</strong>), and at most one is active per address and purpose. The address and the token ride in the URL <strong>fragment</strong>, so a mail scanner that prefetches the link never sees or spends the token. The anonymous <code>/auth/sign-in-link</code> page redeems only on an explicit tap of Continue (<code>POST /auth/sign-in-link/redeem</code>), confirms the address, and lands on My Schedule. An account with a second factor enrolled is refused, because owning the mailbox does not prove the second factor. ADC enables the feature (<code>Authentication:SignInLinks:Enabled</code>).</td>
+          <td><strong>Sign-in links</strong> (ADR-116). The sign-in page offers &quot;Email me a sign-in link&quot; (<code>SignIn:OfferSignInLink</code>). <code>POST /auth/sign-in-link</code> answers <strong>HTTP 202</strong> for every well-formed request and never creates an account: an address with no account, a throttled address and a failed send all report accepted and send nothing, so the response never reveals whether an address is registered. The link is single use, held only as a SHA-256 hash, and valid for <strong>15 minutes</strong> (an invite, BR-271, lives <strong>3 days</strong>), and at most one is active per address and purpose. The address and the token ride in the URL <strong>fragment</strong>, so a mail scanner that prefetches the link never sees or spends the token. The anonymous <code>/auth/sign-in-link</code> page redeems only on an explicit tap of Continue (<code>POST /auth/sign-in-link/redeem</code>), confirms the address, and lands on My Schedule. An account with a second factor enrolled is refused, because owning the mailbox does not prove the second factor. ADC enables the feature (<code>Authentication:SignInLinks:Enabled</code>).</td>
           </tr>
           <tr>
           <td>BR-276</td>
