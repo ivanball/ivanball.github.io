@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>MMCA.Common: Architecture Remediation Backlog · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Derived from the scorecard: Maturity 97.3% (319/328) and Implementation 85.1% (698/820), framework v1.315.0, evidence as of 2026-11-23. Tasks are…">
+  <meta name="description" content="Derived from the scorecard: Maturity 96.3% (316/328) and Implementation 85.1% (698/820), framework v1.338.0, evidence as of 2026-12-06. Tasks are…">
   <link rel="canonical" href="https://ivanball.github.io/docs/governance/common-RemediationBacklog.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="MMCA.Common: Architecture Remediation Backlog">
-  <meta property="og:description" content="Derived from the scorecard: Maturity 97.3% (319/328) and Implementation 85.1% (698/820), framework v1.315.0, evidence as of 2026-11-23. Tasks are…">
+  <meta property="og:description" content="Derived from the scorecard: Maturity 96.3% (316/328) and Implementation 85.1% (698/820), framework v1.338.0, evidence as of 2026-12-06. Tasks are…">
   <meta property="og:url" content="https://ivanball.github.io/docs/governance/common-RemediationBacklog.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MMCA.Common: Architecture Remediation Backlog">
-  <meta name="twitter:description" content="Derived from the scorecard: Maturity 97.3% (319/328) and Implementation 85.1% (698/820), framework v1.315.0, evidence as of 2026-11-23. Tasks are…">
+  <meta name="twitter:description" content="Derived from the scorecard: Maturity 96.3% (316/328) and Implementation 85.1% (698/820), framework v1.338.0, evidence as of 2026-12-06. Tasks are…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Governance","item":"https://ivanball.github.io/docs/governance/index.html"},{"@type":"ListItem","position":4,"name":"Common · MMCA.Common: Architecture Remediation Backlog","item":"https://ivanball.github.io/docs/governance/common-RemediationBacklog.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -114,10 +114,9 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Architecture governance</p>
           <h1 id="mmcacommon-architecture-remediation-backlog">MMCA.Common: Architecture Remediation Backlog</h1>
-          <p>Derived from the <a href="common-ArchitectureScorecard.html">scorecard</a>: Maturity <strong>97.3%</strong> (319/328) and Implementation <strong>85.1%</strong> (698/820), framework v1.315.0, evidence as of 2026-11-23. Tasks are ranked on both scorecard axes, one band per axis. The <strong>maturity band</strong> holds every category with maturity &lt; 4, ranked by <strong>priority = (4 − maturity) × weight</strong>; the <strong>implementation band</strong> holds every category with implementation &lt;= 8, ranked by **implPriority = max(0, 9 − implementation) × weight** (target 9: a 10 is awardable at re-score time, but it is recognition, not scheduled work). Ties break by weight descending, then category number. A category reaches the Resolved table only at maturity 4 AND implementation &gt;= 9. The maturity band holds <strong>4 categories, 9 gap points</strong>; the implementation band holds <strong>18 categories, 40 gap points</strong>. Levers are cited only where this ledger or the scorecard records one; an unnamed lever is named at the next re-score, never invented here.</p>
-          <p><em>Facts re-verified 2026-11-24 against MMCA.Common v1.318.0 (MMCA.Common HEAD <code>72fb9b96</code>); scores, indices and bands are unchanged from the evidence date above and move only at the next re-score.</em></p>
+          <p>Derived from the <a href="common-ArchitectureScorecard.html">scorecard</a>: Maturity <strong>96.3%</strong> (316/328) and Implementation <strong>85.1%</strong> (698/820), framework v1.338.0, evidence as of 2026-12-06. Tasks are ranked on both scorecard axes, one band per axis. The <strong>maturity band</strong> holds every category with maturity &lt; 4, ranked by <strong>priority = (4 − maturity) × weight</strong>; the <strong>implementation band</strong> holds every category with implementation &lt;= 8, ranked by **implPriority = max(0, 9 − implementation) × weight** (target 9: a 10 is awardable at re-score time, but it is recognition, not scheduled work). Ties break by weight descending, then category number. A category reaches the Resolved table only at maturity 4 AND implementation &gt;= 9. The maturity band holds <strong>5 categories, 12 gap points</strong>; the implementation band holds <strong>18 categories, 40 gap points</strong>. Levers are cited only where this ledger or the scorecard records one; an unnamed lever is named at the next re-score, never invented here.</p>
           <h2 id="open-work-at-a-glance">Open work at a glance</h2>
-          <p>No row carries scheduled work: the #16 levers for its two partial criteria shipped in v1.317.0 (Common #806), and the category holds Implementation 8 until the next re-score. Common is judged against its design target, enterprise systems with millions of users and thousands concurrent; the consumer-load yardstick (one developer, about 67 peak users) belongs to the ADC and Store backlogs only. Rows marked <em>closed</em> carry their reason under <em>Deliberate and accepted</em> (Closed as over-engineering, 2026-10-19), and a re-score must not re-propose one without new evidence; a closure whose reason rested on consumer scale is re-weighed against the enterprise target, not re-scheduled automatically. The scale gaps found on 2026-11-04 are either shipped in v1.277.0 or held in the <em>Enterprise-scale register</em> below with a named trigger each. The #16, #23 and #24 levers have shipped and all three categories hold at Implementation 8; #10 has no lever identified yet.</p>
+          <p>One row carries open work: the maturity half of #29, where the restore drill exercises no framework code, graceful shutdown is not verified in Common CI and no rule enforces the single resilience pipeline; its lever is not yet identified. Common is judged against its design target, enterprise systems with millions of users and thousands concurrent; the consumer-load yardstick (one developer, about 67 peak users) belongs to the ADC and Store backlogs only. Rows marked <em>closed</em> carry their reason under <em>Deliberate and accepted</em> (Closed as over-engineering, 2026-10-19), and a re-score must not re-propose one without new evidence; a closure whose reason rested on consumer scale is re-weighed against the enterprise target, not re-scheduled automatically. The scale gaps found on 2026-11-04 are either shipped in v1.277.0 or held in the <em>Enterprise-scale register</em> below with a named trigger each. The #16, #23 and #24 levers have shipped and all three categories hold at Implementation 8; #10 has no lever identified yet.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -136,6 +135,14 @@
           <td>3 / 8</td>
           <td>Maturity + Implementation</td>
           <td>Closed 2026-10-19: the remaining criteria have only metric-proxy gates</td>
+          </tr>
+          <tr>
+          <td>3 (M), 3 (I)</td>
+          <td>#29</td>
+          <td>Resilience &amp; Business Continuity</td>
+          <td>3 / 8</td>
+          <td>Maturity + Implementation</td>
+          <td>Open (maturity): lever not yet identified, name it at the next re-score; the implementation half is closed 2026-10-19 as consumer IaC work</td>
           </tr>
           <tr>
           <td>3 (I)</td>
@@ -160,14 +167,6 @@
           <td>4 / 8</td>
           <td>Implementation</td>
           <td>Closed 2026-10-19: per-service or transport-level gRPC identity is not adopted</td>
-          </tr>
-          <tr>
-          <td>3 (I)</td>
-          <td>#29</td>
-          <td>Resilience &amp; Business Continuity</td>
-          <td>4 / 8</td>
-          <td>Implementation</td>
-          <td>Closed 2026-10-19: consumer IaC work, already drilled in ADC and Store</td>
           </tr>
           <tr>
           <td>2 (M), 2 (I)</td>
@@ -223,7 +222,7 @@
           <td>AI-Native Application Architecture</td>
           <td>4 / 8</td>
           <td>Implementation</td>
-          <td>Lever shipped v1.317.0; re-score pending</td>
+          <td>Lever not yet identified, name it at the next re-score (the v1.317.0 levers ship and the category holds I8)</td>
           </tr>
           <tr>
           <td>2 (I)</td>
@@ -288,28 +287,30 @@
           </ul>
           <h3 id="10--messaging--integration-architecture">[ ] #10 · Messaging &amp; Integration Architecture</h3>
           <ul>
-          <li><em>Gap:</em> outbox dispatch, layered broker retry, fault metrics, dead-letter replay, inbox dedup, per-key ordering and fitness-gated contract evolution all ship, but several criteria are met only in part. Since v1.316.0 (Common #803) the four broker transports are framework code with no MassTransit: RabbitMQ delayed redelivery runs through per-interval delay queues with no plugin and no opt-in flag (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:14-15</code>), and zero or negative redelivery intervals are still dropped by documented design to keep the second level out of a hot loop (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:43-48</code>); there is no separate fault consumer: once redeliveries are spent the shared receive pipeline dead-letters the message with one Error log and one <code>broker.fault.count</code> (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:17-19</code>), nothing replays it automatically, and <code>broker.fault.count</code> drives no shipped alert, with the replay runbooks living only in ADC and Store (<code>Website/docs-src/adr/087-broker-poison-message-handling.md:274-280</code>); live-broker CI tiers cover the built-in PostgreSql transport (<code>postgresql-integration</code>, <code>.github/workflows/ci.yml:1080</code>), a RabbitMQ container (<code>rabbitmq-integration</code>, <code>ci.yml:1140</code>), SQS/SNS against LocalStack (<code>aws-integration</code>, <code>ci.yml:1251</code>), the Azure Service Bus emulator (<code>azure-integration</code>, <code>ci.yml:1377</code>) and a live RabbitMQ container in the AppHost outage scenario (<code>apphost-testing</code>, <code>ci.yml:1437</code>), none of them a required check (<code>CONTRIBUTING.md:60-71</code>); and the behaviour-only process-manager primitive ships opt-in (ADR-143, <code>Source/Core/MMCA.Common.Application/DependencyInjection.ProcessManagers.cs:24</code>), while a saga state machine for state that fits no aggregate stays a documented deferral (ADR-086).</li>
+          <li><em>Gap:</em> outbox dispatch, layered broker retry, fault metrics, dead-letter replay, inbox dedup, per-key ordering and fitness-gated contract evolution all ship, but several criteria are met only in part. Since v1.316.0 (Common #803) the four broker transports are framework code with no MassTransit: RabbitMQ delayed redelivery runs through per-interval delay queues with no plugin and no opt-in flag (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:15-16</code>), and zero or negative redelivery intervals are still dropped by documented design to keep the second level out of a hot loop (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:56-57</code>); there is no separate fault consumer: once redeliveries are spent the shared receive pipeline dead-letters the message with one Error log and one <code>broker.fault.count</code> (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:17-19</code>), nothing replays it automatically, and <code>broker.fault.count</code> drives no shipped alert, with the replay runbooks living only in ADC and Store (<code>Website/docs-src/adr/087-broker-poison-message-handling.md:274-280</code>); live-broker CI tiers cover the built-in PostgreSql transport (<code>postgresql-integration</code>, <code>.github/workflows/ci.yml:1125</code>), a RabbitMQ container (<code>rabbitmq-integration</code>, <code>ci.yml:1185</code>), SQS/SNS against LocalStack (<code>aws-integration</code>, <code>ci.yml:1296</code>), the Azure Service Bus emulator (<code>azure-integration</code>, <code>ci.yml:1422</code>) and a live RabbitMQ container in the AppHost outage scenario (<code>apphost-testing</code>, <code>ci.yml:1482</code>), none of them a required check (<code>CONTRIBUTING.md:60-79</code>); and the behaviour-only process-manager primitive ships opt-in (ADR-143, <code>Source/Core/MMCA.Common.Application/DependencyInjection.ProcessManagers.cs:24</code>), while a saga state machine for state that fits no aggregate stays a documented deferral (ADR-086).</li>
           <li><em>Lever:</em> not yet identified, name it at the next re-score.</li>
           </ul>
           <h3 id="closed-11--security">[closed] #11 · Security</h3>
           <ul>
-          <li><em>Gap:</em> authorization is RBAC with capability indirection plus the opt-in, claim-trusting <code>OwnerOrAdminFilter</code> (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:88</code>) rather than a resource/attribute policy engine; the ADR-037 <code>EncryptedStringConverter</code> is unadopted in Source; the workflows carry no CodeQL or secret-scanning step; and the written threat model the rubric requires is absent repo-wide (an unmet criterion that counts against the score, recorded as not scheduled work under <em>Deliberate and accepted</em>).</li>
+          <li><em>Gap:</em> authorization is RBAC with capability indirection plus the opt-in, claim-trusting <code>OwnerOrAdminFilter</code> (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:90</code>) rather than a resource/attribute policy engine; the ADR-037 <code>EncryptedStringConverter</code> is unadopted in Source; the workflows carry no CodeQL or secret-scanning step; and the written threat model the rubric requires is absent repo-wide (an unmet criterion that counts against the score, recorded as not scheduled work under <em>Deliberate and accepted</em>).</li>
           <li>[closed] <strong>Close the internal trust gaps.</strong><ul>
           <li>[accepted] (a) the broker consumer restores user id, roles and tenant from unsigned <code>MMCA-*</code> headers (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/ConsumerOriginRestore.cs:39,48,50</code>; roles as plain text at <code>Source/Core/MMCA.Common.Shared/Messaging/MessageHeaders.cs:31</code>; zero HMAC matches under <code>Messaging</code>), so any party able to publish to the broker can assert roles. Signing the headers is recorded under <em>Deliberate and accepted</em>, not scheduled;</li>
-          <li>[closed] (b) in-cluster gRPC forwards the user JWT over deliberate cleartext h2c (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:109-111</code>). An opt-in app-layer service token ships (<code>Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:35,66,138</code>, attached per client by <code>ServiceTokenHttpClientBuilderExtensions.cs:28</code>), but it is HS256 over one key shared by every service (<code>ServiceTokenSettings.cs:13,33</code>), so any service can mint any service name, the transport stays cleartext, and both Store and ADC adopt it (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147</code>; <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:232</code> and <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:146</code>): make the identity per-service or transport-level;</li>
-          <li><input checked="" disabled="" type="checkbox"> (c) tenant resolution defaults to claim-only (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:61-62</code>, header opt-in documented at <code>:18-19</code>), with a tenant conformance base in <code>MMCA.Common.Testing</code> (<code>Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27</code>, subclassed at <code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/TenantResolutionConformanceTests.cs:11</code>).</li>
+          <li>[closed] (b) in-cluster gRPC forwards the user JWT over deliberate cleartext h2c (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:128</code>). An opt-in app-layer service token ships (<code>Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:35,66,138</code>, attached per client by <code>ServiceTokenHttpClientBuilderExtensions.cs:28</code>), but it is HS256 over one key shared by every service (<code>ServiceTokenSettings.cs:13,33</code>), so any service can mint any service name, the transport stays cleartext, and both Store and ADC adopt it (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147</code>; <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:232</code> and <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:146</code>): make the identity per-service or transport-level;</li>
+          <li><input checked="" disabled="" type="checkbox"> (c) tenant resolution defaults to claim-only (<code>TrustTenantHeader</code> defaults to false at <code>Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:109</code>), with a tenant conformance base in <code>MMCA.Common.Testing</code> (<code>Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27</code>, subclassed at <code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/TenantResolutionConformanceTests.cs:11</code>).</li>
           </ul>
           </li>
           <li><em>Lever:</em> closed 2026-10-19, item (b) included (see <em>Closed as over-engineering, 2026-10-19</em>); a future re-score must not mint a sub-item for the threat model, for signing the broker headers or for a per-service service identity.</li>
           </ul>
-          <h3 id="closed-29--resilience--business-continuity">[closed] #29 · Resilience &amp; Business Continuity</h3>
+          <h3 id="29--resilience--business-continuity">[ ] #29 · Resilience &amp; Business Continuity</h3>
           <ul>
-          <li><em>Gap:</em> tested restores, RTO/RPO per service and measured production SLOs, which the framework&#39;s own guide records as consumer-IaC work (<code>common-RESILIENCE.md:5-6</code>). The in-repo restore drill is a build gate and holds Maturity 4.</li>
-          <li><em>Lever:</em> closed 2026-10-19; nothing is schedulable in-repo.</li>
+          <li><em>Gap (maturity, open):</em> the category is implemented but not automatically enforced in-repo. The restore drill runs on every CI build but calls only <code>SqliteConnection.BackupDatabase</code> and no MMCA.Common code, so no framework change can fail it (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Resilience/DatabaseRestoreDrillTests.cs:129</code>). Graceful shutdown is not verified in Common CI: the shipped <code>GracefulShutdownTestsBase</code> (<code>Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:25</code>) has no subclass in Common&#39;s tests or in the Helpdesk canary (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:319</code>). No rule enforces the single resilience pipeline (the only Polly architecture rule is a Domain-purity ban, <code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Purity.cs:19</code>), and raw <code>HttpClient</code> instances bypass the shared handler (<code>Source/Hosting/MMCA.Common.Aws/AwsTelemetryExporterExtensions.cs:251</code>, plus the GCP exporter, the Cosmos client and <code>SelfHttpWarmupTaskBase</code>).</li>
+          <li><em>Gap (implementation):</em> tested restores, RTO/RPO per service and measured production SLOs, which the framework&#39;s own guide records as consumer-IaC work (<code>common-RESILIENCE.md:5-6</code>), with the SLO section a consumer-fill template (<code>:95</code>).</li>
+          <li><em>Lever (maturity):</em> not yet identified, name it at the next re-score. The evidence points at three candidates: a Common subclass of <code>GracefulShutdownTestsBase</code>, a fitness rule that bans a raw <code>HttpClient</code> outside the shared handler (with an explicit allow-list), and a restore drill driven through framework persistence code. Effort <code>M</code>.</li>
+          <li><em>Lever (implementation):</em> closed 2026-10-19; nothing is schedulable in-repo.</li>
           </ul>
           <h3 id="closed-17--devops--deployment">[closed] #17 · DevOps &amp; Deployment</h3>
           <ul>
-          <li><em>Gap (both bands):</em> the <code>sample-deployment-validate</code> job is a compile check (<code>az bicep build</code> at <code>ci.yml:1011</code> and <code>:1015</code>, job at <code>ci.yml:999</code>) and is not among the 8 required contexts, nor is package-consumption; a release has no rollback beyond the irreversible nuget.org versions; and a library cannot deploy itself, so real CD-to-Azure lives in consumers.</li>
+          <li><em>Gap (both bands):</em> the <code>sample-deployment-validate</code> job is a compile check (<code>az bicep build</code> at <code>ci.yml:1052</code> and <code>:1056</code>, job at <code>ci.yml:1040</code>) and is not among the 9 required contexts (<code>CONTRIBUTING.md:60</code>), nor is package-consumption; a release has no rollback beyond the irreversible nuget.org versions; and a library cannot deploy itself, so real CD-to-Azure lives in consumers.</li>
           <li><em>Lever:</em> closed 2026-10-19. A scheduled Azure smoke deploy of <code>samples/deployment</code> is recorded under <em>Deliberate and accepted</em>.</li>
           </ul>
           <h3 id="closed-30--compliance-privacy--governance">[closed] #30 · Compliance, Privacy &amp; Governance</h3>
@@ -324,19 +325,19 @@
           </ul>
           <h3 id="closed-12--performance--scalability">[closed] #12 · Performance &amp; Scalability</h3>
           <ul>
-          <li><em>Gap:</em> the rubric&#39;s load/stress-at-realistic-volumes criterion is met in part: the load tier (<code>Tests/Performance/MMCA.Common.LoadTests</code>, <code>OutboxThroughputLoadTests.cs</code> and <code>PagedQueryLoadTests.cs</code>) runs weekly or on dispatch only, on SQLite, and is not a merge gate (<code>.github/workflows/load-tests.yml:16</code>, cron <code>17 4 * * 0</code>), and Common carries no capacity-provisioning evidence. The opt-in <code>MessageBus:PrefetchCount</code> / <code>ConcurrentMessageLimit</code> backpressure knobs (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:223,232</code>) cover the backpressure half.</li>
+          <li><em>Gap:</em> the rubric&#39;s load/stress-at-realistic-volumes criterion is met in part: the load tier (<code>Tests/Performance/MMCA.Common.LoadTests</code>, <code>OutboxThroughputLoadTests.cs</code> and <code>PagedQueryLoadTests.cs</code>) runs weekly or on dispatch only, on SQLite, and is not a merge gate (<code>.github/workflows/load-tests.yml:16</code>, cron <code>17 4 * * 0</code>), and Common carries no capacity-provisioning evidence. The opt-in <code>MessageBus:PrefetchCount</code> / <code>ConcurrentMessageLimit</code> backpressure knobs (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:230,240</code>) cover the backpressure half.</li>
           <li><em>Lever:</em> closed 2026-10-19 (a load tier on every pull request is recorded under <em>Deliberate and accepted</em>, not scheduled).</li>
           </ul>
           <h3 id="closed-13--observability--operability">[closed] #13 · Observability &amp; Operability</h3>
           <ul>
-          <li><em>Gap:</em> alerts, dashboards and runbooks are provisioned and used only by deployers. The sample&#39;s SLO alerts, runbook and workbook (<code>samples/deployment/main.bicep:370</code>) are compile-only in CI; the shipped <code>ObservabilityConventionTestsBase</code> requires a workbook by default (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs:60</code>).</li>
+          <li><em>Gap:</em> alerts, dashboards and runbooks are provisioned and used only by deployers. The sample&#39;s action group, SLO alerts and workbook (<code>samples/deployment/main.bicep:295,369,470</code>) are compile-only in CI; the shipped <code>ObservabilityConventionTestsBase</code> requires a workbook by default (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs:60</code>).</li>
           <li><em>Lever:</em> closed 2026-10-19.</li>
           </ul>
-          <h3 id="x-16--ai-native-application-architecture">[x] #16 · AI-Native Application Architecture</h3>
+          <h3 id="16--ai-native-application-architecture">[ ] #16 · AI-Native Application Architecture</h3>
           <ul>
-          <li><em>Gap (guardrails), as scored at v1.315.0:</em> <code>Ai:RequireGuardrail</code> was satisfied by any guardrail or redactor, so the PII redactor alone passed, and <code>BlockedResponsePatterns</code> shipped empty with no stated reason. Both halves are closed by the lever below. Both shipped policies stay opt-in registrations, and the injection defense is still eight English regex markers (<code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicyGuardrail.cs:78-88</code>), and with no host patterns response inspection short-circuits (<code>Guardrails/ContentPolicyGuardrail.cs:273</code>).</li>
-          <li><em>Gap (evaluation), as scored at v1.315.0:</em> <code>GoldenReplayCase</code> carried no prompt hash, so a prompt change still passed against old recordings; closed by the lever below. The reference cases still assert against recorded constants (<code>Tests/Core/MMCA.Common.AI.Tests/Evaluation/ReferenceGoldenReplayTests.cs:45</code>), with no judge or rubric scoring and no regression threshold.</li>
-          <li><em>Lever:</em> shipped v1.317.0 (Common #806); the score moves at the next re-score. (1) <code>Ai:RequireGuardrail</code> is satisfied only by an implementation marked <code>IPromptInjectionGuardrail</code> (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:210-227,266</code>, <code>AiSettings.cs:116-118</code>; <code>ContentPolicyGuardrail</code> implements it at <code>Guardrails/ContentPolicyGuardrail.cs:65</code>); (2) the empty <code>BlockedResponsePatterns</code> default carries a documented reason (<code>Guardrails/ContentPolicySettings.cs:23-30</code>); (3) each golden recording carries <code>PromptContractHash</code> (<code>Source/Hosting/MMCA.Common.AI.Testing/GoldenReplayCase.cs:19</code>) and <code>EveryGoldenCase_WasRecordedAgainstTheCurrentContract</code> fails replay on a mismatch (<code>GoldenReplayTestsBase.cs:56-68</code>). Effort <code>M</code>.</li>
+          <li><em>Gap (guardrails):</em> <code>Ai:RequireGuardrail</code> is satisfied only by an implementation marked <code>IPromptInjectionGuardrail</code> (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:212-237,277</code>, <code>AiSettings.cs:119-125</code>; <code>ContentPolicyGuardrail</code> implements it at <code>Guardrails/ContentPolicyGuardrail.cs:82</code>), and the empty <code>BlockedResponsePatterns</code> default carries a documented reason (<code>Guardrails/ContentPolicySettings.cs:23-30</code>). Both shipped policies stay opt-in registrations. The injection defense is pattern-based: eight built-in markers (<code>Guardrails/ContentPolicyGuardrail.cs:95-105</code>) plus host-supplied <code>AdditionalRequestPatterns</code> (<code>:123</code>), with Redact (default) or Block modes (<code>ContentPolicySettings.cs:43-45</code>, <code>ContentPolicyInjectionMode.cs:16</code>); with no host patterns, response inspection short-circuits (<code>ContentPolicyGuardrail.cs:290</code>).</li>
+          <li><em>Gap (evaluation):</em> each golden recording carries <code>PromptContractHash</code> (<code>Source/Hosting/MMCA.Common.AI.Testing/GoldenReplayCase.cs:19</code>) and <code>EveryGoldenCase_WasRecordedAgainstTheCurrentContract</code> fails replay on a mismatch (<code>GoldenReplayTestsBase.cs:56</code>), but the reference cases assert against recorded constants (<code>Tests/Core/MMCA.Common.AI.Tests/Evaluation/ReferenceGoldenReplayTests.cs:45</code>), and <code>MMCA.Common.AI.Testing</code> ships no judge, rubric or regression-threshold type.</li>
+          <li><em>Lever:</em> not yet identified, name it at the next re-score. The v1.317.0 levers (Common #806) ship and the category holds Implementation 8.</li>
           </ul>
           <h3 id="closed-20--design-system--ui-consistency">[closed] #20 · Design System &amp; UI Consistency</h3>
           <ul>
@@ -345,7 +346,7 @@
           </ul>
           <h3 id="23--front-end-performance">[ ] #23 · Front-End Performance</h3>
           <ul>
-          <li><input checked="" disabled="" type="checkbox"> <strong>Make the WASM payload budget a merge gate in the consumers.</strong> The composite action ships in Common (<code>.github/actions/wasm-payload-budget/action.yml</code>), and <code>wasm-payload-budget</code> is a required context in both consumers&#39; branch protection (<code>MMCA.ADC/.github/workflows/deploy.yml:626-649</code>, budget 6,510 KB at <code>:647</code>; <code>MMCA.Store/.github/workflows/deploy.yml:535-558</code>, budget 5,700 KB at <code>:556</code>). The job is skipped on non-code pull requests (<code>MMCA.ADC/.github/workflows/deploy.yml:628</code>, <code>if: ... needs.changes.outputs.code == &#39;true&#39;</code>), and a skipped job satisfies a required check, so documentation PRs are not blocked. Running it in Common&#39;s own <code>ci.yml</code> is not applicable (see <em>Deliberate and accepted</em>). The web-vitals budgets sit at the good-band values (LCP 2500, FCP 1800, TTFB 800, CLS 0.1, INP 200; <code>Tests/Presentation/MMCA.Common.UI.E2E.Tests/WebVitals/WebVitalsE2ETests.cs:19-23</code>) on all three required engines. No component in Common UI overrides <code>ShouldRender</code>.</li>
+          <li><input checked="" disabled="" type="checkbox"> <strong>Make the WASM payload budget a merge gate in the consumers.</strong> The composite action ships in Common (<code>.github/actions/wasm-payload-budget/action.yml</code>), and <code>wasm-payload-budget</code> is a required context in both consumers&#39; branch protection (<code>MMCA.ADC/.github/workflows/deploy.yml:701</code>, action at <code>:728</code>, budget 6,510 KB at <code>:731</code>; <code>MMCA.Store/.github/workflows/deploy.yml:607</code>, action at <code>:635</code>, budget 5,700 KB at <code>:638</code>). The job is skipped on non-code pull requests (<code>MMCA.ADC/.github/workflows/deploy.yml:703</code>, <code>if: ... needs.changes.outputs.code == &#39;true&#39;</code>), and a skipped job satisfies a required check, so documentation PRs are not blocked. Running it in Common&#39;s own <code>ci.yml</code> is not applicable (see <em>Deliberate and accepted</em>). The web-vitals budgets sit at the good-band values (LCP 2500, FCP 1800, TTFB 800, CLS 0.1, INP 200; <code>Tests/Presentation/MMCA.Common.UI.E2E.Tests/WebVitals/WebVitalsE2ETests.cs:19-23</code>) on all three required engines. No component in Common UI overrides <code>ShouldRender</code>.</li>
           <li><em>Lever:</em> not yet identified, name it at the next re-score (bundle size, image and font hygiene and caching headers are consumer-owned; INP is skipped on engines that cannot sample it).<ul>
           <li><em>Evaluated and not adopted: route-level WASM lazy loading.</em> It needs a framework lazy-module registry, an <code>OnNavigateAsync</code> hook in Common&#39;s <code>Routes.razor</code> and deferred DI registration, and in ADC the landing module (Conference) and a layout-rendered module (Engagement) must load eagerly anyway, so little would be deferred. The payload-budget action is the #23 lever instead. Revisit when a consumer gains a large module that is neither the landing route nor rendered by the layout.</li>
           </ul>
@@ -359,13 +360,13 @@
           </ul>
           <h3 id="closed-33--developer-experience--inner-loop">[closed] #33 · Developer Experience &amp; Inner Loop</h3>
           <ul>
-          <li><em>Gap:</em> the criteria are met with several small, documented gaps: source mode binds a consumer to Common&#39;s last-built Debug reference assembly and needs a manual rebuild (<code>MMCA.Common/CONTRIBUTING.md:150</code>), contributors are told to expect CI-only analyzer and restore round-trips (<code>CONTRIBUTING.md:167</code>), the AppHost stalls when launched headless and its test tier fails the run but is not a required check (<code>.github/workflows/ci.yml:1437</code>), package-consumption is not a required check either, and the agent guardrail hooks live in the workspace harness rather than in Common (Common&#39;s <code>.claude/settings.local.json</code> is an allow-list with stale entries and configures no hooks).</li>
+          <li><em>Gap:</em> the criteria are met with several small, documented gaps: source mode binds a consumer to Common&#39;s last-built Debug reference assembly and needs a manual rebuild (<code>MMCA.Common/CONTRIBUTING.md:150</code>), contributors are told to expect CI-only analyzer and restore round-trips (<code>CONTRIBUTING.md:167</code>), the AppHost stalls when launched headless and its test tier fails the run but is not a required check (<code>.github/workflows/ci.yml:1482</code>), package-consumption is not a required check either, and the agent guardrail hooks live in the workspace harness rather than in Common (Common&#39;s <code>.claude/settings.local.json</code> is an allow-list with stale entries and configures no hooks).</li>
           <li><em>Lever:</em> closed 2026-10-19.</li>
           </ul>
           <h3 id="closed-34--architecture-governance--documentation">[closed] #34 · Architecture Governance &amp; Documentation</h3>
           <ul>
-          <li><em>Gap:</em> governance prose defers to the generated <code>FACTS.md</code> for version, package count and fitness counts (<code>FACTS.md:4,14,20,97</code>) and to the ADR index for the ADR range (<code>Website/docs-src/adr/README.md:6</code>); an ADR template ships at <code>Website/docs-src/adr/_template.md</code>, and the workspace architecture map marks its body figures historical and points at <code>FACTS.md</code> (<code>Docs/Architecture/ArchitecturalAnalysis.md:3</code>). Some ADR index rows have grown into long revision logs, and Common carries no dedicated change-coupling or tech-debt-ledger gate of its own.</li>
-          <li><em>Lever:</em> closed 2026-10-19.</li>
+          <li><em>Gap:</em> governance prose defers to the generated <code>FACTS.md</code> for version, package count and fitness counts (<code>FACTS.md:4,14,20,97</code>) and to the ADR index for the ADR range (<code>Website/docs-src/adr/README.md:6</code>); an ADR template ships at <code>Website/docs-src/adr/_template.md</code>, and the workspace architecture map marks its body figures historical and points at <code>FACTS.md</code> (<code>Docs/Architecture/ArchitecturalAnalysis.md:3</code>). Most ADR index rows have grown into long revision logs (131 of 149 exceed 1,500 characters, <code>Website/docs-src/adr/README.md:16</code>), and Common carries no dedicated change-coupling or tech-debt-ledger gate of its own. Nothing detects stale guides: <code>common-CAPABILITIES.md:25,376</code>, <code>common-VERSIONING.md:103</code> and <code>common-BUILD-BY-HAND.md:1299</code> still describe MassTransit, which <code>DependencyVersionTestsBase.cs:13-18</code> bans (ADR-118), and <code>common-BUILD-BY-HAND.md:691</code> and <code>common-TEMPLATES.md:463</code> still describe Scrutor decorator scanning.</li>
+          <li><em>Lever:</em> closed 2026-10-19 for the index rows and the change-coupling gate. The stale guide passages are a doc fix outside the score, not a lever.</li>
           </ul>
           <h3 id="closed-27--internationalization-i18n">[closed] #27 · Internationalization (i18n)</h3>
           <ul>
@@ -373,7 +374,7 @@
           <li><em>Lever:</em> closed 2026-10-19.</li>
           </ul>
           <h2 id="implementation-band">Implementation band</h2>
-          <p>Every category at implementation &lt;= 8, ranked by implPriority = max(0, 9 − implementation) × weight. Four of these categories (#1, #17, #30, #31) also sit in the maturity band; this band records only their implementation half. No row carries scheduled work: rows marked closed are under <em>Closed as over-engineering, 2026-10-19</em>, the #16, #23 and #24 levers have shipped while all three categories hold Implementation 8, and #10 has no lever identified yet.</p>
+          <p>Every category at implementation &lt;= 8, ranked by implPriority = max(0, 9 − implementation) × weight. Five of these categories (#1, #17, #29, #30, #31) also sit in the maturity band; this band records only their implementation half. No row carries scheduled work: rows marked closed are under <em>Closed as over-engineering, 2026-10-19</em>, the #16, #23 and #24 levers have shipped while all three categories hold Implementation 8, and #10 has no lever identified yet.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -415,7 +416,7 @@
           <td>Security</td>
           <td>3</td>
           <td>8</td>
-          <td>closed 2026-10-19 (per-service or transport-level service identity is not adopted; see <em>Closed as over-engineering, 2026-10-19</em>): the shipped token is opt-in HS256 over one shared key (<code>Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:35</code>, <code>ServiceTokenSettings.cs:13,33</code>) over cleartext h2c (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:109-111</code>), adopted by Store and ADC; unsigned broker origin headers (<code>ConsumerOriginRestore.cs:48</code>) and the absent written threat model are accepted, not scheduled; ownership is opt-in claim-trusting <code>OwnerOrAdminFilter</code> (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:88</code>) rather than ABAC, and the ADR-037 <code>EncryptedStringConverter</code> is unadopted in Source</td>
+          <td>closed 2026-10-19 (per-service or transport-level service identity is not adopted; see <em>Closed as over-engineering, 2026-10-19</em>): the shipped token is opt-in HS256 over one shared key (<code>Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:35</code>, <code>ServiceTokenSettings.cs:13,33</code>) over cleartext h2c (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:128</code>), adopted by Store and ADC; unsigned broker origin headers (<code>ConsumerOriginRestore.cs:48</code>) and the absent written threat model are accepted, not scheduled; ownership is opt-in claim-trusting <code>OwnerOrAdminFilter</code> (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:90</code>) rather than ABAC, and the ADR-037 <code>EncryptedStringConverter</code> is unadopted in Source</td>
           </tr>
           <tr>
           <td>3</td>
@@ -423,7 +424,7 @@
           <td>Resilience &amp; Business Continuity</td>
           <td>3</td>
           <td>8</td>
-          <td>tested restores, RTO/RPO per service, and measured production SLOs, recorded by the framework&#39;s own guide as consumer-IaC work (<code>common-RESILIENCE.md:5-6</code>)</td>
+          <td>closed 2026-10-19: tested restores, RTO/RPO per service, and measured production SLOs, recorded by the framework&#39;s own guide as consumer-IaC work (<code>common-RESILIENCE.md:5-6</code>) (#29 is also in the maturity band)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -439,7 +440,7 @@
           <td>Performance &amp; Scalability</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (the load tier runs weekly or on dispatch only, on SQLite, and is not a merge gate by decision, <code>.github/workflows/load-tests.yml:16</code>; the opt-in backpressure knobs at <code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:251,261</code> cover the backpressure half)</td>
+          <td>not yet identified (the load tier runs weekly or on dispatch only, on SQLite, and is not a merge gate by decision, <code>.github/workflows/load-tests.yml:16</code>; the opt-in backpressure knobs at <code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:230,240</code> cover the backpressure half)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -447,7 +448,7 @@
           <td>Observability &amp; Operability</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (the sample ships SLO alerts, a paired runbook and an SLO workbook, <code>samples/deployment/main.bicep:209,228,269,370</code>, gated by <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:12,24</code>; production alerting and dashboards are deployer-owned)</td>
+          <td>not yet identified (the sample ships SLO alerts, a paired runbook and an SLO workbook, <code>samples/deployment/main.bicep:295,369,470</code>, gated by <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:12,24</code>; production alerting and dashboards are deployer-owned)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -455,7 +456,7 @@
           <td>AI-Native Application Architecture</td>
           <td>2</td>
           <td>8</td>
-          <td>lever shipped v1.317.0 (Common #806); re-score pending: the injection policy is required rather than any guardrail (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:210-227</code>, <code>AiSettings.cs:116-118</code>), the empty response blocklist has a documented reason (<code>Guardrails/ContentPolicySettings.cs:23-30</code>), and each golden recording carries the prompt-contract hash with replay failing on a mismatch (<code>Source/Hosting/MMCA.Common.AI.Testing/GoldenReplayCase.cs:19</code>)</td>
+          <td>not yet identified, name it at the next re-score (the v1.317.0 levers ship, Common #806): the injection policy is required rather than any guardrail (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:212-237</code>, <code>AiSettings.cs:119-125</code>), the empty response blocklist has a documented reason (<code>Guardrails/ContentPolicySettings.cs:23-30</code>), and each golden recording carries the prompt-contract hash with replay failing on a mismatch (<code>Source/Hosting/MMCA.Common.AI.Testing/GoldenReplayCase.cs:19</code>)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -463,7 +464,7 @@
           <td>DevOps &amp; Deployment</td>
           <td>2</td>
           <td>8</td>
-          <td>none scheduled in-repo: the Bicep job is a compile check and is not among the required contexts (the validate job at <code>ci.yml:999</code>, <code>az bicep build</code> at <code>:1011</code> and <code>:1015</code>); a scheduled Azure smoke deploy is accepted, not adopted</td>
+          <td>none scheduled in-repo: the Bicep job is a compile check and is not among the required contexts (the validate job at <code>ci.yml:1040</code>, <code>az bicep build</code> at <code>:1052</code> and <code>:1056</code>); a scheduled Azure smoke deploy is accepted, not adopted</td>
           </tr>
           <tr>
           <td>2</td>
@@ -479,7 +480,7 @@
           <td>Front-End Performance</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified: the consumers&#39; <code>wasm-payload-budget</code> job is a required check (<code>MMCA.ADC/.github/workflows/deploy.yml:626</code>, <code>MMCA.Store/.github/workflows/deploy.yml:535</code>); bundle and caching hygiene are consumer-owned, running the budget in Common&#39;s <code>ci.yml</code> is not applicable, and route-level lazy loading is evaluated and not adopted</td>
+          <td>not yet identified: the consumers&#39; <code>wasm-payload-budget</code> job is a required check (<code>MMCA.ADC/.github/workflows/deploy.yml:701</code>, <code>MMCA.Store/.github/workflows/deploy.yml:607</code>); bundle and caching hygiene are consumer-owned, running the budget in Common&#39;s <code>ci.yml</code> is not applicable, and route-level lazy loading is evaluated and not adopted</td>
           </tr>
           <tr>
           <td>2</td>
@@ -503,7 +504,7 @@
           <td>Cost Efficiency / FinOps</td>
           <td>2</td>
           <td>8</td>
-          <td><strong>documented accepted cap, not scheduled work</strong> (see <em>Deliberate and accepted</em>); the default-ON probe-telemetry filter and its span processor ship in-repo (<code>Aspire/Extensions.Telemetry.cs:18,131,230</code>: config key, <code>ProbeTelemetryFilterProcessor</code> registration and default-ON read) (#31 is also in the maturity band)</td>
+          <td><strong>documented accepted cap, not scheduled work</strong> (see <em>Deliberate and accepted</em>); the default-ON probe-telemetry filter and its span processor ship in-repo (<code>Aspire/Extensions.Telemetry.cs:18,184,283</code>: config key, <code>ProbeTelemetryFilterProcessor</code> and the default-ON <code>IsProbeTelemetryFilterEnabled</code> read) (#31 is also in the maturity band)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -553,12 +554,20 @@
           <td>not yet identified: SRP (the constructor ceiling at <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/ConstructorDependencies/FrameworkConstructorDependencyTests.cs:25</code>), DIP and the LSP throw half (<code>Governance/Substitutability/CommonSubstitutabilityTests.cs:10</code>) are enforced automatically, while OCP, ISP and LSP type-sniffing have no automated gate and S107/S1200 sit at severity suggestion (<code>.editorconfig:471,485</code>)</td>
           </tr>
           <tr>
+          <td>3</td>
+          <td>#29</td>
+          <td>Resilience &amp; Business Continuity</td>
+          <td>3</td>
+          <td>3</td>
+          <td>not yet identified, name it at the next re-score: the restore drill exercises no framework code (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Resilience/DatabaseRestoreDrillTests.cs:129</code>), <code>GracefulShutdownTestsBase</code> has no subclass in Common CI (<code>Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:25</code>), and no rule enforces the single resilience pipeline (<code>Source/Hosting/MMCA.Common.Aws/AwsTelemetryExporterExtensions.cs:251</code> bypasses it)</td>
+          </tr>
+          <tr>
           <td>2</td>
           <td>#17</td>
           <td>DevOps &amp; Deployment</td>
           <td>2</td>
           <td>3</td>
-          <td>the Bicep validate job is compile-only and absent from the 8 required contexts, so the CD/IaC-apply axis is not automatically enforced; a library cannot deploy itself</td>
+          <td>the Bicep validate job is compile-only and absent from the 9 required contexts, so the CD/IaC-apply axis is not automatically enforced; a library cannot deploy itself</td>
           </tr>
           <tr>
           <td>2</td>
@@ -577,7 +586,7 @@
           <td><strong>documented accepted cap, not scheduled work</strong> (see <em>Deliberate and accepted</em>): the per-service cost-attribution tag is enforced by the shipped <code>CostTagConventionTestsBase</code>, which ADC and Store subclass in CI, but nothing enforces cost at review time, and the unmet criteria are consumer/IaC execution</td>
           </tr>
           </tbody></table></div>
-          <p><strong>Σ priority = 9</strong> across the 4 maturity-band rows (3 + 2 + 2 + 2).</p>
+          <p><strong>Σ priority = 12</strong> across the 5 maturity-band rows (3 + 3 + 2 + 2 + 2).</p>
           <h2 id="deliberate-and-accepted">Deliberate and accepted</h2>
           <p>Recorded decisions and deferred findings: each is real, none is scheduled work.</p>
           <h3 id="accepted-31--cost-efficiency--finops-held-at-maturity-3--implementation-8-by-documented-acceptance">[accepted] #31 · Cost Efficiency / FinOps: held at Maturity 3 / Implementation 8 by documented acceptance</h3>
@@ -601,13 +610,13 @@
           <li><strong>#1 SOLID.</strong> The automatable halves (SRP ceiling, DIP layers, the LSP throw rule) are gated; OCP, ISP and type-sniffing have only metric proxies (the ISP ceiling is already declined). Raising S107/S1200 would fire on every DI constructor the dependency ceiling already governs. Moving <code>ApplicationDbContext</code> off its <code>IServiceProvider</code> resolution is a refactor with no observed defect behind it, and pulling <code>MMCA.Common.UI.Maui</code> into <code>CommonArchitectureMap</code> would need a MAUI TFM in the architecture test project for thin Essentials wrappers.</li>
           <li><strong>#4 DDD.</strong> Strategic DDD is a property of an application, and the consumers carry it. A strongly typed tenant id is a lockstep-wide breaking change for no observed defect; the <code>TenantId</code> marker gate stays.</li>
           <li><strong>#11 (b) per-service or transport-level gRPC identity.</strong> Per-service keys mean key distribution and rotation in every service for traffic that never leaves the Container Apps environment, the same cost profile that declined broker header signing. The shared-key token stays opt-in, and ADC&#39;s anonymous internal surfaces are accepted with compensating controls in the ADC backlog. <strong>Re-open:</strong> a service reachable from outside the environment, or a second team owning a service.</li>
-          <li><strong>#5, #12, #13, #17, #29, #30.</strong> Each open criterion is consumer-resident or needs a deployed app (slices, load at realistic volume, production alerting, CD to Azure, tested restores and SLOs, consent and residency). ADC and Store meet them where they exist. Nothing further is schedulable in a NuGet library.</li>
+          <li><strong>#5, #12, #13, #17, #29 (implementation half), #30.</strong> Each open criterion is consumer-resident or needs a deployed app (slices, load at realistic volume, production alerting, CD to Azure, tested restores and SLOs, consent and residency). ADC and Store meet them where they exist. Nothing further is schedulable in a NuGet library. The #29 maturity half is not covered by this closure: its gaps are in-repo enforcement (see <em>Open items</em>).</li>
           <li><strong>#20 Design System.</strong> The <code>!important</code> overrides are kept by decision (above); the brand hex mirrored in C# and CSS is pinned by <code>BrandColorTokenTests</code>, so drift already fails CI.</li>
           <li><strong>#24 residuals.</strong> Localized server validation messages, an unsaved-changes guard on Register, AST-level form gates and input masks. The client mirrors the server rules, so a server message is rarely seen; a Register form holds three fields.</li>
           <li><strong>#27 i18n.</strong> Two LTR locales (en-US, es): RTL support, the CLDR plural selector and a configurable culture list are work for a third locale. <strong>Re-open:</strong> a third locale, or any RTL locale.</li>
           <li><strong>#33 DevX and #34 Governance.</strong> The DevX gaps are documented workstation gotchas (stale Debug ref assembly, CI-only analyzer round-trips, headless AppHost) with no cheap fix; the long ADR index rows are cosmetic.</li>
           <li><strong>FR-1 package split.</strong> A breaking, lockstep-wide re-shape for three consumers that between them use most of the bundled providers. The cost of the shared graph is advisory suppressions, handled per advisory. <strong>Re-open:</strong> an external adopter, or an advisory in an unused provider that cannot be suppressed.</li>
-          <li><strong>FR-2 throwing <code>Result&lt;T&gt;.Value</code>.</strong> <code>Value</code> is declared <code>T?</code> (<code>Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:207</code>), so under nullable analysis and TreatWarningsAsErrors an unchecked dereference on a reference type is already a build error. A throwing getter would reintroduce exceptions into the Result API.</li>
+          <li><strong>FR-2 throwing <code>Result&lt;T&gt;.Value</code>.</strong> <code>Value</code> is declared <code>T?</code> (<code>Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:198</code>), so under nullable analysis and TreatWarningsAsErrors an unchecked dereference on a reference type is already a build error. A throwing getter would reintroduce exceptions into the Result API.</li>
           <li><strong>FR-3 <code>TResult : Result</code> constraint.</strong> The architecture rule already asserts that command and query results derive from <code>Result</code>; a generic constraint would duplicate that gate with a breaking signature change.</li>
           <li><strong>FR-4 preview extension types.</strong> The watch condition is met: extension members are generally available in C# 14, the default language version for <code>net10.0</code>, so consumers do not need <code>LangVersion</code> preview to call the <code>extension(IServiceCollection)</code> registrations.</li>
           <li><strong>FR-6 <code>MMCA.Common.UI.Maui</code> tests.</strong> The capability contracts and fallbacks are tested in <code>MMCA.Common.UI.Tests</code>; what remains are thin Essentials wrappers verified on device, and ADC and Store now compile their MAUI heads weekly (<code>maui-audit.yml</code>).</li>
@@ -729,7 +738,7 @@
           <h3 id="na-23--running-wasm-payload-budget-in-commons-own-ciyml">[n/a] #23 · Running <code>wasm-payload-budget</code> in Common&#39;s own <code>ci.yml</code></h3>
           <p>Common has no WASM app of its own, so there is no payload for its <code>ci.yml</code> to measure; the composite action ships here (<code>.github/actions/wasm-payload-budget/action.yml</code>) for the consumers to run. The consumers&#39; required check ships (<code>wasm-payload-budget</code> is required in ADC and Store branch protection). The category score is unaffected.</p>
           <h3 id="accepted-dual-registry-publishing-and-the-release-workflow-filename-is-load-bearing">[accepted] Dual-registry publishing, and the release-workflow filename is load-bearing</h3>
-          <p>Every release publishes to <strong>both</strong> nuget.org and GitHub Packages (ADR-053). The nuget.org leg uses keyless OIDC trusted publishing: <code>NuGet/login</code> exchanges the workflow&#39;s <code>id-token</code> for a short-lived, single-use API key, so there is <strong>no stored <code>NUGET_API_KEY</code> secret</strong> (<code>id-token: write</code> at <code>release.yml:145</code> and <code>:353</code>, <code>NuGet/login</code> at <code>:182</code> and <code>:385</code>, nuget.org pushes at <code>:189</code> and <code>:392</code>, the API key read from <code>steps.nuget-login.outputs</code>). The trusted-publishing policy on nuget.org is pinned to this workflow <strong>file</strong>, so renaming or relocating <code>release.yml</code> breaks the token exchange by design; the constraint is recorded in-file at <code>release.yml:175-177</code> (and <code>:379-382</code> for the MAUI job), at its point of use. <code>FACTS.md:21</code>, emitted by <code>FactsGenerator.cs:245</code>, names nuget.org alongside GitHub Packages.</p>
+          <p>Every release publishes to <strong>both</strong> nuget.org and GitHub Packages (ADR-053). The nuget.org leg uses keyless OIDC trusted publishing: <code>NuGet/login</code> exchanges the workflow&#39;s <code>id-token</code> for a short-lived, single-use API key, so there is <strong>no stored <code>NUGET_API_KEY</code> secret</strong> (<code>id-token: write</code> at <code>release.yml:197</code> and <code>:459</code>, <code>NuGet/login</code> at <code>:248</code> and <code>:502</code>, nuget.org pushes at <code>:257</code> and <code>:511</code>, the API key read from <code>steps.nuget-login.outputs</code>). The trusted-publishing policy on nuget.org is pinned to this workflow <strong>file</strong>, so renaming or relocating <code>release.yml</code> breaks the token exchange by design; the constraint is recorded in-file at <code>release.yml:244</code>, at its point of use. <code>FACTS.md:21</code>, emitted by <code>FactsGenerator.cs:245</code>, names nuget.org alongside GitHub Packages.</p>
           <h3 id="accepted-consumers-skipped-v11280-through-v11300">[accepted] Consumers skipped v1.128.0 through v1.130.0</h3>
           <p>MMCA.ADC, MMCA.Store and MMCA.Helpdesk went from 1.127.0 straight to 1.131.0 and never pinned 1.128.0, 1.129.0 or 1.130.0 (<code>CHANGELOG.md:4809-4815</code>). This is ADR-016 lockstep behavior, not drift: 1.128.0 was distribution-only (assemblies byte-identical to 1.127.0), and 1.129.0 and 1.130.0 were superseded within the same day by 1.131.0. Recorded so an audit reading the version ladder does not score the window as three missed lockstep sweeps.</p>
           <h3 id="accepted-domain-design-decisions-4">[accepted] Domain design decisions (#4)</h3>
@@ -743,7 +752,7 @@
           <li><strong>The two-factor authentication stack stays</strong> (owner decision, 2026-10-24): <code>AddTwoFactorAuthentication</code> (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:47</code>), the enrollment handler bases (<code>Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/BeginTwoFactorEnrollmentHandlerBase.cs:41</code>, <code>ConfirmTwoFactorEnrollmentHandlerBase.cs:39</code>, <code>DisableTwoFactorHandlerBase.cs:36</code>) and the <code>IRequiresMfa</code> marker (<code>Source/Core/MMCA.Common.Application/UseCases/Markers/IRequiresMfa.cs:28</code>) ship opt-in under <a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>. MMCA.Store adopts the stack (<code>AddTwoFactorAuthentication</code> at <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:96</code>, with the three handler bases subclassed under <code>MMCA.Store.Identity.Application/Users/UseCases/TwoFactor/</code>); MMCA.ADC and MMCA.Helpdesk do not call it (zero matches in their <code>Source</code>). This closes the open adopt-or-delete question; a re-score must not re-propose deleting the stack.</li>
           <li><strong>The ADR-017 in-process idempotency lock fallback stays</strong>: <code>IdempotencyFilter</code> uses the striped per-process semaphore only when a host registers no <code>IDistributedLock</code>.</li>
           <li><strong>The gated Scheduler / AuditTrail table mapping stays</strong>: both tables map only when their feature is enabled.</li>
-          <li><strong>§16 streamed inspection covers fragments, not the assembled answer</strong> (<code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicyGuardrail.cs:180-186</code>): deliberate and recorded, not scheduled. The other two guardrail residuals shipped under #16 in v1.317.0 (see <em>Open items</em>). Retrieval is out of scope by ADR-120 (<code>120-governed-chat-client-boundary.md:457-458</code>) and is unexercised, not unmet.</li>
+          <li><strong>§16 streamed inspection covers fragments, not the assembled answer</strong> (<code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicyGuardrail.cs:197-199</code>): deliberate and recorded, not scheduled. The other two guardrail residuals shipped under #16 in v1.317.0 (see <em>Open items</em>). Retrieval is out of scope by ADR-120 (<code>120-governed-chat-client-boundary.md:457-458</code>) and is unexercised, not unmet.</li>
           <li><strong><code>[ServiceContract]</code> adoption on the consumers&#39; <code>*.Contracts</code> projects is optional</strong>: all three consumers subclass <code>ServiceContractPurityTestsBase</code>, and the attribute-driven rule stays a documented ratchet until a type carries the attribute. Trigger met: nine MMCA.ADC interfaces (for example <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/Invitations/IPendingTicketInvitationService.cs:13</code>) and four MMCA.Store interfaces (for example <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Exports/IUserCatalogExportService.cs:19</code>) carry <code>[ServiceContract]</code>, all in <code>*.Shared</code> projects; re-weigh at the next re-score.</li>
           <li><strong>Two performance refactors are deferred with rationale</strong>: an interceptor <code>DetectChanges</code> reduction (the second detection pass may be load-bearing for audit stamps; it needs a dedicated EF-internals investigation, and the failure mode is silent data loss), and a by-id fast path around the dynamic query pipeline (a larger refactor, with the pressure mostly removed by ADR-040).</li>
           </ul>
@@ -785,7 +794,7 @@
           <td>#6</td>
           <td>CQRS &amp; Event-Driven</td>
           <td>4 / 9</td>
-          <td>EF-backed inbox dedup, <code>EfInboxStore.cs:43</code>, staged through <code>inbox.TryBeginAsync</code> at <code>IntegrationEventConsumer.cs:93</code>; the inbox is on by default for every broker transport (<code>MessageBusSettings.cs:134,142</code>); Implementation holds at 9 because Common ships the plumbing without deployed multi-broker proof</td>
+          <td>EF-backed inbox dedup, <code>EfInboxStore.cs:43</code>, staged through <code>inbox.TryBeginAsync</code> at <code>IntegrationEventConsumer.cs:93</code>; the inbox is on by default for every broker transport (<code>MessageBusSettings.cs:139,149</code>); Implementation holds at 9 because Common ships the plumbing without deployed multi-broker proof</td>
           </tr>
           <tr>
           <td>#7</td>
@@ -797,7 +806,7 @@
           <td>#8</td>
           <td>Data Architecture</td>
           <td>4 / 9</td>
-          <td>Required-gate CI migration-apply with outcome assertions, <code>ci.yml:871,890</code>, plus <code>MigrationApplyProofTests.cs:95</code> and the cascade-soft-delete rule <code>CascadeSoftDeleteConventionTestsBase.cs:29-31</code></td>
+          <td>Required-gate CI migration-apply with outcome assertions, <code>ci.yml:921,930</code>, plus <code>MigrationApplyProofTests.cs:95</code> and the cascade-soft-delete rule <code>CascadeSoftDeleteConventionTestsBase.cs:29-31</code></td>
           </tr>
           <tr>
           <td>#9</td>
@@ -809,13 +818,13 @@
           <td>#14</td>
           <td>Testability &amp; Test Strategy</td>
           <td>4 / 9</td>
-          <td>68.3% line-coverage floor <code>ci.yml:624</code> and the <code>--minimum-expected-tests 11250</code> guard at <code>:185</code></td>
+          <td>68.3% line-coverage floor <code>ci.yml:647</code> and the <code>--minimum-expected-tests 11250</code> guard at <code>:193</code></td>
           </tr>
           <tr>
           <td>#15</td>
           <td>Best Practices &amp; Code Quality</td>
           <td>4 / 9</td>
-          <td>Five analyzers at error with TWAE and audit=all, <code>Directory.Build.props:19-25</code>, blocking vulnerability audit <code>ci.yml:236</code>; FR-2 stays recorded under <em>Deliberate and accepted</em></td>
+          <td>Five analyzers at error with TWAE and audit=all, <code>Directory.Build.props:19-25</code>, blocking vulnerability audit <code>ci.yml:253</code>; FR-2 stays recorded under <em>Deliberate and accepted</em></td>
           </tr>
           <tr>
           <td>#18</td>
@@ -839,7 +848,7 @@
           <td>#22</td>
           <td>Responsive &amp; Cross-Browser</td>
           <td>4 / 9</td>
-          <td>All three engines are required merge gates, <code>.github/workflows/ci.yml:340</code> (job <code>ui-e2e</code> at <code>:339</code>)</td>
+          <td>All three engines are required merge gates, <code>.github/workflows/ci.yml:356</code> (job <code>ui-e2e</code>)</td>
           </tr>
           <tr>
           <td>#25</td>
@@ -863,7 +872,7 @@
           <td>#32</td>
           <td>Dependency &amp; Supply-Chain</td>
           <td>4 / 9</td>
-          <td>MassTransit ban <code>MassTransit_MustNotBeReferenced</code> (<code>DependencyVersionTestsBase.cs:13</code>, since v1.316.0), blocking SBOM <code>release.yml:111,316</code>, signed provenance <code>release.yml:158,366</code></td>
+          <td>MassTransit ban <code>MassTransit_MustNotBeReferenced</code> (<code>DependencyVersionTestsBase.cs:13</code>, since v1.316.0), blocking SBOM <code>release.yml:161-162,421-425</code>, signed provenance <code>release.yml:218,478</code></td>
           </tr>
           <tr>
           <td>#1 (item)</td>
@@ -893,7 +902,7 @@
           <td>#11 (item)</td>
           <td>CI vulnerability gate, security invariants, OWASP note</td>
           <td>4 / 8</td>
-          <td><code>ci.yml:236</code> via <code>.github/actions/nuget-vulnerability-audit/action.yml:54</code>; <code>AnonymousEndpointTestsBase</code> subclassed in Common and every consumer; OWASP Top 10 note <code>SECURITY.md:97-102</code></td>
+          <td><code>ci.yml:253</code> via <code>.github/actions/nuget-vulnerability-audit/action.yml:54</code>; <code>AnonymousEndpointTestsBase</code> subclassed in Common and every consumer; OWASP Top 10 note <code>SECURITY.md:97-102</code></td>
           </tr>
           <tr>
           <td>#11 (item)</td>
@@ -911,31 +920,31 @@
           <td>#11 (item)</td>
           <td>Claim-only tenant resolution by default, tenant conformance base</td>
           <td>4 / 8</td>
-          <td><code>Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:61-62</code>; <code>Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27</code>, subclassed at <code>TenantResolutionConformanceTests.cs:11</code></td>
+          <td><code>Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:109</code>; <code>Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27</code>, subclassed at <code>TenantResolutionConformanceTests.cs:11</code></td>
           </tr>
           <tr>
           <td>#12 (item)</td>
           <td>Performance regression gate as a required check</td>
           <td>4 / 8</td>
-          <td><code>ci.yml:514</code> job matching the required context, baseline <code>Tests/Performance/perf-baseline.json:3-13</code></td>
+          <td><code>ci.yml:537</code> job matching the required context, baseline <code>Tests/Performance/perf-baseline.json:3-13</code></td>
           </tr>
           <tr>
           <td>#13 (item)</td>
           <td>SLO alerting as code with a paired runbook</td>
           <td>4 / 8</td>
-          <td><code>samples/deployment/main.bicep:209,228,269</code> gated by <code>SampleDeploymentObservabilityTests.cs:12</code>; outbox meter registered at <code>Extensions.Telemetry.cs:310</code></td>
+          <td><code>samples/deployment/main.bicep:295,369</code> (action group, SLO alerts) gated by <code>SampleDeploymentObservabilityTests.cs:12</code>; outbox meter <code>MMCA.Common.Outbox</code> listed in the framework meter names at <code>Extensions.Telemetry.cs:63</code> and registered by <code>AddMeter</code> at <code>:353</code></td>
           </tr>
           <tr>
           <td>#13 (item)</td>
           <td>Sample SLO workbook</td>
           <td>4 / 8</td>
-          <td><code>samples/deployment/main.bicep:370</code> (<code>Microsoft.Insights/workbooks</code>) required by <code>SampleDeploymentObservabilityTests.cs:24</code> (<code>RequireWorkbook =&gt; true</code>)</td>
+          <td><code>samples/deployment/main.bicep:470</code> (<code>Microsoft.Insights/workbooks</code>) required by <code>SampleDeploymentObservabilityTests.cs:24</code> (<code>RequireWorkbook =&gt; true</code>)</td>
           </tr>
           <tr>
           <td>#17 (item)</td>
           <td>Reference Bicep secret binding, Dependabot, gated release</td>
           <td>3 / 8</td>
-          <td>Secrets array <code>samples/deployment/main.bicep:183</code> with binding at <code>:196</code>; <code>.github/dependabot.yml:4,91</code>; <code>environment: release</code> at <code>release.yml:141,349</code></td>
+          <td>Secrets array <code>samples/deployment/main.bicep:269</code> with <code>secretRef</code> binding at <code>:282</code>; <code>.github/dependabot.yml:4,91</code>; <code>environment: release</code> at <code>release.yml:193,455</code></td>
           </tr>
           <tr>
           <td>#18 (item)</td>
@@ -971,13 +980,13 @@
           <td>#23 (item)</td>
           <td>Good-band web-vitals budgets on three engines</td>
           <td>4 / 8</td>
-          <td><code>WebVitals/WebVitalsE2ETests.cs:19-23</code> (2500/1800/800/0.1/200), required <code>ui-e2e</code> at <code>ci.yml:340</code></td>
+          <td><code>WebVitals/WebVitalsE2ETests.cs:19-23</code> (2500/1800/800/0.1/200), required <code>ui-e2e</code> at <code>ci.yml:356</code></td>
           </tr>
           <tr>
           <td>#23 (item)</td>
           <td>Consumers run the shipped WASM payload budget as a required check</td>
           <td>4 / 8</td>
-          <td><code>MMCA.ADC/.github/workflows/deploy.yml:626,644</code> (6,510 KB at <code>:647</code>); <code>MMCA.Store/.github/workflows/deploy.yml:535,553</code>; <code>wasm-payload-budget</code> required in both repos&#39; branch protection</td>
+          <td><code>MMCA.ADC/.github/workflows/deploy.yml:701,728</code> (6,510 KB at <code>:731</code>); <code>MMCA.Store/.github/workflows/deploy.yml:607,635</code> (5,700 KB at <code>:638</code>); <code>wasm-payload-budget</code> required in both repos&#39; branch protection</td>
           </tr>
           <tr>
           <td>#24 (item)</td>
@@ -1013,7 +1022,7 @@
           <td>#26 (TD-08)</td>
           <td>Same-origin data-call proxy adopted by ADC and Store</td>
           <td>4 / 9</td>
-          <td>Framework half <code>Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:29</code>; registered and mapped by the composed web host (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:142,210</code>), which <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26,128</code> and <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30,92</code> call; adopted at 1.244.0, both now pin 1.318.0 (<code>MMCA.ADC/Directory.Packages.props:145</code>, <code>MMCA.Store/Directory.Packages.props:28</code>)</td>
+          <td>Framework half <code>Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:29</code>; registered and mapped by the composed web host (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:142,213</code>), which <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26,128</code> and <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30,92</code> call; adopted at 1.244.0, both pin 1.338.0 (<code>MMCA.ADC/Directory.Packages.props:197</code>, <code>MMCA.Store/Directory.Packages.props:51</code>)</td>
           </tr>
           <tr>
           <td>#27 (item)</td>
@@ -1041,15 +1050,15 @@
           </tr>
           <tr>
           <td>#29 (item)</td>
-          <td>Build-gated restore drill and fault injection</td>
-          <td>4 / 8</td>
-          <td><code>DatabaseRestoreDrillTests.cs:27</code>; fault injection <code>ResilienceCircuitBreakerFaultInjectionTests.cs:17-61</code></td>
+          <td>Restore drill on every CI build; fault injection through the real gRPC pipeline</td>
+          <td>3 / 8</td>
+          <td><code>DatabaseRestoreDrillTests.cs:27</code> (in <code>MMCA.Common.slnx:59</code>); fault injection through <code>AddTypedGrpcClient</code> at <code>Grpc.Tests/Resilience/GrpcCircuitBreakerFaultInjectionTests.cs:32</code></td>
           </tr>
           <tr>
           <td>#30 (item)</td>
           <td>Erasure extension point, PII redaction, outbox purge</td>
           <td>3 / 8</td>
-          <td><code>PiiErasureContractFitnessTests.cs:19-40</code>, <code>Domain/Privacy/PiiRedactor.cs:24-142</code>, <code>OutboxCleanupService.cs:19</code></td>
+          <td><code>PiiErasureContractFitnessTests.cs:19-40</code>, <code>Domain/Privacy/PiiRedactor.cs:19,32</code> (the <code>[Pii]</code> detector and <code>[REDACTED]</code> token the audit trail records), <code>OutboxCleanupService.cs:19</code></td>
           </tr>
           <tr>
           <td>#30 (item)</td>
@@ -1067,7 +1076,7 @@
           <td>#34 (item)</td>
           <td>CHANGELOG backfill, dual-registry FACTS string, required-gates doc</td>
           <td>4 / 8</td>
-          <td><code>CHANGELOG.md</code> backfill entries (the earlier line anchors no longer resolve); <code>FactsGenerator.cs:245</code> to <code>FACTS.md:21</code>; <code>CONTRIBUTING.md:60-77</code></td>
+          <td><code>CHANGELOG.md</code> backfill entries (the earlier line anchors no longer resolve); <code>FactsGenerator.cs:245</code> to <code>FACTS.md:21</code>; <code>CONTRIBUTING.md:60-79</code></td>
           </tr>
           <tr>
           <td>#34 (item)</td>
