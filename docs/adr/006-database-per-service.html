@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -281,7 +281,9 @@
           from ADC, Store and Helpdesk (nothing derived from or referenced them, and their <code>DbSet</code> lists had
           drifted from the model); no module declares a DbContext class of any kind.
           Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path databases run at S2
-          Standard instead of Basic while <code>conferenceMode</code> is on; anchors refreshed.</p>
+          Standard instead of Basic while <code>conferenceMode</code> is on; anchors refreshed.
+          Revised 2026-12-06: the retired <code>AtlDevCon</code> downgrade runbook is no longer cited as evidence (ADC
+          #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its retirement), and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -301,7 +303,7 @@
           module&#39;s entity configurations alone (rule stated at <code>MMCA.Helpdesk/AGENTS.md:64</code>). ADC
           Notification still owns the <code>ADC_Notification</code> database, but its <code>PushNotification</code> and
           <code>UserNotification</code> entities live in MMCA.Common
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:141-142</code>), so its module
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149</code>), so its module
           projects are API, Application and Shared only, with no Infrastructure project. The default engine is SQL Server (<code>SQLServerDbContext</code>); ADR-018
           later added <code>SqliteDbContext</code> and <code>CosmosDbContext</code>, and ADR-113 added <code>PostgreSQLDbContext</code>, each
           a sealed subclass of the abstract <code>ApplicationDbContext</code>. The singleton <code>PhysicalDbContextFactory</code>
@@ -313,14 +315,15 @@
           <li><strong>ADC</strong> runs <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>: locally on
           the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
           <code>ADC_Conference</code> and <code>ADC_Engagement</code> move to S2 Standard while <code>conferenceMode</code> is on
-          (<code>MMCA.ADC/infra/main.bicep:215-217</code>, <code>:1308-1310</code>). Those four are the
-          entire application data estate: the legacy <code>AtlDevCon</code> database was exported to the bacpac blob
-          <code>sql-archive/AtlDevCon-20260902.bacpac</code> and dropped on 2026-09-02, and <code>infra/main.bicep</code> no
+          (<code>MMCA.ADC/infra/main.bicep:235-238</code>, <code>:1552-1554</code>). Those four are the
+          entire application data estate: the legacy <code>AtlDevCon</code> database was exported to a bacpac blob in the
+          <code>sql-archive</code> container and dropped on 2026-09-02, and <code>infra/main.bicep</code> no
           longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
           versioning were off), so there is no restore path to the pre-cutover <code>AtlDevCon</code> data; its contents
           had already been copied into the per-service databases at cutover, and those four databases keep
-          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1271</code>, <code>MMCA.ADC/infra/main.bicep:1323</code>,
-          <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code>, <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>).</li>
+          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1515-1521</code>, <code>MMCA.ADC/infra/main.bicep:1567</code>,
+          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>). The downgrade, export and drop runbook that carried out
+          the archive is retired, with git history keeping it (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>).</li>
           <li><strong>Per-source outbox.</strong> Each database has its own <code>OutboxMessages</code>; the <code>OutboxProcessor</code> drains
           only the sources its host owns, so no service ever sees another&#39;s rows.</li>
           <li><strong>Cross-service references are scalar IDs, not FKs.</strong> <code>CrossDataSourceDegradeConvention</code> removes
@@ -488,6 +491,38 @@
           <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103</code> and
           <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> are unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
+          PITR plus LTR as the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on).
+          What moved is the evidence: ADC #392 deleted <code>MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md</code>,
+          so every earlier revision&#39;s citation of it (<code>:103</code>) is superseded by this revision, and the anchors
+          moved. The earlier revisions keep the anchors they recorded.</p>
+          <ol>
+          <li>The Decision bullet no longer cites the deleted downgrade runbook. Its replacement evidence is
+          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>, which records that the downgrade, export and drop
+          runbook was retired once the archive was done (RUN-7) and that git history keeps it; the bacpac
+          deletion it records at <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> is unchanged (<code>:26-29</code>). The
+          tracked <code>MMCA.ADC/infra/</code> directory now holds <code>DISASTER-RECOVERY.md</code>, <code>OPERATIONS.md</code>,
+          <code>SQL-MANAGED-IDENTITY.md</code>, <code>foundation.bicep</code>, <code>main.bicep</code> and <code>workbooks/</code>.</li>
+          <li>Anchors re-verified against current source: the abstract <code>ApplicationDbContext</code> at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:44</code>
+          (was <code>:53</code>), with the four sealed engine contexts unchanged at <code>SQLServerDbContext.cs:15</code>,
+          <code>PostgreSQLDbContext.cs:24</code>, <code>SqliteDbContext.cs:12</code> and <code>CosmosDbContext.cs:15</code>, and
+          <code>PhysicalDbContextFactory.cs:19</code> unchanged; the comment placing <code>PushNotification</code> and
+          <code>UserNotification</code> in MMCA.Common at
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149</code> (was <code>:141-142</code>);
+          <code>conferenceScaledDatabaseNames</code> at <code>MMCA.ADC/infra/main.bicep:235-238</code> (was <code>:215-217</code>), with the
+          <code>S2</code> / <code>Standard</code> versus <code>Basic</code> (capacity 5) sku expression at <code>:1552-1554</code> (was <code>:1308-1310</code>);
+          <code>serviceDatabaseNames</code> at <code>MMCA.ADC/infra/main.bicep:1535-1540</code>, the four names at <code>:1536-1539</code>
+          (was <code>:1292-1295</code>), and locally at <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:37-40</code>
+          (unchanged); the <code>AtlDevCon</code> archived-and-dropped note at <code>MMCA.ADC/infra/main.bicep:1515-1521</code>
+          (was <code>:1271</code>), with the 2026-10-03 bacpac deletion sentence at <code>:1520-1521</code> (was <code>:1276-1277</code>)
+          and the second mention in the LTR comment at <code>:1565-1566</code> (was <code>:1321-1322</code>); the
+          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1567</code> (was <code>:1323</code>), weekly <code>P4W</code>,
+          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1572-1574</code> (was <code>:1328-1330</code>, values unchanged);
+          <code>MMCA.Helpdesk/AGENTS.md:64</code> is unchanged.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -510,6 +545,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

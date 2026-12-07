@@ -19,6 +19,10 @@ makes possible (see Revision below). Revised 2026-11-23: the validator bullet no
 five validating services register `AddForwardedJwtBearer` through the composed
 `AddMmcaServiceHost` start-up rather than calling it directly, and that the two Identity services
 take its `TokenIssuer` branch to `AddCommonAuthentication`; the remaining anchors are refreshed.
+Revised 2026-12-06: the asymmetric path is no longer RS256-only (RS256 stays the default; PS256 and
+ES384 arrived with ADR-149), so the pinned-algorithm bullet now names the shared asymmetric list,
+published and additional keys can be RSA or EC with a per-key algorithm, and the anchors are
+refreshed.
 
 ## Context
 When the modular monolith is extracted into per-module service hosts behind a gateway (ADR-008),
@@ -32,26 +36,33 @@ without pinning configuration that breaks when the internal service-discovery ho
 the public issuer URL.
 
 ## Decision
-Validate cross-service tokens with **asymmetric (RS256) signatures plus JWKS / OIDC discovery**,
-keeping the symmetric (HS256) shared-secret path as the in-process monolith option. The signing
-mode is a single configuration switch (`JwtSettings.SigningAlgorithm`), and it defaults to `RS256`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:30`, reasoning at `:24-29`):
-a host that never sets the key gets the algorithm that survives extraction. A single-process monolith
-opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice requires
-(`.../Auth/JwtSigningAlgorithm.cs:14-19`).
+Validate cross-service tokens with **asymmetric signatures (RS256 by default; PS256 and ES384 per
+ADR-149) plus JWKS / OIDC discovery**, keeping the symmetric (HS256) shared-secret path as the
+in-process monolith option. The signing mode is a single configuration switch
+(`JwtSettings.SigningAlgorithm`, values HS256, RS256, PS256 and ES384 at
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23-35`), and it
+defaults to `RS256` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:37`,
+reasoning at `:31-36`): a host that never sets the key gets an algorithm that survives extraction.
+A single-process monolith opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice
+requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
 
 **Issuer side (Identity service).**
-- Identity signs access tokens with its RSA private key (RS256) and publishes only the matching
-  public key (ADC's Identity service sets `"SigningAlgorithm": "RS256"`).
+- Identity signs access tokens with its private key (RSA for RS256 and PS256, P-384 ECDSA for
+  ES384, per ADR-149) and publishes only the matching public key (ADC's Identity service sets
+  `"SigningAlgorithm": "RS256"`).
 - `IJwksProvider` / `RsaJwksProvider` materialize a `JsonWebKeySet` from PEM public keys: the
   current key first (`JwksSettings`: `Enabled` defaults to `false`, `KeyId` defaults to `"default"`,
-  key supplied inline via `RsaPublicKeyPem` or by `RsaPublicKeyPath`), then every
-  `JwksSettings.AdditionalKeys` entry (a `kid` plus an inline PEM or a path) in order
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:43`, `:47-50`;
-  `.../Auth/JwksSettings.cs:70`). An additional key is never used to sign: it is the next key staged
-  for a rotation or the previous key while its tokens are still live (`JwksSettings.cs:20-22`). When
-  publishing is disabled or no current key is configured, the provider returns an empty key set, so
-  the endpoint stays queryable (`RsaJwksProvider.cs:29-40`).
+  key supplied inline via `RsaPublicKeyPem` or by `RsaPublicKeyPath`, or via `EcPublicKeyPem` when
+  the signing algorithm is ES384; `RsaJwksProvider.cs:51-52`, `:59`), then every
+  `JwksSettings.AdditionalKeys` entry in order (`:63-66`). Each additional key
+  (`.../Auth/JwksSettings.cs:204`) carries a `kid`, its own asymmetric `Algorithm` (default RS256,
+  `:219`) and an RSA PEM or path, or an EC PEM (`:228`), and every JWK is published with its own
+  `alg`, RSA or EC (`RsaJwksProvider.cs:71-89`), so a rotation can also change the signing
+  algorithm (`JwksSettings.cs:24-27`, `:81`). An additional key is never used to sign: it is the
+  next key staged for a rotation or the previous key while its tokens are still live
+  (`JwksSettings.cs:24-27`, `:69-70`). When publishing is disabled or no current key is configured,
+  the provider returns an empty key set, so the endpoint stays queryable
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:44-47`, `:53-56`).
 - Two well-known endpoints are mapped centrally for every host (`MapJwksEndpoint`,
   `MapOidcDiscoveryEndpoint`), both anonymous: `/.well-known/jwks.json` and
   `/.well-known/openid-configuration`. The discovery document advertises the validation-relevant
@@ -68,22 +79,24 @@ opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice require
   No service except Identity holds key material. ADC's Conference, Engagement, and Notification
   services and Store's Catalog and Sales services all use this path through the composed Common
   service host: each calls `builder.AddMmcaServiceHost(new() ...)`
-  (`.../MMCA.ADC.Conference.Service/Program.cs:82`, `.../MMCA.ADC.Engagement.Service/Program.cs:58`,
-  `.../MMCA.ADC.Notification.Service/Program.cs:58`; `.../MMCA.Store.Catalog.Service/Program.cs:32`,
-  `.../MMCA.Store.Sales.Service/Program.cs:51`), whose default `ForwardedJwtBearer` authentication
+  (`.../MMCA.ADC.Conference.Service/Program.cs:88`, `.../MMCA.ADC.Engagement.Service/Program.cs:59`,
+  `.../MMCA.ADC.Notification.Service/Program.cs:58`; `.../MMCA.Store.Catalog.Service/Program.cs:33`,
+  `.../MMCA.Store.Sales.Service/Program.cs:52`), whose default `ForwardedJwtBearer` authentication
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:52`) calls
   `AddForwardedJwtBearer` with the host's `IConfiguration` and `IHostEnvironment`, leaving
   `requireHttpsMetadata` at its default
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:136-140`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:136-143`,
+  the call at `:138-142`).
   The two Identity services set `ServiceHostAuthentication.TokenIssuer` instead
-  (`.../MMCA.ADC.Identity.Service/Program.cs:120`, `.../MMCA.Store.Identity.Service/Program.cs:67`),
-  which routes to the in-process `AddCommonAuthentication` (`ServiceHostBuilderExtensions.cs:130-132`).
+  (`.../MMCA.ADC.Identity.Service/Program.cs:114`, `.../MMCA.Store.Identity.Service/Program.cs:68`),
+  which routes to the in-process `AddCommonAuthentication` (`ServiceHostBuilderExtensions.cs:132-135`,
+  the call at `:134`).
   The composed host resolves the authority fail-closed through the Common
-  `configuration.GetRequiredJwtAuthority()` (`ServiceHostBuilderExtensions.cs:137`;
+  `configuration.GetRequiredJwtAuthority()` (`ServiceHostBuilderExtensions.cs:139`;
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAuthorityExtensions.cs:36`, key
   `Authentication:JwtBearer:Authority` at `:21`, throw at `:41-43`), and the audience fail-closed
   through the Common `JwtAudience.RequireConfigured(configuration[JwtAudience.ConfigKey])`
-  (`ServiceHostBuilderExtensions.cs:138`;
+  (`ServiceHostBuilderExtensions.cs:140`;
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtAudience.cs:17`, key `Jwt:Audience`
   at `:20`, guard at `:28`), so a host with no configured authority or audience fails at startup
   instead of booting against a hard-coded default. `GetRequiredJwtAuthority()` throws only on a
@@ -100,24 +113,31 @@ opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice require
   (`.../WebApplicationBuilderExtensions.Authentication.cs:68-72`).
 - `ValidIssuer` is deliberately **not** pinned: the middleware takes the issuer from the discovery
   document, because the `authority` need not be the token's `iss` origin. Locally the authority is
-  the gateway's HTTPS endpoint (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:392-395`);
+  the gateway's HTTPS endpoint (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396`);
   in ADC's production deployment it is Identity's internal-ingress URL `http://${identityApp.name}`
-  (`MMCA.ADC/infra/main.bicep:2484`) while Identity issues tokens with `iss` set to the public
-  gateway origin (`MMCA.ADC/infra/main.bicep:2229`).
+  (`MMCA.ADC/infra/main.bicep:2973`) while Identity issues tokens with `iss` set to the public
+  gateway origin (`MMCA.ADC/infra/main.bicep:2695`; Store: `MMCA.Store/infra/main.bicep:2428`).
 - Both validators pin `TokenValidationParameters.ValidAlgorithms` so an attacker cannot force an
-  algorithm swap (for example, signing an HS256 token using the RSA public key as the HMAC secret):
-  the **forwarded JWKS** validator (`AddForwardedJwtBearer`) pins `[RS256]` (the JWKS path only ever
-  validates Identity's asymmetric tokens), and the **in-process** validator
-  (`AddCommonAuthentication` → `BuildValidationParameters`) pins `[RS256]` for the asymmetric path or
-  `[HS256]` for the symmetric one.
+  algorithm swap (for example, signing an HS256 token using an RSA public key as the HMAC secret).
+  The lists live once in `JwtAlgorithms`: `Asymmetric` is RS256, PS256 and ES384, `Symmetric` is
+  HS256 only, and no validator ever accepts both
+  (`MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:12-14`, `:25-30`, `:33`). The **forwarded JWKS**
+  validator (`AddForwardedJwtBearer`) pins `JwtAlgorithms.Asymmetric` (the JWKS path only ever
+  validates Identity's asymmetric tokens, and each published key carries its own `alg`)
+  (`.../WebApplicationBuilderExtensions.Authentication.cs:110`), and the **in-process** validator
+  (`AddCommonAuthentication` -> `BuildValidationParameters`) pins `JwtAlgorithms.Asymmetric` for the
+  asymmetric path (`:247`) or `JwtAlgorithms.Symmetric` for the HS256 one (`:261`).
 - `AddCommonAuthentication(configuration)` remains the in-process path: HS256 with the shared Base64
-  secret (the monolith option), or RS256 validating against a locally configured public-key PEM (no
-  JWKS fetch). It requires `RsaPublicKeyPem` when RS256 is selected and directs extracted services to
-  `AddForwardedJwtBearer` instead. In RS256 mode it also accepts every `Jwks:AdditionalKeys` entry,
-  the same set the JWKS document publishes
-  (`.../WebApplicationBuilderExtensions.Authentication.cs:151`, `:248`), and so does `TokenService`'s
+  secret (the monolith option), or an asymmetric algorithm validating against a locally configured
+  public-key PEM (no JWKS fetch). It requires `RsaPublicKeyPem` for RS256 and PS256 or
+  `EcPublicKeyPem` for ES384, and its error directs extracted services to `AddForwardedJwtBearer`
+  instead (`.../WebApplicationBuilderExtensions.Authentication.cs:229-235`, inside
+  `BuildValidationParameters` at `:224-264`). In asymmetric mode it also accepts every
+  `Jwks:AdditionalKeys` entry, the same set the JWKS document publishes (settings read at `:163` and
+  passed at `:165`, applied as `IssuerSigningKeys` at `:246`), and so does `TokenService`'s
   refresh-flow validation of the expired access token it signed
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:98`, `:217`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:104`, `:223`, with
+  `ValidAlgorithms` from `JwtAlgorithms.AcceptedFor` at `:93`, `:224`).
 
 **Discovery routing and fallback.**
 - Discovery is wired by the AppHost helper `WithJwksDiscovery(identity, gateway?)`. Because the
@@ -127,15 +147,15 @@ opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice require
   forwards `/.well-known/*` on to Identity. When no gateway is passed, it **falls back** to Identity's
   HTTPS endpoint directly (HTTP/2-only, so the gateway form is preferred). ADC's AppHost uses the
   two-argument gateway form for all three validating services
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370-372`).
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`).
 - That gateway routing is the local Aspire wiring only; Store's AppHost uses the same gateway form
   for Catalog and Sales (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338`). In
   the Azure Container Apps deployments the validators set `Authentication__JwtBearer__Authority`
   to Identity's internal-ingress URL `http://${identityApp.name}` directly (ADC:
-  `MMCA.ADC/infra/main.bicep:2484`, `:2623`, `:2789`; Store: `MMCA.Store/infra/main.bicep:2113`,
-  `:2249`), where TLS terminates at the platform edge, and pair it with
-  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:2488`, `:2627`, `:2793`; Store:
-  `:2118`, `:2254`), which is the shape the startup warning above exists for.
+  `MMCA.ADC/infra/main.bicep:2973`, `:3126`, `:3301`; Store: `MMCA.Store/infra/main.bicep:2637`,
+  `:2783`), where TLS terminates at the platform edge, and pair it with
+  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:2977`, `:3130`, `:3305`; Store:
+  `:2642`, `:2788`), which is the shape the startup warning above exists for.
 - `OpenIdConnectMetadataWarmupTask` (MMCA.Common.Aspire) pre-fetches the discovery document at
   startup through an `IHttpClientFactory` client
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:49`),
@@ -154,34 +174,36 @@ opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice require
 - **Rotation without a 401 wave.** Because the key set can hold more than one key, the issuer stages
   the next public key in `AdditionalKeys` before switching to it (so a validator that caches the JWKS
   document already knows it), switches signing, then keeps the previous public key published until
-  every token it signed has expired (`JwksSettings.cs:151-153`). No live token is rejected at the
-  switch.
+  every token it signed has expired (`JwksSettings.cs:192-194`). Because each key carries its own
+  algorithm, the same sequence can move signing to a different asymmetric algorithm (ADR-149). No
+  live token is rejected at the switch.
 - **Discovery over hard-coded keys.** Fetching the key set via OIDC discovery means consumers need no
   per-service key configuration, and rotation does not require redeploying every validator.
 - **Origin-aligned issuer.** Deriving the issuer from the discovery document rather than pinning it
   keeps validation working when the internal hostname and the public issuer differ, which is the
   normal case behind a gateway.
 - **RS256 is the default, HS256 the monolith option.** A single-process deployment whose issuer and
-  validators live in one host can share the symmetric key and skip RSA key management entirely, so the
-  algorithm switch lets the same code run either way. The default is the asymmetric one because it is
+  validators live in one host can share the symmetric key and skip asymmetric key-pair management
+  entirely, so the algorithm switch lets the same code run either way. The default is the asymmetric one because it is
   the choice whose token format does not change when that host is later extracted, and because a host
   that never thought about the setting should not be the one holding a key that mints tokens.
 
 ## Trade-offs
-- **More moving parts than a shared secret.** RS256 needs key generation, distribution of the public
-  half, a JWKS endpoint, and discovery wiring, versus one symmetric string.
+- **More moving parts than a shared secret.** An asymmetric algorithm (RS256 by default) needs
+  key-pair generation, distribution of the public half, a JWKS endpoint, and discovery wiring,
+  versus one symmetric string.
 - **Discovery is a startup dependency.** A validator cannot verify tokens until it has fetched the key
   set. The warmup task reduces the cold-start cost without removing it: the middleware's own fetch
   uses its own `HttpClient` (no `Backchannel` is set, see below), so it does not reuse the warmup
   client's connection pool, and only issuer-side and process-wide state is shared. The middleware
   caches the key set after its first fetch. The Polly pipeline only partly covers this: `AddServiceDefaults()` attaches
   `AddStandardResilienceHandler` through `ConfigureHttpClientDefaults`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57-68`), which reaches only
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58`, `:69`), which reaches only
   `IHttpClientFactory` clients, so the warmup prefetch is covered
   (`.../Warmup/OpenIdConnectMetadataWarmupTask.cs:26`, `:49`). The JwtBearer middleware's own
   `ConfigurationManager` fetch is separate (`OpenIdConnectMetadataWarmupTask.cs:18-23`), and
   `AddForwardedJwtBearerCore` sets no `Backchannel` or `BackchannelHttpHandler`
-  (`.../WebApplicationBuilderExtensions.Authentication.cs:83-114`), so that fetch does not run
+  (`.../WebApplicationBuilderExtensions.Authentication.cs:83-116`), so that fetch does not run
   through a Common-registered resilience pipeline; what retry, if any, applies to it is left to
   the framework's default backchannel. ADR-009 itself does not address discovery.
 - **Transport coupling.** Locally, the HTTP/2-only cleartext endpoints (ADR-012) force discovery
@@ -194,7 +216,7 @@ opts into HS256 explicitly, alongside the `Jwt:SecretForKey` that choice require
 - **Retiring a key runs on two clocks.** In-process validators (`AddCommonAuthentication`, the
   `TokenService` refresh flow) build their key list once, so removing an additional key takes effect
   when the process restarts; forwarded validators drop it when they next refresh the JWKS document,
-  on the JWT bearer handler's metadata refresh interval (`JwksSettings.cs:64-68`). A rotation is
+  on the JWT bearer handler's metadata refresh interval (`JwksSettings.cs:74-80`). A rotation is
   therefore a sequence of configuration deploys, not one change.
 
 ## Revision (2026-10-01)
@@ -423,9 +445,89 @@ earlier revisions above keep the anchors that were true on their dates.
    - ADC's rotation runbook is the `## JWKS signing-key rotation` section at
      `MMCA.ADC/infra/OPERATIONS.md:746`.
 
+## Revision (2026-12-06)
+Re-verified against current source. The decision (Identity alone holds signing key material,
+validators fetch the public keys through JWKS / OIDC discovery, HS256 stays the in-process monolith
+option, `ValidIssuer` is not pinned), the fail-closed authority and audience guards, the
+`RequireHttpsMetadata` resolution, the local gateway-routed discovery, the production
+internal-ingress authority and the staged rotation are unchanged. What moved is the asymmetric
+algorithm set, which ADR-149 widened beyond RS256, and the anchors. The earlier revisions above keep
+the anchors that were true on their dates.
+1. The asymmetric path is no longer RS256-only. `JwtSigningAlgorithm` holds HS256, RS256 (the
+   default), PS256 and ES384
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23-35`;
+   default at `.../Auth/JwtSettings.cs:37`). The Decision lead and the issuer bullet now say so and
+   link ADR-149.
+2. The pinned algorithms are the shared lists in
+   `MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs`: `Asymmetric` (RS256, PS256, ES384, `:25-30`) and
+   `Symmetric` (HS256 only, `:33`), and no validator accepts both (`:12-14`). The forwarded validator
+   pins `Asymmetric`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:110`)
+   and the in-process validator pins `Asymmetric` (`:247`) or `Symmetric` (`:261`), so the
+   anti-swap rationale holds; the ValidAlgorithms bullet no longer says `[RS256]`.
+3. Published and additional keys can be RSA or EC. The current key's PEM resolves by algorithm,
+   with `EcPublicKeyPem` for ES384
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:51-52`), each JWK is
+   published with its own `alg` (`:71-89`), and `JwksAdditionalKey` (`.../Auth/JwksSettings.cs:204`)
+   carries `Algorithm` (default RS256, `:219`) and `EcPublicKeyPem` (`:228`). `JwksSettings.Validate`
+   (`:91-126`) now also rejects an additional key whose algorithm is not asymmetric (`:137-140`) or
+   that lacks the key material its algorithm reads (`:142-151`), alongside the `kid` length (`:100`)
+   and duplicate checks seeded with the current `KeyId` (`:93`, `:106`).
+4. The in-process validator requires `RsaPublicKeyPem` for RS256 and PS256 or `EcPublicKeyPem` for
+   ES384 (`WebApplicationBuilderExtensions.Authentication.cs:229-235`); the bullet no longer names
+   the RSA key alone.
+5. Anchors re-verified against current source:
+   - `AddMmcaServiceHost(new() ...)` at
+     `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`,
+     `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:59`,
+     `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58`,
+     `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33` and
+     `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52`; `TokenIssuer` at
+     `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:114` and
+     `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:68`.
+   - In `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs` the
+     `TokenIssuer` branch is `:132-135` (`AddCommonAuthentication` at `:134`), the forwarded branch
+     `:136-143` (call at `:138-142`), `GetRequiredJwtAuthority()` at `:139` and
+     `JwtAudience.RequireConfigured` at `:140`; the default stays at `MmcaServiceHostOptions.cs:52`.
+   - `JwtSettings` reasoning `:31-36`; the HS256 monolith paragraph at `JwtSigningAlgorithm.cs:16-21`.
+   - `RsaJwksProvider`: empty set when disabled `:44-47` or with no PEM `:53-56`, current key `:59`,
+     additional keys `:63-66`. `JwksSettings`: class `:30`, `Enabled` `:39`, `KeyId` `:47`,
+     `AdditionalKeys` `:81`, never-signs text `:24-27` and `:69-70`, restart versus refresh interval
+     `:74-80`, stage/switch/keep sequence `:192-194`.
+   - In-process validator: `JwksSettings` read at `:163` and passed to `BuildValidationParameters`
+     at `:165` (declared `:224`), `IssuerSigningKeys` at `:246`; `:151` is now the
+     `JwksKeyStrengthValidator` registration. `AddForwardedJwtBearerCore` sets no `Backchannel`
+     (`:77-120`, the options block at `:83-116`).
+   - `TokenService` builds the additional keys at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:104` and applies them
+     at `:223` with `ValidAlgorithms` at `:224` (`AcceptedFor` at `:93`) in
+     `GetPrincipalFromExpiredToken` (`:210`); signing stays on the current key, built by
+     `BuildAsymmetricCredentials` (`:274`, `SigningCredentials` at `:297`).
+   - `AddServiceDefaults()` calls `ConfigureHttpClientDefaults` at
+     `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58` and attaches
+     `AddStandardResilienceHandler` at `:69`; the warmup task's `IHttpClientFactory` (`:26`),
+     `CreateClient` (`:49`) and separate-fetch remarks (`:18-23`) are unchanged.
+   - `WithJwksDiscovery` is declared at
+     `MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370`, selects the gateway
+     (or Identity) `https` endpoint at `:393-395` and sets the authority at `:396`; ADC's AppHost
+     calls it at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`, Store's at
+     `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338` (unchanged).
+   - ADC Bicep: Identity's `Jwt__Issuer` at `MMCA.ADC/infra/main.bicep:2695`; the validators'
+     `Authentication__JwtBearer__Authority` at `:2973`, `:3126`, `:3301` and
+     `RequireHttpsMetadata=false` at `:2977`, `:3130`, `:3305`. Store Bicep: `Jwt__Issuer` at
+     `MMCA.Store/infra/main.bicep:2428`, Authority at `:2637`, `:2783` and
+     `RequireHttpsMetadata=false` at `:2642`, `:2788`.
+   - The HS256 service-token validator sets its `SymmetricSecurityKey` at
+     `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:156`
+     and pins `ValidAlgorithms = [HmacSha256]` at `:159`, inside `ConfigureServiceTokenBearer`
+     (`:141`).
+   - ADC's rotation runbook is the `## JWKS signing-key rotation` section at
+     `MMCA.ADC/infra/OPERATIONS.md:949`.
+
 ## Related
 ADR-007 (gRPC calls forward the validated JWT downstream via `JwtForwardingClientInterceptor`),
 ADR-008 (the extraction that split issuer and validator into separate processes), ADR-012 (the
 HTTP/2-only transport that forces gateway-routed discovery in the local Aspire wiring), ADR-009
 (resilience; its Polly pipeline covers the warmup prefetch, not the middleware's own discovery
-fetch).
+fetch), ADR-149 (crypto agility: builds on this ADR with the PS256 and ES384 algorithms, EC keys,
+per-key algorithms and algorithm-changing rotation).

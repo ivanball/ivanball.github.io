@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-128-time-as-an-input-no-ambient-clock-reads-in-domain-and-application">ADR-128: Time as an Input (No Ambient Clock Reads in Domain and Application)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-10-01). Revised 2026-10-06: async-lambda clock reads are attributed to, and exempted with, their source member. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-11-23: all four repos now adopt the rule and none overrides <code>AllowedClockReaders</code> (Store&#39;s backfill member entry went with the deleted member and Helpdesk subclasses the base). Amended 2026-11-24: the scan reads IL through the testing package&#39;s own <code>System.Reflection.Metadata</code> reader instead of Mono.Cecil (MMCA.Common 1.318.0); the rule, its scope and its verdicts are unchanged. See Amendment (2026-11-24) at the end.</p>
+          <p>Accepted (2026-10-01). Revised 2026-10-06: async-lambda clock reads are attributed to, and exempted with, their source member. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-11-23: all four repos now adopt the rule and none overrides <code>AllowedClockReaders</code> (Store&#39;s backfill member entry went with the deleted member and Helpdesk subclasses the base). Amended 2026-11-24: the scan reads IL through the testing package&#39;s own <code>System.Reflection.Metadata</code> reader instead of Mono.Cecil (MMCA.Common 1.318.0); the rule, its scope and its verdicts are unchanged. See Amendment (2026-11-24) below. Revised 2026-12-06: the live Decision now names the package&#39;s own <code>System.Reflection.Metadata</code> reader instead of Mono.Cecil, and the live Rationale drops the NetArchTest dependency cost; see Revision (2026-12-06).</p>
           <h2 id="context">Context</h2>
           <p>Expiry windows, payment deadlines, discount windows, overdue checks and cutoffs are business rules,
           and every one of them branches on &quot;now&quot;. When the rule reads <code>DateTime.UtcNow</code> itself, a test cannot
@@ -290,12 +290,15 @@
           (<code>ArchitectureRules.ClockReads.cs:59</code>) collects the assemblies the repo&#39;s <code>IArchitectureMap</code>
           registers under <code>Layer.Domain</code> and <code>Layer.Application</code> (<code>:68-73</code>). Infrastructure, API and UI code
           is outside the rule.</li>
-          <li><strong>The scan reads IL, not source.</strong> Each assembly is opened with Mono.Cecil (<code>:81</code>) and every method
-          body of every type is searched (<code>:83</code>, <code>:107</code>), which includes lambdas and async or iterator state
+          <li><strong>The scan reads IL, not source.</strong> Each assembly is opened with the package&#39;s own <code>MetadataModule</code>
+          over <code>System.Reflection.Metadata</code> (<code>:81</code>;
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/MetadataModule.cs:25</code>) and
+          every method body of every type is searched (<code>ArchitectureRules.ClockReads.cs:83</code>, <code>:107</code>) through the package&#39;s IL reader (<code>:124</code>;
+          <code>.../Metadata/IlReader.cs:58</code>), which includes lambdas and async or iterator state
           machines whether the compiler emits them as nested types or as methods on the declaring type. A read
           in a lambda or in an async or iterator method is attributed back to the member the developer wrote,
           recovered from the generated name past every leading angle bracket, walking up generated nested
-          types before falling back to the method name (<code>:132-174</code>), so the report reads
+          types before falling back to the method name (<code>ArchitectureRules.ClockReads.cs:132-174</code>), so the report reads
           <code>Type.Member reads DateTime.UtcNow</code> (<code>:117</code>). The name is cut at the first <code>&gt;</code> after the leading
           brackets (<code>:159-173</code>), so the doubly bracketed state machine of an async lambda or async local
           function is attributed to the member that wrote it.</li>
@@ -350,8 +353,9 @@
           fix needs nobody to remember the convention.</li>
           <li><strong>IL is the only layer that sees the whole shape.</strong> A reflection-only rule cannot see calls inside
           method bodies, and a text scan would miss a read hidden behind a <code>using static</code> or flag one inside a
-          comment. Mono.Cecil reads what the compiler actually emitted, including lambda and state-machine
-          bodies, at the cost of a dependency NetArchTest already carries (<code>:40-43</code>).</li>
+          comment. The package&#39;s own IL reader sees what the compiler actually emitted, including lambda and
+          state-machine bodies (<code>:40-45</code>), and costs no package dependency
+          (<a href="015-architecture-fitness-functions.html">ADR-015</a>, Amendment (2026-11-24)).</li>
           <li><strong>The one framework exemption belongs to the framework.</strong> <code>DateOccurred</code> is a deliberate modelling
           choice (<code>BaseDomainEvent.cs:18-25</code>), and every repo whose map registers the framework Domain assembly
           would otherwise need the same entry (<code>ArchitectureRules.ClockReads.cs:7-13</code>). Building it into the
@@ -445,6 +449,26 @@
           Decision and &quot;at the cost of a dependency NetArchTest already carries&quot; in the Rationale are superseded:
           the IL view now costs no package at all (<a href="015-architecture-fitness-functions.html">ADR-015</a>,
           Amendment (2026-11-24)).</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the five banned getters, the scope, the IL scan,
+          the attribution, the single framework exemption and the adoption picture are unchanged. The live
+          Decision and Rationale still named Mono.Cecil, which the 2026-11-24 Amendment had already retired;
+          they now describe the reader the package ships.</p>
+          <ol>
+          <li>The Decision&#39;s IL-scan bullet says each assembly is opened with the package&#39;s own <code>MetadataModule</code>
+          over <code>System.Reflection.Metadata</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs:81</code>;
+          <code>.../Metadata/MetadataModule.cs:25</code>) and walked through the package&#39;s IL reader
+          (<code>ArchitectureRules.ClockReads.cs:124</code>; <code>.../Metadata/IlReader.cs:58</code>). No Mono.Cecil or
+          NetArchTest reference remains under <code>MMCA.Common.Testing.Architecture</code>.</li>
+          <li>The Rationale&#39;s IL bullet drops &quot;at the cost of a dependency NetArchTest already carries&quot;: the IL
+          view costs no package dependency (<a href="015-architecture-fitness-functions.html">ADR-015</a>, Amendment
+          (2026-11-24)), and its anchor widens to the remark that names state machines.</li>
+          <li>Anchors re-verified against current source: <code>ArchitectureRules.ClockReads.cs:40-45</code> (the &quot;How it
+          looks&quot; remark), <code>:81</code>, <code>:83</code>, <code>:107</code>, <code>:124</code>; <code>MetadataModule.cs:25</code>; <code>IlReader.cs:58</code>. The
+          anchors inside the 2026-10-06, 2026-10-07 and 2026-11-23 revisions and the 2026-11-24 Amendment
+          (including <code>IlReader.cs:52</code>, now <code>:58</code>) stay as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function style and the shared
           <code>*TestsBase</code> package this rule is shipped in),
@@ -470,6 +494,7 @@
             <li><a href="#revision-2026-10-07">Revision (2026-10-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-24-the-il-reader-is-the-packages-own">Amendment (2026-11-24): the IL reader is the package&#39;s own</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

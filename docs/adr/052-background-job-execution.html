@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -279,7 +279,11 @@
           design (so the Trade-offs text is no longer unmarked, reversing that part of the 2026-10-28
           revision), and anchors refreshed after the
           <code>OpenLivePollHandler</code>, Engagement registration, scoring handler, <code>IDistributedLock</code> registration and
-          <code>InternalCommandProcessor</code> bodies shifted.</p>
+          <code>InternalCommandProcessor</code> bodies shifted. Revised 2026-12-06: the live-channel queue now coalesces
+          tallies per key (one slot per poll or question, the newest tally wins, <code>DropOldest</code> only as the last
+          resort at capacity 1024) and promises no delivery order, so the Decision, Rationale and Trade-offs
+          no longer claim plain <code>DropOldest</code> or single-reader ordering, and the &quot;unchanged&quot; in the supersede sentence
+          holds for ownership, not behavior.</p>
           <h2 id="context">Context</h2>
           <p>Some requests trigger work that cannot run inside the request: an AI scoring pass over an event&#39;s
           sessions takes minutes and issues one paid API call per session, and a live-channel broadcast must
@@ -319,9 +323,13 @@
           <code>IServiceScopeFactory</code> per item, since it is itself a singleton.</li>
           <li><strong>The full mode encodes what the work is worth.</strong><ul>
           <li><em>Ephemeral</em> work uses <code>BoundedChannelFullMode.DropOldest</code>: under backpressure the freshest
-          broadcast is worth more than the oldest and the request path must never block. Until the queue
-          is completed at shutdown, <code>TryWrite</code> then returns true (it evicts to make room), so a caller
-          cannot learn from its return value that anything was dropped; the channel&#39;s <code>itemDropped</code>
+          broadcast is worth more than the oldest and the request path must never block. The live
+          channel coalesces tallies at the queue: the first item carrying a coalesce key (a poll&#39;s
+          results, a question&#39;s upvote count) takes one channel slot for that key, a later tally for the
+          same key replaces the pending one without adding to the channel, and the drain resolves the
+          slot to the newest pending tally, so <code>DropOldest</code> is the last resort when the drain is stuck. Until
+          the queue is completed at shutdown, <code>TryWrite</code> then returns true (it evicts to make room), so a
+          caller cannot learn from its return value that anything was dropped; the channel&#39;s <code>itemDropped</code>
           callback is the only real signal and must be wired to a counter and a log. After completion a
           write is refused silently.</li>
           <li><em>Coalescing</em> work uses <code>BoundedChannelFullMode.DropWrite</code> on a capacity of one: a request made
@@ -352,8 +360,8 @@
           </li>
           </ul>
           <p>Two implementations exist: <code>LiveChannelPublishQueue</code> / <code>LiveChannelPublishProcessor</code> (ephemeral,
-          DropOldest, ADR-039) and <code>BookmarkCacheEvictionSignal</code> / <code>BookmarkCacheEvictionProcessor</code>
-          (coalescing, DropWrite, capacity one, a paced drain of Conference cache-eviction broadcasts). The
+          DropOldest with per-key tally coalescing, capacity 1024, ADR-039) and
+          <code>BookmarkCacheEvictionSignal</code> / <code>BookmarkCacheEvictionProcessor</code> (coalescing, DropWrite, capacity one, a paced drain of Conference cache-eviction broadcasts). The
           expensive instance (<code>SessionScoringQueue</code> / <code>SessionScoringProcessor</code>,
           Wait, dedup by event id) no longer exists in source; session scoring runs as a durable internal
           command (ADR-114).</p>
@@ -364,9 +372,11 @@
           <li><strong>The queue is where the policy lives.</strong> Capacity and full mode are properties of the work, and
           putting them in the queue type means a caller cannot get them wrong: it calls <code>Enqueue</code>, which
           returns nothing, and the queue applies capacity and full mode on its behalf.</li>
-          <li><strong>Single reader gives ordering for free</strong>, which the live-channel case needs per session. Paid
-          work, which wanted refusal rather than silent coalescing and a serialized run, left this pattern
-          for durable internal commands (ADR-114).</li>
+          <li><strong>Single reader gives one drain per queue, not a delivery order.</strong> The drain is FIFO over one
+          replica&#39;s queue, but handlers enqueue after their own commits in no fixed order and each replica
+          has its own queue, so the live channel promises no order: tally payloads carry a monotonic marker
+          and the client drops a stale one. Paid work, which wanted refusal rather than silent coalescing
+          and a serialized run, left this pattern for durable internal commands (ADR-114).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <p>The scoring statements below (in &quot;In-process only&quot;, &quot;Dedup is per replica&quot;, the whole
@@ -389,7 +399,7 @@
           work turns a slow peer into refused broadcasts. The mode is a per-job decision, not a default.</li>
           <li><strong>A drain is a serialization point.</strong> One reader means a slow item delays the queue behind it. That
           is wanted for scoring and harmless for broadcasts at the observed conference-day load; a job kind
-          that needs parallelism needs its own queue rather than a wider reader, or ordering is lost.</li>
+          that needs parallelism needs its own queue rather than a wider reader.</li>
           </ul>
           <h2 id="related">Related</h2>
           <p>ADR-003 (the outbox, for work that must be durable and cross-process, and the post-commit deferral
@@ -708,6 +718,63 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. <strong>The post-commit rule, the host-owned drain and the
+          expensive half (a durable internal command under a per-event claim) are unchanged.</strong> What moved is
+          the ephemeral half: the live-channel queue coalesces tallies per key and states that it promises no
+          delivery order, so the Decision bullet, the implementations paragraph, the ordering bullet of the
+          Rationale and the serialization trade-off now say so. The dated revisions above keep their text and anchors as written.</p>
+          <ol>
+          <li><strong>The live-channel queue coalesces tallies per key.</strong> A work item carrying a <code>CoalesceKey</code> takes
+          one slot per key in <code>_latestByKey</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:43</code>);
+          <code>Enqueue</code> replaces the pending tally when the newer one has a higher or equal <code>CoalesceOrder</code>
+          and adds nothing to the channel (<code>:98-106</code>); only the first tally for a key is written into the
+          channel as its slot (<code>:108-111</code>), and the drain turns each dequeued slot into the newest tally
+          through <code>Resolve</code> (<code>:126</code>, called from
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:128</code>).
+          Structural broadcasts (<code>poll.opened</code>, <code>poll.closed</code>, and the <code>question.*</code> moderation and
+          pending-count signals, <code>:16-17</code>) carry no key and are never superseded; the
+          <code>question.upvote-changed</code> tally is keyed by <code>QuestionUpvoteKey</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:92</code>). The channel is still bounded (<code>Capacity</code> 1024, <code>:35</code>) with
+          <code>BoundedChannelFullMode.DropOldest</code> and <code>SingleReader</code> (<code>:60-61</code>), now described as the last
+          resort when the drain itself is stuck (<code>:18-20</code>); a dropped slot frees its key in
+          <code>OnItemDropped</code> (<code>:143-151</code>). The Decision bullet and the implementations paragraph now state
+          this.</li>
+          <li><strong>No delivery order is promised.</strong> The queue&#39;s own summary (<code>LiveChannelPublishQueue.cs:23-27</code>)
+          states that the drain is FIFO over one replica&#39;s queue only: handlers enqueue after their own
+          commits in no fixed order and every Engagement replica has its own queue, so the client drops a
+          stale tally by its <code>TalliedAtTicks</code> marker. The registration comment
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:52-53</code>)
+          states only that no delivery order is promised and that clients drop a stale tally by its
+          monotonic marker. The Rationale bullet that said a single reader gives the live channel
+          per-session ordering for free is replaced, and the serialization trade-off no longer warns that
+          a wider reader loses ordering.</li>
+          <li><strong>Only the unkeyed write discards the <code>TryWrite</code> result.</strong> Item 2 of the Revision (2026-10-21)
+          says <code>Enqueue</code> discards it; today that holds for an item without a coalesce key (<code>:92</code>), while
+          the keyed path checks it and frees the slot when the write is refused after <code>Complete</code>
+          (<code>:111-116</code>). <code>Enqueue</code> still returns <code>void</code> (<code>:86</code>), so a caller has no return value from which
+          to learn of a drop, which is what the Decision&#39;s <code>TryWrite</code> note implies for the producer.</li>
+          <li><strong>&quot;Unchanged&quot; in the supersede sentence of the Status reads as ownership, not behavior.</strong> The
+          ephemeral half still lives in <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a>, but its
+          behavior changed as items 1 and 2 record; ADR-121 records both (its &quot;Tallies are coalesced,
+          latest wins&quot; Decision bullet and its &quot;Coalescing, not ordering&quot; Rationale bullet). That earlier
+          Status sentence is left as written, as the Status rules require; this revision is the record.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>LiveChannelPublishQueue.cs</code>: <code>Capacity</code> at <code>:35</code>, <code>Channel.CreateBounded</code> at <code>:57</code>,
+          <code>FullMode = BoundedChannelFullMode.DropOldest</code> at <code>:60</code>, <code>SingleReader</code> at <code>:61</code>, <code>Enqueue</code> at
+          <code>:86</code> with its completion remarks at <code>:80-85</code>, the unkeyed <code>TryWrite</code> at <code>:92</code>, the keyed
+          <code>TryWrite</code> at <code>:111</code>, <code>Resolve</code> at <code>:126</code>, <code>Complete</code> at <code>:141</code>, <code>OnItemDropped</code> at <code>:143</code>.</li>
+          <li>Engagement registrations
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs</code>):
+          <code>TryAddSingleton&lt;LiveChannelPublishQueue&gt;()</code> at <code>:55</code> and the interface forwarding to the same
+          instance at <code>:56</code>, <code>TryAddSingleton&lt;BookmarkCacheEvictionSignal&gt;()</code> at <code>:75</code>;
+          <code>AddHostedService&lt;LiveChannelPublishProcessor&gt;</code> at <code>:26</code> and
+          <code>AddHostedService&lt;BookmarkCacheEvictionProcessor&gt;</code> at <code>:27</code> of the Infrastructure
+          <code>DependencyInjection.cs</code>, unchanged.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -731,6 +798,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

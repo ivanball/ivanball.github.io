@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -271,7 +271,11 @@
           Revised 2026-11-23: ADC now carries three service-token edges (Store&#39;s Customers edge is no longer
           the only one), the auth bullet records the service-only <code>ServiceCaller</code> policy, and ADC marks nine
           <code>[ServiceContract]</code> interfaces.
-          Amended 2026-12-05: <code>IModule.RegisterDisabledStubs</code> and the <code>Disabled*</code> stubs are removed (ADR-059), so a multi-module host with a module switched off registers a gRPC client for that module&#39;s contracts, as an extracted host does. See the Revision (2026-12-05) at the end.</p>
+          Amended 2026-12-05: <code>IModule.RegisterDisabledStubs</code> and the <code>Disabled*</code> stubs are removed (ADR-059), so a multi-module host with a module switched off registers a gRPC client for that module&#39;s contracts, as an extracted host does. See the Revision (2026-12-05) at the end.
+          Revised 2026-12-06: ADC adds a fifth service-token edge (Notification -&gt; Identity Attendees, so
+          Notification becomes a fourth minting host) and a tenth <code>[ServiceContract]</code> interface
+          (<code>IVerifiedParticipantService</code>), and the forwarded-JWT pin is the asymmetric list (RS256, PS256,
+          ES384), not RS256 alone.</p>
           <h2 id="context">Context</h2>
           <p>Once modules became separate service processes, the in-process interface calls between them (e.g.
           Conference → Engagement&#39;s <code>IBookmarkCountService</code>, Engagement → Conference&#39;s
@@ -291,8 +295,8 @@
           the typed-client registration itself (&quot;register a hand-written adapter that implements the consuming
           module&#39;s own C# interface contract ... and delegates to this typed gRPC client. That adapter IS the
           consuming module&#39;s Anti-Corruption Layer&quot;,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:75-77</code>, with the package&#39;s
-          own class remarks naming both this pattern and the Strangler Fig route at <code>:16-25</code>) and enforced by the
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:91-93</code>, with the package&#39;s
+          own class remarks naming both this pattern and the Strangler Fig route at <code>:17-26</code>) and enforced by the
           transport fitness rule below, which forbids gRPC and protobuf types outside the adapter&#39;s layer.</li>
           <li><strong>Typed clients</strong> via <code>AddTypedGrpcClient&lt;T&gt;(serviceName)</code> resolve <code>http://&lt;service&gt;</code> through
           Aspire service discovery, wrapped in the standard Polly resilience pipeline and a
@@ -302,18 +306,21 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenHttpClientBuilderExtensions.cs:23-25</code>);
           registering the provider sends nothing by itself
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:17-22</code>).
-          Four clients opt in. In Store, the Customers client
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:46</code>, with
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147</code>). In ADC, the
+          Five clients opt in. In Store, the Customers client
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:45</code>, with
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:148</code>). In ADC, the
           VerifiedUserLookup client
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:74</code>) and the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72</code>) and the
           LiveChannelPush client
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51</code>), both
-          registered by Engagement (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220-221</code>,
-          provider at <code>:230</code>), and the TicketInvitation client
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:110</code>), registered
-          by Identity (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:306</code>, provider at
-          <code>:149</code>).</li>
+          registered by Engagement (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:229-230</code>,
+          provider at <code>:239</code>), the TicketInvitation client
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103</code>), registered
+          by Identity (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:291</code>, provider at
+          <code>:143</code>), and the Attendees client
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43</code>), registered by
+          Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119</code>, provider at
+          <code>:144</code>).</li>
           <li><strong><code>Result</code> failures over the wire</strong>: the server-side <code>GrpcResultExceptionInterceptor</code> maps a failed
           <code>Result</code> to an <code>RpcException</code> carrying the structured <code>ErrorType</code>/code, mirroring the HTTP
           <code>HandleFailure</code> edge mapping (ADR-013). Adapters whose interface returns a <code>Result</code> (for example
@@ -327,37 +334,40 @@
           (see Trade-offs).</li>
           <li><strong>Federated auth, not a shared secret (except the service-token edges)</strong>: services validate forwarded JWTs against the issuer&#39;s
           JWKS (ADR-004) through <code>AddForwardedJwtBearer</code>, which fetches OIDC discovery and the JWKS from the
-          configured authority and pins RS256
+          configured authority and pins the asymmetric algorithm list, RS256, PS256 and ES384
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:52</code>,
-          <code>:110</code>). Under the AppHost the authority is wired by <code>WithJwksDiscovery(identity, gateway)</code>, whose
-          gateway argument is optional (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:369-371</code>);
+          <code>:110</code>; <code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:25-30</code>). Under the AppHost the authority
+          is wired by <code>WithJwksDiscovery(identity, gateway)</code>, whose gateway argument is optional
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370-372</code>);
           in production the bicep points the authority straight at Identity&#39;s internal cleartext URL with
-          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:2484</code>, <code>:2488</code>;
-          <code>MMCA.Store/infra/main.bicep:2113</code>, <code>:2118</code>). This holds for every user token. The shared-secret
-          exception is four gRPC edges that a call with no user token must still cross. A host that serves
+          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:2973</code>, <code>:2977</code>;
+          <code>MMCA.Store/infra/main.bicep:2637</code>, <code>:2642</code>). This holds for every user token. The shared-secret
+          exception is five gRPC edges that a call with no user token must still cross. A host that serves
           one registers <code>AddServiceTokenAuthentication</code>, a second JwtBearer scheme that validates HS256
           against the shared <code>Grpc:ServiceToken:SigningKey</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:148</code>,
-          <code>:151</code>) and is never the default scheme (a startup guard fails the host otherwise, <code>:81-85</code>), and
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:156</code>,
+          <code>:159</code>) and is never the default scheme (a startup guard fails the host otherwise, <code>:80-88</code>), and
           maps the edge under one of two policies. <code>InternalCaller</code> accepts an authenticated caller under
-          either scheme (<code>:88-90</code>): a forwarded user JWT, or a service token. <code>ServiceCaller</code> accepts the
-          service scheme alone and requires the <code>svc</code> claim (<code>:91-94</code>). The scheme refuses a service token
-          without a non-empty <code>svc</code> claim (<code>:162-171</code>); it does not check which service the claim names.
+          either scheme (<code>:91-93</code>): a forwarded user JWT, or a service token. <code>ServiceCaller</code> accepts the
+          service scheme alone and requires the <code>svc</code> claim (<code>:94-97</code>). The scheme refuses a service token
+          without a non-empty <code>svc</code> claim (<code>:168-179</code>); it does not check which service the claim names.
           The edges are Store&#39;s Sales -&gt; Identity Customers under <code>InternalCaller</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:85</code>, <code>:149</code>), and in ADC
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:86</code>, <code>:150</code>), and in ADC
           Engagement -&gt; Identity VerifiedUserLookup under <code>InternalCaller</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:143</code>, <code>:351</code>), Engagement -&gt;
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137</code>, <code>:326</code>), Notification -&gt;
+          Identity Attendees under <code>InternalCaller</code> (same host, mapping at <code>:314</code>), Engagement -&gt;
           Notification LiveChannelPush under <code>ServiceCaller</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:137</code>, <code>:160</code>) and Identity -&gt;
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139</code>, <code>:167</code>) and Identity -&gt;
           Engagement TicketInvitation under <code>ServiceCaller</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:236</code>, <code>:276</code>). Three hosts mint
-          a service token (Store Sales, ADC Engagement, ADC Identity), each attaching it only on the
-          opted-in clients and only when there is no user token to forward. ADC&#39;s AppHost hands the three
-          ADC services one generated key (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:242-245</code>), and
-          production supplies it as the <code>Grpc__ServiceToken__SigningKey</code> environment variable, bound to the
-          container-app secret <code>grpc-service-token-signing-key</code> (<code>MMCA.ADC/infra/main.bicep:2305</code>, <code>:2646</code>,
-          <code>:2813</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
-          (<code>MMCA.ADC/infra/main.bicep:2082</code>).</li>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:245</code>, <code>:286</code>). Four hosts mint
+          a service token (Store Sales, ADC Engagement, ADC Identity, ADC Notification), each attaching it
+          only on the opted-in clients and only when there is no user token to forward. ADC&#39;s AppHost hands
+          the three ADC services that take part (Identity, Engagement, Notification) one generated key
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>), and production supplies it as the
+          <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep:2777</code>, <code>:3149</code>,
+          <code>:3329</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code> (<code>:2620</code>, <code>:3080</code>,
+          <code>:3253</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
+          (<code>MMCA.ADC/infra/main.bicep:2541</code>).</li>
           <li><strong>Disabled-module contracts are the host&#39;s to register</strong> (amended 2026-12-05): a module switched
           off in a multi-module host registers nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>; <code>IModule.RegisterDisabledStubs</code>
@@ -382,16 +392,17 @@
           <code>ContractImplementationTestsBase.ServiceContractImplementations_ShouldNotBe_Public</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ContractImplementationTestsBase.cs:33</code>,
           rule body <code>ArchitectureRules.ServiceContractImplementationsAreNotPublic</code> at
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs:81</code>),
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs:80</code>),
           fails any public concrete class implementing a marked interface, with an
           <code>AllowedPublicImplementations</code> escape hatch (<code>ContractImplementationTestsBase.cs:30</code>); all four repos
           subclass it too. Both rules are <strong>triggered in ADC and Store</strong>, whose architecture maps register the
           module Shared assemblies (<code>AdcArchitectureMap.cs:31</code>, <code>:39</code>, <code>:47</code>, <code>:53</code>;
-          <code>StoreArchitectureMap.cs:25</code>, <code>:33</code>, <code>:41</code>). ADC marks nine interfaces
+          <code>StoreArchitectureMap.cs:25</code>, <code>:33</code>, <code>:41</code>). ADC marks ten interfaces
           (<code>ISessionBookmarkValidationService.cs:10</code>, <code>IEventLiveValidationService.cs:13</code>,
-          <code>IBookmarkCountService.cs:10</code>, <code>IUserEngagementExportService.cs:13</code>, <code>IAttendeeQueryService.cs:10</code>,
+          <code>IBookmarkCountService.cs:10</code>, <code>IUserEngagementExportService.cs:14</code>, <code>IAttendeeQueryService.cs:16</code>,
           <code>IUserNotificationExportService.cs:13</code>, <code>IUserConferenceExportService.cs:13</code>,
-          <code>IPendingTicketInvitationService.cs:13</code>, <code>IVerifiedUserLookupService.cs:15</code>) and Store four (<code>IProductVariantService.cs:33</code>,
+          <code>IPendingTicketInvitationService.cs:13</code>, <code>IVerifiedUserLookupService.cs:15</code>,
+          <code>IVerifiedParticipantService.cs:11</code>) and Store four (<code>IProductVariantService.cs:33</code>,
           <code>IUserCatalogExportService.cs:19</code>, <code>IUserSalesExportService.cs:20</code>, <code>ICustomerService.cs:25</code>), all
           with the parameterless form, so none passes a version. MMCA.Common and Helpdesk mark nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs:12-13</code>), so
@@ -409,7 +420,7 @@
           <code>:17</code>). Store&#39;s Sales service runs the same mixed profile: its default endpoints stay <code>Http1AndHttp2</code>
           because REST and the Stripe webhook arrive over HTTP/1.1, and a dedicated <code>Http2</code>-only <code>grpc</code>
           endpoint serves <code>IUserSalesExportService</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:65-70</code>; <code>appsettings.json:13</code>, <code>:17</code>).</li>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-71</code>; <code>appsettings.json:13</code>, <code>:17</code>).</li>
           <li><strong>Operational surface.</strong> gRPC adds proto tooling, service discovery, and resilience tuning to the
           deployment.</li>
           </ul>
@@ -569,6 +580,62 @@
           disabled-stub bullets are rewritten in place: a host that switches a module off registers a gRPC
           client for the contracts its enabled modules resolve, exactly as an extracted host does. The
           <code>RegisterDisabledStubs</code> anchor in the dated Revisions is historical.</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the ACL convention, the production JWKS wiring
+          (both bicep files still set the authority to <code>http://${identityApp.name}</code> with
+          <code>RequireHttpsMetadata=false</code>), the h2c profiles and the two service-token policies are unchanged.
+          The service-token adoption, the ADC <code>[ServiceContract]</code> count and the forwarded-JWT algorithm
+          wording moved.</p>
+          <ol>
+          <li>A fifth client opts into <code>WithServiceToken()</code>: ADC&#39;s Attendees client
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43</code>), registered
+          by Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119</code>), which
+          now calls <code>AddServiceTokenClient</code> (<code>:144</code>). Minting hosts are Store Sales, ADC Engagement, ADC
+          Identity and ADC Notification.</li>
+          <li>Federated auth carries five service-token edges, not four: the addition is Notification -&gt;
+          Identity Attendees under <code>InternalCaller</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:314</code>). The AppHost key still goes
+          to the three ADC services (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>).</li>
+          <li>ADC marks ten <code>[ServiceContract]</code> interfaces, not nine, all parameterless: the addition is
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Participants/IVerifiedParticipantService.cs:11</code>.
+          Store&#39;s four are unchanged, and MMCA.Common and Helpdesk still mark no type.</li>
+          <li><code>AddForwardedJwtBearer</code> pins <code>JwtAlgorithms.Asymmetric</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:110</code>),
+          which is RS256, PS256 and ES384 (<code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:25-30</code>), so the
+          Decision no longer says it pins RS256 alone.</li>
+          <li>Anchors re-verified against current source: the ACL convention quote re-pointed to
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:91-93</code> and the class
+          remarks to <code>:17-26</code>; <code>WithJwksDiscovery</code> to
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370-372</code>; the HS256 key and
+          algorithm pin to <code>ServiceTokenServiceCollectionExtensions.cs:156</code>, <code>:159</code>, the default-scheme
+          guard to <code>:80-88</code>, the <code>InternalCaller</code> policy to <code>:91-93</code>, the <code>ServiceCaller</code> policy to
+          <code>:94-97</code> and the <code>svc</code> check to <code>:168-179</code>; the contract-implementation rule body to
+          <code>ArchitectureRules.Contracts.cs:80</code> (<code>ContractImplementationTestsBase.cs:30</code>, <code>:33</code> hold); ADC
+          JWKS authority and <code>RequireHttpsMetadata</code> to <code>MMCA.ADC/infra/main.bicep:2973</code>, <code>:2977</code>
+          (repeating at <code>:3126</code>, <code>:3130</code> and <code>:3301</code>, <code>:3305</code>); Store&#39;s to
+          <code>MMCA.Store/infra/main.bicep:2637</code>, <code>:2642</code> (repeating at <code>:2783</code>, <code>:2788</code>); the production
+          signing key to the Key Vault secret at <code>MMCA.ADC/infra/main.bicep:2541</code>, the container-app secret
+          refs at <code>:2620</code>, <code>:3080</code>, <code>:3253</code> and the environment variables at <code>:2777</code>, <code>:3149</code>, <code>:3329</code>;
+          Store&#39;s Customers client to
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:45</code>, Store
+          Identity <code>AddServiceTokenAuthentication</code> to
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:86</code> and the Customers mapping
+          to <code>:150</code>, <code>AddServiceTokenClient</code> in Sales to
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:148</code>; ADC VerifiedUserLookup
+          client to <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72</code> and
+          TicketInvitation client to
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103</code>; Engagement&#39;s
+          client registrations to <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:229-230</code>
+          (<code>AddServiceTokenClient</code> at <code>:239</code>, <code>AddServiceTokenAuthentication</code> at <code>:245</code>, TicketInvitation
+          mapping at <code>:286</code>); Identity&#39;s TicketInvitation client registration to
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:291</code> (<code>AddServiceTokenAuthentication</code>
+          at <code>:137</code>, <code>AddServiceTokenClient</code> at <code>:143</code>, VerifiedUserLookup mapping at <code>:326</code>); Notification&#39;s
+          <code>AddServiceTokenAuthentication</code> to
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139</code> and the LiveChannelPush
+          mapping to <code>:167</code>; <code>IUserEngagementExportService</code> to <code>:14</code> and <code>IAttendeeQueryService</code> to <code>:16</code>;
+          Store Sales mixed profile to <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-71</code>
+          (<code>appsettings.json:13</code>, <code>:17</code> still hold).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -591,6 +658,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

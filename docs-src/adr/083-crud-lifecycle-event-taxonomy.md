@@ -28,6 +28,9 @@ records derive the base, all in the four repos).
 Revised 2026-11-23: `ProductVariantChanged`'s doc no longer names the four events it replaced, so
 the Decision now quotes what it says, `OrderPaid` is recorded as also carrying the frozen savings,
 and the stale source anchors were refreshed.
+Revised 2026-12-06: the shape sweep was recounted (32 lifecycle events, 22 in ADC; 15 re-declare
+the shape), the two Trade-offs examples that no longer exist were dropped, three more event and
+internal-command fitness rules were listed, and the stale anchors were refreshed.
 
 ## Context
 ADR-003 decides how a domain event **moves**: captured into the outbox inside `SaveChangesAsync`,
@@ -66,8 +69,8 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
 - **`Added` from the factory, `Updated` from mutators, `Deleted` from `Delete()`.** The base's usage
   note fixes the mapping (`EntityChangedEvent.cs:10-13`), and `Session` is the canonical shape: one
   event type, four raise sites, in
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:242` (Added, from
-  the static factory), `:304` (Updated, from `Update`), `:323` (Updated, from `UnassignRoom`) and `:344`
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:243` (Added, from
+  the static factory), `:305` (Updated, from `Update`), `:324` (Updated, from `UnassignRoom`) and `:345`
   (Deleted, inside the `Delete` override once the base soft delete and the child cascade succeed), all
   constructing the same `SessionChanged` (`.../Sessions/DomainEvents/SessionChanged.cs:13-18`).
 - **Handlers filter on `State`, or deliberately do not.** The points award for asking a question
@@ -83,7 +86,7 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/DomainEvents/OrderPaid.cs:22-28`),
   and `ShoppingCartCheckedOut` names the checkout transition rather than an update
   (`.../Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartCheckedOut.cs:6-8`, raised at
-  `.../ShoppingCarts/ShoppingCart.cs:118`). The test is payload plus intent: a transition with a name a
+  `.../ShoppingCarts/ShoppingCart.cs:120`). The test is payload plus intent: a transition with a name a
   business person uses and fields no other transition carries gets its own type.
 - **The discriminator rides the wire, and it is frozen there.** Store's cross-module Catalog contract
   puts the discriminator first on a `BaseIntegrationEvent`
@@ -97,39 +100,40 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   and stops on `Deleted`
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/DomainEventHandlers/ProductVariantChangedHandler.cs:56-59`).
   Because integration-event shapes are snapshot-frozen by an architecture test
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:56-73`),
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:206-213`),
   `State:ProductChangeState` is a committed line of the wire contract
   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/IntegrationEventContractTests.cs:12`, and
   the sibling `ProductInfoChanged` entry at `:11` carries it too),
   so retyping or removing the discriminator fails the build and, under ADR-010, requires a new event
   type rather than a silent reshape.
 - **The shared base is the convenience; the discriminator shape is the convention.** Seventeen concrete
-  records derive `EntityChangedEvent<TId>` across the four repos: seven in Store (`OrderChanged.cs:18`,
+  records derive `EntityChangedEvent<TId>` across the four repos: seven in Store (`OrderChanged.cs:19`,
   `ShoppingCartChanged.cs:15`, `InventoryItemChanged.cs:16` under `Sales.Domain`,
   `Catalog.Domain/Products/DomainEvents/ProductChanged.cs:23`,
   `Catalog.Domain/Categories/DomainEvents/CategoryChanged.cs:19`,
   `Catalog.Domain/Reviews/DomainEvents/ProductReviewChanged.cs:15-20`,
   `Identity.Domain/Customers/DomainEvents/CustomerChanged.cs:24`), nine in ADC Conference
   (`SponsorChanged.cs:16`, `EventChanged.cs:16`, `QuestionChanged.cs:16`, `CategoryChanged.cs:16`,
-  `ActivityChanged.cs:16`, `SpeakerChanged.cs:21`, `SessionChanged.cs:18`, `PartnerChanged.cs:16`,
+  `ActivityChanged.cs:16`, `SpeakerChanged.cs:16`, `SessionChanged.cs:18`, `PartnerChanged.cs:16`,
   `SessionAssetChanged.cs:18`), and one in Helpdesk
   (`TicketChanged.cs:15`).
-  Eighteen further domain events follow the same one-event-with-`State` shape while inheriting
+  Fifteen further domain events follow the same one-event-with-`State` shape while inheriting
   `BaseDomainEvent` directly (`ProductVariantChanged` does the same over `BaseIntegrationEvent` on
   the wire), either because they identify a parent/child
   pair rather than a single entity (`RoomChanged` carries `EventId` + `RoomId`,
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/DomainEvents/RoomChanged.cs:13-18`;
   `ShoppingCartItemChanged` carries `CustomerId` + `ProductVariantId`,
-  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartItemChanged.cs:16-22`;
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/ShoppingCarts/DomainEvents/ShoppingCartItemChanged.cs:15-21`;
   `ProductImageChanged` carries `ProductId` + `ImageId`,
-  `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/DomainEvents/ProductImageChanged.cs:15-20`)
-  or because the module took the shape without the base (all seven ADC Engagement events, for example
+  `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/DomainEvents/ProductImageChanged.cs:17-22`)
+  or because the module took the shape without the base (all four ADC Engagement events, for example
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/UserSessionBookmarks/DomainEvents/UserSessionBookmarkChanged.cs:21-26`,
   whose doc cites the same rule as BR-60 at `:8-9`). Counting the shape rather than the base type, a
-  sweep of every `DomainEvents/*.cs` declaring a `DomainEntityState State` member finds **25 in ADC**
-  (18 Conference, 7 Engagement; Identity's two events are business-specific and carry no
-  discriminator), **9 in Store** (of twenty-three domain events there, the other fourteen name
-  business transitions) and **1 in Helpdesk**: **35** in total.
+  sweep of every `DomainEvents/*.cs` declaring a `DomainEntityState State` member finds **22 in ADC**
+  (18 Conference, 4 Engagement; ADC's Identity module declares no domain events and raises only
+  integration events), **9 in Store** (of
+  twenty-two domain events there, the other thirteen name business transitions) and **1 in
+  Helpdesk**: **32** in total.
 - **Nothing enforces the taxonomy.** The shared fitness rules require domain events to be sealed and to
   live in a `*.DomainEvents` namespace
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs:66-75`), to
@@ -137,9 +141,13 @@ carrying a `DomainEntityState` discriminator; handlers filter on `State`.
   and require integration events to inherit
   `BaseIntegrationEvent` and declare an `int SchemaVersion`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:6-25`),
-  carry `[EventName]` (`:33-41`) and live in a `*.IntegrationEvents` namespace, inside the Shared layer
-  when the repo has modules (`:44-54`); the same base also checks the upcasters
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:26-30`).
+  carry `[EventName]` (`:33-41`), hold no entity on the wire shape (`:91`) and live in a
+  `*.IntegrationEvents` namespace, inside the Shared layer when the repo has modules
+  (`:183-194`); the same base also requires every `[EventName]` to be unique across all event
+  types, domain events included (`:53`), requires internal-command payloads to hold no entity
+  (`.../Rules/Contracts/ArchitectureRules.InternalCommandPayloads.cs:26`) and checks the upcasters
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:46-50`,
+  rule bodies at `.../Rules/Contracts/ArchitectureRules.Upcasters.cs:14,36`).
   Two purity rules require an integration event to ship from a `*.Shared` assembly and to expose no
   type from a `.Domain` assembly on its wire shape
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.IntegrationEventPurity.cs:18-34,56-78`,
@@ -162,7 +170,7 @@ factory": `Ticket`'s identifier is database-generated, so it is still `0` at fac
 aggregate deliberately raises **no** `Added` event, with creation signalled after commit by a separate
 integration event instead
 (`.../Tickets.Domain/Tickets/Ticket.cs:81-84`, published at
-`.../Tickets.Application/Tickets/UseCases/Create/CreateTicketHandler.cs:43-45`); the audit handler's doc
+`.../Tickets.Application/Tickets/UseCases/Create/CreateTicketHandler.cs:47-49`); the audit handler's doc
 records exactly that gap (`TicketChangedAuditHandler.cs:13-14`).
 
 ## Rationale
@@ -193,19 +201,12 @@ records exactly that gap (`TicketChangedAuditHandler.cs:13-14`).
   types the container would only ever call a creation handler on creation. Granularity is per entity,
   not per transition.
 - **The business-event line is a judgment call, not a rule.** Nothing checks whether a transition
-  deserves its own type, and `LivePollChanged` sits right on the line: it folds
-  Created/Opened/Closed/Deleted into one event and carries the poll's `LivePollStatus` so handlers can
-  tell the transitions apart
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/LivePolls/DomainEvents/LivePollChanged.cs:9-11,17-22`),
-  which is a state machine expressed through the CRUD shape rather than as its own events.
-- **The base type is optional in practice.** 17 of the 35 lifecycle events across the three apps derive
-  `EntityChangedEvent<TId>`; the other 18 re-declare the same two members on `BaseDomainEvent`.
+  deserves its own type, so a state machine can be folded into the CRUD shape (a status field
+  beside `State`) without any test noticing; the line is held in review.
+- **The base type is optional in practice.** 17 of the 32 lifecycle events across the three apps derive
+  `EntityChangedEvent<TId>`; the other 15 re-declare the same two members on `BaseDomainEvent`.
   Consistency is a review convention, not a fitness function (ADR-015), so a new module can drift
   without a failing test.
-- **A padded payload where an entity only ever does one thing.** `PointsEntryChanged` carries a `State`
-  that is always `Added` because the ledger is append-only, and its doc says so
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Points/DomainEvents/PointsEntryChanged.cs:8-10,17-23`).
-  The uniform shape wins over a slimmer event.
 - **`Unchanged` is reachable and meaningless.** It is the enum's zero value, so a default-constructed or
   partially deserialized event reads as `Unchanged` rather than failing loudly. Handlers that filter
   positively for the state they want are unaffected; a handler written as a two-branch test over
@@ -284,6 +285,42 @@ mapping, the selective-handler guards and the adopter counts (17 records derive 
    base-derived records `OrderChanged.cs:18`, `ShoppingCartChanged.cs:15`,
    `InventoryItemChanged.cs:16` (under `Sales.Domain/Inventory/DomainEvents`) and
    `CustomerChanged.cs:24`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The taxonomy, the four `Session` raise sites and their state
+mapping, the business-event carve-out, the frozen wire discriminator and the base-derived count (17
+records: 7 Store, 9 ADC Conference, 1 Helpdesk) are unchanged. The shape sweep shrank, two
+Trade-offs examples no longer exist, and the fitness-rule list was incomplete.
+
+1. The shape sweep now finds 22 lifecycle events in ADC (18 Conference, 4 Engagement:
+   `LivePollVoteChanged`, `SessionQuestionChanged`, `SessionQuestionUpvoteChanged`,
+   `UserSessionBookmarkChanged`), 9 in Store and 1 in Helpdesk: 32 in total, of which 15 re-declare
+   the shape on `BaseDomainEvent`. ADC's Identity module declares no domain events (it raises only
+   integration events, such as `UserRegistered` and `UserEmailVerified`), so the earlier "Identity's two events" parenthetical is dropped. Store has 22 domain events, so 13 name
+   business transitions. The Decision and Trade-offs counts were corrected.
+2. `LivePollChanged` and `PointsEntryChanged` exist nowhere in MMCA.ADC. The judgment-call
+   Trade-offs bullet keeps its point without the example, and the padded-payload bullet, which rested
+   only on `PointsEntryChanged`, is removed.
+3. The fitness-rule list now also names the three rules `EventConventionTestsBase` runs beside the
+   ones already listed: unique `[EventName]` across every event type, domain events included
+   (`ArchitectureRules.Events.cs:53`, fact at
+   `EventConventionTestsBase.cs:31`), no entity on an integration event's wire shape
+   (`ArchitectureRules.Events.cs:91`, fact `:34`) and no entity on an internal-command payload
+   (`ArchitectureRules.InternalCommandPayloads.cs:26`, fact `:41`). None of them names
+   `EntityChangedEvent` or `DomainEntityState`.
+4. No `SpeakerDeletedHandler` exists in MMCA.ADC, so the `Deleted` guard cited in the Status
+   (2026-08-31) and in Revision (2026-11-23) item 3 is a dead citation; the live sections do not cite
+   it, and `SessionQuestionSubmittedPointsHandler.cs:65-69` remains the selective-handler example.
+5. Anchors re-verified against current source: `Session.cs:243` (Added, in `Create` at `:195`),
+   `:305` (Updated, in `Update` at `:266`), `:324` (Updated, in `UnassignRoom` at `:317`) and `:345`
+   (Deleted, in the `Delete` override at `:334`, after `base.Delete()` at `:342`);
+   `ShoppingCart.cs:120`; the contract snapshot builder (`ArchitectureRules.Events.cs:206-213`, doc
+   `:196-205`, keyed by `ContractKey` at `:244` through `DeclaredEventName` at `:252`); the
+   `*.IntegrationEvents` namespace rule (`ArchitectureRules.Events.cs:183-194`); the upcaster facts
+   (`EventConventionTestsBase.cs:46-50`, rule bodies `ArchitectureRules.Upcasters.cs:14,36`);
+   `OrderChanged.cs:19`; `SpeakerChanged.cs:16`; `ShoppingCartItemChanged.cs:15-21`;
+   `ProductImageChanged.cs:17-22`; and the `TicketOpenedIntegrationEvent` publish
+   (`CreateTicketHandler.cs:47-49`, in `OnCreatedAsync` at `:43-50`).
 
 ## Related
 ADR-003 (how these events are captured and dispatched; this ADR decides only their shape), ADR-010

@@ -13,6 +13,9 @@ Revised 2026-10-26: linked ADR-135 as the owner of the application namespace beh
 prefix; anchors refreshed after the connection-cap, backplane-prefix and poll-read-scope code moved.
 Revised 2026-11-23: anchors refreshed after the backplane-prefix registration, the application
 namespace resolver and the ADC live poll manage endpoint moved.
+Revised 2026-12-06: a channel join now fails closed when no `IChannelJoinAuthorizer` is registered,
+the hub bounds channels per connection and join attempts per connection, and the default channel-key
+pattern ends in `\z`.
 ## Context
 
 Conference-day features (live polls, session Q&A, live result counters) need sub-second fan-out of
@@ -33,8 +36,14 @@ One realtime transport, two publisher boundaries:
 - `NotificationHub` stays the single hub and gains its first client-invokable methods:
   `JoinChannel` / `LeaveChannel` map the calling connection into a SignalR group named by a channel
   key (`event:1`, `session:123`). Keys are validated against
-  `PushNotificationSettings.ChannelKeyPattern` (default `^(event|session):[0-9]+$`); invalid keys
-  throw `HubException`, so clients cannot join arbitrary group names.
+  `PushNotificationSettings.ChannelKeyPattern` (default `NotificationScopeKey.Pattern`,
+  `^(event|session):[0-9]+\z`); invalid keys throw `HubException`, so clients cannot join arbitrary
+  group names.
+- A valid key shape is not entitlement. A join is allowed only when the host's
+  `IChannelJoinAuthorizer` says so; with no authorizer registered the hub refuses every join (fail
+  closed) and a startup Warning names the missing interface. By default each connection also holds a
+  bounded number of channels and spends a per-connection join budget before any other check (a
+  setting of `0` turns either bound off).
 - A new `ILiveChannelPublisher` abstraction in Application
   (`PublishAsync(channelKey, eventName, payloadJson)`) sits beside `IPushNotificationSender`.
   Payloads are pre-serialized JSON strings: one serialization point at the publishing edge, and the
@@ -213,6 +222,55 @@ here.
    - The manage endpoint (`GET /api/livepolls/manage`) carries its route attribute at
      `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:172`,
      with `GetSessionManagePollsAsync` declared at `:176`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The channel model, the per-user connection cap and its default
+of 20, the per-application backplane prefix and the ADC live poll read scope are unchanged. What
+moved is the join path: the authorizer recorded as optional on 2026-09-07 is now required for any
+join to succeed, and two further per-connection bounds sit in front of it.
+
+1. **Joins fail closed without an authorizer.** The `IChannelJoinAuthorizer` constructor parameter
+   is still optional
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:38`), but
+   with none registered `EnsureAuthorizedForChannelAsync` refuses the join with
+   `HubException("Not authorized for this channel.")` (`NotificationHub.cs:215-221`). A host whose
+   channels are event-wide announcements therefore registers an authorizer too (ADC registers
+   `LiveChannelJoinAuthorizer`,
+   `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:132`). `AddPushNotifications`
+   adds `ChannelJoinAuthorizerMissingWarningService`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:107`),
+   which logs one startup Warning when no authorizer is registered
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs:25-28`).
+   This supersedes the "a host whose channels are event-wide announcements does not" sentence in
+   item 1 of the 2026-09-07 revision.
+2. **Channels per connection and join attempts are bounded.** `JoinChannelAsync` spends a
+   per-connection token bucket first (`NotificationHub.cs:153`), so a refused join costs the same as
+   an accepted one, then validates the key (`:158`), then reserves a slot against
+   `MaxChannelsPerConnection` (`:162`) before the authorizer runs. Defaults in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs`:
+   `MaxChannelsPerConnection` 32 (`:63`), `ChannelJoinsPerMinute` 60 (`:76`), `ChannelJoinBurst` 32
+   (`:85`).
+3. **Default channel-key pattern.** `ChannelKeyPattern` defaults to `NotificationScopeKey.Pattern`
+   (`PushNotificationSettings.cs:37`), declared as `^(event|session):[0-9]+\z`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`); `\z`
+   rejects a trailing newline that `$` would accept. The Decision text now states it.
+4. Anchors re-verified against current source:
+   - The refusal of a connection past the cap is in `NotificationHub.OnConnectedAsync`
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:76`),
+     which reads the cap at `:78`, compares at `:84` and throws `HubException` at `:89`; the
+     `MaxConnectionsPerUser` default of 20 is at `PushNotificationSettings.cs:50`.
+   - The Redis backplane prefix is resolved through `ApplicationNamespace.Resolve` at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80`
+     and applied as the channel prefix at `:81-82`.
+   - The resolver `ApplicationNamespace.Resolve(IConfiguration?, IHostEnvironment?)` is declared at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60`.
+   - `GetPollResultsHandler` defines audience-readable at
+     `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs:66-67`
+     and applies it at `:107` (session) and `:120` (event).
+   - The manage endpoint (`GET /LivePolls/manage`: controller route `[Route("[controller]")]` at
+     `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:37`,
+     no `/api` prefix) carries its action route attribute at `:179`, with
+     `GetSessionManagePollsAsync` declared at `:183`.
 
 ## Related
 

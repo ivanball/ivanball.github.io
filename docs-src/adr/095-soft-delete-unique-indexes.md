@@ -13,13 +13,15 @@ citation moved).
 Revised 2026-11-23: the Trade-offs bullet on Store's sweep migration is scoped to the configurations
 that existed at that sweep (a later Store unique index relies on the convention alone); anchors
 refreshed.
+Revised 2026-12-06: anchors refreshed after the `ApplicationDbContext`, Cosmos engine and Store SKU
+configuration lines moved and ADR-057's live-marker citation moved.
 
 ## Context
 ADR-005 makes deletion **soft**: an `IAuditableEntity` sets `IsDeleted = true`
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAuditableEntity.cs:11`) and a named global
 query filter hides the row from every query
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:602-616`,
-the filter name at `:623`). The application therefore behaves as though the row is gone.
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:694-708`,
+the filter name at `:715`). The application therefore behaves as though the row is gone.
 
 The database does not. A unique index still counts the hidden row, so the deleted record keeps
 occupying its unique slot forever: delete a speaker and the email unique index still refuses to
@@ -40,12 +42,12 @@ rows, automatically, in every context of every consumer.
 - **A model-finalizing convention, registered once in the base context.**
   `SoftDeleteUniqueIndexConvention` (`.../Conventions/SoftDeleteUniqueIndexConvention.cs:34`) is added
   by `ApplicationDbContext.ConfigureConventions`
-  (`.../DbContexts/ApplicationDbContext.cs:506`, rationale at `:502-505`). Because ADR-006 keeps one
+  (`.../DbContexts/ApplicationDbContext.cs:623`, rationale at `:619-622`). Because ADR-006 keeps one
   context class per engine over that base, a single registration reaches every module, every database
   and every consumer repo. Nothing opts in per entity.
 - **Scope: unique, non-owned, soft-deletable.** The convention walks entity types assignable to
   `IAuditableEntity` and not owned (`:46-47`, the same predicate the query filter uses at
-  `ApplicationDbContext.cs:605`), then applies the filter to every index that is unique
+  `ApplicationDbContext.cs:697`), then applies the filter to every index that is unique
   (`:49-50`, `:61-64`).
 - **A hand-authored filter is kept and extended, not replaced and not skipped.** An index that
   already declares a predicate keeps it and gains the soft-delete clause appended with `AND` (`:80`),
@@ -85,7 +87,7 @@ rows, automatically, in every context of every consumer.
 - **SQL Server, PostgreSQL and SQLite are covered; Cosmos is a no-op.** The convention returns
   immediately for any engine whose capabilities are not relational
   (`SoftDeleteUniqueIndexConvention.cs:43-44`), which is Cosmos, and the Cosmos engine's builder
-  returns `null` (`CosmosDataSourceEngine.cs:117`), which the callers read as "leave the index
+  returns `null` (`CosmosDataSourceEngine.cs:129`), which the callers read as "leave the index
   untouched".
 - **Non-unique indexes opt in by hand.** `HasSoftDeleteFilter` is the extension point for an index the
   convention deliberately skips (a non-unique one), and a unique index that wants to declare the
@@ -96,7 +98,7 @@ rows, automatically, in every context of every consumer.
   that call is belt and braces rather than the only thing narrowing the index: it produces the same
   SQL in the same order, and the convention recognizes it and stops
   (`SoftDeleteUniqueIndexConvention.cs:73-76`). Store's SKU index
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:104-109`)
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:124-129`)
   is the same shape.
 
 The two paths differ in one respect worth knowing: the convention runs at model finalizing, after
@@ -176,7 +178,7 @@ at the moment it is called, so a `HasColumnName` on the soft-delete property has
   rather than at delete time.
 - **Engine coverage is partial by construction.** The guarantee exists only where the provider
   supports a filtered or partial index. On Cosmos both paths return without touching the index
-  (`SoftDeleteUniqueIndexConvention.cs:43-44`, `CosmosDataSourceEngine.cs:117`), so a Cosmos-backed
+  (`SoftDeleteUniqueIndexConvention.cs:43-44`, `CosmosDataSourceEngine.cs:129`), so a Cosmos-backed
   source (ADR-018) does not get this behavior at all, and a model shared across engines gets a
   different uniqueness contract per engine.
 - **The filter is not visible where the index is declared.** Reading
@@ -278,10 +280,26 @@ one Trade-offs sentence was broader than source supports.
    `:79-83`, its explanatory comment `:65-78`; `PostgreSQLDbContextModelTests.cs` convention predicate
    `:156` (unchanged) and its plain unique index `:252-253`.
 
+## Revision (2026-12-06)
+Re-verified against current source. No decision, behavior or predicate changed: the convention
+registration, the soft-delete query filter, the per-engine predicates and Store's SKU index behave
+as the live sections describe. Line numbers moved in `ApplicationDbContext.cs`,
+`CosmosDataSourceEngine.cs` and `ProductVariantConfiguration.cs`, and ADR-057's live-marker
+citation moved.
+1. Anchors re-verified against current source: `ApplicationDbContext.cs` convention registration
+   `:623` (inside `ConfigureConventions` at `:608`), its rationale comment `:619-622`,
+   `ApplySoftDeleteFilters` `:694-708`, its `IAuditableEntity` and not-owned predicate `:697`, the
+   named `HasQueryFilter` call `:706`, the filter name `:715`; `CosmosDataSourceEngine.cs`
+   `BuildSoftDeleteFilter` returning `null` `:129` (the SQL Server `:117`, SQLite `:115` and
+   PostgreSQL `:116` builders are unchanged); Store's SKU index with its explanatory comment
+   `ProductVariantConfiguration.cs:124-129`; ADR-057's live-marker citation of the ADC Identity
+   migration `057-expand-contract-schema-evolution-gate.md:135` (the Related section is re-pointed;
+   the 2026-10-28 revision's `:115` stays as recorded).
+
 ## Related
 ADR-005 (decides soft-delete over erasure and owns the query filter that hides the row, but says
 nothing about uniqueness: this ADR closes that gap), ADR-057 (the expand/contract CI gate, which
 classifies the drop-and-recreate this convention produces as a legitimate override and cites the ADC
-Identity migration as its live marker at `057-expand-contract-schema-evolution-gate.md:115`),
+Identity migration as its live marker at `057-expand-contract-schema-evolution-gate.md:135`),
 ADR-006 (one context class per engine over the shared `ApplicationDbContext`, which is why a single
 convention registration reaches every module and every database).

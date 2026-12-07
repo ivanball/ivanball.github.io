@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html" aria-current="page">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -299,7 +299,14 @@
           domain exceptions and their handler are deleted; the Decision is corrected in place (see Revision below).
           Revised 2026-12-05 (v1.335.0): the error catalog reads every module layer except UI (Domain,
           Application, Shared, API and Infrastructure), and Helpdesk runs it; corrected in place in the catalog
-          section.</p>
+          section.
+          Revised 2026-12-06: the catch-all handler answers an unknown commit outcome with a coded 500
+          carrying the error array, the 499 handler also claims a client abort inside <code>SaveChanges</code>, the 409
+          handler logs expected conflicts at warning, the UI code lookup covers <code>Http.MalformedResponse</code> and
+          <code>Http.FileTooLarge</code>, <code>NotifyOnFailure</code> takes an optional fallback that <code>ActionErrorMessage</code> also
+          exposes, the error catalog reads the <code>RequireUserId</code> caller guard, the registration rate limit is
+          recorded as a second <code>RetryAfter</code> producer, and the gRPC trailers carry <code>-source</code> / <code>-target</code> with
+          a per-type decoder that reads an unknown type as <code>Unexpected</code>; anchors refreshed after v1.338.0.</p>
           <h2 id="context">Context</h2>
           <p>Operations at every layer fail in <em>expected</em> ways: input is invalid, a domain invariant is broken, a
           requested entity is missing, a uniqueness conflict occurs, the caller lacks permission. There are two
@@ -316,8 +323,9 @@
           <code>Message</code>, <code>Type</code> of type <code>ErrorType</code>, optional <code>Source</code> / <code>Target</code>, and an init-only
           <code>TimeSpan? RetryAfter</code> a <code>TooManyRequests</code> or <code>Unavailable</code> producer sets when it knows how long
           the refusal lasts, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:31-38</code>; the
-          sign-in lockout sets
-          it, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:107</code>).</p>
+          sign-in lockout sets it from the time left on the lockout,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:129</code>, and the
+          registration rate limit sets it to the configured window, <code>:244</code>).</p>
           </li>
           <li><p><code>ErrorType</code> is a <strong>transport-agnostic</strong> category: <code>Validation</code>, <code>Invariant</code>, <code>NotFound</code>, <code>Conflict</code>,
           <code>Unauthorized</code>, <code>Forbidden</code>, <code>UnprocessableEntity</code>, <code>Unexpected</code>, <code>TooManyRequests</code>, <code>Unavailable</code>.
@@ -328,43 +336,43 @@
           the genuine server-side fault (the request was well formed and permitted, the server could not
           complete it, and retrying will not cure it, <code>ErrorType.cs:47-53</code>): it maps to HTTP 500
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:32</code>) and to gRPC
-          <code>Internal</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:48</code>), and it
+          <code>Internal</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:51</code>), and it
           is explicitly not for business-rule violations (<code>ErrorType.cs:49-51</code>, factory at
           <code>.../Shared/Abstractions/Error.cs:140-141</code>, whose summary sends a failed or timed-out dependency to
           <code>Unavailable</code>, <code>:131-133</code>).
           <code>TooManyRequests</code> is the temporary refusal (a login or password-change lockout): it maps to HTTP
-          429 (<code>ErrorHttpMapping.cs:33</code>) and gRPC <code>ResourceExhausted</code> (<code>ResultGrpcExtensions.cs:49</code>), and
+          429 (<code>ErrorHttpMapping.cs:33</code>) and gRPC <code>ResourceExhausted</code> (<code>ResultGrpcExtensions.cs:52</code>), and
           the caller fixes it by retrying later rather than by changing the request (<code>ErrorType.cs:55-59</code>,
           factory at <code>Error.cs:112-113</code>). <code>Unavailable</code> is a dependency that failed or did not answer in
           time (a storage or push provider, a remote service, an expired request budget): the request was
           fine and retrying later can succeed, so it maps to HTTP 503 (<code>ErrorHttpMapping.cs:34</code>) and gRPC
-          <code>Unavailable</code> (<code>ResultGrpcExtensions.cs:50</code>) (<code>ErrorType.cs:61-67</code>, factory at <code>Error.cs:125-126</code>).
+          <code>Unavailable</code> (<code>ResultGrpcExtensions.cs:53</code>) (<code>ErrorType.cs:61-67</code>, factory at <code>Error.cs:125-126</code>).
           The numeric values are pinned explicitly (<code>Unexpected = 8</code>, <code>TooManyRequests = 9</code>,
           <code>Unavailable = 10</code>, <code>ErrorType.cs:53</code>, <code>:59</code>, <code>:67</code>) and 7 is retired (<code>:16-18</code>), so no
           in-process or persisted value moves; both wire forms carry the member name
-          (<code>ErrorHttpMapping.cs:70</code>, <code>ResultGrpcExtensions.cs:138</code>).</p>
+          (<code>ErrorHttpMapping.cs:70</code>, <code>ResultGrpcExtensions.cs:123</code>).</p>
           </li>
           <li><p>Domain factory methods and mutators return <code>Result&lt;T&gt;</code>; application command/query handlers thread
           results through the combinators or an early return instead of <code>try</code>/<code>catch</code>. The surface is:</p>
           <ul>
           <li><strong>Lifting without naming a factory.</strong> An <code>Error</code> converts implicitly to a failed <code>Result</code>
-          (<code>.../Shared/Abstractions/Result.cs:50</code>) or <code>Result&lt;T&gt;</code> (<code>:242-246</code>), and a value converts
-          implicitly to a successful <code>Result&lt;T&gt;</code> (<code>:258</code>), so a guard clause writes <code>return someError;</code> and
+          (<code>.../Shared/Abstractions/Result.cs:50</code>) or <code>Result&lt;T&gt;</code> (<code>:245-249</code>), and a value converts
+          implicitly to a successful <code>Result&lt;T&gt;</code> (<code>:261</code>), so a guard clause writes <code>return someError;</code> and
           a happy path writes <code>return theValue;</code>. <code>Result.FromError</code> is the named alternate for the
           non-generic conversion (<code>:56-60</code>); the inherited <code>Result.Failure&lt;T&gt;</code> / <code>Result.Success&lt;T&gt;</code>
-          factories are the named alternates on the generic type (<code>:108</code>, <code>:75</code>).</li>
-          <li><strong>On <code>Result&lt;T&gt;</code>:</strong> <code>Match</code> (<code>:269-277</code>), exactly one branch running; <code>Map</code> (<code>:285-289</code>),
-          <code>Bind</code> (<code>:311-315</code>) and <code>BindAsync</code> (<code>:298-302</code>). <code>TryGetValue</code> unwraps
+          factories are the named alternates on the generic type (<code>:111-112</code>, <code>:78</code>).</li>
+          <li><strong>On <code>Result&lt;T&gt;</code>:</strong> <code>Match</code> (<code>:272-280</code>), exactly one branch running; <code>Map</code> (<code>:288-292</code>),
+          <code>Bind</code> (<code>:314-318</code>) and <code>BindAsync</code> (<code>:301-305</code>). <code>TryGetValue</code> unwraps
           the value inside a conditional the way <code>Dictionary.TryGetValue</code> does, deciding on <code>IsFailure</code>
-          rather than on the value so a value-type default is not mistaken for success (<code>:206-216</code>, the
-          check at <code>:208</code>); a multi-step handler unwraps each step this way and returns early on failure.</li>
-          <li><strong>On the non-generic <code>Result</code>:</strong> <code>Match</code> (<code>:162-168</code>) and <code>Bind</code> (<code>:176-180</code>), so a valueless
+          rather than on the value so a value-type default is not mistaken for success (<code>:209-219</code>, the
+          check at <code>:211</code>); a multi-step handler unwraps each step this way and returns early on failure.</li>
+          <li><strong>On the non-generic <code>Result</code>:</strong> <code>Match</code> (<code>:165-171</code>) and <code>Bind</code> (<code>:179-183</code>), so a valueless
           step composes the same way instead of forcing an <code>IsFailure</code> check, and <code>Combine</code> aggregates
-          several results into one (<code>:131-152</code>).</li>
+          several results into one (<code>:134-155</code>).</li>
           <li>There are no combinators over a pending <code>Task&lt;Result&lt;T&gt;&gt;</code> and no side-effect or predicate
           combinators: an asynchronous step is awaited, then unwrapped or bound.</li>
           <li>Every combinator short-circuits: a failed result never invokes the delegate it was handed
-          (<code>Result.cs:179</code>, <code>:288</code>, <code>:301</code>, <code>:314</code>).</li>
+          (<code>Result.cs:182</code>, <code>:291</code>, <code>:304</code>, <code>:317</code>).</li>
           </ul>
           </li>
           <li><p>The transport mapping lives only at the edge. <code>ApiControllerBase.HandleFailure()</code>
@@ -383,12 +391,12 @@
           to <code>InvalidArgument</code>, <code>NotFound</code> to <code>NotFound</code>, <code>Conflict</code> to <code>Aborted</code>, <code>Unauthorized</code> to
           <code>Unauthenticated</code>, <code>Forbidden</code> to <code>PermissionDenied</code>, <code>UnprocessableEntity</code> to <code>FailedPrecondition</code>,
           <code>Unexpected</code> to <code>Internal</code>, <code>TooManyRequests</code> to <code>ResourceExhausted</code>, <code>Unavailable</code> to
-          <code>Unavailable</code>: <code>ResultGrpcExtensions.cs:41-50</code>), so callers keep programming against <code>Result&lt;T&gt;</code>
+          <code>Unavailable</code>: <code>ResultGrpcExtensions.cs:44-53</code>), so callers keep programming against <code>Result&lt;T&gt;</code>
           across a process boundary.</p>
           </li>
           <li><p><strong>A failure carrying several errors takes the status of the most severe one, never of the first,
           and both edges rank it the same way.</strong> <code>Result.Combine</code> aggregates errors in evaluation order
-          (<code>Result.cs:131-152</code>), so a positional rule let an incidental validation failure downgrade a real
+          (<code>Result.cs:134-155</code>), so a positional rule let an incidental validation failure downgrade a real
           403 or 500 to a 400. The ranking is one table in the Shared layer,
           <code>ErrorTypeSeverity</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:32</code>),
           most to least severe: <code>Unexpected</code> (70) &gt; <code>Unavailable</code> (65) &gt; <code>Unauthorized</code> (60) &gt;
@@ -404,12 +412,14 @@
           resolves the status from <code>ErrorTypeSeverity.MostSevere</code>
           (<code>.../MMCA.Common.API/Middleware/ErrorHttpMapping.cs:54-55</code>, called from
           <code>ApiControllerBase.HandleFailure</code> at <code>ApiControllerBase.cs:63</code>) and gRPC&#39;s <code>ToRpcException</code> does
-          the same (<code>.../MMCA.Common.Grpc/ResultGrpcExtensions.cs:125</code>, in <code>ToRpcException</code> at <code>:120</code>,
-          argued in its summary from <code>:104</code>). Only the
+          the same (<code>.../MMCA.Common.Grpc/ResultGrpcExtensions.cs:110</code>, in <code>ToRpcException</code> at <code>:105</code>,
+          argued in its summary from <code>:88</code>). Only the
           <em>status</em> is ranked: every error still travels in the ProblemDetails <code>errors</code> array
           (<code>ErrorHttpMapping.cs:65-74</code>) and in the gRPC trailers as <code>error-{i}-code</code> / <code>-message</code> / <code>-type</code>
-          (<code>ResultGrpcExtensions.cs:136-138</code>). Ranking in one place is what makes the two transports agree;
-          the previous arrangement, with the table inside <code>MMCA.Common.API</code>, left gRPC classifying an
+          (<code>ResultGrpcExtensions.cs:121-123</code>), plus <code>-source</code> and <code>-target</code> when the error carries them
+          (<code>:126</code>, <code>:131</code>); the decoder rebuilds each error through a per-type factory table (<code>:266-279</code>)
+          and reads an unknown type name as <code>Unexpected</code> (<code>:285-288</code>). Ranking in one place is what makes
+          the two transports agree; the previous arrangement, with the table inside <code>MMCA.Common.API</code>, left gRPC classifying an
           aggregate by its first error while HTTP classified it by its worst.</p>
           </li>
           <li><p>Exceptions are reserved for the genuinely exceptional: programming errors (null-argument guards) and
@@ -422,46 +432,61 @@
           (which stamps a <code>requestId</code> extension from the request&#39;s trace identifier), then registers the handlers
           in a load-bearing order; ASP.NET Core runs them in registration order and stops at the first handler
           that reports the exception handled, so most-specific-first placement is the mechanism, not a comment
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:157-168</code>, registrations at
-          lines 162-165):</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:159-170</code>, registrations at
+          lines 164-167):</p>
           <ul>
           <li><code>OperationCanceledExceptionHandler</code> (registered first) maps a client-disconnect
           <code>OperationCanceledException</code> to the non-standard HTTP 499 Client Closed Request, so monitoring can
           tell an abandoned request apart from a server fault
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/OperationCanceledExceptionHandler.cs:38-39</code>,
-          status set at <code>:46</code>). It answers a <code>DbException</code> raised after the client has gone the same way,
-          because a data provider may report the cancelled command as its own exception (SqlClient raises
-          a <code>SqlException</code>); it is still logged with its stack at warning, and any other exception type, or
-          a <code>DbException</code> while the client is connected, falls through to the generic handler (<code>:17-22</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/OperationCanceledExceptionHandler.cs:47</code>,
+          the warning at <code>:52</code>, status set at <code>:54</code>). It answers two more cancellation shapes the same way,
+          under the same aborted-request guard (<code>IsCancellationShaped</code>, <code>:74-76</code>): a <code>DbException</code> raised
+          after the client has gone, because a data provider may report the cancelled command as its own
+          exception (SqlClient raises a <code>SqlException</code>, <code>:17-23</code>), and a <code>DbUpdateException</code> whose inner
+          exception is a <code>DbException</code> or an <code>OperationCanceledException</code>, because EF Core wraps the
+          provider&#39;s report during <code>SaveChanges</code>, so a client abort inside a save answers 499 rather than
+          reaching the 409 handler (<code>:25-32</code>). Each is still logged with its stack at warning; any other
+          exception type, or any of these shapes while the client is connected, falls through to the next
+          handler.</li>
           <li><code>DbUpdateExceptionHandler</code> maps an EF Core <code>DbUpdateException</code> (concurrency, unique-constraint, or
           foreign-key failure) to HTTP 409 Conflict, returning a generic detail so no database schema detail
-          leaks to the client; the full exception is logged at error, and a concurrency conflict (only that
-          kind) is also counted in a metric
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:29,32,41,45</code>,
-          the metric at <code>:36-39</code>).</li>
+          leaks to the client
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:59</code>, the
+          detail at <code>:63</code>). The log level follows whether the conflict is an expected outcome of concurrent
+          use: a concurrency conflict, or a unique-key violation recognized by a registered
+          <code>IUniqueConstraintViolationDetector</code>, is logged at warning (<code>IsExpectedConflict</code> at <code>:85-87</code>, the
+          warning at <code>:43-46</code>), and everything else (a foreign-key failure, truncation, an unclassified
+          provider error) at error (<code>:47-50</code>). A concurrency conflict (only that kind) is also counted in a
+          metric (<code>:54-57</code>).</li>
           <li><code>ValidationExceptionHandler</code> maps a FluentValidation <code>ValidationException</code> to HTTP 400, grouping the
           failures by property name into an <code>errors</code> extension that matches ASP.NET Core&#39;s model-validation
           shape
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ValidationExceptionHandler.cs:28,33,48-54</code>).</li>
           <li><code>GlobalExceptionHandler</code> (registered last) is the catch-all that turns any remaining unhandled
           exception into HTTP 500
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:100-113</code>,
-          status set at <code>:102</code>). It maps two exceptions by type before that fallback, both caller faults
-          rather than server faults and both logged at warning rather than error. A
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:117-130</code>,
+          status set at <code>:119</code>). It maps three exceptions by type before that fallback. Two are caller
+          faults rather than server faults, both logged at warning rather than error. A
           <code>CrossTenantWriteException</code> (the save-time tenant-boundary rejection,
           <code>.../MMCA.Common.Infrastructure/Persistence/Interceptors/CrossTenantWriteException.cs:24</code>) is
           answered with HTTP 400, because a tenant-scoped API refusing an untenanted write is routine
-          (<code>:54-72</code>, the warning at <code>:58</code>, the 400 at <code>:60</code>). The special case sits inside the catch-all
+          (<code>:66-84</code>, the warning at <code>:70</code>, the 400 at <code>:72</code>). The special case sits inside the catch-all
           rather than in its own handler because the exception derives from <code>InvalidOperationException</code>,
           so no handler ahead of this one claims it, and every other save-time invariant failure of that
-          family still ends at the 500 (<code>:14-19</code>). The response body names no tenant id and no entity
+          family still ends at the 500 (<code>:20-23</code>). The response body names no tenant id and no entity
           type: echoing either would tell an unauthorized caller which tenant owns the row it just tried
-          to write, so the detail is a fixed string and the full failure stays in the log (<code>:38-46</code>). A
+          to write, so the detail is a fixed string and the full failure stays in the log (<code>:47-58</code>). A
           <code>BadHttpRequestException</code> (a body over the endpoint&#39;s request size limit, or an unreadable
           request) is answered with the status the exception itself carries, passed through unchanged
-          (<code>:82</code>, <code>:89</code>): a 413 gets a &quot;Payload Too Large&quot; title and detail, and any other status (400 for
+          (<code>:94</code>, <code>:101</code>): a 413 gets a &quot;Payload Too Large&quot; title and detail, and any other status (400 for
           an unreadable request, or another client status Kestrel assigns) gets the fixed &quot;Bad Request&quot;
-          pair (<code>:74-98</code>, the title and detail at <code>:90-95</code>).</li>
+          pair (<code>:86-110</code>, the title and detail at <code>:102-107</code>). The third, a
+          <code>TransactionCommitAmbiguousException</code> (a commit that failed with an unknown outcome), stays a
+          server fault: a 500 logged at error, but a coded one (<code>:112-115</code>, answered by
+          <code>WriteCommitOutcomeUnknownAsync</code> at <code>:139-162</code>, the error log at <code>:141</code>). The response carries
+          the <code>CommitOutcomeUnknown.HeaderName</code> header (<code>:144</code>) and an MMCA <code>errors</code> array built by
+          <code>ErrorHttpMapping.BuildErrorsExtension</code> (<code>:152-154</code>), so a client can tell it from an ordinary
+          server fault and must not resend the write automatically (the class summary at <code>:33-38</code>).</li>
           </ul>
           </li>
           </ul>
@@ -475,20 +500,24 @@
           <p>Two halves make a service method honestly typed, and they are deliberately separate types:</p>
           <ul>
           <li><strong><code>ProblemDetailsResultReader</code> converts a response.</strong>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:58</code>.) It is the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:62</code>.) It is the
           exact reverse of <code>ApiControllerBase.HandleFailure</code>: <code>ReadAsync(response, ct)</code> answers a valueless
-          <code>Result</code> (<code>:253</code>) and <code>ReadAsync&lt;T&gt;(response, options, ct)</code> deserializes a 2xx body or parses the
-          failure (<code>:288</code>), with the pure <code>ParseProblemDetails(status, body)</code> core testable against captured
-          payloads (<code>:155</code>). It understands four payload shapes (<code>:20-49</code>): the <strong>MMCA error array</strong>, where
+          <code>Result</code> (<code>:259</code>) and <code>ReadAsync&lt;T&gt;(response, options, ct)</code> deserializes a 2xx body or parses the
+          failure (<code>:294</code>), with the pure <code>ParseProblemDetails(status, body)</code> core testable against captured
+          payloads (<code>:161</code>). It understands four payload shapes (<code>:20-52</code>): the <strong>MMCA error array</strong>, where
           <code>code</code>, <code>message</code>, <code>type</code>, <code>source</code> and <code>target</code> all round-trip and <code>type</code> parses straight back
-          into <code>ErrorType</code> (<code>:350-385</code>, the type read at <code>:377</code>, the parse at <code>:434-439</code>); the ASP.NET Core
-          <strong>validation dictionary</strong>, which yields one error per message coded <code>Validation.{property}</code> (or
-          <code>Validation</code> for an empty key) with the category taken from the status (<code>:387-432</code>, the code at
-          <code>:394-396</code>); <strong>plain ProblemDetails</strong> with no <code>errors</code> extension; and a <strong>non-JSON or empty
-          body</strong>. Each of the last two synthesizes one error coded <code>Http.{status}</code> (<code>:157-178</code>, <code>:203</code>,
-          built at <code>:441-445</code>, the code at <code>:502-503</code>). Property lookup is case-insensitive on purpose,
-          because a hand-built PascalCase payload would otherwise silently lose every field (<code>:469-500</code>). It lives in <code>MMCA.Common.Shared</code> and uses nothing beyond
-          the BCL, because the consumer is <code>MMCA.Common.UI</code>, which references Shared only (<code>:14-19</code>).</li>
+          into <code>ErrorType</code> (<code>ReadErrorArray</code> at <code>:356</code>, <code>ReadErrorObject</code> at <code>:379</code>, the type read at
+          <code>:383</code>, the parse at <code>:440</code>); the ASP.NET Core <strong>validation dictionary</strong>, which yields one error
+          per message coded <code>Validation.{property}</code> (or <code>Validation</code> for an empty key) with the category
+          taken from the status (<code>ReadValidationDictionary</code> at <code>:393</code>, the code prefix at <code>:92</code>);
+          <strong>plain ProblemDetails</strong> with no <code>errors</code> extension (which is what <code>GlobalExceptionHandler</code> sends,
+          except its commit-outcome-unknown 500, which carries the error array, <code>:41-43</code>); and a
+          <strong>non-JSON or empty body</strong>. Each of the last two synthesizes one error coded <code>Http.{status}</code>
+          (<code>:161-209</code>, built by <code>SynthesizeError</code> at <code>:447</code>, the code by <code>StatusErrorCode</code> at <code>:508</code>).
+          Property lookup is case-insensitive on purpose, because a hand-built PascalCase payload would
+          otherwise silently lose every field (<code>:20-21</code>, the lookup at <code>:481-496</code>). It lives in
+          <code>MMCA.Common.Shared</code> and uses nothing beyond the BCL, because the consumer is <code>MMCA.Common.UI</code>,
+          which references Shared only (<code>:14-19</code>).</li>
           <li><strong><code>HttpResultExecutor</code> converts the absence of one.</strong>
           (<code>.../MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:35</code>.) It does not make the request: it takes
           the caller&#39;s whole send-and-read operation as a <code>Func&lt;Task&lt;Result&gt;&gt;</code> / <code>Func&lt;Task&lt;Result&lt;T&gt;&gt;&gt;</code> and
@@ -507,12 +536,14 @@
           (<code>:130-133</code>). The executor only sees the faults the wrapped operation lets escape: when that
           operation reads through <code>ProblemDetailsResultReader</code>, the reader catches a body-read
           <code>HttpRequestException</code> itself and falls back to the status-only result
-          (<code>ProblemDetailsResultReader.cs:338-347</code>), which for the typed <code>ReadAsync&lt;T&gt;</code> on a 2xx is a failure
-          coded <code>Http.EmptyResponse</code> (<code>:296</code>, <code>:303-310</code>; the valueless <code>ReadAsync</code> returns success on a 2xx
-          without reading the body, <code>:259-262</code>), and it catches a <code>JsonException</code> on a 2xx body as <code>Http.MalformedResponse</code>
-          (<code>:323-326</code>). That last failure carries the <code>JsonException</code> text on <code>Message</code>, not on <code>Source</code>
-          (<code>:325</code>), so the reader does not follow the executor&#39;s rule, and the page-side lookup below
-          renders that text as the message.</li>
+          (<code>ProblemDetailsResultReader.cs:348</code>, in <code>ReadBodyAsync</code> at <code>:335-354</code>), which for the typed
+          <code>ReadAsync&lt;T&gt;</code> on a 2xx is a failure coded <code>Http.EmptyResponse</code> (<code>:309-316</code>, the same code a body
+          that deserializes to null gets at <code>:321-326</code>; the valueless <code>ReadAsync</code> returns success on a 2xx
+          without reading the body, <code>:265-268</code>), and it catches a <code>JsonException</code> on a 2xx body as
+          <code>Http.MalformedResponse</code> (<code>:329</code>). That last failure carries the <code>JsonException</code> text on
+          <code>Message</code>, not on <code>Source</code> (<code>:331</code>), so the reader does not follow the executor&#39;s rule; the
+          page-side lookup below replaces that text by its code whenever the page passes a localizer, and
+          renders it as the message only when none is passed.</li>
           </ul>
           <p><strong><code>OperationCanceledException</code> is the one exception that still crosses the boundary, and that is the
           decision, not an omission.</strong> When the caller&#39;s own token is why the operation stopped, the
@@ -522,40 +553,49 @@
           and that one does become a failure (<code>:73-76</code>, <code>:108-111</code>). The token is also checked before the
           call, so an already-abandoned request never reaches the network (<code>:63</code>, <code>:98</code>).</p>
           <p><strong>Pages branch; they do not catch.</strong> <code>ResultUiExtensions</code>
-          (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs:74</code>) is the page-side idiom, written once so no
-          page hand-rolls it. A page unwraps with the instance <code>Result&lt;T&gt;.TryGetValue</code> (<code>Result.cs:218-228</code>);
+          (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs:75</code>) is the page-side idiom, written once so no
+          page hand-rolls it. A page unwraps with the instance <code>Result&lt;T&gt;.TryGetValue</code> (<code>Result.cs:209-219</code>);
           the one <code>TryGetValue</code> left here is the overload that also hands the errors back on the failing
-          branch (<code>ResultUiExtensions.cs:103-120</code>). That overload decides on <code>IsSuccess</code> and a non-null
-          value (<code>:110</code>), so a success carrying a null value takes its failing branch with an empty error
-          list (stated at <code>:90-95</code>), where the instance method returns true because it decides on
-          <code>IsFailure</code> alone (<code>Result.cs:220-227</code>). Back in <code>ResultUiExtensions.cs</code>, <code>OnFailureSetError</code>
-          pushes the composed message into a page field (<code>:214</code>, <code>:226</code>) and <code>NotifyOnFailure</code> raises it as exactly one snackbar, never one per
-          error (<code>:255</code>, <code>:276</code>); and <code>HasErrorType</code> with <code>IsNotFound</code> / <code>IsUnauthorized</code> lets a page turn a
-          404 into an empty state and a 401 into a redirect instead of an alert (<code>:294-298</code>, <code>:306</code>, <code>:314</code>).
+          branch (<code>ResultUiExtensions.cs:104-121</code>). That overload decides on <code>IsSuccess</code> and a non-null
+          value (<code>:111</code>), so a success carrying a null value takes its failing branch with an empty error
+          list (stated at <code>:91-96</code>), where the instance method returns true because it decides on
+          <code>IsFailure</code> alone (<code>Result.cs:211</code>). Back in <code>ResultUiExtensions.cs</code>, <code>OnFailureSetError</code>
+          pushes the composed message into a page field (<code>:215</code>, <code>:227</code>) and <code>NotifyOnFailure</code> raises it as
+          exactly one snackbar, never one per error (<code>:267</code>, <code>:291</code>). <code>NotifyOnFailure</code> also takes an
+          optional <code>fallback</code> (<code>:272</code>, <code>:296</code>): an <code>Unexpected</code> failure then shows the page&#39;s own wording for
+          the failed action instead of diagnostic text, while a refusal the API stated still shows its
+          localized message, and <code>ActionErrorMessage</code> returns the same message as a string (<code>:317-330</code>).
+          <code>HasErrorType</code> with <code>IsNotFound</code> / <code>IsUnauthorized</code> lets a page turn a
+          404 into an empty state and a 401 into a redirect instead of an alert (<code>:340-344</code>, <code>:352</code>, <code>:360</code>).
           Messages are localized as resource keys <strong>with pass-through</strong>, so one call site handles both an API
           error the server already translated and a client-side error whose <code>Message</code> is a key (<code>:23-27</code>,
-          <code>Localize</code> at <code>:373-382</code>, ADR-027). Three kinds of client-synthesized failure have no
-          server-phrased message to pass through, so they are looked up by their error code instead: a
-          bodiless <code>Http.{status}</code> (recognized through <code>ProblemDetailsResultReader.TryGetSynthesizedStatus</code>,
-          <code>:326</code>), then the generic <code>Http.Status</code> format, plus <code>Http.TransportFailure</code> and <code>Http.Timeout</code>
-          (<code>:27-33</code>, <code>LocalizeError</code> at <code>:316-339</code>, the transport check at <code>:333</code>). The reader&#39;s other two
-          synthesized codes, <code>Http.EmptyResponse</code> and <code>Http.MalformedResponse</code>
-          (<code>ProblemDetailsResultReader.cs:71</code>, <code>:77</code>), are not in that lookup: they fall through to the
-          message pass-through (<code>ResultUiExtensions.cs:338</code>), and <code>SharedResource.resx</code> holds no key for
-          either (it carries <code>Http.Status</code>, the <code>Http.{status}</code> sentences, <code>Http.TransportFailure</code> and
-          <code>Http.Timeout</code>, <code>.../MMCA.Common.UI/Resources/SharedResource.resx:844</code>, <code>:847-877</code>, <code>:880</code>, <code>:883</code>), so they
-          render their English message. Each code resolves through the localizer the page passed
+          <code>Localize</code> at <code>:423-432</code>, ADR-027). The client-synthesized failures have no server-phrased message
+          to pass through, so they are looked up by their error code instead: a bodiless <code>Http.{status}</code>
+          (recognized through <code>ProblemDetailsResultReader.TryGetSynthesizedStatus</code>, <code>:372-377</code>), then the
+          generic <code>Http.Status</code> format, plus <code>Http.TransportFailure</code>, <code>Http.Timeout</code>, the reader&#39;s
+          <code>Http.MalformedResponse</code> and the file fetcher&#39;s <code>Http.FileTooLarge</code>
+          (<code>.../MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:39</code>) (<code>:27-31</code>, <code>LocalizeError</code> at
+          <code>:362-385</code>, <code>IsSynthesizedClientFailure</code> at <code>:414-421</code>). The reader&#39;s remaining synthesized code,
+          <code>Http.EmptyResponse</code> (<code>ProblemDetailsResultReader.cs:75</code>), is not in that lookup: it falls through
+          to the message pass-through (<code>ResultUiExtensions.cs:384</code>), and <code>SharedResource.resx</code> holds no key
+          for it (it carries <code>Http.Status</code>, the <code>Http.{status}</code> sentences, <code>Http.TransportFailure</code>,
+          <code>Http.Timeout</code>, <code>Http.MalformedResponse</code> and <code>Http.FileTooLarge</code>,
+          <code>.../MMCA.Common.UI/Resources/SharedResource.resx:856</code>, <code>:859-889</code>, <code>:892</code>, <code>:895</code>, <code>:898</code>,
+          <code>:901</code>), so it renders its English message. Each code resolves through the localizer the page passed
           and then, when that localizer has no such key, through the framework&#39;s own <code>SharedResource</code> pair
           for the current UI culture, so a page passing its own <code>IStringLocalizer&lt;PageType&gt;</code> still shows the
-          translated sentence; the English message is the last resort (<code>:30-33</code>, the two-step lookup at
-          <code>:343-349</code> and <code>:352-362</code>). The lookup runs only when a localizer is passed: <code>OnFailureSetError</code>
-          and <code>NotifyOnFailure</code> default it to null (<code>:214</code>, <code>:226</code>, <code>:258</code>, <code>:279</code>), and with none
-          <code>LocalizeError</code> returns the raw English message without consulting <code>SharedResource</code> (<code>:318-321</code>).
-          A transport or timeout code is replaced only while it still carries the executor&#39;s own English
-          sentence, so a caller that reused the code with a message of its own keeps that message
-          (<code>:366-371</code>). The messages are deduplicated and ordered by the same <code>ErrorTypeSeverity</code> rank the
-          edges use, so a real 403 leads and an incidental validation message never buries it (<code>:132-146</code>,
-          the ordering at <code>:142</code>, the deduplication at <code>:145</code>). The shared <code>ErrorSummary</code> component
+          translated sentence; the English message is the last resort (<code>:31-34</code>, the two-step lookup at
+          <code>:389-395</code> and <code>:398-408</code>). The lookup runs only when a localizer is passed: <code>OnFailureSetError</code>
+          and <code>NotifyOnFailure</code> default it to null (<code>:215</code>, <code>:227</code>, <code>:270</code>, <code>:294</code>), and with none
+          <code>LocalizeError</code> returns the raw message without consulting <code>SharedResource</code> (<code>:364-367</code>), which for
+          <code>Http.MalformedResponse</code> is the serializer&#39;s own text.
+          A transport, timeout or file-too-large code is replaced only while it still carries the framework&#39;s
+          own English sentence, so a caller that reused the code with a message of its own keeps that
+          message; <code>Http.MalformedResponse</code> is replaced whatever its message, because the reader puts the raw
+          serializer text there (<code>:410-421</code>, the unconditional match at <code>:419</code>). The messages are deduplicated
+          and ordered by the same <code>ErrorTypeSeverity</code> rank the edges use, so a real 403 leads and an
+          incidental validation message never buries it (<code>:133-146</code>, the ordering at <code>:143</code>, the
+          deduplication at <code>:146</code>). The shared <code>ErrorSummary</code> component
           renders the same list as one deduplicating <code>MudAlert</code>, taking a failed <code>Result</code> and the
           <code>MudForm.Errors</code> shape together and rendering nothing at all when there is nothing to say
           (<code>.../MMCA.Common.UI/Components/Forms/ErrorSummary.razor:8</code>, both shapes merged at <code>:87-105</code>, one message
@@ -564,8 +604,8 @@
           <code>MobileInfiniteScrollList</code> takes one page fetcher, <code>FetchPageResult</code>, a required delegate returning
           <code>Task&lt;Result&lt;(IReadOnlyList&lt;TItem&gt; Items, int TotalItems)&gt;&gt;</code>
           (<code>.../MMCA.Common.UI/Components/Lists/MobileInfiniteScrollList.razor.cs:47</code>), and renders the failure&#39;s
-          localized message beside its inline retry affordance (<code>:187-193</code> into <code>SetLoadFailed</code> at <code>:191</code>, the
-          message read from the failed <code>Result</code> at <code>:289</code>). A tuple-returning delegate is not offered beside it: a tuple has no way to carry
+          localized message beside its inline retry affordance (<code>:188-194</code> into <code>SetLoadFailed</code> at <code>:192</code>, the
+          message read from the failed <code>Result</code> at <code>:290</code>). A tuple-returning delegate is not offered beside it: a tuple has no way to carry
           a failure at all, so the component would be left showing a Retry button that cannot name what it is
           retrying. The delegate is checked at initialization, so a call site that omits it throws instead of
           rendering as a load failure that can never succeed (<code>:104-116</code>, the guard at <code>:111</code>, the throw at
@@ -575,20 +615,26 @@
           key ADR-027 localizes the message by, so a client switches on <code>Order.NotFound</code> and a support ticket
           quotes it. Two modules that both ship <code>Item.Invalid</code> make that vocabulary ambiguous, and the
           ambiguity only surfaces in production
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:54-59</code>).
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:64-68</code>).
           The catalog is therefore frozen the way ADR-010 froze integration-event schemas and ADR-015 Section B
           froze the <code>.proto</code> contracts. An IL scan (the testing package&#39;s own metadata reader) reads the <code>Error</code> factory call sites it
-          recognizes (<code>CollectErrorCodesIn</code> at <code>:226</code>, <code>IsErrorFactory</code> at <code>:285-287</code>, the recognized members at
-          <code>:39-52</code>) across every module layer of the map except UI: the per-module Domain, Application, Shared,
-          API and Infrastructure assemblies (<code>:30-31</code>, the reason at <code>:25-28</code>), because a shared value type, a
+          recognizes (<code>CollectErrorCodesIn</code> at <code>:249</code>, <code>IsErrorFactory</code> at <code>:324</code>, the recognized members at
+          <code>:48-61</code>) across every module layer of the map except UI: the per-module Domain, Application, Shared,
+          API and Infrastructure assemblies (<code>:39-40</code>, the reason at <code>:33-38</code>), because a shared value type, a
           controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
-          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:15</code>). The recognized set covers every
-          code-first factory, <code>Error.TooManyRequests</code> included (<code>ArchitectureRules.ErrorCatalog.cs:48</code>, the factory at <code>Error.cs:112-113</code>),
-          plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:51</code>, described at <code>:33-38</code>);
-          <code>ErrorCodesAreUnique</code> (<code>:92</code>) fails the build when one literal code is constructed by more than one
-          declaring type (<code>:101-102</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:132</code>) requires the owning prefix. A
-          code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:181-184</code>,
-          <code>:299</code>). Consumers subclass
+          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:63</code>). The recognized set covers every
+          code-first factory, <code>Error.TooManyRequests</code> included (<code>ArchitectureRules.ErrorCatalog.cs:57</code>, the factory at <code>Error.cs:112-113</code>),
+          plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:60</code>, described at <code>:42-47</code>).
+          Two other code sites are read from the caller&#39;s IL as well (<code>:80-84</code>): a <code>CommonInvariants.Ensure*</code>
+          helper, which receives the module&#39;s code and builds the <code>Error.Invariant</code> inside the framework, and
+          the <code>RequireUserId</code> caller guard (<code>:24-31</code>). A code passed to <code>RequireUserId</code> is the module&#39;s one
+          &quot;no caller&quot; refusal, reused by every handler that guards a per-user operation, so it is exempt from
+          uniqueness but still counts and still meets the prefix rule (<code>:86-89</code>; since MMCA.Common v1.336.0,
+          <code>MMCA.Common/CHANGELOG.md:54</code>).
+          <code>ErrorCodesAreUnique</code> (<code>:107</code>) fails the build when one literal code is constructed by more than one
+          declaring type (<code>:66-68</code>, <code>:91-92</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:155</code>) requires the owning
+          prefix. A code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:98</code>,
+          <code>:149-150</code>). Consumers subclass
           <code>ErrorCatalogTestsBase</code> (<code>.../Bases/Contracts/ErrorCatalogTestsBase.cs:26</code>, the three facts at <code>:52</code>,
           <code>:56</code>, <code>:60</code>) and allowlist a deliberately shared code (<code>:41-42</code>) rather than rename a shipped one:
           Store (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ErrorCatalogTests.cs:19</code>),
@@ -615,7 +661,7 @@
           <code>HandleFailure()</code> or an escaped exception caught by the handler chain, the client receives an
           RFC 9457 ProblemDetails body, so consumers parse one error shape regardless of which channel
           produced it. The shared <code>requestId</code> extension is stamped by the <code>AddProblemDetails</code>
-          customization (<code>DependencyInjection.cs:159-161</code>); on a non-empty error list <code>HandleFailure</code> builds
+          customization (<code>DependencyInjection.cs:161-163</code>); on a non-empty error list <code>HandleFailure</code> builds
           its body directly and returns it through <code>StatusCode(...)</code> (<code>ApiControllerBase.cs:65-77</code>), and the shared conformance
           base accepts either an <code>errors</code> list or a correlation id on that body
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ProblemDetailsContractTestsBase.cs:76-80</code>),
@@ -645,16 +691,17 @@
           <li><strong>The reverse mapping is lossy on 400, and only between <code>Validation</code> and <code>Invariant</code>.</strong> A client
           reading an MMCA error array gets the original <code>ErrorType</code> verbatim, because the edge writes <code>Type</code>
           as a field (<code>ErrorHttpMapping.cs:65-74</code>, the name at <code>:70</code>) and the reader parses it back
-          (<code>ProblemDetailsResultReader.cs:380</code>, <code>:437-439</code>). Every other payload shape (a validation
+          (<code>ProblemDetailsResultReader.cs:383</code>, <code>:440</code>). Every other payload shape (a validation
           dictionary, a plain ProblemDetails, a non-JSON body) has to derive the category from the status
           code, and the forward map sends <code>Validation</code> and <code>Invariant</code> both to 400, so the reverse can only
-          pick one: it picks <code>Validation</code> (<code>:97-109</code>, which also maps 503 back to <code>Unavailable</code> at <code>:101</code>
-          and 429 to <code>TooManyRequests</code> at <code>:107</code>, and reads any other 4xx as <code>Validation</code> and any other
-          status as <code>Unexpected</code>, <code>:140</code>; admitted twice at <code>:50-57</code> and <code>:126-129</code>, pinned by
+          pick one: it picks <code>Validation</code> (<code>:100-112</code>, which also maps 503 back to <code>Unavailable</code> at <code>:104</code>
+          and 429 to <code>TooManyRequests</code> at <code>:110</code>, and reads any other 4xx as <code>Validation</code> and any other
+          status as <code>Unexpected</code>, <code>:143</code>; admitted twice at <code>:53-58</code> and <code>:129-132</code>, pinned by
           <code>MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Http/ProblemDetailsResultReaderTests.cs:238</code>).
           A client that needs <code>Invariant</code> distinguished from <code>Validation</code> must call an endpoint that emits
-          the error array, which every <code>ApiControllerBase</code> failure does but an escaped exception handled by
-          the handler chain does not.</li>
+          the error array, which every <code>ApiControllerBase</code> failure does, as does the handler chain&#39;s
+          commit-outcome-unknown 500 (<code>GlobalExceptionHandler.cs:152-154</code>), but any other escaped exception
+          handled by the handler chain does not.</li>
           <li><strong>The UI&#39;s Result surface is a breaking change for every consumer page.</strong> Retiring the deviation
           moved <code>MMCA.Common.UI</code>&#39;s public API by 41 removals and 98 additions in one release, so every page
           that wrapped a service call in <code>try</code>/<code>catch</code> had to be rewritten to branch. That is the cost of
@@ -663,14 +710,14 @@
           <li><strong>An exception reaching a page still costs it the reason.</strong> Where a failed <code>Result</code> carries a
           localized message the page can render, an exception that escapes a consumer-supplied fetcher falls
           back to a generic resource string, because its own text is neither translatable nor safe to render
-          (<code>MobileInfiniteScrollList.razor.cs:210-219</code>, <code>SetLoadFailed(failure: null)</code> at <code>:218</code>, the
-          fallback stated at <code>:281-285</code>, <code>SetLoadFailed</code> itself at <code>:286-290</code>). Returning <code>Result</code> is what
+          (<code>MobileInfiniteScrollList.razor.cs:210-220</code>, <code>SetLoadFailed(failure: null)</code> at <code>:219</code>, the
+          fallback stated at <code>:282-286</code>, <code>SetLoadFailed</code> itself at <code>:287-291</code>). Returning <code>Result</code> is what
           makes the specific message available at all; nothing forces a call site to produce one.</li>
           <li>The exception-handler registration order is load-bearing. Because ASP.NET Core stops at the first
           handler that reports the exception handled, a mis-ordered registration (for example the catch-all
           <code>GlobalExceptionHandler</code> ahead of a specific handler) would swallow the more precise status;
           <code>GlobalExceptionHandler</code> must stay registered last
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:162-165</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:164-167</code>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. Citations were re-anchored to the current source after line
@@ -931,6 +978,67 @@
           <code>:326</code> (message at <code>:328</code>), the body-read <code>HttpRequestException</code> catch <code>:345</code>, <code>ReadErrorArray</code>
           <code>:353</code>, <code>ReadErrorObject</code> <code>:376</code> (type read at <code>:380</code>), <code>ReadValidationDictionary</code> <code>:390</code>,
           <code>ParseErrorType</code> <code>:437</code>, <code>SynthesizeError</code> <code>:444</code>, the case-insensitive lookup <code>:493</code>.</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.338.0, <code>MMCA.Common/CHANGELOG.md:7</code>). The
+          Result-over-exceptions decision, the ten categories and their HTTP and gRPC mappings, the
+          combinator surface, severity-ranked status selection, the exception-handler order and the
+          <code>MobileInfiniteScrollList</code> failure behavior are unchanged; the behaviors in items 1, 2 and 4-6
+          shipped or stood in source without being recorded, item 3 corrects the scope of the UI code
+          lookup, and anchors into most cited files moved.</p>
+          <ol>
+          <li>Added: <code>GlobalExceptionHandler</code> maps a third exception by type. A
+          <code>TransactionCommitAmbiguousException</code> stays a 500 logged at error, but carries the
+          <code>CommitOutcomeUnknown.HeaderName</code> header and an MMCA <code>errors</code> array, so a client can tell an
+          unknown commit outcome from an ordinary server fault and must not resend the write
+          (<code>GlobalExceptionHandler.cs:112-115</code>, <code>:139-162</code>, <code>:141</code>, <code>:144</code>, <code>:152-154</code>; v1.330.0,
+          <code>MMCA.Common/CHANGELOG.md:213</code>). The 400-lossiness trade-off now names that 500 as the one
+          escaped-exception response that carries the error array.</li>
+          <li>Added: <code>OperationCanceledExceptionHandler</code> also claims a <code>DbUpdateException</code> wrapping a
+          <code>DbException</code> or <code>OperationCanceledException</code> under the aborted-request guard, so a client abort
+          inside <code>SaveChanges</code> answers 499 rather than 409 (<code>OperationCanceledExceptionHandler.cs:25-32</code>,
+          <code>:47</code>, <code>:74-76</code>); and <code>DbUpdateExceptionHandler</code> logs a concurrency conflict or a recognized
+          unique-key violation at warning and everything else at error (<code>DbUpdateExceptionHandler.cs:43-50</code>,
+          <code>:85-87</code>). Both shipped in v1.331.0 (<code>MMCA.Common/CHANGELOG.md:191</code>).</li>
+          <li>Corrected: the code-based UI lookup also covers <code>Http.MalformedResponse</code>, replaced whatever its
+          message (v1.331.0), and <code>Http.FileTooLarge</code> from <code>ApiFileFetcher</code> (v1.338.0,
+          <code>MMCA.Common/CHANGELOG.md:18</code>), and <code>SharedResource.resx</code> holds a key for each
+          (<code>ResultUiExtensions.cs:414-421</code>, <code>ApiFileFetcher.cs:39</code>, <code>SharedResource.resx:898</code>, <code>:901</code>);
+          only <code>Http.EmptyResponse</code> still falls through to English. With no localizer the malformed
+          response still renders the serializer&#39;s text (<code>ResultUiExtensions.cs:364-367</code>).</li>
+          <li>Added: <code>NotifyOnFailure</code> takes an optional <code>fallback</code> and <code>ActionErrorMessage</code> exposes the same
+          message (<code>ResultUiExtensions.cs:272</code>, <code>:296</code>, <code>:317-330</code>; v1.327.0,
+          <code>MMCA.Common/CHANGELOG.md:341</code>).</li>
+          <li>Added: the error-catalog scan reads the code passed to the <code>RequireUserId</code> caller guard and
+          exempts it from uniqueness (<code>ArchitectureRules.ErrorCatalog.cs:24-31</code>, <code>:80-89</code>; v1.336.0,
+          <code>MMCA.Common/CHANGELOG.md:54</code>). A second <code>RetryAfter</code> producer is recorded: the registration rate
+          limit (<code>LoginProtectionService.cs:244</code>).</li>
+          <li>Added: the gRPC encoder also writes <code>error-{i}-source</code> and <code>error-{i}-target</code> trailers when the
+          error carries them (<code>ResultGrpcExtensions.cs:126</code>, <code>:131</code>), and the decoder rebuilds each error
+          through a per-type factory table (<code>:266-279</code>), reading an unknown type name as <code>Unexpected</code>
+          (<code>:285-288</code>).</li>
+          <li>Anchors re-verified against current source: <code>Result.cs:31</code>, <code>:50</code>, <code>:56-60</code>, <code>:67</code> (<code>AddErrors</code>),
+          <code>:78</code>, <code>:111-112</code>, <code>:134-155</code>, <code>:165-171</code>, <code>:179-183</code> (<code>:182</code>), <code>:195</code> (sealed <code>Result&lt;T&gt;</code>),
+          <code>:209-219</code> (<code>:211</code>), <code>:245-249</code>, <code>:261</code>, <code>:272-280</code>, <code>:288-292</code> (<code>:291</code>), <code>:301-305</code> (<code>:304</code>),
+          <code>:314-318</code> (<code>:317</code>); <code>ResultGrpcExtensions.cs:44-53</code> (<code>:51</code>, <code>:52</code>, <code>:53</code>), <code>:88</code>, <code>:105</code>,
+          <code>:110</code>, <code>:121-123</code>, <code>:126</code>, <code>:131</code>, <code>:266-279</code>, <code>:285-288</code>; <code>DependencyInjection.cs:159-170</code>
+          (<code>AddProblemDetails</code> at <code>:161-163</code>, registrations <code>:164-167</code>, <code>GlobalExceptionHandler</code> last at
+          <code>:167</code>); <code>GlobalExceptionHandler.cs:20-23</code>, <code>:33-38</code>, <code>:47-58</code>, <code>:66-84</code> (<code>:70</code>, <code>:72</code>),
+          <code>:86-110</code> (<code>:94</code>, <code>:101</code>, <code>:102-107</code>), <code>:117-130</code> (<code>:119</code>); <code>OperationCanceledExceptionHandler.cs:17-23</code>,
+          <code>:52</code>, <code>:54</code>; <code>DbUpdateExceptionHandler.cs:54-57</code>, <code>:59</code>, <code>:63</code>;
+          <code>ProblemDetailsResultReader.cs:14-19</code>, <code>:20-52</code>, <code>:41-43</code>, <code>:53-58</code>, <code>:62</code>, <code>:75</code>, <code>:81</code>, <code>:92</code>,
+          <code>:100-112</code> (<code>:104</code>, <code>:110</code>), <code>:129-132</code>, <code>:143</code>, <code>:161-209</code>, <code>:259</code>, <code>:265-268</code>, <code>:294</code>,
+          <code>:309-316</code>, <code>:321-326</code>, <code>:329</code>, <code>:331</code>, <code>:335-354</code> (<code>:348</code>), <code>:356</code>, <code>:379</code>, <code>:383</code>, <code>:393</code>,
+          <code>:440</code>, <code>:447</code>, <code>:481-496</code>, <code>:508</code>; <code>ResultUiExtensions.cs:27-31</code>, <code>:31-34</code>, <code>:75</code>, <code>:91-96</code>,
+          <code>:104-121</code> (<code>:111</code>), <code>:133-146</code> (<code>:143</code>, <code>:146</code>), <code>:215</code>, <code>:227</code>, <code>:267</code>, <code>:270</code>, <code>:291</code>, <code>:294</code>,
+          <code>:340-344</code>, <code>:352</code>, <code>:360</code>, <code>:362-385</code> (<code>:372-377</code>, <code>:384</code>), <code>:389-395</code>, <code>:398-408</code>, <code>:410-421</code>
+          (<code>:419</code>), <code>:423-432</code>; <code>SharedResource.resx:856</code>, <code>:859-889</code>, <code>:892</code>, <code>:895</code>;
+          <code>ArchitectureRules.ErrorCatalog.cs:33-38</code>, <code>:39-40</code>, <code>:42-47</code>, <code>:48-61</code> (<code>:57</code>, <code>:60</code>), <code>:64-68</code>,
+          <code>:91-92</code>, <code>:98</code>, <code>:107</code>, <code>:149-150</code>, <code>:155</code>, <code>:249</code>, <code>:324</code>; <code>LoginProtectionService.cs:129</code>;
+          <code>MobileInfiniteScrollList.razor.cs:188-194</code> (<code>:192</code>), <code>:210-220</code> (<code>:219</code>), <code>:282-286</code>,
+          <code>:287-291</code> (<code>:290</code>), with <code>:47</code>, <code>:104-116</code>, <code>:111</code> and <code>:113-114</code> unmoved;
+          <code>MMCA.Common/CHANGELOG.md:63</code> (the v1.335.0 heading the catalog section cites). The dated
+          entries above keep their anchors as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="007-grpc-extraction.html">ADR-007</a> (Result over the wire via gRPC, the second edge the shared severity
           ranking now serves),
@@ -964,6 +1072,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

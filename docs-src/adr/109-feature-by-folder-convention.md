@@ -11,7 +11,8 @@ the UI and API technical roots, anchors refreshed after the v1.265.1 release. Re
 Decision 7 and the trade-offs now place the MAUI `Platforms/` IDE0130 exception in the shared
 analyzer baseline of all four repos (five exclusions, not six), Decisions 1 and 2 add the Conference
 `Shared/Caching/` and `API/Mcp/` folders and the second `API/Authorization/` file, anchors refreshed
-after the v1.315.0 release.
+after the v1.315.0 release. Revised 2026-12-06: anchors refreshed after the MMCA.Common
+scorecard's section 5 row moved to line 70.
 
 ## Context
 The rubric's section 5 asks that "code is organized by feature/capability, so a change touches one
@@ -182,7 +183,7 @@ and a layout change ships as a breaking release with a migration map.**
   `Services/Api/`, `Startup/Pipeline/`) that the cited path no longer carried. The MMCA.Common
   scorecard's section 5 row was one of those, and it has since been repaired: it now cites the
   post-move `Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs`
-  (`governance/common-ArchitectureScorecard.md:69`). Every one of those is a path-only break with
+  (`governance/common-ArchitectureScorecard.md:70`). Every one of those is a path-only break with
   the behavior unchanged, which is precisely what makes it easy to miss, and repairing them is a
   pass of its own, separate from the move that caused them.
 - **The gate counts; it does not read names.** Nothing verifies that a folder is named after an
@@ -340,6 +341,15 @@ and AGENTS.md anchors moved.
    `:3472-3507`, UPGRADING.md `:3511-3512`; v1.183.0 Breaking `:3523-3526`, dissolutions
    `:3530-3548`, folder-width rule `:3556-3560`), with the script named at `:3467-3468` and
    `:3525-3526` (MMCA.Common v1.315.0, `CHANGELOG.md:7`).
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision, rationale or trade-off changed; only the MMCA.Common
+scorecard anchor in the trade-offs moved.
+1. Anchors re-verified against current source: the MMCA.Common scorecard's section 5 (Vertical
+   Slice Architecture) row is now `governance/common-ArchitectureScorecard.md:70`, and it still cites
+   the post-move
+   `Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs` and
+   `FolderWidthTests.cs:16`.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the fitness-function tier this rule joins, and the

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html" aria-current="page">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -314,7 +314,8 @@
           handler registration, and <code>RegistrationGraphSnapshot</code> lets a host pin its composed registration graph.
           The order is unchanged. The Decision&#39;s Scrutor wording and the reverse-registration Trade-off are
           corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
-          Amended 2026-12-05: <code>AuthorizationGate</code> evaluates <code>ClaimsPrincipal.HoldsPermission</code>, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal&#39;s role claims. See the Revision (2026-12-05) at the end.</p>
+          Amended 2026-12-05: <code>AuthorizationGate</code> evaluates <code>ClaimsPrincipal.HoldsPermission</code>, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal&#39;s role claims. See the Revision (2026-12-05) at the end.
+          Revised 2026-12-06: the Decision&#39;s registration note drops its leftover Scrutor <code>TryDecorate</code> and reverse-registration wording and states the outermost-first <code>DecorateInExecutionOrder</code> mechanism only; anchors refreshed after MMCA.Common v1.324.0 and later releases.</p>
           <h2 id="context">Context</h2>
           <p>Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
           logging / timing, and feature gating. Putting that logic inside each handler scatters it, makes the
@@ -330,16 +331,15 @@
           <li><code>ICommandHandler&lt;TCommand, TResult&gt;</code> and <code>IQueryHandler&lt;TQuery, TResult&gt;</code>
           (<code>MMCA.Common.Application</code>) are one handler per use case, each returning <code>Result</code> / <code>Result&lt;T&gt;</code>
           (ADR-013).</li>
-          <li>Cross-cutting concerns are decorators registered with Scrutor <code>TryDecorate</code> in
-          <code>AddApplicationDecorators()</code>. Because <code>TryDecorate</code> applies in <strong>reverse</strong> registration order (last
-          registered is outermost), the execution order (outermost to innermost) is (registration sequence at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:152-159</code> for commands and
-          <code>:162-167</code> for queries; how the chain reached this shape is in the Revisions (2026-08-18),
-          (2026-08-26) and (2026-11-07) below; <strong>corrected in place by the Revision (2026-11-30, v1.324.0)</strong>:
-          the registration is no longer Scrutor <code>TryDecorate</code> and no longer reversed. <code>AddApplicationDecorators()</code>
-          lists each chain outermost first, exactly in the execution order below, and applies it innermost
-          first, at <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158-169</code> for
-          commands and <code>:171-180</code> for queries; Caching is present only after the host&#39;s <code>AddQueryCaching()</code>):<ul>
+          <li>Cross-cutting concerns are decorators registered in <code>AddApplicationDecorators()</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149</code>), which lists each
+          chain outermost first, exactly in the execution order below (<code>:172-182</code> for commands, <code>:185-193</code> for
+          queries), and applies it innermost first through the private <code>DecorateInExecutionOrder</code> (<code>:407-413</code>)
+          over the internal <code>TryDecorateWith</code>
+          (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115</code>). Caching is
+          present only after the host&#39;s <code>AddQueryCaching()</code> (<code>DependencyInjection.cs:227-234</code>). How the chain
+          reached this shape is in the Revisions (2026-08-18), (2026-08-26), (2026-11-07) and (2026-11-30,
+          v1.324.0) below. The execution order (outermost to innermost) is:<ul>
           <li><strong>Commands:</strong> ViewAs -&gt; FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt;
           Transactional -&gt; Handler</li>
           <li><strong>Queries:</strong> FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; Handler</li>
@@ -363,7 +363,7 @@
           <li>Handlers, validators, and mappers are auto-registered by convention (module handler scanning, driven
           by <code>ModuleLoader.DiscoverAndRegister</code> in the service hosts, or <code>ScanModuleApplicationServices&lt;TMarker&gt;()</code>
           directly); <code>AddApplicationDecorators()</code> MUST be called <strong>last</strong>, after every module&#39;s concrete handlers
-          exist, so <code>TryDecorate</code> can find them. The hand-written form of that sequence is <code>AddApplication</code> -&gt;
+          exist, because decoration wraps only registrations that already exist. The hand-written form of that sequence is <code>AddApplication</code> -&gt;
           <code>AddInfrastructure</code> -&gt; <code>AddAPI</code> -&gt; module handler scan via <code>ModuleLoader.DiscoverAndRegister</code> -&gt;
           <code>AddApplicationDecorators</code>. All eight hosts compose it through
           <code>AddMmcaApplicationPipeline(pipeline =&gt; ...)</code> instead, directly or through <code>AddMmcaServiceHost</code>, which runs <code>AddApplication</code> first, the
@@ -372,25 +372,25 @@
           (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138</code>). The seven production service
           hosts reach it through the composed service-host start-up in <code>MMCA.Common.ServiceHost</code>:
           <code>builder.AddMmcaServiceHost(...)</code> makes the single call
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:152</code>, after
-          <code>AddInfrastructure</code> at <code>:144</code> and <code>AddAPI</code> at <code>:145</code>), and each host supplies its pipeline steps
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158</code>, after
+          <code>AddInfrastructure</code> at <code>:146</code> and <code>AddAPI</code> at <code>:147</code>), and each host supplies its pipeline steps
           only through the <code>ConfigurePipeline</code> option
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:35</code>, required alongside
           <code>LogFilePath</code> at <code>:22</code> and <code>ModuleAssemblies</code> at <code>:28</code>), whose module discovery step is
           <code>pipeline.Register(moduleHost.RegisterModules)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:66</code>, which runs
-          <code>ModuleLoader.DiscoverAndRegister</code> at <code>:70</code>): ADC Identity / Conference / Engagement /
-          Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:301</code>, <code>...Conference.Service/Program.cs:356</code>,
-          <code>...Engagement.Service/Program.cs:216</code>, <code>...Notification.Service/Program.cs:117</code>) and Store Identity /
-          Catalog / Sales (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:123</code>,
-          <code>...Catalog.Service/Program.cs:106</code>, <code>...Sales.Service/Program.cs:129</code>). Only that decorators-last
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69</code>, which runs
+          <code>ModuleLoader.DiscoverAndRegister</code> at <code>:73</code>): ADC Identity / Conference / Engagement /
+          Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286</code>, <code>...Conference.Service/Program.cs:360</code>,
+          <code>...Engagement.Service/Program.cs:225</code>, <code>...Notification.Service/Program.cs:117</code>) and Store Identity /
+          Catalog / Sales (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124</code>,
+          <code>...Catalog.Service/Program.cs:107</code>, <code>...Sales.Service/Program.cs:130</code>). Only that decorators-last
           ordering is load-bearing; the relative position of <code>AddInfrastructure</code>/<code>AddAPI</code> is not.</li>
           <li><strong>Each kind of validation has one home.</strong> UI form models declare DataAnnotations rules once and
           bridge them onto <code>MudForm</code> through <code>ModelValidation.For(model, validator)</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/ModelValidation.cs:26,43</code>) over a pluggable
           <code>IModelValidator</code> (<code>.../Validation/IModelValidator.cs:13</code>), so a FluentValidation adapter can supply
           the rules instead; that is UX feedback, not enforcement. Server-side FluentValidation is the
-          Validating decorator step of this pipeline (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:32</code>),
+          Validating decorator step of this pipeline (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33</code>),
           and <code>CommandValidatorCoverageTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CommandValidatorCoverageTestsBase.cs:25</code>)
           fails the architecture test run when a data-carrying command has no validator, either its own or through the
@@ -1056,6 +1056,37 @@
           <li>Corrected in place: the Decision&#39;s opening sentence, the registration-sequence note before the two
           chains, and the reverse-registration Trade-off. The dated Revisions keep their Scrutor wording.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, both execution orders, the caching opt-in and the
+          sealed composition path are unchanged. The Decision&#39;s registration note still described the
+          pre-v1.324.0 Scrutor mechanism as its main clause, and the registration and host anchors moved.</p>
+          <ol>
+          <li><strong>The Decision&#39;s registration note states the current mechanism only.</strong> <code>AddApplicationDecorators()</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149</code>) lists the command
+          chain (<code>:172-182</code>) and the query chain (<code>:185-193</code>) outermost first and applies each innermost
+          first through <code>DecorateInExecutionOrder</code> (<code>:407-413</code>) over <code>TryDecorateWith</code>
+          (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115</code>). The leftover
+          &quot;registered with Scrutor <code>TryDecorate</code> ... reverse registration order&quot; clause and the dead
+          <code>:152-159</code> / <code>:162-167</code> anchors are removed from the Decision, and the decorators-last bullet now
+          gives the behavioral reason (decoration wraps only registrations that already exist) instead of
+          &quot;so <code>TryDecorate</code> can find them&quot;. The Revision (2026-11-30, v1.324.0) keeps its wording and its
+          anchors as a dated record.</li>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.cs:149</code>, <code>:172-182</code>, <code>:185-193</code>,
+          <code>:227-234</code> (<code>AddQueryCaching</code>), <code>:407-413</code>; <code>ServiceCollectionDecoration.cs:115</code>;
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:146</code>
+          (<code>AddInfrastructure</code>), <code>:147</code> (<code>AddAPI</code>), <code>:158</code> (<code>AddMmcaApplicationPipeline</code>), with the
+          profiling anchors <code>:151</code> and <code>:162-165</code> unchanged;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69</code>
+          (<code>RegisterModules</code>), <code>:73</code> (<code>ModuleLoader.DiscoverAndRegister</code>); the <code>ConfigurePipeline</code> sites
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286</code>,
+          <code>...Conference.Service/Program.cs:360</code>, <code>...Engagement.Service/Program.cs:225</code>,
+          <code>...Notification.Service/Program.cs:117</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124</code>,
+          <code>...Catalog.Service/Program.cs:107</code>, <code>...Sales.Service/Program.cs:130</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33</code>.
+          Still current: <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138</code>,
+          <code>ModelValidation.cs:26,43</code>, <code>IModelValidator.cs:13</code>, <code>CommandValidatorCoverageTestsBase.cs:25</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1091,6 +1122,7 @@
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30-v13240">Revision (2026-11-30, v1.324.0)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

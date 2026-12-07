@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-08-29, framework v1.170.0). Amends [ADR-003](003-outbox-dual-dispatch.md) (the outbox
 runs when the transport needs it, rather than in every host unconditionally) and follows the
-three-valued resolution precedent [ADR-021](021-consumer-inbox-idempotency.md) set for the inbox. The
+resolve-from-transport default precedent [ADR-021](021-consumer-inbox-idempotency.md) set for the inbox. The
 EF model is unchanged: the `OutboxMessages` table stays mapped on every relational source either way,
 so this is a configuration decision and never a migration. Revised 2026-09-25 (re-anchored the
 `MessageBusSettings`, registration, startup-guard and model-configuration citations, which have
@@ -18,6 +18,10 @@ Revised 2026-10-26: Decision 1 now quotes the resolution expression as source wr
 enum), and anchors refreshed after the settings, registration, guard and interceptor moved.
 Revised 2026-11-23: anchors refreshed after the registration block, the `InProcessEventBus` branch
 and the outbox model configuration moved.
+Revised 2026-12-06: Decision 1 and the Rationale no longer call the outbox rule identical to the
+inbox rule (the unset default matches, but an in-process host can opt into the outbox and never into
+an inbox), and anchors refreshed after the settings, registration, guard, interceptor, bus and model
+configuration moved.
 
 ## Context
 ADR-003 gives every host a transactional outbox: domain and integration events are written to
@@ -34,9 +38,9 @@ the background services printing log lines about work that never had to happen.
 
 ADR-021 had already answered the same question on the consumer side. `MessageBus:EnableInbox` became
 `bool?` and `IsInboxEnabled` resolves an unset value from the transport, ON for a broker and OFF for
-in-process, which has no redelivery to dedup
-(`Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:147`, documented at
-`:121-131`). The outbox had no such
+in-process, which has no redelivery to dedup and ignores even an explicit value
+(`Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`, documented at
+`:117-137`). The outbox had no such
 resolution: it ran in every host, including the one that had nothing to forward to.
 
 The reverse posture is a real hazard rather than a symmetrical option. A broker deployment publishes
@@ -49,38 +53,42 @@ Make the outbox a three-valued setting resolved from the transport, gate the com
 something, keep the schema, and refuse the one combination that cannot work.
 
 1. **`MessageBus:EnableOutbox` is `bool?` and defaults to unset.**
-   `MessageBusSettings.EnableOutbox` (`Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:177`)
-   carries the explicit override; `IsOutboxEnabled` (`:185`) is the resolved posture every framework
+   `MessageBusSettings.EnableOutbox` (`Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:179`)
+   carries the explicit override; `IsOutboxEnabled` (`:187`) is the resolved posture every framework
    component reads: `EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)`, where `Provider` is
-   a string (`:25`) and `IsInProcess` treats a blank value as `InProcess`
-   (`Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs:44`). That is
-   character for character the inbox rule two properties above it (`:147`). An explicit value wins
-   for the in-process transport, in both directions, so a monolith that wants at-least-once delivery
-   across a crash sets `MessageBus:EnableOutbox=true` and gets the full outbox back; an explicit
-   `false` under a broker is refused instead (`:164-168`, see Decision 4).
+   a string (`:26`) and `IsInProcess` treats a blank value as `InProcess`
+   (`Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs:45`). The
+   unset default resolves the same way as the inbox rule two properties above it (`:149`), but the
+   explicit value is handled differently: the inbox rule is
+   `!MessageBusProviders.IsInProcess(Provider) && (EnableInbox ?? true)`, so an in-process host never
+   has an inbox whatever it sets (`:133-136`), while for the outbox an explicit value wins for the
+   in-process transport, in both directions. A monolith that wants at-least-once delivery across a
+   crash sets `MessageBus:EnableOutbox=true` and gets the full outbox back; an explicit `false` under
+   a broker is refused instead (`:165-172`, see Decision 4).
 
 2. **Resolution happens once, at registration.** `AddInfrastructure` binds the section, and on the
    enabled path registers `OutboxProcessor` and `OutboxCleanupService`; on the disabled path it
    registers neither and adds `OutboxDisabledNoticeService` instead
-   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:260-268`, settings read at
-   `:256-257`, reasoning at `:250-255`).
+   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:299-307`, settings read at
+   `:295-296`, reasoning at `:289-294`).
 
 3. **The row writes are gated at both write points**, not only the background services:
    `InProcessEventBus` takes its direct-dispatch branch when the outbox is off, with no rows, no save
-   and no processor to retry (`Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:44`,
-   branch at `:83-87`, documented at `:71-76`), and `DomainEventSaveChangesInterceptor` captures and
+   and no processor to retry (`Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:62`,
+   branch at `:117-128`, documented at `:92-97`), and `DomainEventSaveChangesInterceptor` captures and
    dispatches in-process without writing rows
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:56`,
-   flag at `:66`, contract at `:46-52`, row-writing gate at `:259`). Both fall back to the outbox path when no options are resolvable, so a
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:60`,
+   flag at `:70`, contract at `:50-56`, row-writing gate at `:283`, in-process else branch at
+   `:319-325`). Both fall back to the outbox path when no options are resolvable, so a
    container that binds neither keeps the previous behavior. This is the same branch a context
    without outbox support (Cosmos) already took, reached by a second condition rather than a new one.
 
 4. **A broker with the outbox explicitly disabled fails at startup.**
    `EnsureOutboxAvailableForProvider` throws when the provider is anything other than `InProcess` and
    `EnableOutbox` is explicitly `false`
-   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:241`, guard at `:243`,
-   throw at `:245-246`; called from `DependencyInjection.cs:258` and from `AddBrokerMessaging` at
-   `DependencyInjection.Messaging.cs:65`, so a broker host that skips `AddInfrastructure` still fails
+   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263`, guard at `:265`,
+   throw at `:267-268`; called from `DependencyInjection.cs:297` and from `AddBrokerMessaging` at
+   `DependencyInjection.Messaging.cs:80`, so a broker host that skips `AddInfrastructure` still fails
    at startup). The message names the
    mechanism (`BrokerEventBus` writes the rows, `OutboxProcessor` publishes them), the consequence
    (every cross-service event dropped silently) and the fix. Leaving the setting unset under a broker
@@ -96,8 +104,8 @@ something, keep the schema, and refuse the one combination that cannot work.
 
 6. **The EF model does not change.** `OutboxMessage` is configured in `OnModelCreating` for every
    relational provider
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:530`,
-   `ConfigureOutbox` called at `:559`, configuration at `:810-868`),
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:647`,
+   `ConfigureOutbox` called at `:659`, configuration at `:905-973`),
    independent of the setting. Flipping the flag in either direction is a configuration change and a
    restart, with no migration in any consumer.
 
@@ -106,10 +114,12 @@ something, keep the schema, and refuse the one combination that cannot work.
   process boundary is exactly the question `MessageBus:Provider` already answers, so deriving the
   outbox from it puts the default where the information is instead of asking every host to restate
   it.
-- **One resolution rule, already proven.** ADR-021 introduced null-means-resolve-from-transport for
-  the inbox and it held: an explicit value still wins, and reaching the degraded path becomes a
-  deliberate opt-out that says so in the log. Repeating the rule verbatim means an operator learns it
-  once and there are two settings, not two mental models.
+- **One default rule, already proven.** ADR-021 introduced null-means-resolve-from-transport for
+  the inbox and it held: reaching the degraded path becomes a deliberate opt-out that says so in the
+  log. Both settings resolve an unset value the same way (ON for a broker, OFF for in-process), so an
+  operator learns the default once. The explicit overrides differ where the transports differ: an
+  in-process host can opt into the outbox but never into an inbox, because only the outbox has
+  something to give it there (Decision 1).
 - **The dangerous direction is refused, not documented.** Broker plus disabled outbox has no correct
   behavior, so it is a startup failure rather than a paragraph in a guide. The other three
   combinations are all meaningful.
@@ -236,11 +246,46 @@ with no setting check. Only line anchors in Decisions 2, 3, 4 and 6 moved.
    throw `:245-246`, `AddBrokerMessaging` call site `:65`; `DomainEventSaveChangesInterceptor.cs:56`,
    `_outboxEnabled` `:66`, row-writing gate `:259`; `MessageBusSettings.cs:177`, `:185`, `:147`.
 
+## Revision (2026-12-06)
+Re-verified against current source. No decision, default or trade-off changed: an unset
+`EnableOutbox` still resolves ON for a broker and OFF for in-process, `AddInfrastructure` still
+registers `OutboxProcessor` and `OutboxCleanupService` on the enabled path and
+`OutboxDisabledNoticeService` otherwise, both write points still take the direct-dispatch branch when
+the outbox resolves off and fall back to the outbox path (`?? true`) when no options are resolvable,
+the startup guard still throws only for a non-`InProcess` provider with `EnableOutbox` explicitly
+`false`, and `ConfigureOutbox` is still called with no setting check. One parity statement was wrong
+and every anchor moved.
+
+1. Decision 1 said the outbox rule is character for character the inbox rule, and the Rationale
+   said it repeats that rule verbatim. Source disagrees: `IsInboxEnabled` is
+   `!MessageBusProviders.IsInProcess(Provider) && (EnableInbox ?? true)`
+   (`MessageBusSettings.cs:149`), forced off for in-process even with an explicit `true`
+   (`:133-136`), while `IsOutboxEnabled` is `EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)`
+   (`:187`) and lets an explicit value win for in-process. Decision 1, the Context, the Rationale
+   bullet and the ADR-021 line under Related now say the unset default is shared and the explicit
+   override is not. The earlier revisions' parity wording is left as written.
+2. Anchors re-verified against current source: `MessageBusSettings.cs:179` (`EnableOutbox`, was
+   `:177`), `IsOutboxEnabled` `:187` (was `:185`), `Provider` `:26` (was `:25`), `IsInboxEnabled`
+   `:149` (was `:147`), inbox doc `:117-137` (was `:121-131`), in-process-wins and broker-refused doc
+   `:165-172` (was `:164-168`); `Messaging/Transports/MessageBusProviders.cs:45` (`IsInProcess`, was
+   `:44`); `DependencyInjection.cs:299-307` (enabled/disabled registration, was `:260-268`;
+   processor `:301`, cleanup `:302`, notice `:306`), settings read `:295-296` (was `:256-257`),
+   reasoning comment `:289-294` (was `:250-255`), `EnsureOutboxAvailableForProvider` call `:297`
+   (was `:258`); `DependencyInjection.Messaging.cs:263` (method, was `:241`), guard `:265`, throw
+   `:267-268`, `AddBrokerMessaging` call site `:80` (was `:65`, after the in-process early return at
+   `:72-75`); `InProcessEventBus.cs:62` (flag, was `:44`), branch `:117-128` (was `:83-87`), outbox-off
+   doc paragraph `:92-97` (was `:71-76`); `DomainEventSaveChangesInterceptor.cs:60` (class, was
+   `:56`), `_outboxEnabled` `:70` (was `:66`), `messageBusOptions` contract `:50-56` (was `:46-52`),
+   `SavedChanges` gate `:148`, row-writing gate `:283` (was `:259`), in-process else branch
+   `:319-325`; `ApplicationDbContext.cs:647` (`OnModelCreating`, was `:530`), `ConfigureOutbox` call
+   `:659` (was `:559`), body `:905-973` (was `:810-868`; `IX_OutboxMessages_Ordering` at `:967-972`),
+   Cosmos skip documented at `:897`. Unchanged: `OutboxDisabledNoticeService.cs:22`, message `:37`.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox itself: the dual-dispatch contract, the processor,
 the retry and dead-letter policy, all unchanged for a host that runs it),
-[ADR-021](021-consumer-inbox-idempotency.md) (the consumer-side sibling whose three-valued resolution
-this record copies),
+[ADR-021](021-consumer-inbox-idempotency.md) (the consumer-side sibling whose resolve-from-transport
+default this record copies),
 [ADR-006](006-database-per-service.md) (the per-source outbox tables this setting leaves mapped),
 [ADR-057](057-expand-contract-schema-evolution-gate.md) (the schema-shape gate that keeping the entity
 mapped avoids entirely),

@@ -24,6 +24,7 @@ Revised 2026-11-23: the avatar contract records the fourth path that schedules a
 Revised 2026-11-24: the framework carries no audit suppression again (MMCA.Common 1.318.0 drops the
 Pkcs pin and its two net11.0 entries); the Consequences bullet is corrected in place.
 Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
+Revised 2026-12-06: Store's product-image check reaches `ImageContentSniffer` through `ProductImageContent`, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
 
 ## Context
 The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
@@ -74,7 +75,7 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   (`AzureBlobFileStorageService.cs:95-98`;
   `MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25`), while GCS fails at start-up
   instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
-  `MMCA.Common/CHANGELOG.md:30`).
+  `MMCA.Common/CHANGELOG.md:86`).
 
   The container or bucket is provisioned by infrastructure, never created by the app (the GCS
   identity needs only object create and delete, `GcpServiceCollectionExtensions.cs:44-46`).
@@ -88,23 +89,29 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   It reads the header and refuses an oversize image before any frame is allocated
   (`SkiaSharpImageProcessor.cs:81-90`); accepts JPEG, PNG and WebP only, checked first by magic
   bytes before any decoder parses the upload and then on the codec Skia picked (`:146-148`,
-  `HasAllowedSignature` at `:301`, `IsAllowedFormat` at `:307-308`); decodes the first frame only (`:185-202`); applies the EXIF orientation
+  `OpenAllowedCodec` at `:156` with the checks at `:158` and `:169`, `HasAllowedSignature` at
+  `:301`, `IsAllowedFormat` at `:307-308`); decodes the first frame only (`:185-202`); applies the EXIF orientation
   before a centered cover crop to an exact square (`:224-229`); and encodes a quality-85 JPEG
   (`:46`, `:105`) from the fresh pixel buffer alone, which carries no color space and no metadata
   (`:103-104`), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original
   file are discarded (`:11-14`). Full re-encode is the security boundary. Undecodable content,
-  including any format outside the allowlist (Skia also decodes BMP, ICO, HEIF, AVIF and RAW,
-  `:146-148`), is the `Image.Undecodable` validation failure (`:338`), not an exception. SkiaSharp
-  is MIT-licensed and an ADC dependency (`MMCA.ADC/Directory.Packages.props:88-90`), not a framework
+  including any format outside the allowlist (Skia also decodes BMP, ICO, WBMP, HEIF, AVIF and RAW,
+  `:146-148`), is the `Image.Undecodable` validation failure (`:330-332`), not an exception. SkiaSharp
+  is MIT-licensed and an ADC dependency (`MMCA.ADC/Directory.Packages.props:85-87`), not a framework
   one.
 - **Dependency-free upload guards** (MMCA.Common): `ImageContentSniffer`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/ImageContentSniffer.cs:9`),
   a magic-byte allowlist (`IsAllowedImage`, `:14`, over `IsJpeg`, `IsPng` and `IsWebP` at `:20`,
   `:26`, `:32`), stays in the framework beside `IFileStorageService` and takes no image library.
   ADC's avatar validator and handler call it
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs:35`,
-  `.../SetUserAvatar/SetUserAvatarHandler.cs:63`), and so does Store's product-image validator
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs:71`).
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs:36`,
+  `.../SetUserAvatar/SetUserAvatarHandler.cs:63`). Store reaches it through
+  `ProductImageContent.SniffContentType`
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs:19-31`),
+  which calls `IsJpeg`, `IsPng` and `IsWebP` (`:21`, `:24`, `:27`) and also accepts GIF by its own
+  signature check (`:30`, `:36-38`), so Store's product-image allowlist is wider than the sniffer's
+  three formats; the product-image validator calls it
+  (`.../Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs:71`).
 - **`IMediaPickerService`** (UI capability, ADR-042 pattern): native photo pick/capture with the
   permission flow encapsulated; cancelled/denied returns null. Web heads keep the Null default
   (`IsSupported == false`) and render an `InputFile` instead - an affordance switch, not a
@@ -131,7 +138,7 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.
 - Image decoding is an application dependency, not a framework one: `AddInfrastructure` registers
   no image processor and MMCA.Common.Infrastructure takes no image library
-  (`MMCA.Common/CHANGELOG.md:1029`), and the framework accepts no advisory risk: it carries no
+  (`MMCA.Common/CHANGELOG.md:1641`), and the framework accepts no advisory risk: it carries no
   `NuGetAuditSuppress` entry (`MMCA.Common/Directory.Build.props:65-69`). ADC confines SkiaSharp's native libraries to the
   projects that run it: `MMCA.ADC.Identity.Infrastructure` takes the managed assembly only
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10`),
@@ -526,3 +533,47 @@ MMCA.Common v1.315.0 moved the anchors. The dated sections above keep their anch
      (`ImageContentSniffer` unchanged at `:845`) and the v1.258.0 section at `:848`
      (`ImageSharpPackageIds` at `:856` and `:863`); the 2026-10-28 statement that the 2026-10-26
      UPGRADING cites still hold no longer does.
+
+## Revision (2026-12-06)
+Re-verified against current source. The storage abstraction, the three adapters and the keys they
+read, the credential-failure Results, the image processor's ownership and allowlist, the avatar
+contract and the four paths that schedule a durable blob delete are unchanged; Store's use of the
+sniffer is corrected in the Decision, and the releases up to MMCA.Common v1.338.0 moved the
+anchors. The dated sections above keep their anchors.
+
+1. **Store reaches the sniffer through its own helper.** Store's product-image validator does not
+   call `ImageContentSniffer` itself: it calls `ProductImageContent.SniffContentType`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/UploadImage/UploadProductImageCommandValidator.cs:71`),
+   which calls `IsJpeg`, `IsPng` and `IsWebP`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductImageContent.cs:21`,
+   `:24`, `:27`) and accepts GIF through its own signature check (`:30`, `:36-38`). Store's
+   product-image allowlist is therefore four formats, wider than the sniffer's three; the Decision
+   says so in place.
+2. **The processor's comment lists WBMP.** The formats Skia decodes beyond the allowlist are BMP,
+   ICO, WBMP, HEIF, AVIF and RAW
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:146-148`);
+   the Decision now names WBMP too.
+3. Anchors re-verified against current source:
+   - The v1.335.0 cloud-adapter entry (credential failures as Results, GCS validated at start-up)
+     is at `MMCA.Common/CHANGELOG.md:86` (heading `:63`), and the v1.259.0 Breaking entry
+     (`AddInfrastructure` registers no image processor, no SkiaSharp dependency) at `:1641`
+     (heading `:1637`); both re-pointed in place. The `NuGetAuditSuppress` header at
+     `MMCA.Common/Directory.Build.props:65-69` still holds.
+   - In `SkiaSharpImageProcessor.cs`, `OpenAllowedCodec` is at `:156` (doc comment `:144-149`) with
+     the signature check at `:158` and the codec-format check at `:169`; `HasAllowedSignature`
+     (`:301`) and `IsAllowedFormat` (`:307-308`) hold; `Undecodable()` is at `:330` with the
+     `Image.Undecodable` code at `:332` (re-pointed in the Decision).
+   - `SkiaSharp`, `SkiaSharp.NativeAssets.Linux.NoDependencies` and `SkiaSharp.NativeAssets.Win32`
+     are pinned at `MMCA.ADC/Directory.Packages.props:85-87`, all 4.158.0.
+   - The avatar validator calls `ImageContentSniffer.IsAllowedImage` at
+     `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SetUserAvatar/SetUserAvatarCommandValidator.cs:36`
+     (rule opens at `:35`); the handler's call at `SetUserAvatarHandler.cs:63` holds.
+   - `DeleteAvatarBlobInternalCommand` is at
+     `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteAvatarBlob/DeleteAvatarBlobInternalCommand.cs:18`,
+     named `Identity.DeleteAvatarBlob.v1` at `:17`.
+   - The erasure path captures the avatar blob name at
+     `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:65`
+     and schedules its deletion at `:82-85` through `ScheduleAvatarBlobDeletionAsync` (`:90`,
+     called at `:84`, `ScheduleAsync` at `:93`); a failed schedule fails the erasure (`:99`).
+     The `SetUserAvatarHandler` anchors of 2026-11-23 (`:71-89`, `:148`, `:156-165`, `:180-200`)
+     and the `RemoveUserAvatarHandler` anchors (`:74-76`, `:75`, `:78-81`, `:80`) still hold.

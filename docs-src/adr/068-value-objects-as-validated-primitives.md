@@ -13,7 +13,7 @@ maps through it; the Store, ADC and `EntityTypeBuilderExtensions` anchors refres
 2026-10-01 Store follows that call with a second `OwnsOne` block that overrides the helper's unicode
 facet (superseded 2026-10-21: that block is gone), and the `with`-expression path around the `Money` sugar is named (see Revision below).
 Revised 2026-10-06: a serialized `Money.Zero()` now JSON round-trips, because both currency converters (superseded 2026-11-23: only the converter on the type remains) read the empty code back as the sentinel and `Money`'s JSON read refuses that sentinel beside a non-zero amount, so the 2026-10-01 round-trip flag is resolved; anchors refreshed. Revised 2026-10-07: anchors refreshed after the v1.233.0 release.
-Revised 2026-10-19: the primitive Start/End exception names Store's discount window beside ADC's pairs, and the order rule is named per entity (Session uses its own strict-after rule).
+Revised 2026-10-19: the primitive Start/End exception names Store's discount window beside ADC's pairs, and the order rule is named per entity (Session uses its own strict-after rule; superseded 2026-12-06: Session and Store's window now delegate to the v1.336.0 `CommonInvariants` strict checks).
 Revised 2026-10-21: `OwnsAddress` keeps the provider's Unicode default on its six columns (v1.247.0) and Store's `Customer.Address` maps through it alone, with no second `OwnsOne` override block; anchors refreshed.
 Revised 2026-10-26: anchors refreshed after the v1.248.0 through v1.261.0 releases.
 Revised 2026-10-28: Store's adoption now names `Order`'s four mapped `Money` values, the `Order` shipping and billing `Address` mappings and the primitive guest `Order.ContactEmail`, and the `Money` JSON constructor's missing-currency refusal (v1.261.0) is recorded; anchors refreshed.
@@ -23,6 +23,12 @@ Revised 2026-11-30 (v1.324.0): `EmailRules<T>` and the UI's `OptionalEmailAttrib
 through `EmailInvariants.EnsureEmailIsValid`, the `Email` factory's own check, and fail under its code
 `Email.InvalidFormat`; rule sets take a `codePrefix` for per-rule codes, and FluentValidation's default
 codes never reach the wire; see Revision (2026-11-30, v1.324.0) below.
+Revised 2026-12-06: `Money.Create` refuses an amount with more decimal places than the currency's
+`MinorUnits` (v1.330.0, public check v1.336.0), `OwnsMoney` and Store's nested `SpecialPrice` mapping
+throw on a non-empty unknown currency code instead of falling back to the sentinel (v1.330.0), and
+Store's gRPC `MoneyFromWire` refuses an excess-scale amount; Store adopts the public scale check,
+and Session's and Store's Start/End order checks delegate to the v1.336.0 `CommonInvariants` ones;
+anchors refreshed.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -31,7 +37,7 @@ alias, and the strongly-typed wrapper struct was considered and rejected because
 EF keys, JSON payloads, OpenAPI schemas, proto messages and URLs constantly, where a wrapper buys
 converters at every hop and no invariant in return. ADR-115 later added the wrapper struct as an
 opt-in framework capability (its JSON converter factory is registered in `AddAPI` at
-`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:66`) while keeping the aliases the
+`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68`) while keeping the aliases the
 default, so ADR-048's verdict still governs identifiers unless a team opts in.
 
 The value half was never recorded, even though the framework ships a full set of them in
@@ -54,24 +60,43 @@ Model a domain value that carries an invariant as an **immutable record value ob
   compiler generates equality over the declared properties. Four sealed types derive from it:
   `Address` (`Address.cs:16`), `Currency` (`Currency.cs:16`), `Email` (`Email.cs:16`) and `Money`
   (`Money.cs:22`).
-- **The constructor is private; the factory returns `Result<T>`.** `Email.Create` (`Email.cs:30`),
-  `Address.Create` (`Address.cs:69`) and `Money.Create` (`Money.cs:91`) are the **validating
+- **The constructor is private; the factory returns `Result<T>`.** `Email.Create` (`Email.cs:33`),
+  `Address.Create` (`Address.cs:69`) and `Money.Create` (`Money.cs:104`) are the **validating
   entrance**, and for `Email` and `Address` they are also the only public entrance at all; `Currency` is a closed
-  set resolved by `Currency.FromCode` (`Currency.cs:43`). This is ADR-013 applied below the aggregate: an
+  set resolved by `Currency.FromCode` (`Currency.cs:53`). This is ADR-013 applied below the aggregate: an
   invalid value is a failed `Result`, never an exception and never a constructed-but-wrong instance.
   `Money` is the exception, deliberately: it also exposes construction sugar that composes
-  already-valid parts and so skips `Create` entirely, `Money.Zero()` (`Money.cs:166`), `Money.Zero(Currency)`
-  (`:171`), `operator *` (`:120-121`) and `Multiply` (`:148`). The fitness rule below governs the `Create` name
+  already-valid parts and so skips `Create` entirely, `Money.Zero()` (`Money.cs:210`), `Money.Zero(Currency)`
+  (`:215`), `operator *` (`:164-165`) and `Multiply` (`:192`). The fitness rule below governs the `Create` name
   only and says so in its own contract (`ArchitectureRules.Entities.cs:49-51`), so nothing stops a value
   object from shipping such a path. The sugar itself takes no raw string, and the `None` sentinel is
   `internal` (`Currency.cs:25`), but that does not make `Currency` sealed against unchecked values:
-  `Currency.Code` (`Currency.cs:36`) and `Money.Amount`/`Money.Currency` (`Money.cs:32,36`) are public
+  `Currency.Code` (`Currency.cs:40`) and `Money.Amount`/`Money.Currency` (`Money.cs:38,42`) are public
   `init` accessors, shipped in the public API with the two record clone methods
-  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:994,1000,1002,1356,1362`), so an external
+  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:988,995,997,1343,1349`), so an external
   `with` expression (`Currency.Usd with { Code = "XYZ" }`, `Money.Zero() with { Amount = 5m }`)
   produces a currency `FromCode` never checked or a non-zero `None`-currency `Money` without going
   through `Create`. The JSON guard described under serialization below does not close this path,
   because it runs only when a payload is deserialized.
+- **`Money.Create` also enforces the currency's minor units.** Each `Currency` carries
+  `MinorUnits` (`Currency.cs:46`, 2 for USD and EUR, set through the private constructor at `:33`),
+  a get-only property with no `init`, so a `with` expression cannot change it. `Create` refuses an
+  amount whose value needs more decimal places than that with `Money.ExcessScale` (declared at
+  `Money.cs:34`, enforced at `:111-116`; trailing zeros do not count, so 10.500 USD is accepted and
+  10.005 USD is refused), which keeps the in-memory value equal to what the `decimal(18,2)` column
+  stores. The rule shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:205`), whose
+  entry also states that request DTOs carrying `Money` need the same rule in their validators; the
+  check is public as `Money.FitsScale(decimal, int)` (`Money.cs:132`) and
+  `Money.FitsCurrencyScale()` (`:143`), added in v1.336.0 (`MMCA.Common/CHANGELOG.md:47`). Store
+  already runs it: its request-DTO price rules
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductVariantValidationRules.cs:57,104`),
+  `ProductInvariants` (`.../Catalog.Domain/Products/ProductInvariants.cs:139`), the discount's special
+  price (`.../Catalog.Shared/Products/VariantDiscount.cs:172`) and the shipping settings
+  (`.../Sales.Application/Orders/Charges/ShippingSettings.cs:36,39`, through `Money.FitsScale`). The sugar
+  cannot produce excess scale from inputs that already fit (an `int` multiplier, a sum of two fitting
+  amounts), so three paths stay unchecked: the `[JsonConstructor]` (its scale gap is documented at
+  `Money.cs:138-139`), EF materialization, and a `with { Amount = ... }` expression through the
+  public `init`.
 - **That factory shape is fitness-enforced, not conventional.** `ArchitectureRules.DomainFactoriesReturnResult`
   (`Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs:53-79`) walks every
   concrete class in the Domain and Shared layers and fails the build when a public static `Create`
@@ -79,125 +104,138 @@ Model a domain value that carries an invariant as an **immutable record value ob
   objects, following the ADR-015 fitness-function approach.
 - **Shared constraints live in a static `*Invariants` class beside the type.**
   `EmailInvariants.EnsureEmailIsValid` (`EmailInvariants.cs:23`) and
-  `AddressInvariants.EnsureAddressLine1IsValid` (`AddressInvariants.cs:50`, composed through
+  `AddressInvariants.EnsureAddressLine1IsValid` (`AddressInvariants.cs:52`, composed through
   `Result.Combine` at `Address.cs:77-78`) hold the checks, and the same classes own the length
   constants that EF configurations and FluentValidation validators reuse instead of restating:
   `EmailInvariants.MaxLength` (`EmailInvariants.cs:14`) and the six address field lengths
   (`AddressInvariants.cs:12-27`). The split is applied **where the constraint is shared**, not
-  universally: `Money` and `Currency` keep their checks inline in the factory (`Money.cs:95-96`,
-  `Currency.cs:45-50`).
+  universally: `Money` and `Currency` keep their checks inline in the factory (`Money.cs:108-116`,
+  `Currency.cs:55-60`).
 - **Two EF mapping shapes, chosen by whether adoption is a schema change.** A multi-field value maps as
   an **owned type**: the shipped `OwnsMoney` helper
-  (`Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:63`)
-  flattens `Money` into a `decimal(18,2)` amount column (precision pinned at `:78`) plus a
-  three-character non-unicode ISO 4217 code column (`:76-88`) and sets the navigation's requiredness
-  from one parameter (`:91`). Its sibling
-  `OwnsAddress` (`:133`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:2978`) flattens `Address` into
+  (`Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:66`)
+  flattens `Money` into a `decimal(18,2)` amount column (precision pinned at `:81`) plus a
+  three-character non-unicode ISO 4217 code column (`:84-93`) and sets the navigation's requiredness
+  from one parameter (`:96`). Its sibling
+  `OwnsAddress` (`:138`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:3590`) flattens `Address` into
   six columns whose lengths come from `AddressInvariants` and of which only `AddressLine1` is required
-  (`:142-168`); they keep the provider's Unicode default (`nvarchar` on SQL Server), because `Address`
-  accepts free text in any script (contract at `:114-118`; the forced non-unicode facet was removed
-  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:1265`). It names the columns from an
-  optional prefix (`AddressLine1`, `AddressCity`, and so on by default, `:135`, joined at `:187-190`)
-  and defaults the navigation to optional (`:136`, applied at `:170`). A single-string value
+  (`:149-172`); they keep the provider's Unicode default (`nvarchar` on SQL Server), because `Address`
+  accepts free text in any script (contract at `:118-126`; the forced non-unicode facet was removed
+  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:1877`). It names the columns from an
+  optional prefix (`AddressLine1`, `AddressCity`, and so on by default, `:140`, joined at `:192-195`)
+  and defaults the navigation to optional (`:141`, applied at `:175`). A single-string value
   maps through `HasConversion` instead, so the backing column stays a plain string column and adopting
   the value object on a property that used to be a `string` is not a migration: `EmailValueConverter`
   and `NullableEmailValueConverter`
   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:33,60`).
   Column facets stay at the call site.
 - **`Currency.None` is a sentinel, and materialization never yields null.** The sentinel is
-  `internal static readonly Currency None = new(string.Empty)` (`Currency.cs:25`); `Money.Zero()`
-  carries it (`Money.cs:166`), `Money.Create` rejects it so an external caller must always name a real
-  currency (`Money.cs:95-96`), and addition treats it as the identity element so a zero seed can
-  accumulate into any currency (`Money.cs:155-162`). Because the write leg can therefore persist an
-  empty code, `OwnsMoney`'s read leg falls back to the sentinel rather than a null-forgiving `.Value!`
-  (`EntityTypeBuilderExtensions.cs:26,84`, contract documented at `:38-45`), and the fallback is
-  regression-covered (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120`).
+  `internal static readonly Currency None = new(string.Empty, minorUnits: 2)` (`Currency.cs:25`); `Money.Zero()`
+  carries it (`Money.cs:210`), `Money.Create` rejects it so an external caller must always name a real
+  currency (`Money.cs:108-109`), and addition treats it as the identity element so a zero seed can
+  accumulate into any currency (`Money.cs:199-206`). Because the write leg can therefore persist an
+  empty code, `OwnsMoney`'s read leg maps an EMPTY code back to the sentinel rather than through a
+  null-forgiving `.Value!` (`EntityTypeBuilderExtensions.cs:27,87-88`). A NON-EMPTY code outside
+  `Currency.All` throws `InvalidOperationException` naming the code through `UnknownStoredValue.Throw`
+  (`:89`) instead of turning a foreign-currency amount into a currency-less one (contract documented
+  at `:39-48`). The contract calls such a code one the write leg cannot produce, but the write leg
+  persists `currency.Code` as-is (`:86`), so a `Currency.Usd with { Code = "XYZ" }` value saved
+  through EF is written and then refused on the next read (shipped as a breaking change in v1.330.0,
+  `MMCA.Common/CHANGELOG.md:213`). Both legs are regression-covered
+  (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120`, `:141`).
 - **Every serialization boundary is declared explicitly.** `Money`, `Email` and `Address` are
-  `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,31,35`, `Email.cs:15,19`,
+  `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,37,41`, `Email.cs:15,19`,
   `Address.cs:15,19-40`) and each carries a private `[JsonConstructor]` round-trip constructor
-  (`Money.cs:55`, `Email.cs:22`, `Address.cs:42`) so a materializer rebuilds the value without reopening the factory; `AddAPI`
+  (`Money.cs:61`, `Email.cs:22`, `Address.cs:42`) so a materializer rebuilds the value without reopening the factory; `AddAPI`
   registers the XML `DataContractSerializer` formatters
-  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68`) and no JSON converter for these
-  value objects: its `AddJsonOptions` block (`:55-67`) adds only the enumeration and strongly-typed
-  identifier factories (`:60`, `:66`). `Currency` instead serializes as its bare code through the one
-  converter attached to the type itself (`Currency.cs:15,75`), which serves MVC model binding and the
+  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:70`) and no JSON converter for these
+  value objects: its `AddJsonOptions` block (`:57-69`) adds only the enumeration and strongly-typed
+  identifier factories (`:62`, `:68`). `Currency` instead serializes as its bare code through the one
+  converter attached to the type itself (`Currency.cs:15,85`), which serves MVC model binding and the
   non-MVC paths (cache, outbox, integration events, typed clients) alike, so they all fail the same
-  way (`Currency.cs:67-68`). That converter reads an empty code back as the `None` sentinel
-  (`Currency.cs:88-89`), so a serialized `Money.Zero()` round-trips. Because the
-  `[JsonConstructor]` bypasses `Create`, `Money` implements `IJsonOnDeserialized` (`Money.cs:22,76-82`)
+  way (`Currency.cs:77-78`). That converter reads an empty code back as the `None` sentinel
+  (`Currency.cs:98-99`), so a serialized `Money.Zero()` round-trips. Because the
+  `[JsonConstructor]` bypasses `Create`, `Money` implements `IJsonOnDeserialized` (`Money.cs:22,82-88`)
   and throws `JsonException` when a non-zero amount arrives with the sentinel (shipped in v1.232.0,
-  `MMCA.Common/CHANGELOG.md:1569`), and the `[JsonConstructor]` itself throws `JsonException` when the
-  currency is missing or `null` (`Money.cs:55-61`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:997`),
-  so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`.
+  `MMCA.Common/CHANGELOG.md:2181`), and the `[JsonConstructor]` itself throws `JsonException` when the
+  currency is missing or `null` (`Money.cs:62-71`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:1609`),
+  so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`. Neither JSON
+  guard checks the minor-unit scale, so a deserialized `Money` may carry an amount `Create` would
+  refuse; `FitsCurrencyScale()` is the check a caller runs (`Money.cs:138-143`).
 - **gRPC is mapped by hand, not inferred.** `Money` crosses a service boundary as a purpose-built
   `MoneyV1` message with a **string** amount (proto has no decimal) and a currency code
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:115,117,120`),
   translated by `MoneyFromWire`
-  (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/ProductVariantServiceGrpcAdapter.cs:190`)
-  and `MoneyToWire` (`:221`).
-  `MoneyFromWire` honors the empty-code sentinel only when the amount is also zero (`:199-204`) and
-  returns null for a malformed entry, which the calling loop skips rather than failing the whole batch
-  (`:121-125`).
+  (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/ProductVariantServiceGrpcAdapter.cs:194`)
+  and `MoneyToWire` (`:225`).
+  `MoneyFromWire` honors the empty-code sentinel only when the amount is also zero (`:203-208`),
+  builds every other value through `Money.Create`, so an amount with excess scale is refused and
+  never rounded (`:216-217`, documented at `:187-190`), and returns null for a malformed amount. A
+  null effective price makes the calling loop skip that entry rather than fail the whole batch
+  (`:121-125`); a null list price keeps the entry and falls back to the effective price (`:132`,
+  `:136`).
 - **Adoption is real but partial.** Store maps `ProductVariant.Price`
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30`) with
-  `OwnsMoney` (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:40`),
-  and `Order.Total` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:140`)
-  with its `Subtotal`, `ShippingCost` and `TaxAmount` siblings (`:143,146,149`) are all seeded with
-  `Money.Zero()` in the private constructor (`:297`, seeds at `:300-303`). Once the lines are added,
-  `CreateCore` (`:369`) re-seeds three of them: `Subtotal` becomes a copy of `Total`, and `ShippingCost` and
+  `OwnsMoney` (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:57`),
+  and `Order.Total` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:145`)
+  with its `Subtotal`, `ShippingCost` and `TaxAmount` siblings (`:148,151,154`) are all seeded with
+  `Money.Zero()` in the private constructor (`:305`, seeds at `:308-311`). Once the lines are added,
+  `CreateCore` (`:377`) re-seeds three of them: `Subtotal` becomes a copy of `Total` (`with { }`,
+  `:432`), and `ShippingCost` and
   `TaxAmount` become zeros in the order's own currency (`Money.Zero(order.Total.Currency)`, not the
-  `Currency.None` sentinel; `:423-425`). `Total` accumulates through
-  `Money.Add` as lines are added (`:412`, assigned back at `:416`) and is recomposed by `ApplyCharges`
-  (`:524`) as subtotal plus shipping plus tax, again through `Money.Add` (`:544`, `:548`, assigned at
-  `:556`). All four map `required: false`
-  (`OrderConfiguration.cs:103,108-110`) alongside
+  `Currency.None` sentinel; `:433-434`). `Total` accumulates through
+  `Money.Add` as lines are added (`:421`, assigned back at `:425`) and is recomposed by `ApplyCharges`
+  (`:535`) as subtotal plus shipping plus tax, again through `Money.Add` (`:555`, `:559`, assigned at
+  `:567`). All four map `required: false`
+  (`OrderConfiguration.cs:104,109-111`) alongside
   `OrderLine.UnitPrice` (`OrderLineConfiguration.cs:28`) and `OrderLine.ListPrice`
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderLine.cs:42`, mapped at
   `OrderLineConfiguration.cs:33`). Store Sales also types `Order.ShippingAddress` and
-  `Order.BillingAddress` as the framework `Address` (`Address?`, `Order.cs:99,103`) and maps them through
-  `OwnsAddress` with the `Shipping` and `Billing` column prefixes (`OrderConfiguration.cs:38-39`; the
+  `Order.BillingAddress` as the framework `Address` (`Address?`, `Order.cs:101,105`) and maps them through
+  `OwnsAddress` with the `Shipping` and `Billing` column prefixes (`OrderConfiguration.cs:39-40`; the
   `ShippingLine1`, `BillingCity` and sibling columns arrive in migration
   `Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261025021650_AddGuestOrdersAndShippingLabels.cs`).
   Store Identity types `Customer.Address` as the
   framework `Address`
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/Customer.cs:40`) and maps
   `Customer.Email` through `EmailValueConverter` (`CustomerConfiguration.cs:34`) with `Customer.Address`
-  through the shipped `OwnsAddress` helper under its default prefix (`CustomerConfiguration.cs:42`),
+  through the shipped `OwnsAddress` helper under its default prefix (`CustomerConfiguration.cs:41`),
   as the customer's only `Address` mapping, and
   `User.Email` the same way as `Customer.Email` (`UserConfiguration.cs:35-36`). Store keeps one primitive
-  email: the guest order's `Order.ContactEmail` is a `string?` (`Order.cs:87`) stored as a plain string
+  email: the guest order's `Order.ContactEmail` is a `string?` (`Order.cs:89`) stored as a plain string
   column (`OrderConfiguration.cs:28-30`) and checked by `OrderInvariants.EnsureContactEmailIsValid`
   (`.../Sales.Domain/Orders/OrderInvariants.cs:175-186`), which calls `Email.Create` (`:180`) but keeps
   the string.
   ADC types `User.Email` as `Email`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:56`), and every factory
-  that builds a `User` validates through `Email.Create` before the constructor: `Create` (`:218`,
-  `Email.Create` at `:226`, constructor at `:243`), the social-login path `CreateExternal` (`:269`,
-  `:277`, `:289`), `CreateFromInvitation` (`:318`, `:320`) and `CreateServiceAccount` (`:356`,
-  `:359`). It maps with
-  the same converter (`.../Identity.Infrastructure/.../UserConfiguration.cs:21`), and ADC maps two
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:58`), and every factory
+  that builds a `User` validates through `Email.Create` before the constructor: `Create` (`:228`,
+  `Email.Create` at `:236`, constructor at `:253`), the social-login path `CreateExternal` (`:279`,
+  `:287`, `:299`), `CreateFromInvitation` (`:328`, `:330`) and `CreateServiceAccount` (`:366`,
+  `:369`). It maps with
+  the same converter (`.../Identity.Infrastructure/.../UserConfiguration.cs:22`), and ADC maps two
   optional Conference emails through `NullableEmailValueConverter`: a speaker's
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:41`, mapped at
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:43`, mapped at
   `.../Conference.Infrastructure/Persistence/EntityConfiguration/Speakers/SpeakerConfiguration.cs:43`)
   and an event's organizer contact
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:59`, validated
-  through `Email.Create` on both the create and update paths (`:186-194`, `:264-272`) and assigned at
-  `:144,292`, mapped at
-  `.../Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventConfiguration.cs:64-66`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:63`, validated
+  through `Email.Create` on both the create and update paths (`:194`, `:274`) and assigned at
+  `:148,299`, mapped at
+  `.../Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventConfiguration.cs:68-70`).
   ADC still keeps one primitive email, the same shape as Store's guest-order `ContactEmail` named
   above: Engagement's `Ticket.OrderEmail` is a `string?`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Tickets/Ticket.cs:73`), validated
-  through `Email.Create` (`Tickets/TicketInvariants.cs:130`, `Ticket.cs:372`) but stored and carried
+  through `Email.Create` (`Tickets/TicketInvariants.cs:130`, `Ticket.cs:440` inside `NormalizeEmail`
+  at `:435`) but stored and carried
   as a string. A Conference question answer of email type is likewise accepted or refused through
   `Email.Create` and stored as submitted
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:182-187`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:209-215`),
   but it is a generic answer value, not an email property. For the organizer contact itself, two
   details are worth recording because they look like leftovers and are not: the column is unchanged
   (`nvarchar(255)`, still nullable) so the conversion needed no migration, and
   `EventOrganizerContactEmailRules`
-  (`.../Conference.Application/Events/Validation/EventValidationRules.cs:115`, included at `:242`) plus
+  (`.../Conference.Application/Events/Validation/EventValidationRules.cs:115`, included at `:243`) plus
   `EventInvariants.OrganizerContactEmailMaxLength`
-  (`.../Conference.Domain/Events/EventInvariants.cs:39`) were both kept, exactly as the Speaker
+  (`.../Conference.Domain/Events/EventInvariants.cs:40`) were both kept, exactly as the Speaker
   precedent kept its own: the request-side validator still guards the wire string before it reaches
   `Email.Create`, and the length invariant still drives the column width. The DTO maps back out
   through `EventDTOMapper.NullableEmailToString`
@@ -207,30 +245,34 @@ Model a domain value that carries an invariant as an **immutable record value ob
   a production consumer; MMCA.Helpdesk adopts none of them at all.
   **Documented exception (ADC, user decision 2026-10-06).** ADC's `Event.VenueAddress` and
   `Activity.VenueAddress`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:45`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Event.cs:49`,
   `Activities/Activity.cs:45`) stay one free-text string on purpose: a display line that carries the
   venue name, with no invariant beyond its length
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventConfiguration.cs:49-50`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventConfiguration.cs:53-54`),
   so the structured `Address` would impose a shape the data does not have. ADC's Start/End pairs stay
   primitive too (`Events/Event.cs:33-36`, `Activities/Activity.cs:33-36`, `Sessions/Session.cs:31-34`):
   their only rule is order, enforced for Event and Activity by
-  `CommonInvariants.EnsureEndIsNotBeforeStart` (`Events/EventInvariants.cs:133`,
-  `Activities/ActivityInvariants.cs:80`) and for Session by its own strict-after rule,
+  `CommonInvariants.EnsureEndIsNotBeforeStart` (`Events/EventInvariants.cs:158`,
+  `Activities/ActivityInvariants.cs:96`) and for Session by the strict-after
   `SessionInvariants.EnsureEndsAtIsAfterStartsAt` (`Sessions/SessionInvariants.cs:150`, called at
-  `Sessions/Session.cs:215` and `:283`), and the framework ships no range value object to map them with. The
+  `Sessions/Session.cs:215` and `:284`), which delegates to the framework's
+  `CommonInvariants.EnsureEndIsAfterStart` (`:151`, added in v1.336.0, `MMCA.Common/CHANGELOG.md:48`),
+  and the framework ships no range value object to map them with. The
   same holds in Store, so the Start/End half of this exception is not ADC-only: Store's
   `VariantDiscount` keeps its activation window as two primitive `DateTimeOffset?` properties
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:84`,
-  `:87`), ordered by a private rule of its own (`EnsureWindowIsOrdered`, `:248-251`).
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:93`,
+  `:96`), ordered by the private `EnsureWindowIsOrdered` (`:266`), a thin wrapper over the
+  framework's `CommonInvariants.IsEndAfterStart` (`:267`).
 
 ## Rationale
 - **The invariant belongs to the type, not to every caller.** A `string` email can be validated in one
   handler and not the next; an `Email` cannot exist unvalidated, because the only entrance is a factory
-  that returns a failure instead (`Email.cs:30-41`). That is the same invariant-over-discipline posture
+  that returns a failure instead (`Email.cs:33-44`). That is the same invariant-over-discipline posture
   the framework takes elsewhere (ADR-015), applied one level below the aggregate.
 - **Amount and currency are one value, so they are one type.** Two loose columns can drift; `Money`
-  makes a currency mismatch a `Result` failure at the point of arithmetic (`Money.cs:131-139`) rather
-  than a silently wrong total.
+  makes a currency mismatch a `Result` failure at the point of arithmetic (`Money.cs:175-186`) rather
+  than a silently wrong total, and the currency also fixes how many decimal places the amount may
+  carry, so `Create` refuses a sub-cent amount the column would silently round (`Money.cs:111-116`).
 - **Records give equality for free.** Value semantics ("two addresses with the same fields are the same
   address") is exactly what a positional-free `record` already generates, so the base type can be empty
   and no per-type equality code has to be reviewed for a missed field.
@@ -242,15 +284,18 @@ Model a domain value that carries an invariant as an **immutable record value ob
 - **A sentinel beats null for an absent currency.** `Currency.None` keeps `Money.Zero()` usable as an
   accumulator seed and keeps every read path non-nullable; a null currency inside a materialized
   `Money` is a `NullReferenceException` waiting for the first read, which is precisely the failure
-  `OwnsMoney`'s fallback exists to prevent (`EntityTypeBuilderExtensions.cs:38-45`).
+  `OwnsMoney`'s fallback exists to prevent (`EntityTypeBuilderExtensions.cs:39-48`). The sentinel is
+  reserved for the empty code: an unknown non-empty code is a foreign value, not an absent one, so
+  the read leg refuses it rather than mapping it to `None`.
 - **Ship the mapping, do not repeat it.** `OwnsMoney`, `OwnsAddress` and the two email converters put the
   round-trip contract in one reviewed place, so a new entity configuration is one call rather than a
   copied lambda pair that may or may not carry the sentinel fallback, or a copied six-property block
   whose lengths may or may not match `AddressInvariants`. The helpers extend `EntityTypeBuilder` only,
   so a value nested inside another owned type still needs the block by hand: Store's
-  `VariantDiscount.SpecialPrice` repeats the `Money` mapping with its own sentinel fallback
-  (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:24,61-76`,
-  reason stated at `:57-60`).
+  `VariantDiscount.SpecialPrice` repeats the `Money` mapping with its own sentinel fallback and the
+  same unknown-code throw
+  (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:24,37-41,79-96`,
+  the throw called at `:91`, reason stated at `:74-78`).
 
 ## Trade-offs
 - **The pattern is not uniformly applied.** Only two of the four types (`Email`, `Address`) have a
@@ -263,18 +308,18 @@ Model a domain value that carries an invariant as an **immutable record value ob
 - **Nothing gates that a domain value uses a value object.** The `Create`-returns-`Result` rule is
   fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. MMCA.Helpdesk
   is the visible consequence: the reference app models everything on primitives. Store's
-  `Order.ContactEmail` (`Order.cs:87`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are smaller
+  `Order.ContactEmail` (`Order.cs:89`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are smaller
   instances: each is validated through `Email.Create` (`OrderInvariants.cs:180`,
   `TicketInvariants.cs:130`) yet stored and carried as a `string`.
 - **Read legs trust the column.** The non-nullable converters materialize through `.Value!`
   (`EmailValueConverter.cs:41`), which is sound for anything EF wrote and unsound for a value inserted
   by a manual script or data fix; the contract is documented rather than defended
   (`EmailValueConverter.cs:24-31`).
-- **The currency set is closed in code.** `Currency.All` is `USD` and `EUR` (`Currency.cs:56-60`), so
+- **The currency set is closed in code.** `Currency.All` is `USD` and `EUR` (`Currency.cs:66-70`), so
   supporting a third currency is a framework change and a release, not configuration.
 - **`Money` keeps a throwing operator.** `operator +` throws `InvalidOperationException` on a currency
-  mismatch (`Money.cs:108-114`), which is the one place the value objects step outside the ADR-013
-  posture; `Money.Add` is the `Result`-returning path callers are steered to (`Money.cs:131`).
+  mismatch (`Money.cs:152-158`), which is the one place the value objects step outside the ADR-013
+  posture; `Money.Add` is the `Result`-returning path callers are steered to (`Money.cs:175`).
 - **gRPC costs a hand-written mapping per value.** There is no automatic proto projection, so every
   value object that has to cross a service boundary needs its own wire message and translation pair,
   the same class of friction ADR-048 declined to pay for identifiers.
@@ -502,6 +547,71 @@ before it reaches a factory: it now runs the value object's own invariant instea
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Contracts/ValidationErrorCodeTestsBase.cs:16`;
    rule at `.../Rules/Contracts/ArchitectureRules.ValidationCodes.cs:32`). Items 2 and 3 are recorded
    here because item 1's code depends on them; the error taxonomy itself is ADR-013's.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision changed; the value-object set, the private
+constructors and `Result` factories, the `Money` sugar and `with`-expression paths, the JSON-read
+refusals, the shipped mapping helpers and every Store and ADC adoption site hold. Two `Money` rules
+were added by MMCA.Common v1.330.0 and were missing from the record.
+
+1. **Minor-unit scale.** `Currency` carries a get-only `MinorUnits` (2 for USD and EUR;
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:28,31,33,46`), and
+   `Money.Create` refuses an amount that needs more decimal places with `Money.ExcessScale`
+   (`.../Financial/Money.cs:34`, `:111-116`; Breaking in v1.330.0, `MMCA.Common/CHANGELOG.md:205`).
+   `Money.FitsScale` and `Money.FitsCurrencyScale()` expose the check (`Money.cs:132`, `:143`;
+   v1.336.0, `MMCA.Common/CHANGELOG.md:47`; shipped at `PublicAPI.Shipped.txt:999,1660`, beside the
+   v1.330.0 `Currency.MinorUnits` and `Money.ExcessScale` at `:990`, `:1694`). Store already adopts
+   the public check in its request-DTO validators and invariants (`ProductVariantValidationRules.cs:57,104`,
+   `ProductInvariants.cs:139`, `VariantDiscount.cs:172`, `ShippingSettings.cs:36,39`), the validator
+   rule the v1.330.0 entry asks consumers to add.
+   The sugar cannot create excess scale from fitting inputs, so the unchecked paths are the
+   `[JsonConstructor]` (`Money.cs:138-139`), EF materialization and a `with { Amount = ... }`
+   expression. A new Decision bullet records the rule, the serialization bullet notes that the JSON
+   guards do not check it, and the Rationale's amount-and-currency bullet names it.
+2. **Unknown stored currency code.** `OwnsMoney`'s read leg maps only an EMPTY code to the sentinel
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:87-88`);
+   a non-empty code outside `Currency.All` throws `InvalidOperationException` through
+   `UnknownStoredValue.Throw` (`:89`, contract `:39-48`; Breaking in v1.330.0,
+   `MMCA.Common/CHANGELOG.md:213`; tested at
+   `Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:141`).
+   Store's hand-mapped `VariantDiscount.SpecialPrice` follows the same contract
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:37-41`,
+   `:91`). The contract comment says the write leg cannot produce such a code, but the write leg
+   persists `currency.Code` as-is (`EntityTypeBuilderExtensions.cs:86`), so a `with`-built currency
+   saved through EF reaches the throw. The sentinel bullet and the Rationale now say so.
+3. **gRPC scale skip.** Store's `MoneyFromWire` builds every non-sentinel value through
+   `Money.Create`, so an excess-scale amount yields null and is never rounded
+   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/ProductVariantServiceGrpcAdapter.cs:187-190`,
+   `:216-217`). An excess-scale effective price skips the entry (`:121-125`); an excess-scale list
+   price keeps the entry and falls back to the effective price (`:132`, `:136`). The gRPC bullet now
+   records it.
+4. `Money` also holds an `internal` `CreateUnsafe` (`Money.cs:221`) with no `InternalsVisibleTo`,
+   so it opens no path outside MMCA.Common.Shared.
+5. **Start/End order checks delegate to the framework.** Session's
+   `SessionInvariants.EnsureEndsAtIsAfterStartsAt` calls `CommonInvariants.EnsureEndIsAfterStart`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionInvariants.cs:150-151`)
+   and Store's `VariantDiscount.EnsureWindowIsOrdered` wraps `CommonInvariants.IsEndAfterStart`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:266-267`),
+   both added in v1.336.0 (`MMCA.Common/CHANGELOG.md:48`). The documented exception no longer calls
+   them rules of their own; the framework still ships no range value object.
+6. Anchors re-verified against current source: `Money.cs:21`, `:22`, `:37`, `:41`, `:38`, `:42`,
+   `:61` (`[JsonConstructor]`, body `:62-71`), `:82-88`, `:104` (`Create`, `None` rejected at
+   `:108-109`), `:152-158`, `:164-165`, `:175-186`, `:192`, `:199-206`, `:210`, `:215`;
+   `Currency.cs:15`, `:40`, `:53` with checks `:55-60`, `:66-70`, converter `:85`, `:77-78`, `:98-99`;
+   `Contact/Email.cs:33-44`; `Contact/AddressInvariants.cs:52`; `EntityTypeBuilderExtensions.cs:27`,
+   `:66`, `:81`, `:84-93`, `:96`, `:118-126`, `:138`, `:140`, `:141`, `:149-172`, `:175`, `:192-195`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:57-69`, `:62`, `:68`,
+   `:70`; `PublicAPI.Shipped.txt:988,995,997,1343,1349`; `MMCA.Common/CHANGELOG.md:3590` (inside
+   `[1.192.0]`), `:1877` (`[1.247.0]`), `:2181` (`[1.232.0]`), `:1609` (`[1.261.0]`); Store
+   `Order.cs:89`, `:101`, `:105`, `:145`, `:148`, `:151`, `:154`, `:305` with seeds `:308-311`,
+   `:377`, `:421`, `:425`, `:432-434`, `:535`, `:555`, `:559`, `:567`;
+   `OrderConfiguration.cs:39-40`, `:104`, `:109-111`; `ProductVariantConfiguration.cs:57`, `:74-78`,
+   `:79-96`; `CustomerConfiguration.cs:41`; `VariantDiscount.cs:93`, `:96`, `:266`; adapter `:194`,
+   `:203-208`, `:225`; ADC `User.cs:58`, `:228`, `:236`, `:253`, `:279`, `:287`, `:299`, `:328`,
+   `:330`, `:366`, `:369`; Identity `UserConfiguration.cs:22`; `Speaker.cs:43`; `Event.cs:49`,
+   `:63`, `:148`, `:194`, `:274`, `:299`; `EventConfiguration.cs:53-54`, `:68-70`;
+   `Ticket.cs:435`, `:440`; `QuestionInvariants.cs:209-215`; `EventValidationRules.cs:243`;
+   `EventInvariants.cs:40`, `:158`; `ActivityInvariants.cs:96`; `Session.cs:284`.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

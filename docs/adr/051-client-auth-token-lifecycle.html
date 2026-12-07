@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -287,7 +287,12 @@
           a UI read cache, and the Server host wiring is recorded in the shared <code>AddMmcaBlazorWebHost</code>.
           Revised 2026-12-03 (MMCA.Common v1.331.0): the server is the only writer of the browser session
           cookies, the browser sync only clears them, and <code>/auth/session/token</code> always answers a claims-only
-          token; see the Revision (2026-12-03) at the end.</p>
+          token; see the Revision (2026-12-03) at the end. Revised 2026-12-06: the Blazor Server
+          <code>ITokenStorageService</code> is a circuit router over <code>ServerTokenStorageService</code>, the auth-state provider
+          runs identity-transition participants on sign-in, sign-out and a server-ended session, the 30-second
+          skew is one shared <code>JwtTokenInfo</code> constant, the MAUI refresher treats an unreadable 2xx body as
+          unavailable, and the view-as overlay and the hub-handshake 401 are recorded; anchors refreshed
+          through MMCA.Common v1.338.0.</p>
           <h2 id="context">Context</h2>
           <p>ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host&#39;s
           HttpOnly session cookie that survives SSR prerender (ADR-022), and the Identity service&#39;s single
@@ -326,33 +331,34 @@
           <li><strong>Browser heads refresh through the same-origin proxy.</strong> <code>SameOriginProxyTokenRefresher</code> (the WASM
           client&#39;s refresher, and the Blazor Server default until the same-origin API proxy replaces it on
           the circuit, below) invokes <code>mmcaAuthSession.getToken</code> over JS interop
-          (<code>SameOriginProxyTokenRefresher.cs:16</code>, <code>SameOriginProxyTokenRefresher.cs:27</code>), which issues a
+          (<code>SameOriginProxyTokenRefresher.cs:17</code>, <code>SameOriginProxyTokenRefresher.cs:28</code>), which issues a
           <code>POST /auth/session/token</code> with <code>credentials:&#39;same-origin&#39;</code> so the browser sends its HttpOnly auth
           cookies and the UI host validates-or-refreshes server-side, returning a browser token (the access
           token by default; a claims-only copy on a same-origin API proxy host, below)
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/mmca-auth-cookie.js:47-63</code>). The refresh
-          token never reaches JS. The script answers <code>null</code> only for the endpoint&#39;s 401 and throws on any
-          other non-OK status (<code>mmca-auth-cookie.js:54-59</code>). The refresher also implements
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/mmca-auth-cookie.js:33-48</code>). The refresh
+          token never reaches JS. The script answers <code>null</code> for the endpoint&#39;s 401 and for a 2xx body that
+          carries no token, and throws on any other non-OK status (<code>mmca-auth-cookie.js:40-44</code>,
+          <code>mmca-auth-cookie.js:47</code>). The refresher also implements
           <code>ISessionAwareTokenRefresher</code>, whose <code>TryAcquireAccessTokenAsync</code> returns a three-way
           <code>TokenAcquisition</code>: acquired, no session (a blank token), or unavailable when interop is missing
           (SSR prerender, disconnected circuit), the call is cancelled, or the endpoint fails transiently
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenRefresher.cs:12</code>,
-          <code>TokenAcquisition.cs:9</code>, <code>SameOriginProxyTokenRefresher.cs:23-37</code>). The plain
+          <code>TokenAcquisition.cs:9</code>, <code>SameOriginProxyTokenRefresher.cs:24</code>). The plain
           <code>AcquireAccessTokenAsync</code> collapses that to the token or <code>null</code>, so it never throws
-          (<code>SameOriginProxyTokenRefresher.cs:19-20</code>).</li>
+          (<code>SameOriginProxyTokenRefresher.cs:20-21</code>).</li>
           <li><strong>On a same-origin API proxy host the browser never holds a credential.</strong> Both consumer Server
           hosts build through the shared <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26</code>, <code>Program.cs:128</code> on net11.0 and
-          <code>Program.cs:130</code> on the net10.0 line;
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>, <code>Program.cs:92</code>), which call
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code>, <code>Program.cs:120</code> on net11.0 and
+          <code>Program.cs:122</code> on the net10.0 line;
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>, <code>Program.cs:86</code>), which call
           <code>AddCommonSameOriginApiProxy</code> and <code>MapCommonSameOriginApiProxy</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:142</code>,
-          <code>BlazorWebHostExtensions.cs:210</code>; ADR-131). That call replaces the Server circuit&#39;s <code>ITokenRefresher</code> with <code>HandoffTokenRefresher</code> and its
+          <code>BlazorWebHostExtensions.cs:213</code>; ADR-131). That call replaces the Server circuit&#39;s <code>ITokenRefresher</code> with <code>HandoffTokenRefresher</code> and its
           <code>ISessionCookieSync</code> with <code>HandoffSessionCookieSync</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:79-80</code>).
           They call <code>mmcaAuthHandoff.getToken</code> / <code>mmcaAuthHandoff.setCookie</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:25</code>,
-          <code>HandoffSessionServices.cs:59</code>, <code>mmca-auth-cookie.js:53-87</code>) against <code>/auth/session/handoff</code> and
+          <code>HandoffSessionServices.cs:59</code>, <code>mmca-auth-cookie.js:55-89</code>) against <code>/auth/session/handoff</code> and
           <code>/auth/session-cookie/handoff</code> (<code>SessionHandoffEndpoints.cs:19-20</code>), so the page carries only
           <code>SessionHandoffProtector</code> ciphertext and the circuit opens it server-side; a handoff it cannot open
           is unavailable, not &quot;no session&quot; (<code>HandoffSessionServices.cs:31-35</code>). Boot fails if a later
@@ -364,25 +370,27 @@
           <li><strong>MAUI refreshes directly against the API.</strong> <code>DirectApiTokenRefresher</code> reads the stored access and
           refresh tokens out of OS SecureStorage through <code>ISecureTokenStore</code>, posts them to the API&#39;s
           cross-origin <code>auth/refresh</code> endpoint, and persists the rotated pair back
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:40-42</code>,
-          <code>DirectApiTokenRefresher.cs:53-54</code>, <code>DirectApiTokenRefresher.cs:61-66</code>, <code>DirectApiTokenRefresher.cs:103</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:41-43</code>,
+          <code>DirectApiTokenRefresher.cs:54-55</code>, <code>DirectApiTokenRefresher.cs:62-67</code>, <code>DirectApiTokenRefresher.cs:115</code>).
           It is an <code>ISessionAwareTokenRefresher</code> too: a <code>409 Conflict</code> (<code>Auth.RefreshSuperseded</code>) is
           transient and never clears the stored pair, answering with a newer pair another refresh in this
           process already stored or otherwise unavailable, so a stolen-and-rotated token is caught by the
-          server&#39;s reuse detection (BR-206) on the next presentation (<code>DirectApiTokenRefresher.cs:25-32</code>,
-          <code>DirectApiTokenRefresher.cs:85-88</code>, <code>DirectApiTokenRefresher.cs:111-121</code>). Only a refusal of the
+          server&#39;s reuse detection (BR-206) on the next presentation (<code>DirectApiTokenRefresher.cs:26-32</code>,
+          <code>DirectApiTokenRefresher.cs:86-89</code>, <code>DirectApiTokenRefresher.cs:123-133</code>). Only a refusal of the
           presented token (400, 401 or 403) is no session; every other non-success status (a 408, a 429, a
-          5xx) is unavailable (<code>DirectApiTokenRefresher.cs:90-95</code>, rationale at
-          <code>DirectApiTokenRefresher.cs:33-38</code>), and so are a dropped connection and an <code>HttpClient</code> timeout the
-          caller did not request (<code>DirectApiTokenRefresher.cs:73-81</code>). No session is also the answer when no
-          pair is stored (<code>DirectApiTokenRefresher.cs:56-59</code>) and when a success body carries an empty access
-          token (<code>DirectApiTokenRefresher.cs:98-101</code>). The MAUI storage hydrates through the session-aware
+          5xx) is unavailable (<code>DirectApiTokenRefresher.cs:91-96</code>, rationale at
+          <code>DirectApiTokenRefresher.cs:35-38</code>), and so are a dropped connection and an <code>HttpClient</code> timeout the
+          caller did not request (<code>DirectApiTokenRefresher.cs:74-82</code>), and a 2xx whose body does not
+          deserialize as the token document, which keeps the pair (<code>DirectApiTokenRefresher.cs:103-108</code>).
+          No session is also the answer when no pair is stored (<code>DirectApiTokenRefresher.cs:57-60</code>) and when
+          a success body carries an empty access token (<code>DirectApiTokenRefresher.cs:110-113</code>). The MAUI
+          storage hydrates through the session-aware
           <code>TryAcquireAccessTokenAsync</code>: an unavailable result reaches its callers as a <code>null</code> bearer and
           leaves the stored pair alone, while a definitive &quot;no session&quot; for a held pair clears it and raises
           <code>SessionEnded</code>; only a refresher that is not session-aware takes the collapsing
           <code>AcquireAccessTokenAsync</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:251-256</code>,
-          <code>SecureStoreTokenStorageService.cs:261-264</code>, <code>SecureStoreTokenStorageService.cs:274-276</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:249-254</code>,
+          <code>SecureStoreTokenStorageService.cs:259-263</code>, <code>SecureStoreTokenStorageService.cs:272-274</code>).
           It takes the raw store rather than <code>ITokenStorageService</code> on purpose: every operation it performs is
           a raw read or write, and depending on the freshness-checking storage instead would close the loop and
           let a refresh re-enter the acquisition that started it (<code>DirectApiTokenRefresher.cs:12-17</code>). This
@@ -393,63 +401,80 @@
           browser implementations keep the access token <strong>in memory only</strong> and never hand a refresh token to
           JS: <code>WasmTokenStorageService</code> (in MMCA.Common.UI) hydrates the
           in-memory token on demand from the cookie and returns <code>null</code> for the refresh token unconditionally
-          (<code>WasmTokenStorageService.cs:26</code>, <code>WasmTokenStorageService.cs:71-110</code>, <code>WasmTokenStorageService.cs:140</code>);
+          (<code>WasmTokenStorageService.cs:27</code>, <code>WasmTokenStorageService.cs:61</code>, <code>WasmTokenStorageService.cs:186</code>,
+          <code>WasmTokenStorageService.cs:128</code>);
           <code>ServerTokenStorageService</code> (in MMCA.Common.UI.Web) answers from the HttpOnly cookie during SSR
           prerender and holds an in-memory token on the interactive circuit
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:48</code>,
-          <code>ServerTokenStorageService.cs:107-152</code>, <code>ServerTokenStorageService.cs:265-318</code>). The circuit still
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53</code>,
+          <code>ServerTokenStorageService.cs:95</code>, <code>ServerTokenStorageService.cs:101</code>,
+          <code>ServerTokenStorageService.cs:251</code>). The Server host does not resolve it directly as
+          <code>ITokenStorageService</code>: <code>AddCommonServerTokenStorage</code> registers it as a concrete scoped service and
+          maps <code>ITokenStorageService</code> to <code>CircuitRoutedTokenStorage</code>, with a <code>CircuitServicesAccessorHandler</code>
+          circuit handler beside it
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:44</code>,
+          <code>DependencyInjection.cs:56-58</code>). The router answers from its own scope&#39;s storage, except that a call
+          made from another DI scope during a circuit&#39;s inbound activity (the <code>IHttpClientFactory</code> handler
+          scope <code>AuthDelegatingHandler</code> runs in, shared by every circuit) is forwarded to the calling
+          circuit&#39;s own <code>ServerTokenStorageService</code>, so one instance never answers for several users
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:6-21</code>,
+          <code>CircuitRoutedTokenStorage.cs:53-56</code>, <code>ServerTokenStorageService.cs:42-46</code>); its <code>SessionEnded</code>
+          is always its own scope&#39;s (<code>CircuitRoutedTokenStorage.cs:25-29</code>). The circuit still
           has an <code>HttpContext</code>: the request that opened the hub connection, whose cookie is stale by
           construction (<code>ServerTokenStorageService.cs:29-41</code>). So the cookie answers a hub-connection request
           only until this instance has stored, cleared or hydrated a token, and then only while that cookie
           is fresh or absent; an expired one goes to the refresher instead
-          (<code>ServerTokenStorageService.cs:78</code>, <code>ServerTokenStorageService.cs:325-353</code>,
-          <code>ServerTokenStorageService.cs:360-362</code>). A connection request whose cookie carries a token also
-          marks the circuit as holding a session (<code>ServerTokenStorageService.cs:347-350</code>). Its refresh-token
-          read returns the cookie value whenever an <code>HttpContext</code> is present, which on the circuit is that
-          connection request&#39;s cookie (<code>ServerTokenStorageService.cs:194-201</code>). Both browser services
+          (<code>ServerTokenStorageService.cs:316-344</code>, <code>ServerTokenStorageService.cs:351</code>). A connection
+          request whose cookie carries a token also marks the circuit as holding a session
+          (<code>ServerTokenStorageService.cs:340</code>). Its refresh-token read returns the cookie value whenever an
+          <code>HttpContext</code> is present, which on the circuit is that connection request&#39;s cookie
+          (<code>ServerTokenStorageService.cs:180-186</code>). Both browser services
           discard a hydrate whose acquisition was in flight when a login or logout landed, through a
           token-version counter that <code>SetTokensAsync</code> bumps and <code>ClearTokensAsync</code> bumps both before and
-          after its cookie clear (<code>WasmTokenStorageService.cs:48</code>, <code>WasmTokenStorageService.cs:145</code>,
-          <code>WasmTokenStorageService.cs:161</code>, <code>WasmTokenStorageService.cs:172</code>,
-          <code>WasmTokenStorageService.cs:222-225</code>, <code>ServerTokenStorageService.cs:72</code>,
-          <code>ServerTokenStorageService.cs:206</code>, <code>ServerTokenStorageService.cs:224</code>,
-          <code>ServerTokenStorageService.cs:238</code>, <code>ServerTokenStorageService.cs:291-294</code>). Both browser
+          after its cookie clear, and a hydrate that finds the counter moved returns without storing what it
+          acquired (<code>WasmTokenStorageService.cs:47</code>, <code>WasmTokenStorageService.cs:133</code>,
+          <code>WasmTokenStorageService.cs:151</code>, <code>WasmTokenStorageService.cs:162</code>,
+          <code>ServerTokenStorageService.cs:75</code>, <code>ServerTokenStorageService.cs:192</code>,
+          <code>ServerTokenStorageService.cs:210</code>, <code>ServerTokenStorageService.cs:224</code>; discard check
+          <code>WasmTokenStorageService.cs:212-215</code>, <code>ServerTokenStorageService.cs:277-280</code>). Both browser
           services remember a definitive &quot;no session&quot; for a 15-second anonymous grace, so an anonymous
           visitor is answered from memory instead of one token POST per API call; a <code>null</code> from the
           refresher starts it unless an <code>ISessionAwareTokenRefresher</code> reports the result unavailable (a
           plain <code>ITokenRefresher</code>&#39;s <code>null</code> counts as no session), and <code>SetTokensAsync</code> ends it at once
-          (<code>WasmTokenStorageService.cs:34</code>, <code>WasmTokenStorageService.cs:78-81</code>, <code>WasmTokenStorageService.cs:146</code>,
-          <code>WasmTokenStorageService.cs:229-232</code>, <code>ServerTokenStorageService.cs:58</code>,
-          <code>ServerTokenStorageService.cs:120-123</code>, <code>ServerTokenStorageService.cs:207</code>, hydrate at
-          <code>ServerTokenStorageService.cs:265-318</code>). All three shipped refreshers are session-aware, and all
-          three storage services implement <code>ISessionAwareTokenStorage</code>, whose <code>SessionEnded</code> event fires once
+          (<code>WasmTokenStorageService.cs:33</code>, <code>WasmTokenStorageService.cs:221</code>, <code>ServerTokenStorageService.cs:61</code>,
+          <code>ServerTokenStorageService.cs:292</code>, reset at <code>WasmTokenStorageService.cs:134</code> and
+          <code>ServerTokenStorageService.cs:193</code>, hydrate at <code>WasmTokenStorageService.cs:186</code> and
+          <code>ServerTokenStorageService.cs:251</code>). All three shipped refreshers are session-aware, and all
+          three storage services implement <code>ISessionAwareTokenStorage</code>, as does the Server host&#39;s
+          <code>CircuitRoutedTokenStorage</code> router, which forwards the event subscription to its own scope&#39;s
+          <code>ServerTokenStorageService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:19-21</code>,
+          <code>CircuitRoutedTokenStorage.cs:25-29</code>). The <code>SessionEnded</code> event <code>SessionEnded</code> event fires once
           when a session-aware refresher answers a definitive &quot;no session&quot; for a session the storage held (a
           session revoked from another device, or a deleted account); a transient failure never raises it
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:12</code>,
-          <code>ISessionAwareTokenStorage.cs:18</code>, <code>WasmTokenStorageService.cs:29</code>, <code>WasmTokenStorageService.cs:58</code>,
-          <code>WasmTokenStorageService.cs:238-244</code>, <code>ServerTokenStorageService.cs:53</code>,
-          <code>ServerTokenStorageService.cs:88</code>, <code>ServerTokenStorageService.cs:309-315</code>). On MAUI the event is
+          <code>ISessionAwareTokenStorage.cs:18</code>, <code>WasmTokenStorageService.cs:27</code>, <code>WasmTokenStorageService.cs:57</code>,
+          <code>WasmTokenStorageService.cs:233</code>, <code>ServerTokenStorageService.cs:53</code>,
+          <code>ServerTokenStorageService.cs:91</code>, <code>ServerTokenStorageService.cs:305</code>). On MAUI the event is
           process-wide, like the single-flight below, and the definitive answer also clears the stored pair
-          (<code>SecureStoreTokenStorageService.cs:59</code>, <code>SecureStoreTokenStorageService.cs:76</code>,
-          <code>SecureStoreTokenStorageService.cs:81-110</code>, <code>SecureStoreTokenStorageService.cs:274-276</code>). The
+          (<code>SecureStoreTokenStorageService.cs:59</code>, <code>SecureStoreTokenStorageService.cs:74</code>,
+          <code>SecureStoreTokenStorageService.cs:79-108</code>, <code>SecureStoreTokenStorageService.cs:272-274</code>). The
           interface also declares <code>RenewRejectedAccessTokenAsync</code> (a no-op by default), which the bearer
           handler calls for an API 401 (below): when the storage still holds the rejected token it runs ONE
           refresh through the same single-flight, so a definitive &quot;no session&quot; ends the session exactly as an
           expired token&#39;s refresh does, and a token the storage no longer holds changes nothing
-          (<code>ISessionAwareTokenStorage.cs:20-37</code>, <code>WasmTokenStorageService.cs:118-137</code>,
-          <code>ServerTokenStorageService.cs:163-192</code>, <code>SecureStoreTokenStorageService.cs:156-175</code>). The one
+          (<code>ISessionAwareTokenStorage.cs:20-37</code>, <code>WasmTokenStorageService.cs:106-124</code>,
+          <code>ServerTokenStorageService.cs:149-177</code>, <code>SecureStoreTokenStorageService.cs:154-173</code>). The one
           exception is the Server storage during the SSR prerender, which still answers from the cookie token
           and has no JS interop to refresh with, so it returns that token unchanged and the circuit that
-          follows re-checks the session (<code>ServerTokenStorageService.cs:160-161</code>,
-          <code>ServerTokenStorageService.cs:178-181</code>). A session
+          follows re-checks the session (<code>ServerTokenStorageService.cs:164</code>). A session
           therefore ends from a refused refresh or from an API 401, not only when the token expires. Each WASM
           client also starts
           <code>TokenHydrationWarmup.WarmAsync</code> after <code>builder.Build()</code> and discards the task, so the first
           hydration overlaps first render instead of running inline on the first API call; it only reads
           through <code>ITokenStorageService</code> and swallows every failure
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/TokenHydrationWarmup.cs:26</code>,
-          <code>TokenHydrationWarmup.cs:37-58</code>, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:95</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:87</code>). The MAUI
+          <code>TokenHydrationWarmup.cs:37-58</code>, <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:78</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:78</code>). The MAUI
           implementation is framework-shared too and is a pair: <code>SecureStoreTokenStorageService</code> (in
           MMCA.Common.UI, beside the browser services) is the freshness-checking layer
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:55-59</code>)
@@ -461,8 +486,8 @@
           <code>MauiSecureTokenStore.cs:69-85</code>, <code>MauiSecureTokenStore.cs:91-104</code>,
           <code>MauiSecureTokenStore.cs:107-120</code>); both MAUI heads register the pair through the one
           <code>AddCommonMauiTokenStorage</code> call
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:115</code>,
-          <code>DependencyInjection.cs:117-118</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:142</code>,
+          <code>DependencyInjection.cs:144-145</code>).</li>
           <li><strong><code>ISecureTokenStore</code> isolates raw persistence, and only MAUI implements it.</strong> It reads back exactly
           what was written and never triggers a refresh
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISecureTokenStore.cs:16</code>). Splitting
@@ -475,17 +500,17 @@
           on both browser storage services caches the access token in memory and calls
           <code>ISessionCookieSync.SyncAsync</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs:130</code>,
-          <code>:141</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:184</code>,
-          <code>:197</code>; contract <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/ISessionCookieSync.cs:8</code>,
+          <code>:143</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:189</code>,
+          <code>:202</code>; contract <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/ISessionCookieSync.cs:8</code>,
           <code>:15</code>, <code>:20</code>). The browser implementation, <code>JsFetchSessionCookieSync</code>, writes nothing there and
           reports success, because the server is the only writer of those cookies and already wrote them
           when it obtained the pair; the refresh token never transits JS
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:15</code>,
           <code>:24</code>, class remarks <code>:5-10</code>). Its <code>ClearAsync</code> fires <code>mmcaAuthCookie.clear</code>, a same-origin
           <code>DELETE /auth/session-cookie</code> tried twice, so the resulting <code>Set-Cookie</code> lands in the user&#39;s cookie
-          jar (<code>JsFetchSessionCookieSync.cs:27</code>, <code>mmca-auth-cookie.js:7-23</code>). The sync is registered via
+          jar (<code>JsFetchSessionCookieSync.cs:27</code>, <code>mmca-auth-cookie.js:7-24</code>). The sync is registered via
           <code>AddClientAuthSessionCookieSync</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:303-307</code>), which the shared
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:309-311</code>), which the shared
           Server host and both WASM clients call
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:124</code>;
           <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:49</code>,
@@ -493,93 +518,112 @@
           two server paths: the Server circuit seeds them through the protected handoff (above), and the
           proxy&#39;s <code>TokenIssuing</code> rewrite writes them from a sign-in response and hands the browser the
           claims-only token with <code>refreshToken</code> emptied
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:114-117</code>,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:115-117</code>,
           <code>SameOriginProxyTransformer.cs:135</code>, <code>SameOriginProxyTransformer.cs:258-260</code>).</li>
           <li><strong>Every outgoing API request is bearer-stamped by one handler.</strong> <code>AuthDelegatingHandler</code> reads the
           current access token from <code>ITokenStorageService</code> and attaches it as a <code>Bearer</code> authorization header
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:36</code>,
-          <code>AuthDelegatingHandler.cs:194</code>, <code>AuthDelegatingHandler.cs:197</code>). It is registered into the shared named
-          <code>&quot;APIClient&quot;</code> HttpClient pipeline via <code>AddHttpMessageHandler</code> (<code>DependencyInjection.cs:140</code>,
-          <code>DependencyInjection.cs:150</code>, <code>DependencyInjection.cs:172</code>), so the handler is head-agnostic: it
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:37</code>,
+          <code>AuthDelegatingHandler.cs:233</code>, <code>AuthDelegatingHandler.cs:236</code>). On the Blazor Server host the
+          storage it resolves in its <code>IHttpClientFactory</code> handler scope is the <code>CircuitRoutedTokenStorage</code>
+          router, so the token it reads is the calling circuit&#39;s own (above). It is registered into the shared named
+          <code>&quot;APIClient&quot;</code> HttpClient pipeline via <code>AddHttpMessageHandler</code> (<code>DependencyInjection.cs:149</code>,
+          <code>DependencyInjection.cs:159</code>, <code>DependencyInjection.cs:181</code>), so the handler is head-agnostic: it
           depends only on the storage abstraction, which supplies the correctly-hydrated token per head. Two
           requests pass through without reading storage: one that sets the <code>SkipBearer</code> option
-          (<code>AuthDelegatingHandler.cs:44</code>, <code>AuthDelegatingHandler.cs:187-190</code>), which the MAUI refresh POST sets
-          (<code>DirectApiTokenRefresher.cs:66</code>), and one that already carries an <code>Authorization</code> header, so a
+          (<code>AuthDelegatingHandler.cs:45</code>, <code>AuthDelegatingHandler.cs:226</code>), which the MAUI refresh POST sets
+          (<code>DirectApiTokenRefresher.cs:67</code>), and one that already carries an <code>Authorization</code> header, so a
           forced-refresh replay keeps the token it just acquired instead of resending the rejected one
-          (<code>AuthDelegatingHandler.cs:12-18</code>, <code>AuthDelegatingHandler.cs:192</code>). The handler also catches an
+          (<code>AuthDelegatingHandler.cs:13-35</code>, <code>AuthDelegatingHandler.cs:231</code>). The handler also catches an
           <code>HttpRequestException</code>, marks on it whether the request may be resent, and rethrows, so the shared
           retry policy can tell a replay-safe request from one that may not be resent
-          (<code>AuthDelegatingHandler.cs:131-141</code>). It reads the response too: a 401 to a request that carried a
+          (<code>AuthDelegatingHandler.cs:174-180</code>). It reads the response too: a 401 to a request that carried a
           bearer is reported through <code>RenewRejectedAccessTokenAsync</code> to the storage that attached that token
           (tracked per token, because the handler&#39;s own scope is not the component&#39;s), for one refresh; the
           401 itself is passed back unchanged and never replayed, and a 401 to a token that renewal produced
           is not reported again, so an API that keeps refusing a fresh token cannot drive a refresh per
-          request (<code>AuthDelegatingHandler.cs:20-34</code>, <code>AuthDelegatingHandler.cs:205-208</code>,
-          <code>AuthDelegatingHandler.cs:310-341</code>). A 403 whose Problem Details body carries the
+          request (<code>AuthDelegatingHandler.cs:244-246</code>, <code>AuthDelegatingHandler.cs:373</code>,
+          <code>AuthDelegatingHandler.cs:391</code>). The same <code>ReportRejectedAsync</code> also takes a 401 on the
+          notification hub&#39;s WebSocket handshake, so a 401 outside the <code>&quot;APIClient&quot;</code> pipeline drives one
+          renewal the same way
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:686</code>).
+          A 403 whose Problem Details body carries the
           multi-factor-required code raises <code>MultiFactorRequiredSignal</code> for that storage instead
-          (<code>AuthDelegatingHandler.cs:209-212</code>, <code>AuthDelegatingHandler.cs:231-252</code>). On a WASM client of a
+          (<code>AuthDelegatingHandler.cs:248-252</code>, <code>AuthDelegatingHandler.cs:281</code>). On a WASM client of a
           proxy host the handler&#39;s bearer never reaches the API: the <code>&quot;APIClient&quot;</code> base address is the proxy
           endpoint and an innermost <code>SameOriginProxyRequestHandler</code> strips every <code>Authorization</code> header
-          (<code>DependencyInjection.cs:146-147</code>, <code>DependencyInjection.cs:162</code>, <code>DependencyInjection.cs:175-181</code>),
-          and the host proxy stamps the cookie session&#39;s bearer server-side: the endpoint takes the bearer
-          from the validated-or-refreshed cookie session and the transformer sets it as the <code>Authorization</code>
-          header (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:99-113</code>,
-          <code>SameOriginProxyTransformer.cs:77</code>).</li>
+          (<code>DependencyInjection.cs:155-156</code>, <code>DependencyInjection.cs:171</code>, <code>DependencyInjection.cs:188-189</code>),
+          and the host proxy stamps the bearer server-side: the endpoint takes it from the
+          validated-or-refreshed cookie session, except when a view-as overlay (ADR-137) forwards its own
+          bearer, in which case the cookie-session refresh is skipped and the overlay&#39;s bearer is forwarded,
+          and the transformer sets it as the <code>Authorization</code> header
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:101-102</code>,
+          <code>SameOriginApiProxyEndpoint.cs:105-112</code>, <code>SameOriginProxyTransformer.cs:79</code>). The page drives
+          view-as only through <code>mmcaViewAs</code>, whose start and end calls go through the proxy, which keeps the
+          view-as token in its HttpOnly overlay cookie (<code>mmca-auth-cookie.js:91-126</code>).</li>
           <li><strong>Blazor auth state is derived from the JWT client-side.</strong> <code>JwtAuthenticationStateProvider</code> reads
           the stored access token, parses and expiry-checks it without server validation, and builds an
           authenticated <code>ClaimsPrincipal</code> from the token&#39;s claims, falling back to anonymous on any failure
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:24</code>,
-          <code>JwtAuthenticationStateProvider.cs:61-94</code>, <code>JwtAuthenticationStateProvider.cs:78</code>,
-          <code>JwtAuthenticationStateProvider.cs:89-93</code>). Client-side parsing keeps the UI responsive
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:33</code>,
+          <code>JwtAuthenticationStateProvider.cs:82-115</code>, <code>JwtAuthenticationStateProvider.cs:99</code>,
+          <code>JwtAuthenticationStateProvider.cs:110-114</code>). Client-side parsing keeps the UI responsive
           (<code>AuthorizeView</code> reacts immediately after login or logout via <code>NotifyUserAuthentication</code> /
-          <code>NotifyUserLogout</code>, <code>JwtAuthenticationStateProvider.cs:100</code>, <code>JwtAuthenticationStateProvider.cs:112</code>);
-          the WebAPI still performs full token validation on every request. The provider subscribes to
-          <code>SessionEnded</code> when its storage is an <code>ISessionAwareTokenStorage</code> (it does not implement the
-          interface), and on that event forgets the per-tab list-page state held by the optional
-          <code>ListPageStateService</code> its one constructor takes and flips the state to anonymous through
-          <code>NotifyUserLogout</code>, so a session ended on the server signs the shell out instead of leaving it
-          signed in behind 401s (<code>JwtAuthenticationStateProvider.cs:41-54</code>,
-          <code>JwtAuthenticationStateProvider.cs:50-53</code>, <code>JwtAuthenticationStateProvider.cs:145-151</code>). Since all
-          three storage services are session-aware, this holds on every head.</li>
+          <code>NotifyUserLogout</code>, <code>JwtAuthenticationStateProvider.cs:121</code>, <code>JwtAuthenticationStateProvider.cs:133</code>);
+          the WebAPI still performs full token validation on every request. Its one constructor takes the
+          storage, an optional <code>ListPageStateService</code>, the optional <code>IIdentityTransitionParticipant</code>
+          enumerable and an optional logger (<code>JwtAuthenticationStateProvider.cs:58-62</code>). Sign-in and
+          sign-out run the participants, then forget the per-tab list-page state, then push the new state
+          (<code>JwtAuthenticationStateProvider.cs:148-153</code>, <code>JwtAuthenticationStateProvider.cs:168-173</code>); each
+          participant is bounded by a 5-second timeout (<code>JwtAuthenticationStateProvider.cs:140</code>,
+          runner at <code>:186-189</code>), and the framework registers <code>LocalCacheIdentityTransitionParticipant</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:202</code>; ADR-144). The provider
+          subscribes to <code>SessionEnded</code> when its storage is an <code>ISessionAwareTokenStorage</code> (it does not
+          implement the interface), and on that event starts the participants without awaiting them,
+          forgets the list-page state and flips the state to anonymous through <code>NotifyUserLogout</code>, so a
+          session ended on the server signs the shell out instead of leaving it signed in behind 401s
+          (<code>JwtAuthenticationStateProvider.cs:71-74</code>, <code>JwtAuthenticationStateProvider.cs:175-184</code>). Since
+          all three storage services are session-aware, this holds on every head.</li>
           <li><strong>Concurrent callers share one refresh.</strong> All three storage services proactively reacquire when the
           token they hold is within a 30-second expiry skew and collapse concurrent acquisitions (delegating
-          handler, auth-state provider, SignalR) onto a single in-flight hydration
-          (<code>WasmTokenStorageService.cs:31</code>, <code>WasmTokenStorageService.cs:87-92</code>, <code>ServerTokenStorageService.cs:55</code>,
-          <code>ServerTokenStorageService.cs:129-134</code>, <code>SecureStoreTokenStorageService.cs:61</code>,
-          <code>SecureStoreTokenStorageService.cs:63</code>, <code>SecureStoreTokenStorageService.cs:67</code>,
-          <code>SecureStoreTokenStorageService.cs:215-236</code>). The browser services hold that slot per instance; on
+          handler, auth-state provider, SignalR) onto a single in-flight hydration. The skew is one shared
+          constant, <code>JwtTokenInfo.DefaultExpirySkew</code>, that every storage service reads
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24</code>,
+          <code>WasmTokenStorageService.cs:61</code>, <code>ServerTokenStorageService.cs:101</code>, <code>ServerTokenStorageService.cs:343</code>,
+          <code>SecureStoreTokenStorageService.cs:114</code>); the single flight is at <code>WasmTokenStorageService.cs:78</code>,
+          <code>ServerTokenStorageService.cs:118</code> and <code>SecureStoreTokenStorageService.cs:61</code>, <code>:65</code>,
+          <code>:213-234</code>. The browser services hold that slot per instance; on
           MAUI it is process-wide (static), as are the token version and the <code>SessionEnded</code> event, because the
           <code>AuthDelegatingHandler</code> that <code>IHttpClientFactory</code> builds resolves its own scoped storage instance in
           its handler scope, and a per-instance slot let that scope and the component scope each rotate the
           same refresh token, which the server reads as reuse and answers by revoking the session
-          (<code>SecureStoreTokenStorageService.cs:31-39</code>, <code>SecureStoreTokenStorageService.cs:74</code>). On MAUI the
+          (<code>SecureStoreTokenStorageService.cs:31-39</code>, <code>SecureStoreTokenStorageService.cs:72</code>,
+          <code>SecureStoreTokenStorageService.cs:74</code>). On MAUI the
           check reads through the raw store first, so a token recovered from the enclave hours later is
           refreshed rather than handed to a caller as a bearer that answers 401
-          (<code>SecureStoreTokenStorageService.cs:115-116</code>). After a stale-token refresh in
+          (<code>SecureStoreTokenStorageService.cs:113-114</code>). After a stale-token refresh in
           <code>GetAccessTokenAsync</code> that produced a token, and only once the single-flight slot is cleared, the
           MAUI storage reports the device through the optional <code>IDeviceMetadataReporter</code> until one report in
           the process succeeds, so a session that began before the server stored device metadata is described
           with no new sign-in; a refresh driven by an API 401 through <code>RenewRejectedAccessTokenAsync</code> does not
-          report (<code>SecureStoreTokenStorageService.cs:40-49</code>, <code>SecureStoreTokenStorageService.cs:141-144</code>,
-          <code>SecureStoreTokenStorageService.cs:156-175</code>; registered
-          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:80</code>).</li>
+          report (<code>SecureStoreTokenStorageService.cs:41-48</code>, <code>SecureStoreTokenStorageService.cs:139-142</code>,
+          <code>SecureStoreTokenStorageService.cs:154-173</code>; registered
+          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:107</code>).</li>
           <li><strong>Each head wires its own trio in Program.cs.</strong> The WASM client registers <code>WasmTokenStorageService</code><ul>
           <li><code>SameOriginProxyTokenRefresher</code> + <code>JwtAuthenticationStateProvider</code>
-          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:52-54</code>,
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:51-53</code>); the Blazor Server host&#39;s
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:48-50</code>,
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:45-47</code>); the Blazor Server host&#39;s
           registrations live in the shared <code>AddMmcaBlazorWebHost</code> both consumer hosts call (above), which
-          registers <code>AddClientAuthSessionCookieSync</code>, then <code>ServerTokenStorageService</code> via
-          <code>AddCommonServerTokenStorage</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:41</code>,
-          <code>DependencyInjection.cs:50</code>), then the same proxy refresher, then <code>AddCommonSameOriginApiProxy</code>,
+          registers <code>AddClientAuthSessionCookieSync</code>, then <code>ServerTokenStorageService</code> behind the
+          <code>CircuitRoutedTokenStorage</code> router via <code>AddCommonServerTokenStorage</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:44</code>,
+          <code>DependencyInjection.cs:57-58</code>), then the same proxy refresher, then <code>AddCommonSameOriginApiProxy</code>,
           which overrides that refresher with <code>HandoffTokenRefresher</code>, and last the auth-state provider
           (<code>BlazorWebHostExtensions.cs:124</code>, <code>BlazorWebHostExtensions.cs:134</code>,
           <code>BlazorWebHostExtensions.cs:141</code>, <code>BlazorWebHostExtensions.cs:142</code>,
           <code>BlazorWebHostExtensions.cs:144</code>); the MAUI host
           registers the shared SecureStorage-backed pair via <code>AddCommonMauiTokenStorage</code> plus
           <code>DirectApiTokenRefresher</code> + <code>JwtAuthenticationStateProvider</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:182-184</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:135-137</code>).</li>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:172-174</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:129-131</code>).</li>
           </ul>
           </li>
           </ul>
@@ -624,12 +668,14 @@
           <code>MMCA.Common.UI.Maui</code> (<code>MauiSecureTokenStore.cs:17-19</code>), which is deliberately outside
           <code>MMCA.Common.slnx</code> (the solution&#39;s Presentation folder lists <code>MMCA.Common.API</code>, <code>MMCA.Common.Mcp</code>,
           <code>MMCA.Common.Grpc</code>, <code>MMCA.Common.UI</code> and <code>MMCA.Common.UI.Web</code> but not the MAUI package,
-          <code>MMCA.Common/MMCA.Common.slnx:23-29</code>) and is built for android, ios, maccatalyst and windows on each
+          <code>MMCA.Common/MMCA.Common.slnx:26-32</code>) and is built for android, ios, maccatalyst and windows on each
           framework version by a separate windows-only CI job
-          (<code>MMCA.Common/.github/workflows/ci.yml:254-259</code>, <code>ci.yml:260-264</code>, <code>ci.yml:299-301</code>;
+          (<code>MMCA.Common/.github/workflows/ci.yml:280-285</code>, <code>ci.yml:286-289</code>, <code>ci.yml:326</code>;
           <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18</code>; ADR-042). A
           change to the raw MAUI store is therefore verified on a different, slower path than the rest.</li>
-          <li><strong>The split multiplies the paths to keep correct.</strong> Three <code>ITokenStorageService</code> implementations,
+          <li><strong>The split multiplies the paths to keep correct.</strong> Four <code>ITokenStorageService</code> implementations
+          (the three storage services plus the Server host&#39;s <code>CircuitRoutedTokenStorage</code> router,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:58</code>),
           the MAUI-only <code>ISecureTokenStore</code> implementation beneath one of them
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Services/MauiSecureTokenStore.cs:22</code>), two
           refreshers plus the proxy&#39;s handoff refresher, and two cookie-syncs, mean the same login/refresh/logout invariant is expressed in several
@@ -643,7 +689,10 @@
           device-capability abstraction and the MAUI head whose SecureStorage backs <code>DirectApiTokenRefresher</code>
           and the raw half of the shared storage pair, <code>MauiSecureTokenStore</code> in the MAUI-TFM package beneath
           <code>SecureStoreTokenStorageService</code> in MMCA.Common.UI), ADR-131 (the same-origin API proxy whose handoff refresher, handoff cookie sync and
-          claims-only browser tokens replace the browser credential path on both consumer hosts).</p>
+          claims-only browser tokens replace the browser credential path on both consumer hosts), ADR-137 (the
+          read-only view-as overlay whose bearer the proxy forwards instead of the cookie session&#39;s), ADR-144
+          (the identity-transition participants the auth-state provider runs on sign-in, sign-out and a
+          server-ended session).</p>
           <h2 id="revision-2026-08-07">Revision (2026-08-07)</h2>
           <p>The MAUI half of <code>ITokenStorageService</code> is no longer app-local. The original Decision left the
           SecureStorage-backed implementation in each app because it depends on the MAUI <code>SecureStorage</code> API;
@@ -1034,6 +1083,74 @@
           (<code>SameOriginApiProxyServiceExtensions.cs:79-80</code>, <code>HandoffSessionServices.cs:25</code>, <code>:31-35</code>, <code>:59</code>,
           <code>SessionHandoffEndpoints.cs:19-20</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.338.0). No decision changed: the three
+          abstractions, the per-head implementations, the same-origin proxy handoff, the claims-only browser
+          token, the 15-second grace, the 30-second skew value and the single-flight refresh stand. What moved
+          is the Server storage registration, the auth-state provider&#39;s sign-in and sign-out work, where the
+          skew constant lives, one MAUI refresher outcome and two unrecorded proxy and handler paths. The
+          Decision, Trade-offs and Related are corrected in place; the dated Revisions above keep their
+          anchors as written.</p>
+          <ol>
+          <li><strong>The Server <code>ITokenStorageService</code> is a circuit router.</strong> <code>AddCommonServerTokenStorage</code> registers
+          <code>ServerTokenStorageService</code> as a concrete scoped service and maps <code>ITokenStorageService</code> to
+          <code>CircuitRoutedTokenStorage</code>, beside a <code>CircuitServicesAccessorHandler</code> circuit handler
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:44</code>, <code>:56-58</code>). A call
+          made from another DI scope during a circuit&#39;s inbound activity, such as the <code>IHttpClientFactory</code>
+          handler scope <code>AuthDelegatingHandler</code> resolves its storage in, is forwarded to the calling
+          circuit&#39;s own storage
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:19-21</code>,
+          <code>:53-56</code>; <code>ServerTokenStorageService.cs:42-46</code>).</li>
+          <li><strong>The auth-state provider runs identity-transition participants.</strong> Its one constructor now takes
+          an optional <code>IIdentityTransitionParticipant</code> enumerable and logger
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:58-62</code>);
+          sign-out and sign-in await them (<code>:150</code>, <code>:170</code>), a server-ended session starts them without
+          awaiting (<code>:181</code>), each bounded by 5 seconds (<code>:140</code>, runner <code>:186-189</code>). The framework registers
+          <code>LocalCacheIdentityTransitionParticipant</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:202</code>); ADR-144 records the
+          participant contract and is now in Related.</li>
+          <li><strong>The 30-second skew is one constant.</strong> No storage class declares its own any more; all three read
+          <code>JwtTokenInfo.DefaultExpirySkew</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24</code>,
+          <code>WasmTokenStorageService.cs:61</code>, <code>ServerTokenStorageService.cs:101</code>, <code>:343</code>,
+          <code>SecureStoreTokenStorageService.cs:114</code>). The value is unchanged.</li>
+          <li><strong>An unreadable MAUI refresh body is unavailable.</strong> A 2xx whose body does not deserialize
+          (<code>JsonException</code> or <code>NotSupportedException</code>) keeps the stored pair
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:103-108</code>).</li>
+          <li><strong>The browser script answers <code>null</code> for a token-less 2xx too</strong>, not only for a 401
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/mmca-auth-cookie.js:40-41</code>, <code>:47</code>), and
+          carries <code>mmcaViewAs</code> for the read-only view-as start and end calls (<code>:91-126</code>).</li>
+          <li><strong>A view-as overlay forwards its own bearer.</strong> The proxy endpoint skips the cookie-session
+          refresh when the overlay forwards its bearer, and takes the cookie session&#39;s bearer otherwise
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:101-102</code>,
+          <code>:105-112</code>); ADR-137 is now in Related.</li>
+          <li><strong>A hub-handshake 401 drives one renewal.</strong> <code>AuthDelegatingHandler.ReportRejectedAsync</code> is also
+          called for a 401 on the notification hub&#39;s WebSocket handshake
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:373</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:686</code>).</li>
+          <li>Anchors re-verified against current source: <code>JwtAuthenticationStateProvider.cs:33</code>, <code>:82-115</code>,
+          <code>:99</code>, <code>:110-114</code>, <code>:121</code>, <code>:133</code>, <code>:71-74</code>, <code>:175-184</code>; <code>WasmTokenStorageService.cs:27</code>, <code>:33</code>,
+          <code>:47</code>, <code>:57</code>, <code>:78</code>, <code>:106-124</code>, <code>:128</code>, <code>:130</code>, <code>:133</code>, <code>:134</code>, <code>:143</code>, <code>:151</code>, <code>:162</code>, <code>:186</code>, <code>:212-215</code>, <code>:221</code>,
+          <code>:233</code>; <code>ServerTokenStorageService.cs:53</code>, <code>:61</code>, <code>:75</code>, <code>:91</code>, <code>:95</code>, <code>:118</code>, <code>:149-177</code>, <code>:164</code>,
+          <code>:180-186</code>, <code>:189</code>, <code>:192</code>, <code>:193</code>, <code>:202</code>, <code>:210</code>, <code>:224</code>, <code>:251</code>, <code>:277-280</code>, <code>:292</code>, <code>:305</code>, <code>:316-344</code> (held flag
+          <code>:340</code>), <code>:351</code>; <code>SecureStoreTokenStorageService.cs:41-48</code>, <code>:61</code>, <code>:65</code>, <code>:72</code>, <code>:74</code>, <code>:79-108</code>,
+          <code>:113-114</code>, <code>:139-142</code>, <code>:154-173</code>, <code>:213-234</code>, <code>:249-254</code>, <code>:259-263</code>, <code>:272-274</code>;
+          <code>DirectApiTokenRefresher.cs:41-43</code>, <code>:54-55</code>, <code>:57-60</code>, <code>:62-67</code> (<code>SkipBearer</code> <code>:67</code>), <code>:74-82</code>,
+          <code>:86-89</code>, <code>:91-96</code>, <code>:110-113</code>, <code>:115</code>, <code>:123-133</code>; <code>SameOriginProxyTokenRefresher.cs:17</code>,
+          <code>:20-21</code>, <code>:24</code>, <code>:28</code>; <code>AuthDelegatingHandler.cs:13-35</code>, <code>:37</code>, <code>:45</code>, <code>:174-180</code>, <code>:226</code>,
+          <code>:231</code>, <code>:233</code>, <code>:236</code>, <code>:244-246</code>, <code>:248-252</code>, <code>:281</code>, <code>:391</code>;
+          <code>MMCA.Common.UI/DependencyInjection.cs:149</code>, <code>:155-156</code>, <code>:159</code>, <code>:171</code>, <code>:181</code>, <code>:188-189</code>,
+          <code>:309-311</code>; <code>MMCA.Common.UI.Maui/DependencyInjection.cs:107</code>, <code>:142</code>, <code>:144-145</code>;
+          <code>mmca-auth-cookie.js:7-24</code>, <code>:33-48</code>, <code>:55-89</code>; <code>SameOriginProxyTransformer.cs:79</code>, <code>:115-117</code>,
+          <code>:135</code>, <code>:258-260</code>; <code>BlazorWebHostExtensions.cs:213</code> (<code>:124</code>, <code>:134</code>, <code>:141</code>, <code>:142</code>, <code>:144</code>
+          stand); the Server hosts at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code>, <code>:120</code>
+          (net11.0), <code>:122</code> (net10.0) and <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>,
+          <code>:86</code>; the WASM clients at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:45-47</code>,
+          <code>:49</code>, <code>:78</code> and <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:48-50</code>, <code>:52</code>,
+          <code>:78</code>; the MAUI hosts at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:172-174</code> and
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:129-131</code>; <code>MMCA.Common.slnx:26-32</code>;
+          <code>ci.yml:280-285</code>, <code>:286-289</code>, <code>:326</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1061,6 +1178,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

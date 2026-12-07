@@ -59,6 +59,7 @@ handler registration, and `RegistrationGraphSnapshot` lets a host pin its compos
 The order is unchanged. The Decision's Scrutor wording and the reverse-registration Trade-off are
 corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
 Amended 2026-12-05: `AuthorizationGate` evaluates `ClaimsPrincipal.HoldsPermission`, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal's role claims. See the Revision (2026-12-05) at the end.
+Revised 2026-12-06: the Decision's registration note drops its leftover Scrutor `TryDecorate` and reverse-registration wording and states the outermost-first `DecorateInExecutionOrder` mechanism only; anchors refreshed after MMCA.Common v1.324.0 and later releases.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -76,16 +77,15 @@ v1.324.0)).
 - `ICommandHandler<TCommand, TResult>` and `IQueryHandler<TQuery, TResult>`
   (`MMCA.Common.Application`) are one handler per use case, each returning `Result` / `Result<T>`
   (ADR-013).
-- Cross-cutting concerns are decorators registered with Scrutor `TryDecorate` in
-  `AddApplicationDecorators()`. Because `TryDecorate` applies in **reverse** registration order (last
-  registered is outermost), the execution order (outermost to innermost) is (registration sequence at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:152-159` for commands and
-  `:162-167` for queries; how the chain reached this shape is in the Revisions (2026-08-18),
-  (2026-08-26) and (2026-11-07) below; **corrected in place by the Revision (2026-11-30, v1.324.0)**:
-  the registration is no longer Scrutor `TryDecorate` and no longer reversed. `AddApplicationDecorators()`
-  lists each chain outermost first, exactly in the execution order below, and applies it innermost
-  first, at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158-169` for
-  commands and `:171-180` for queries; Caching is present only after the host's `AddQueryCaching()`):
+- Cross-cutting concerns are decorators registered in `AddApplicationDecorators()`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149`), which lists each
+  chain outermost first, exactly in the execution order below (`:172-182` for commands, `:185-193` for
+  queries), and applies it innermost first through the private `DecorateInExecutionOrder` (`:407-413`)
+  over the internal `TryDecorateWith`
+  (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`). Caching is
+  present only after the host's `AddQueryCaching()` (`DependencyInjection.cs:227-234`). How the chain
+  reached this shape is in the Revisions (2026-08-18), (2026-08-26), (2026-11-07) and (2026-11-30,
+  v1.324.0) below. The execution order (outermost to innermost) is:
   - **Commands:** ViewAs -> FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout ->
     Transactional -> Handler
   - **Queries:** FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> Handler
@@ -107,7 +107,7 @@ v1.324.0)).
 - Handlers, validators, and mappers are auto-registered by convention (module handler scanning, driven
   by `ModuleLoader.DiscoverAndRegister` in the service hosts, or `ScanModuleApplicationServices<TMarker>()`
   directly); `AddApplicationDecorators()` MUST be called **last**, after every module's concrete handlers
-  exist, so `TryDecorate` can find them. The hand-written form of that sequence is `AddApplication` ->
+  exist, because decoration wraps only registrations that already exist. The hand-written form of that sequence is `AddApplication` ->
   `AddInfrastructure` -> `AddAPI` -> module handler scan via `ModuleLoader.DiscoverAndRegister` ->
   `AddApplicationDecorators`. All eight hosts compose it through
   `AddMmcaApplicationPipeline(pipeline => ...)` instead, directly or through `AddMmcaServiceHost`, which runs `AddApplication` first, the
@@ -116,25 +116,25 @@ v1.324.0)).
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138`). The seven production service
   hosts reach it through the composed service-host start-up in `MMCA.Common.ServiceHost`:
   `builder.AddMmcaServiceHost(...)` makes the single call
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:152`, after
-  `AddInfrastructure` at `:144` and `AddAPI` at `:145`), and each host supplies its pipeline steps
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158`, after
+  `AddInfrastructure` at `:146` and `AddAPI` at `:147`), and each host supplies its pipeline steps
   only through the `ConfigurePipeline` option
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:35`, required alongside
   `LogFilePath` at `:22` and `ModuleAssemblies` at `:28`), whose module discovery step is
   `pipeline.Register(moduleHost.RegisterModules)`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:66`, which runs
-  `ModuleLoader.DiscoverAndRegister` at `:70`): ADC Identity / Conference / Engagement /
-  Notification (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:301`, `...Conference.Service/Program.cs:356`,
-  `...Engagement.Service/Program.cs:216`, `...Notification.Service/Program.cs:117`) and Store Identity /
-  Catalog / Sales (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:123`,
-  `...Catalog.Service/Program.cs:106`, `...Sales.Service/Program.cs:129`). Only that decorators-last
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69`, which runs
+  `ModuleLoader.DiscoverAndRegister` at `:73`): ADC Identity / Conference / Engagement /
+  Notification (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286`, `...Conference.Service/Program.cs:360`,
+  `...Engagement.Service/Program.cs:225`, `...Notification.Service/Program.cs:117`) and Store Identity /
+  Catalog / Sales (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124`,
+  `...Catalog.Service/Program.cs:107`, `...Sales.Service/Program.cs:130`). Only that decorators-last
   ordering is load-bearing; the relative position of `AddInfrastructure`/`AddAPI` is not.
 - **Each kind of validation has one home.** UI form models declare DataAnnotations rules once and
   bridge them onto `MudForm` through `ModelValidation.For(model, validator)`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Validation/ModelValidation.cs:26,43`) over a pluggable
   `IModelValidator` (`.../Validation/IModelValidator.cs:13`), so a FluentValidation adapter can supply
   the rules instead; that is UX feedback, not enforcement. Server-side FluentValidation is the
-  Validating decorator step of this pipeline (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:32`),
+  Validating decorator step of this pipeline (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33`),
   and `CommandValidatorCoverageTestsBase`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CommandValidatorCoverageTestsBase.cs:25`)
   fails the architecture test run when a data-carrying command has no validator, either its own or through the
@@ -816,3 +816,34 @@ decorators share their logic.
    generated before the upgrade and reviewed after it.
 7. Corrected in place: the Decision's opening sentence, the registration-sequence note before the two
    chains, and the reverse-registration Trade-off. The dated Revisions keep their Scrutor wording.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, both execution orders, the caching opt-in and the
+sealed composition path are unchanged. The Decision's registration note still described the
+pre-v1.324.0 Scrutor mechanism as its main clause, and the registration and host anchors moved.
+
+1. **The Decision's registration note states the current mechanism only.** `AddApplicationDecorators()`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149`) lists the command
+   chain (`:172-182`) and the query chain (`:185-193`) outermost first and applies each innermost
+   first through `DecorateInExecutionOrder` (`:407-413`) over `TryDecorateWith`
+   (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`). The leftover
+   "registered with Scrutor `TryDecorate` ... reverse registration order" clause and the dead
+   `:152-159` / `:162-167` anchors are removed from the Decision, and the decorators-last bullet now
+   gives the behavioral reason (decoration wraps only registrations that already exist) instead of
+   "so `TryDecorate` can find them". The Revision (2026-11-30, v1.324.0) keeps its wording and its
+   anchors as a dated record.
+2. Anchors re-verified against current source: `DependencyInjection.cs:149`, `:172-182`, `:185-193`,
+   `:227-234` (`AddQueryCaching`), `:407-413`; `ServiceCollectionDecoration.cs:115`;
+   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:146`
+   (`AddInfrastructure`), `:147` (`AddAPI`), `:158` (`AddMmcaApplicationPipeline`), with the
+   profiling anchors `:151` and `:162-165` unchanged;
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69`
+   (`RegisterModules`), `:73` (`ModuleLoader.DiscoverAndRegister`); the `ConfigurePipeline` sites
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286`,
+   `...Conference.Service/Program.cs:360`, `...Engagement.Service/Program.cs:225`,
+   `...Notification.Service/Program.cs:117`,
+   `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124`,
+   `...Catalog.Service/Program.cs:107`, `...Sales.Service/Program.cs:130`;
+   `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33`.
+   Still current: `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138`,
+   `ModelValidation.cs:26,43`, `IModelValidator.cs:13`, `CommandValidatorCoverageTestsBase.cs:25`.

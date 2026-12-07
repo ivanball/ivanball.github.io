@@ -15,15 +15,16 @@ Revised 2026-10-21: anchors refreshed after the v1.250.0 release.
 Revised 2026-10-26: the "CSV flattens" trade-off now says collection-valued fields are dropped (only nested values get a convention rendering), Related cites ADR-073 for the no-interface-member reasoning, and anchors are refreshed.
 Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
 Revised 2026-11-23: the read hook is honored by seven read actions, the cache bypass covers bypass permissions as well as roles, ADC's `Forbid` gates sit on twelve export overrides, and the file-import contract (dry run 200, commit 202, file-level 400 Problem Details, row-level `ImportRowErrorDTO`; ADC the only adopter) is recorded as the import-side twin; anchors refreshed.
+Revised 2026-12-06: the `AuthorizeExport()` caller gate (v1.327.0) is recorded as the export's first step and as the gate ADC's twelve controllers and Store's two owner checks now use in place of `Forbid` gates in `ExportAsync` overrides (five overrides remain only as attribute carriers that delegate to the base), the `ExportIncludeFKs`/`ExportIncludeChildren` switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.
 
 ## Context
 The request is "export what you filtered". The generic entity surface of
 [ADR-034](034-generic-entity-query-layer.md) already accepts a full query vocabulary on the paged route
-(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:153`): sparse fieldsets through
-`fields`, dynamic per-type filtering bound by `QueryFilterModelBinder` (`EntityControllerBase.cs:165`),
+(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:154`): sparse fieldsets through
+`fields`, dynamic per-type filtering bound by `QueryFilterModelBinder` (`EntityControllerBase.cs:166`),
 `sortColumn` / `sortDirection`, and pagination reported in `X-Pagination`. A user who has narrowed a grid
 to the rows they care about wants those exact rows as a file. The framework produced no file at all: the
-four generic reads that predate this record (`EntityControllerBase.cs:106`, `:153`, `:318`, `:357`)
+four generic reads that predate this record (`EntityControllerBase.cs:107`, `:154`, `:332`, `:371`)
 return JSON and nothing else.
 
 The obvious implementation is content negotiation: keep the same URL, have the client send
@@ -33,20 +34,24 @@ that make that the wrong shape here.
 - **The output cache does not vary by `Accept`.** `PublicEndpointOutputCachePolicy`
   ([ADR-040](040-authenticated-output-caching-for-public-reads.md)) sets
   `context.CacheVaryByRules.QueryKeys = "*"`
-  (`Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:127`). The key has
-  exactly one other dimension, and it is not a header: when `ITenantContext` resolves a tenant the policy
-  stamps that tenant into `CacheVaryByRules.VaryByValues[TenantVaryByKey]`
-  (`PublicEndpointOutputCachePolicy.cs:133-137`, the `"t"` key constant at `:53`), and an unresolved
-  tenant adds nothing. A caller holding one of the policy's configured bypass roles, or one of its
-  configured bypass permissions, is out of the cache altogether rather than in a different entry: the
-  policy leaves `AllowCacheLookup` and `AllowCacheStorage` false for that request (`:112-116`,
-  `IsBypassedCaller` at `:172-189`, the permission check at `:180-188`). Nothing in
-  the policy varies by `Accept`. On any endpoint carrying that policy, a CSV request and a JSON request
-  to the same URL with the same query string, from the same tenant and a non-bypass caller, are the same
-  cache entry, so a CSV request can be served a stored JSON body with a `Content-Type` that no longer
-  matches what the formatter would have produced.
+  (`Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:140`). The key has
+  two other dimensions, both stamped into `CacheVaryByRules.VaryByValues`. When `ITenantContext`
+  resolves a tenant the policy stamps it under `TenantVaryByKey` (`PublicEndpointOutputCachePolicy.cs:146-150`,
+  the `"t"` key constant at `:61`), and an unresolved tenant adds nothing. The resolved API version is
+  stamped under `ApiVersionVaryByKey` (`:154-157`, the `"v"` constant at `:64`), and a host that does not
+  version its API (no `IApiVersionReader` registered) adds nothing (`:198-200`); versioning reads the
+  `api-version` request header (`Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:48`),
+  and a request whose version cannot be read skips cache lookup and storage (`:123-129`). A caller
+  holding one of the policy's configured bypass roles, or one of its configured bypass permissions, is
+  out of the cache altogether rather than in a different entry: the policy leaves `AllowCacheLookup`
+  and `AllowCacheStorage` false for that request (`:128-129`, `IsBypassedCaller` at `:240-257`, the
+  role check at `:243` and the permission check at `:256`). Nothing in the policy varies by `Accept`.
+  On any endpoint carrying that policy, a CSV request and a JSON request to the same URL with the same
+  query string, from the same tenant, at the same API version and from a non-bypass caller, are the
+  same cache entry, so a CSV request can be served a stored JSON body with a `Content-Type` that no
+  longer matches what the formatter would have produced.
 - **A negotiation failure is silent.** `AddAPI` sets `options.ReturnHttpNotAcceptable = false`
-  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:49`), so a request for a media type no
+  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:51`), so a request for a media type no
   formatter can produce does not get 406: it falls back to the default formatter. A caller asking for CSV
   against a controller where the formatter did not apply receives JSON with a 200 and no signal that it
   asked for something else.
@@ -55,9 +60,11 @@ Neither global setting is free to change: flipping `ReturnHttpNotAcceptable` cha
 every endpoint in every consumer in one release, and adding `Accept` to the cache variance multiplies
 cache entries on the read-scaling path for a format almost nobody requests. A second question had no
 answer either: how many rows an export returns. The query pipeline caps any
-unpaginated read at `EntityQueryPipeline.MaxUnboundedResultLimit = 1000`
-(`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:23`, applied by `Take(...)` at
-`:99`, `:195` and `:250`, and clamping a paged read's page size in `ApplyPaging` at `:274-283`), and there
+unpaginated read at `EntityQueryPipeline.MaxUnboundedResultLimit`, 1000
+(`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:25`, defined as
+`KeysetPageRequest.MaxPageSize`, `Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs:27`;
+applied by `Take(...)` at `:95`, `:181` and `:230`, and clamping a paged read's page size in
+`ApplyPaging` at `:272-282`), and there
 is no `IAsyncEnumerable` path through it. A naive "read it all, write CSV"
 export therefore returns 1000 rows and says nothing about the rest.
 
@@ -65,14 +72,18 @@ export therefore returns 1000 rows and says nothing about the rest.
 
 ### A dedicated route, not a media type
 `EntityControllerBase` gains a virtual `[HttpGet("export")] ExportAsync(...)` action
-(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:253`, method at `:258-303`). It accepts the same query
+(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:262`, method at `:267-317`). It accepts the same query
 surface as the paged route: `sortColumn`, `sortDirection`, `fields`, `includeFKs`, and `filters` bound by
 `[ModelBinder(typeof(QueryFilterModelBinder))]`, so a grid that produced a `paged` URL produces an
-`export` URL by changing one path segment. It returns a streamed `text/csv` response with a
+`export` URL by changing one path segment. Two protected virtual switches, both `false` by default, let a
+controller load navigations for every export page whatever the request says: `ExportIncludeFKs`
+(`:618`, ORed with the request's `includeFKs`) and `ExportIncludeChildren` (`:611`), applied at
+`:297-298`, so a DTO value computed from a loaded parent or child collection is exported rather than
+left empty; a child collection still earns no column. It returns a streamed `text/csv` response with a
 `Content-Disposition` attachment filename of `{controller}-{yyyyMMddTHHmmssZ}.csv`: the routed controller
-name as the stem (`ExportFileNamePrefix`, `EntityControllerBase.cs:576-589`) and a UTC timestamp in basic-format
+name as the stem (`ExportFileNamePrefix`, `EntityControllerBase.cs:630-643`) and a UTC timestamp in basic-format
 ISO 8601, a literal `T` separator and a trailing `Z` with no other separators, so the name is legal on every
-file system and sorts chronologically in any locale (`BuildExportFileName`, `:691-694`).
+file system and sorts chronologically in any locale (`BuildExportFileName`, protected virtual, `:745-748`).
 
 A distinct path avoids both findings without touching either global setting: the route is not the cached
 route, and a client cannot ask for CSV and silently receive JSON, because asking for CSV means calling a
@@ -80,21 +91,21 @@ different URL.
 
 ### The page loop is how the row cap is answered
 `ExportAsync` does not issue one unpaged query. It hands the CSV work to the internal static
-`EntityCsvExporter<TEntityDTO>` (`Source/Presentation/MMCA.Common.API/Export/EntityCsvExporter.cs:17`,
-called from `EntityControllerBase.cs:280-299`), whose loop (`WriteAsync`, `EntityCsvExporter.cs:116-202`,
-loop at `:138-190`) runs server-side over the existing paged
+`EntityCsvExporter<TEntityDTO>` (`Source/Presentation/MMCA.Common.API/Export/EntityCsvExporter.cs:18`,
+called from `EntityControllerBase.cs:294-313`), whose loop (`WriteAsync`, `EntityCsvExporter.cs:117-203`,
+loop at `:139-191`) runs server-side over the existing paged
 `IEntityQueryService.GetAllAsync`
-(`Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:72-83`) at a page size of
+(`Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:60-71`) at a page size of
 `ApplicationSettings.MaxPageSize`
 (`Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:17`, default 500), writing each
 page into the response as it materializes, until the last page is written or the export cap is
-reached. Each page is rendered into an in-memory buffer (a `MemoryStream`, `:132`, behind the
-`StreamWriter` at `:135`) and `DrainAsync` (`:209-221`) then copies it to the response body with awaited
+reached. Each page is rendered into an in-memory buffer (a `MemoryStream`, `:133`, behind the
+`StreamWriter` at `:136`) and `DrainAsync` (`:210-222`) then copies it to the response body with awaited
 `WriteAsync` and `FlushAsync` only, so the export never performs synchronous I/O, which Kestrel forbids by
 default; only one page is ever held in memory. A short page counts as the last page only when the rows written have reached the page's reported
 `TotalItemCount` (or the page is empty), because the query pipeline clamps every page to its own ceiling
 and a full clamped page can come back shorter than the requested size (`IsLastPage`,
-`EntityCsvExporter.cs:229-230`). Every page is a bounded, already-supported read, so `MaxUnboundedResultLimit` is never the thing
+`EntityCsvExporter.cs:230-231`). Every page is a bounded, already-supported read, so `MaxUnboundedResultLimit` is never the thing
 that decides how large an export is.
 
 Adding an `IAsyncEnumerable` path through `EntityQueryPipeline` is the better long-term answer: one
@@ -106,44 +117,55 @@ touching it.
 `ApplicationSettings` gains `MaxExportRows`, default 100,000, range-attributed `[Range(1, 10_000_000)]`
 (`Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:32-33`); the controller independently
 treats a configured value of zero or less as unconfigured and falls back to the same default
-(`EntityControllerBase.cs:78-86`, `DefaultMaxExportRows` at `:513`), because a cap of zero would serve every
+(`EntityControllerBase.cs:79-87`, `DefaultMaxExportRows` at `:527`), because a cap of zero would serve every
 caller a header-only file. The ceiling is advertised in a header and the truncation is not, and the split is
 forced by streaming. `BeginExportResponse` sets the content type, the `Content-Disposition` filename and one
 export header, `X-Export-Row-Limit`, carrying the configured cap (`ExportRowLimitHeaderName`,
-`EntityControllerBase.cs:522`, sent at `:675-682`, invoked by the exporter at `EntityCsvExporter.cs:160`
+`EntityControllerBase.cs:536`, sent at `:729-736`, invoked by the exporter at `EntityCsvExporter.cs:161`
 once the first page has succeeded) before the first body byte goes out. Whether the cap was
 actually reached is known only after the last page is read, by which time the headers are frozen, and
 buffering the whole file to learn the answer first would defeat the streaming the endpoint exists for. So at
 the ceiling the export stops and writes a final CSV comment row into the body,
-`# export truncated at N rows` (`TruncationMarker`, `EntityCsvExporter.cs:356-357`, written at `:192-195`), where it is still
-writable. A page cut short by the cap marks the export truncated at once (`:172-176`). When the cap lands exactly on a page boundary, the page's reported `TotalItemCount` decides
-whether rows were left behind, without querying a further page (`:183-187`). There is no `X-Export-Truncated` header. Truncation is a normal outcome with a signal, not an
+`# export truncated at N rows` (`TruncationMarker`, `EntityCsvExporter.cs:357-358`, written at `:193-196`), where it is still
+writable. A page cut short by the cap marks the export truncated at once (`:173-177`). When the cap lands exactly on a page boundary, the page's reported `TotalItemCount` decides
+whether rows were left behind, without querying a further page (`:184-188`). There is no `X-Export-Truncated` header. Truncation is a normal outcome with a signal, not an
 error: the response has already begun streaming by the time the cap is reached, so a status code is no longer
 available to carry it either.
 
 The same reasoning answers the other post-header failure. A page query that fails *after* streaming began
 cannot return Problem Details either, so the export logs a warning (`LogExportPageFailure`,
-`EntityControllerBase.cs:702-714`, passed to the exporter at `:298`) and
+`EntityControllerBase.cs:756-768`, passed to the exporter at `:312`) and
 closes the file with a second trailing marker, `# export incomplete after N rows` (`IncompleteMarker`,
-`EntityCsvExporter.cs:362-363`, written at `:151` inside the mid-stream failure branch at `:142-153`). The two markers say
+`EntityCsvExporter.cs:363-364`, written at `:152` inside the mid-stream failure branch at `:143-154`). The two markers say
 different things on purpose: truncated means the cap stopped a healthy read, incomplete means the read
 itself broke. Without the second one a failed export would look like a complete export of fewer rows. A
 failure on the FIRST page, before any byte is written, comes back from the exporter as a failed `Result`
-(`EntityCsvExporter.cs:144-145`) that the controller still returns through `HandleFailure`
-(`EntityControllerBase.cs:302`).
+(`EntityCsvExporter.cs:145-146`) that the controller still returns through `HandleFailure`
+(`EntityControllerBase.cs:316`).
 
 ### An unscoped export is refused unless the controller opts in
 Since v1.218.0 the export is fail-closed. When the read specification resolves to null and the
 controller's `AllowUnscopedExport` (protected virtual, `false` by default,
-`EntityControllerBase.cs:549`) is not overridden, `ExportAsync` queries nothing and returns
-`HandleFailure([UnscopedExportRefused()])` (`:274-275`): a 403 built with `Error.Forbidden`
-(`:664-669`) carrying `ExportRowScopeRequiredErrorCode = "Export.RowScopeRequired"` (`:528`). A non-null
+`EntityControllerBase.cs:603`) is not overridden, `ExportAsync` queries nothing and returns
+`HandleFailure([UnscopedExportRefused()])` (`:288-289`): a 403 built with `Error.Forbidden`
+(`:718-723`) carrying `ExportRowScopeRequiredErrorCode = "Export.RowScopeRequired"` (`:542`). A non-null
 specification is always honored and never consults the property, so a scoped export needs no opt-in.
 The property is read per request, so it may depend on the principal. A null specification still means
-an unscoped read for the JSON routes (`:594-597`, `:632-634`); only the bulk file is refused. A controller whose
+an unscoped read for the JSON routes (`:649-651`, `:687-688`); only the bulk file is refused. A controller whose
 rows really are visible to every caller allowed to reach it opts in with `=> true` (Helpdesk's
 `TicketsController`, Store's `InventoryItemsController`), and one that scopes everyone except an
 administrator opts in for that role only (Store's `OrdersController` and `ShoppingCartsController`).
+
+### A caller gate runs before anything else
+Since v1.327.0 (`MMCA.Common/CHANGELOG.md:339`) a controller whose download audience is narrower than
+its list audience declares it by overriding `protected virtual Result AuthorizeExport()`
+(`EntityControllerBase.cs:570`, `Result.Success()` by default) instead of overriding `ExportAsync`
+(the action's own remarks at `:214-218`). `ExportAsync` runs it first (`:276-278`), before field
+validation (`:280-282`) and before the read specification is resolved (`:285`), so a refused caller
+gets a 403 with nothing queried and nothing written. `ExportNotPermitted()` (`:577-582`, an
+`Error.Forbidden`) builds the standard refusal, carrying
+`ExportNotPermittedErrorCode = "Export.NotPermitted"` (`:548`). The gate decides who may download; the
+read specification and `AllowUnscopedExport` still decide which rows they get.
 
 ### The CSV writer is in-house
 `CsvWriter` (public static, `Source/Core/MMCA.Common.Shared/Serialization/CsvWriter.cs:45`) implements
@@ -164,19 +186,19 @@ imposes it on every consumer of every package pin
 ([ADR-038](038-supply-chain-provenance.md), [ADR-016](016-lockstep-versioning-masstransit-pin.md)).
 
 ### Column names come from the same shaper the JSON response uses
-`ResolveColumns` (`EntityCsvExporter.cs:293-312`) takes the header row from the keys of the first
-row of page one, normalized by `ShapeRow` (`EntityCsvExporter.cs:323-325`): a field-subset request already arrives as a
+`ResolveColumns` (`EntityCsvExporter.cs:294-313`) takes the header row from the keys of the first
+row of page one, normalized by `ShapeRow` (`EntityCsvExporter.cs:324-326`): a field-subset request already arrives as a
 shaped dictionary from the query service, and a full-DTO request is shaped by `QueryFieldService.ShapeData`
-(`Source/Core/MMCA.Common.Application/Services/QueryFieldService.cs:82`), the single-row sibling of the
+(`Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:82`), the single-row sibling of the
 `ShapeCollectionData` (`:103`) the JSON reads run over a page. Both project through the same cached
 accessors and write each value under its camelCase name via `JsonNamingPolicy.CamelCase`
 (`QueryFieldService.cs:50`, converted at `:68`, written at `:90` and `:117`), so there is no second naming convention to keep in step. When page one comes back empty there is no row to read keys from, so the
 columns fall back to reflection over `TEntityDTO` in property-declaration order, filtered by the requested
-fields (`EntityCsvExporter.cs:299-311`), which is the order the shaper would have produced had there been a row.
+fields (`EntityCsvExporter.cs:300-312`), which is the order the shaper would have produced had there been a row.
 
 The one place the CSV columns are not the JSON property names is subtraction, never renaming: both paths
-drop the columns CSV cannot render faithfully (`IsExportableColumn`, `EntityCsvExporter.cs:246`, applied at `:297` and by type
-at `:308`), so a binary or collection-typed property is absent from the file while it is present in the JSON
+drop the columns CSV cannot render faithfully (`IsExportableColumn`, `EntityCsvExporter.cs:247`, applied at `:298` and by type
+at `:309`), so a binary or collection-typed property is absent from the file while it is present in the JSON
 response for the same request.
 
 ### `IEntityControllerBase` is deliberately not touched
@@ -190,10 +212,10 @@ would hide that break behind a runtime surprise instead of removing it. This is 
 ### The streamed response passes the failure filter untouched
 `UnhandledResultFailureFilter` acts only when the action result is an `ObjectResult` carrying a failed
 `Result` (`Source/Presentation/MMCA.Common.API/Middleware/UnhandledResultFailureFilter.cs:28`). `ExportAsync`
-returns an `EmptyResult` (`EntityControllerBase.cs:302`), which is neither, so it flows through the filter
+returns an `EmptyResult` (`EntityControllerBase.cs:316`), which is neither, so it flows through the filter
 pipeline unmodified and the [ADR-013](013-result-pattern.md) contract stays intact for the JSON routes
-without a special case for this one. A failure detected before streaming begins, the fail-closed 403
-included, still returns through `HandleFailure` (`:268`, `:275`, `:302`).
+without a special case for this one. A failure detected before streaming begins, the caller-gate and
+fail-closed 403s included, still returns through `HandleFailure` (`:278`, `:282`, `:289`, `:316`).
 
 ### The route is inherited; the rows need a declared scope or an opt-in
 ADC, Store, and Helpdesk inherit the `/export` route on every `EntityControllerBase` derivative the
@@ -251,7 +273,7 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
 - **Every derivative gains the route, and every consumer has to declare what it returns.** The route is
   inherited unconditionally, but since v1.218.0 an unscoped bulk read is opt-in: a controller with no row
   scope answers 403 `Export.RowScopeRequired` until it overrides `AllowUnscopedExport`
-  (`EntityControllerBase.cs:549`). The cost moved from exposure to work: the v1.218.0 sweep had every
+  (`EntityControllerBase.cs:603`). The cost moved from exposure to work: the v1.218.0 sweep had every
   consumer either declare a scope or opt in controller by controller, and a scoped resource that was safe
   to page 20 rows at a time is still exportable 100,000 rows at a time by the same caller.
 - **Ownership scoping does not carry over by default.** Both read hooks return null unless overridden.
@@ -259,50 +281,57 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   ADR-033 ownership axis) still answered `/export` unscoped: during the v1.150.0 sweep this would have let a
   Store customer token export every customer's orders. The v1 mitigation is gating: consumers with
   owner-scoped reads override `ExportAsync` behind a privileged-role posture (Store and ADC did, with a
-  test pinning each gate). The follow-up shipped in v1.151.0 as `GetExportSpecification()`, a
+  test pinning each gate); since v1.327.0 that caller gate is declared through the `AuthorizeExport()`
+  hook (`EntityControllerBase.cs:570`) rather than an `ExportAsync` override. The follow-up shipped in v1.151.0 as `GetExportSpecification()`, a
   protected virtual hook whose result the export applies to every page it streams. v1.165.0 supersedes
   it by widening the hook rather than replacing it: the primary hook is now
-  `GetReadSpecificationAsync(CancellationToken)` (`EntityControllerBase.cs:627-629`), honored by all
-  **seven** read actions (`:115`, `:170`, `:271`, `:325`, `:369`, the cursor read at `:422` and the
-  changes read at `:469`; listed at `:591-597`), with `GetExportSpecification()`
-  (`:657`) demoted to its synchronous default. Asynchrony is the point: row scoping is usually resolved
+  `GetReadSpecificationAsync(CancellationToken)` (`EntityControllerBase.cs:681-683`), honored by all
+  **seven** read actions (`:116`, `:171`, `:285`, `:339`, `:383`, the cursor read at `:436` and the
+  changes read at `:483`; listed at `:646-648`), with `GetExportSpecification()`
+  (`:711`) demoted to its synchronous default. Asynchrony is the point: row scoping is usually resolved
   through a query handler or a claim lookup that hits a store, and the synchronous hook forced such a
   controller to hand-override every read action just to get an `await` in first. Both hooks default to
   null, which leaves the JSON reads unscoped and, since v1.218.0, makes the export refuse unless
   `AllowUnscopedExport` opts in; the specification is resolved once per
-  request so one instance filters every page of the loop (`:270-271`). Store scopes through both shapes:
-  `OrdersController` overrides the synchronous hook (`Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:242-243`,
-  its admin gate relaxed back to ownership scoping with only the fail-closed owner check left in its
-  `ExportAsync` override at `:221-233`), `ShoppingCartsController` the async one (`ShoppingCartsController.cs:202-204`,
-  with its own owner-check `ExportAsync` override at `:174-187`). Both return null for an administrator, so both also
-  opt that role in with `AllowUnscopedExport => OwnershipHelper.IsAdmin(...)` (`OrdersController.cs:250`,
-  `ShoppingCartsController.cs:211`); without it an admin export would be refused. ADC's Conference controllers express
+  request so one instance filters every page of the loop (`:285`). Store scopes through both shapes:
+  `OrdersController` overrides the synchronous hook (`Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:221-222`,
+  its admin gate relaxed back to ownership scoping, with the fail-closed owner check declared as
+  `AuthorizeExport() => ResolvableOwnerGate()` at `:212`, the gate itself at `:92-94`, and no
+  `ExportAsync` override), `ShoppingCartsController` the async one (`ShoppingCartsController.cs:211-213`,
+  with the same owner check as `AuthorizeExport()` at `:196`; its `ExportAsync` override at `:180-189`
+  only carries `[AllowMissingOwner]` and delegates to the base). Both return null for an administrator, so both also
+  opt that role in with `AllowUnscopedExport => OwnershipHelper.IsAdmin(...)` (`OrdersController.cs:229`,
+  `ShoppingCartsController.cs:220`); without it an admin export would be refused. ADC's Conference controllers express
   their read predicates as specifications through the same hooks (`EventsController.GetExportSpecification()`
-  at `Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:73-74`,
-  `Controllers/Sessions/SessionQuestionAnswersController.cs:111`, and async overrides on
-  `Controllers/Sessions/SessionsController.cs:80`, `Controllers/Speakers/SpeakersController.cs:116`,
+  at `Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:72`,
+  `Controllers/Sessions/SessionQuestionAnswersController.cs:96`, and async overrides on
+  `Controllers/Sessions/SessionsController.cs:78`, `Controllers/Speakers/SpeakersController.cs:117`,
   `Controllers/Sponsors/SponsorsController.cs:71` among others), opt their privileged readers in through
-  `AllowUnscopedExport` (for example `EventsController.cs:81`, `SessionsController.cs:98`,
-  `SpeakersController.cs:126`, `SponsorsController.cs:89`, `SessionQuestionAnswersController.cs:123`;
-  `CategoryItemsController`, `ConferenceCategoriesController` and `QuestionsController` opt every caller
-  in with `=> true`, `Controllers/Questions/QuestionsController.cs:43`),
-  and keep `Forbid` gates on bulk export anyway in twelve `ExportAsync` overrides
-  (`Controllers/Events/EventsController.cs:112`, `Controllers/Events/EventSpeakersController.cs:126`,
-  `Controllers/Events/EventQuestionAnswersController.cs:261`, `Controllers/Sessions/SessionsController.cs:257`,
-  `Controllers/Sessions/SessionSpeakersController.cs:126`, `Controllers/Sessions/SessionCategoryItemsController.cs:124`,
-  `Controllers/Sessions/SessionQuestionAnswersController.cs:261`, `Controllers/Speakers/SpeakersController.cs:326`,
-  `Controllers/Speakers/SpeakerCategoryItemsController.cs:124`, `Controllers/Sponsors/SponsorsController.cs:144`,
-  `Controllers/Partners/PartnersController.cs:133`, `Controllers/Activities/ActivitiesController.cs:143`): a deliberate
+  `AllowUnscopedExport` (for example `EventsController.cs:80`, `SessionsController.cs:96`,
+  `SpeakersController.cs:127`, `SponsorsController.cs:89`, and the Organizer only at
+  `SessionQuestionAnswersController.cs:108`; `CategoryItemsController`, `ConferenceCategoriesController`
+  and `QuestionsController` opt every caller in with `=> true`, `Controllers/Questions/QuestionsController.cs:43`),
+  and narrow the download audience anyway through `AuthorizeExport()` on twelve controllers. Nine use
+  `IsPrivileged ? Result.Success() : ExportNotPermitted()` (`Controllers/Activities/ActivitiesController.cs:129`,
+  `Controllers/Events/EventSpeakersController.cs:115`, `Controllers/Partners/PartnersController.cs:121`,
+  `Controllers/Sessions/SessionCategoryItemsController.cs:113`, `Controllers/Sessions/SessionSpeakersController.cs:115`,
+  `Controllers/Sessions/SessionsController.cs:248`, `Controllers/Speakers/SpeakerCategoryItemsController.cs:113`,
+  `Controllers/Speakers/SpeakersController.cs:312`, `Controllers/Sponsors/SponsorsController.cs:129`), Events
+  uses `IsPrivilegedConferenceReader()` (`EventsController.cs:101`), and the two question-answer
+  controllers admit the Organizer only (`Controllers/Events/EventQuestionAnswersController.cs:235`,
+  `SessionQuestionAnswersController.cs:235`). Four of them (Activities, Partners, Speakers, Sponsors)
+  still override `ExportAsync`, only to carry a `[HasPermission(ConferencePermissions.*Manage)]`
+  attribute and delegate to the base (for example `SponsorsController.cs:140-149`). It is a deliberate
   privileged-reader-only policy on a whole-catalog file, not a gap in what the framework can scope.
   v1.151.0 also hardened the formatter: binary and collection properties produce no column instead of
   rendering type names (`IsExportableType`, `EntityCsvExporter.cs:239-242`, which excludes `byte[]`, `ReadOnlyMemory<byte>` and
   non-string enumerables), and a `fields=` request naming one fails
-  validation up front (`ValidateFields`, `EntityCsvExporter.cs:61-78`, called first in `ExportAsync` at
-  `EntityControllerBase.cs:266-268`).
+  validation up front (`ValidateFields`, `EntityCsvExporter.cs:62-79`, called in `ExportAsync` at
+  `EntityControllerBase.cs:280-282`, right after the `AuthorizeExport()` caller gate).
 - **N queries, not one stream.** An export at the default settings is up to 200 round trips
   (`MaxExportRows` 100,000 over `MaxPageSize` 500), each with its own `Skip`/`Take`, and it holds a
   response open for their combined duration. There is no export-specific timeout budget: the page loop
-  (`EntityCsvExporter.cs:138-190`) opens no `CancellationTokenSource` of its own, so the limits are the
+  (`EntityCsvExporter.cs:139-191`) opens no `CancellationTokenSource` of its own, so the limits are the
   row cap and whatever the host and client already enforce.
 - **A short file is signalled where spreadsheets do not look.** The one export header,
   `X-Export-Row-Limit`, names the ceiling and never says whether the export hit it, and both trailing
@@ -327,7 +356,7 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   `FormatObject`, `Serialization/CsvWriter.cs:144-168`): an `IFormattable` value in its invariant form (`:151`),
   `Money` as amount and currency code (`"49.99 USD"`, `:176-180`), `Currency` as its code (`:165`), a type
   whose `ToString` is compiler-generated or inherited from `object` as compact web-default JSON (`:166`,
-  `HasNoValueText` at `:187-195`), and any other type as its own `ToString` text (`:164`). The `Money`
+  `HasNoValueText` at `:190-198`), and any other type as its own `ToString` text (`:167`). The `Money`
   and `Currency` cells do not round-trip back into the JSON shape those values have on the sibling read
   routes.
 - **The endpoint is not output-cached, by construction.** Every export is a live read against the database,
@@ -525,6 +554,82 @@ and line anchors moved.
    SessionQuestionAnswers `GetExportSpecification` at `:111` and opt-in at `:123`; `CsvWriter.cs:38-41`,
    `:44`, `:46-55`, `:65` and `:82` unchanged. The anchors cited inside the earlier revisions (the
    CHANGELOG lines among them) stay as written there.
+
+## Revision (2026-12-06)
+Re-verified against current source. No export decision, default or rationale changed: the dedicated
+route, the page loop, the 100,000-row ceiling and its markers, the fail-closed unscoped export, the
+unconditional BOM, the absence of formula-injection neutralization and the `Accept`-blind cache key all
+hold as written. The caller gate, the export navigation switches, the cache key's second dimension and
+the consumer gate mechanism are corrected, and line anchors moved.
+
+1. Added: `ExportAsync` now runs `protected virtual Result AuthorizeExport()`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:570`,
+   `Result.Success()` by default) first, at `:276-278`, before `ValidateFields` (`:280-282`) and the
+   read specification (`:285`). `ExportNotPermitted()` (`:577-582`, `Error.Forbidden`) carries
+   `ExportNotPermittedErrorCode = "Export.NotPermitted"` (`:548`). Shipped in v1.327.0
+   (`MMCA.Common/CHANGELOG.md:339`). A new Decision subsection records it, the `ValidateFields`
+   trade-off no longer says field validation runs first, and the ownership trade-off names the hook as
+   the current caller gate.
+2. Added: `ExportIncludeChildren` (`:611`) and `ExportIncludeFKs` (`:618`), both `false` by default,
+   applied at `:297-298`; shipped in v1.313.0 (`MMCA.Common/CHANGELOG.md:694`). The dedicated-route
+   Decision text names them.
+3. Corrected: the output-cache key has two `VaryByValues` dimensions, not one. Besides the tenant
+   (`Caching/PublicEndpointOutputCachePolicy.cs:146-150`), the resolved API version is stamped under
+   `ApiVersionVaryByKey` (`:64`, stamped at `:154-157`; a host with no `IApiVersionReader` stamps
+   nothing, `:198-200`), read from the `api-version` header
+   (`Startup/WebApplicationBuilderExtensions.cs:48`), and a request whose version cannot be read skips
+   lookup and storage (`:123-129`). Nothing varies by `Accept`, so the forcing finding holds.
+4. Corrected: ADC no longer keeps `Forbid` gates in twelve `ExportAsync` overrides. The same twelve
+   Conference controllers override `AuthorizeExport()`: nine with
+   `IsPrivileged ? Result.Success() : ExportNotPermitted()`, Events with
+   `IsPrivilegedConferenceReader()`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:101`),
+   and the two question-answer controllers with an Organizer-only check
+   (`Events/EventQuestionAnswersController.cs:235`, `Sessions/SessionQuestionAnswersController.cs:235`).
+   Only Activities, Partners, Speakers and Sponsors keep an `ExportAsync` override, carrying a
+   `[HasPermission]` attribute and delegating to the base (`Sponsors/SponsorsController.cs:140-149`).
+   No export path calls `Forbid()`.
+5. Corrected: Store's `OrdersController` no longer overrides `ExportAsync`; its fail-closed owner check
+   is `AuthorizeExport() => ResolvableOwnerGate()`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:212`, the gate
+   at `:92-94`). `ShoppingCartsController` declares the same check at `:196`, and its `ExportAsync`
+   override (`:180-189`) exists only to carry `[AllowMissingOwner]`.
+6. Anchors re-verified against current source: in `EntityControllerBase.cs`, the paged route at `:154`,
+   `QueryFilterModelBinder` at `:166`, the four generic reads at `:107`, `:154`, `:332`, `:371`, the
+   export route at `:262` with `ExportAsync` at `:267-317`, the exporter call at `:294-313`
+   (`beginResponse` at `:311`, `LogExportPageFailure` passed at `:312`), the fail-closed check at
+   `:288-289`, `HandleFailure` at `:278`, `:282`, `:289`, `:316` and `EmptyResult` at `:316`,
+   `MaxExportRows` at `:79-87`, `DefaultMaxExportRows` at `:527`, `ExportRowLimitHeaderName` at `:536`,
+   `ExportRowScopeRequiredErrorCode` at `:542`, `AllowUnscopedExport` at `:603`,
+   `ExportFileNamePrefix` at `:630-643`, the seven read-hook calls at `:116`, `:171`, `:285`, `:339`,
+   `:383`, `:436`, `:483` (listed at `:646-648`), the null-spec statements at `:649-651` and
+   `:687-688`, `GetReadSpecificationAsync` at `:681-683`, `GetExportSpecification` at `:711`,
+   `UnscopedExportRefused` at `:718-723`, `BeginExportResponse` at `:729-736`, `BuildExportFileName`
+   (now protected virtual) at `:745-748` and `LogExportPageFailure` at `:756-768`; `ReturnHttpNotAcceptable`
+   at `DependencyInjection.cs:51`; in `PublicEndpointOutputCachePolicy.cs`, `TenantVaryByKey` at `:61`,
+   `AllowCacheLookup`/`AllowCacheStorage` at `:128-129`, `QueryKeys = "*"` at `:140` and
+   `IsBypassedCaller` at `:240-257`; `EntityQueryPipeline.MaxUnboundedResultLimit` at
+   `Services/Query/EntityQueryPipeline.cs:25` (now `= KeysetPageRequest.MaxPageSize`, still 1000 at
+   `MMCA.Common.Shared/Abstractions/KeysetPagination.cs:27`), `Take` at `:95`, `:181`, `:230` and
+   `ApplyPaging` at `:272-282`; in `EntityCsvExporter.cs`, the class at `:18`, `ValidateFields` at
+   `:62-79`, `WriteAsync` at `:117-203`, the loop at `:139-191`, `MemoryStream` at `:133`,
+   `StreamWriter` at `:136`, `beginResponse()` at `:161`, `DrainAsync` at `:210-222`, `IsLastPage` at
+   `:230-231`, `IsExportableColumn` at `:247` (applied at `:298`, type filter at `:309`),
+   `ResolveColumns` at `:294-313` (fallback `:300-312`), `ShapeRow` at `:324-326`, `TruncationMarker`
+   at `:357-358` (written at `:193-196`), `IncompleteMarker` at `:363-364` (written at `:152`, failure
+   branch `:143-154`, first-page failure `:145-146`), the cut-short branch at `:173-177` and the
+   page-boundary branch at `:184-188` (`:162` and `IsExportableType` at `:239-242` unchanged);
+   `QueryFieldService` moved to
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs` (`:50`, `:68`,
+   `:82`, `:90`, `:103`, `:117` unchanged); the paged `GetAllAsync` at `IEntityQueryService.cs:60-71`;
+   in `CsvWriter.cs`, the `ToString` fallback at `:167` and `HasNoValueText` at `:190-198`; in ADC's
+   Conference controllers, the Events hook at `EventsController.cs:72` and opt-in at `:80`,
+   `SessionQuestionAnswersController.cs` hook at `:96` and Organizer opt-in at `:108`, Sessions
+   `GetReadSpecificationAsync` at `SessionsController.cs:78` and opt-in at `:96`, Speakers hook at
+   `:117` and opt-in at `:127`; in Store, `OrdersController.cs` `GetExportSpecification` at `:221-222`
+   and `AllowUnscopedExport` at `:229`, `ShoppingCartsController.cs` `GetReadSpecificationAsync` at
+   `:211-213` and `AllowUnscopedExport` at `:220`. The anchors cited inside the earlier revisions stay
+   as written there.
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the generic entity surface and query contract this extends,

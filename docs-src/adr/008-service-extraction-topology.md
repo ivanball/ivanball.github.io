@@ -28,6 +28,8 @@ composed `AddMmcaServiceHost` call (module list, gRPC client and Key Vault passe
 of `AddModuleHost`, the session-asset upload cap is recorded as YARP route configuration rather than
 Gateway pipeline code, and anchors are refreshed.
 Amended 2026-12-05: the `Disabled*` stubs are gone (`IModule.RegisterDisabledStubs` is removed, ADR-059), so in Strangler Fig step (1) the combined host registers the extracted module's contracts as gRPC clients itself; see the Revision (2026-12-05) at the end.
+Revised 2026-12-06: the Conference host is recorded as registering two Engagement gRPC clients
+(bookmark counts and verified participants), and anchors are refreshed against current source.
 
 ## Context
 ADC began as a modular monolith: one `MMCA.ADC.WebAPI` host loaded every module (Identity, Conference,
@@ -55,9 +57,11 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Each service is the monolith with one module enabled.** The hosts still run `ModuleLoader`, just with
   `Modules:{Module}:Enabled=true` for their own module, and each names only its own module assembly
   in the `ModuleAssemblies` option it passes to `AddMmcaServiceHost`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82`, list at `:89`), so
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, list at `:95`), so
   peer modules are never discovered there; the cross-module interfaces a service consumes are
-  satisfied by gRPC clients the host registers in its `ConfigurePipeline` option (`:356-358`). The Domain/Application/Shared code is identical whether it runs in-process or extracted.
+  satisfied by gRPC clients the host registers in its `ConfigurePipeline` option (`:360-364`;
+  Conference registers two Engagement clients, `AddEngagementBookmarkCountClient` at `:362` and
+  `AddEngagementVerifiedParticipantClient` at `:363`). The Domain/Application/Shared code is identical whether it runs in-process or extracted.
 - **Extraction follows the Strangler Fig route; a rewrite is never the plan.** Nothing in the topology
   needs a big-bang switch. A module is extracted by (1) starting its single-module service host beside
   the combined host, which keeps running with that module turned off (`Modules:{Module}:Enabled=false`)
@@ -73,40 +77,40 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **The Gateway is the only client entry point.** It owns the route-to-service map (`/Auth`, `/Events`,
   `/Bookmarks`, `/hubs`, `/.well-known`, and so on); clients (Blazor/MAUI) never address a service directly. It
   has no DbContext or controllers. Its pipeline is edge rate limiting
-  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:89`, `:198`), one per-downstream readiness check
-  per service (`:105`), forwarded headers (`:178`), correlation (`:183`), security-headers middleware
-  (ADR-023, `:135`, `:188`), CORS (`:140`, `:191`), static files (`:203`), `/privacy`, `/terms` and
-  `/delete-account` minimal-API endpoints (`:210`, `:217`, `:221`),
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:89`, `:203`), one per-downstream readiness check
+  per service (`:105`), forwarded headers (`:183`), correlation (`:188`), security-headers middleware
+  (ADR-023, `:135`, `:193`), CORS (`:140`, `:196`), static files (`:208`), `/privacy`, `/terms` and
+  `/delete-account` minimal-API endpoints (`:215`, `:222`, `:226`),
   authorization middleware that evaluates the `anonymous` policy every route declares
-  (`AddAuthorization` at `:129`, `UseAuthorization` at `:228`; no authentication scheme is registered,
+  (`AddAuthorization` at `:129`, `UseAuthorization` at `:233`; no authentication scheme is registered,
   so the Gateway authenticates no one, ADR-088), and the proxy itself: the route table is loaded from
-  the `ReverseProxy` configuration section and mapped by `MapReverseProxy` (`:166-167`, `:231`), not
+  the `ReverseProxy` configuration section and mapped by `MapReverseProxy` (`:171-172`, `:236`), not
   expressed as `MapForwarder` calls in code (ADR-089). A request-body cap raised only for the
   session-asset upload path is route configuration, not pipeline code: the
   `conference-session-assets-file` route sets `MaxRequestBodySize`
-  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:275-281`, value at `:280`). Both Gateways
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:279-285`, value at `:284`). Both Gateways
   layer Azure Key Vault configuration before anything binds settings (ADC
   `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:75`, ahead of `AddServiceDefaults` at `:77`; Store
   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:67`). Every ADC service host follows the
   same order through the composed host: it passes `AddAzureKeyVaultConfiguration` in its
   `ConfigureConfigurationSources` option
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:91`, `:97`), which
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:97`, `:103`), which
   `AddMmcaServiceHost` invokes before it calls `AddServiceDefaults`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:77`, `:83`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:79`, `:85`).
   The ADC UI host does the same through the composed Blazor host
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:39`, invoked at
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:40`, invoked at
   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:82`, before
   `AddServiceDefaults` at `:85`).
   Store's Gateway is the same shape without the static files, the `/privacy`, `/terms` and
   `/delete-account` endpoints, the upload-cap route and the authorization pair: its routes declare
   `anonymous` too, but it registers no authorization middleware, by design
-  (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:46-50`).
+  (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-56`).
 - **Cross-service communication uses edge transports:** synchronous calls over gRPC contracts (ADR-007);
   asynchronous flows over the outbox to MassTransit broker (ADR-003, ADR-006). Token validation is
   federated via JWKS (ADR-004): locally the AppHost points each service at Identity through the Gateway
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370-372`), while in production each service
-  sets its JWT authority to Identity's internal URL directly (`MMCA.ADC/infra/main.bicep:2484`, `:2623`,
-  `:2789`). Each service owns its own database (ADR-006).
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), while in production each service
+  sets its JWT authority to Identity's internal URL directly (`MMCA.ADC/infra/main.bicep:2973`, `:3126`,
+  `:3301`). Each service owns its own database (ADR-006).
 - **Transport stays at the edge, enforced.** `MicroserviceExtractionTests` in the architecture suite
   forbid gRPC / MassTransit / Protobuf dependencies in any Domain, Application, or Shared assembly, so the
   core stays host-agnostic and the split stays reversible.
@@ -123,7 +127,7 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Reversible by construction.** Transport at the edge + the `ModuleLoader` mean a service can be
   re-collapsed into a combined host (or peers co-hosted) by a host-level change, not a domain change: a
   host names the module assemblies it boots in code
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:89`), and configuration then
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:95`), and configuration then
   enables or disables each of them. Useful
   insurance for a small team adopting microservices.
 
@@ -140,10 +144,10 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Per-host wiring.** Each service still has its own host project, but the shared start-up is one
   framework call: `AddMmcaServiceHost` from `MMCA.Common.ServiceHost` runs the configuration sources,
   the endpoints, Serilog, `AddServiceDefaults` (declared in `MMCA.Common.Aspire` at
-  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:35`), Redis caching, `AddModuleHost` and
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:36`), Redis caching, `AddModuleHost` and
   the infrastructure health checks in a fixed order
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:63-104`), and a
-  host supplies only its options (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65-106`), and a
+  host supplies only its options (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`).
   What stays per host is those options (module list, protocols, gRPC clients, vendor configuration),
   which is where drift between hosts can still arise. Neither consumer carries a `ServiceDefaults`
   project of its own.
@@ -165,15 +169,15 @@ first of all to demonstrate and continuously exercise the extraction path end to
 nothing runs is a claim. They are not the output of a scale, team or deploy-cadence trigger. The
 conference peaked at roughly 67 concurrent users (Context above), one team owns every module, and all
 six deployables still ship in a single pipeline run from one template
-(`MMCA.ADC/infra/main.bicep:2131`, `:2402`, `:2556`, `:2704`, `:2899`, `:3062`, deployed together by a
-single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:1929-1935`), so the
+(`MMCA.ADC/infra/main.bicep:2590`, `:2890`, `:3053`, `:3215`, `:3415`, `:3578`, deployed together by a
+single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:2191-2197`), so the
 independent-deploy benefit this record lists is available rather than taken. What ADC does buy with the split is proof under load that the path
 works: transport stays out of Domain, Application and Shared under a build gate
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`), and the
 genuine cross-process flows (outbox to broker to consumer, and a real gRPC read) run on weeknights against
 real containers (`MMCA.ADC/.github/workflows/cross-service-tests.yml:6-10`, schedule at `:26-32`;
 a scheduled night is skipped only when the branch head equals the head of the last successful run,
-`:65-77`). A consumer adopting this topology should extract on an observable constraint (a module that must scale
+`:69-87`). A consumer adopting this topology should extract on an observable constraint (a module that must scale
 or fail apart from the rest, or an owner who must deploy on their own clock) and stay a modular
 monolith until then; ADC deliberately runs ahead of its own constraints so that consumers do not have
 to discover the path for themselves.
@@ -366,6 +370,47 @@ registers, and to list the module under `Modules:{Module}:RemoteDependencies` wh
 `RequiresDependencies` (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-24`).
 The Decision bullet is corrected in place. The 2026-10-01 Revision's "`ModuleLoader` stub path" and
 the stub anchors in the dated Revisions are historical.
+
+## Revision (2026-12-06)
+Re-verified against current source. The topology and every decision above stand: each extracted
+host still boots a single module assembly through `AddMmcaServiceHost`, peers are still reached over
+host-registered gRPC clients, Key Vault configuration still precedes `AddServiceDefaults` in every
+host, the ADC Gateway still registers no authentication scheme, JWKS federation still runs through
+the Gateway only under the AppHost, and exactly six container apps (and no container app jobs)
+still deploy from one `main.bicep` arm-deploy step beside the separate `foundation.bicep` step. One
+live statement and the anchors moved; the dated revisions above keep their anchors as written.
+
+1. The Conference host registers two Engagement gRPC clients in its `ConfigurePipeline` option, not
+   one: `AddEngagementBookmarkCountClient`
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362`) and
+   `AddEngagementVerifiedParticipantClient` (`:363`), inside the option at `:360-364`. The Decision
+   bullet now names both.
+2. Anchors re-verified against current source: Conference host `AddMmcaServiceHost` at
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, single-assembly
+   `ModuleAssemblies` at `:95`, `ConfigureConfigurationSources` at `:97` with
+   `AddAzureKeyVaultConfiguration` at `:103` (likewise Engagement `:59`/`:66`/`:71`, Identity
+   `:76`/`:83`/`:88`, Notification `:58`/`:65`/`:70`); `AddMmcaServiceHost` declared at
+   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65`, with the
+   configuration sources at `:79`, endpoints `:81`, Serilog `:84`, `AddServiceDefaults` `:85`, Redis
+   `:91`, `AddModuleHost` `:102` and the infrastructure health checks `:106`; `AddServiceDefaults`
+   declared at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:36`; UI host Key Vault
+   option at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:40`; ADC Gateway
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`) `UseCommonForwardedHeaders` `:183`,
+   `UseGatewayCorrelation` `:188`, `UseCommonSecurityHeaders` `:193`, `UseCors` `:196`,
+   `UseGatewayRateLimiting` `:203`, `AddReverseProxy` with `LoadFromConfig` `:171-172`,
+   `UseStaticFiles` `:208`, `/privacy` `:215`, `/terms` `:222`, `/delete-account` `:226`,
+   `UseAuthorization` `:233`, `MapReverseProxy` `:236`; session-asset upload route at
+   `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:279-285` (`MaxRequestBodySize` at
+   `:284`); Store Gateway by-design comment at
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-56` and the first `anonymous`
+   policy at `:61`; AppHost JWKS wiring at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`;
+   production JWT authority at `MMCA.ADC/infra/main.bicep:2973`, `:3126` and `:3301`; the six
+   container apps at `:2590` (Identity), `:2890` (Conference), `:3053` (Engagement), `:3215`
+   (Notification), `:3415` (Gateway) and `:3578` (UI); the `main.bicep` arm-deploy step at
+   `MMCA.ADC/.github/workflows/deploy.yml:2191-2197` (`uses` at `:2193`, template at `:2196`) and the
+   `foundation.bicep` arm-deploy step at `:1477-1483` (template at `:1482`); the cross-service
+   should-run guard's skip logic at `MMCA.ADC/.github/workflows/cross-service-tests.yml:69-87` (the
+   trigger block at `:26-32` and header at `:6-10` hold).
 
 ## Related
 ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database

@@ -26,7 +26,14 @@ correlation store and its trigger remain deferred for workflow state that fits n
 Revision below. Revised 2026-11-23: both unpaid-order arming sites now go through
 `ProcessTimeoutScheduler.ArmAsync` rather than a direct future-dated `ScheduleAsync`, and the order
 measures its payment window from a stored `PaymentWindowStartedOn`; anchors refreshed; the deferral
-stands.
+stands. Revised 2026-12-06: MassTransit is banned by a build gate (ADR-118), so the deferred
+coordinator is framework code over `IMessageBus` and ADR-114's internal-command queue rather than a
+MassTransit v8 saga state machine, the v8-pin constraint is replaced by that ban, and
+`PeriodicBackgroundService` has seven production subclasses, none a coordinator; the deferral and its
+trigger stand. This supersedes the MassTransit statements in the earlier Status sentences (the
+in-process registration, the v8 pin gate and its pinned packages, and "the MassTransit saga state
+machine below"): what stays deferred for workflow state that fits no aggregate is the framework-native
+coordinator the Decision describes.
 
 ## Context
 [ADR-054](054-saga-compensation-and-reconciliation.md) decided how this workspace achieves
@@ -64,14 +71,16 @@ Nothing in the four repositories has all three properties. A content sweep of th
 `MassTransitStateMachine`, `SagaStateMachineInstance`, `ISaga` and `InMemorySagaRepository` returns
 **no match in any repo**, which is the verifiable form of "no orchestrated workflow exists".
 `PaymentReconciliationService` in MMCA.Store's Sales module is still the only reconciliation sweep
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:81`).
-`PeriodicBackgroundService` has five production subclasses: that sweep
-(`PaymentReconciliationService.cs:87`) plus four MMCA.Common maintenance jobs
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:90`).
+`PeriodicBackgroundService` has seven production subclasses: that sweep
+(`PaymentReconciliationService.cs:97`) plus six MMCA.Common maintenance jobs
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53`,
-`.../Persistence/Auth/PermissionGrantRefreshService.cs:36`,
-`.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:46`,
-`.../Persistence/Outbox/Administration/OutboxCleanupService.cs:50`), none of which coordinates a
-workflow.
+`.../Persistence/Auth/PermissionGrantRefreshService.cs:33`,
+`.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:45`,
+`.../Persistence/Outbox/Administration/OutboxCleanupService.cs:50`,
+`.../Notifications/NotificationCleanupService.cs:46`,
+`.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20`), none of which
+coordinates a workflow.
 
 Writing an orchestrator now would therefore be building the coordinator before the workflow. This
 record exists because the alternative failure mode is worse: the first genuine multi-step
@@ -87,31 +96,43 @@ behaviour-only primitive of [ADR-143](143-process-manager-primitive.md), which a
 Everything below describes the coordinator that stays deferred.
 
 ### The shape it would take
-A durable multi-step workflow coordinator in this workspace is a **MassTransit v8 saga state
-machine**, not a hand-rolled orchestrator and not a third-party workflow engine:
+A durable multi-step workflow coordinator in this workspace is **framework code on the messaging and
+internal-command layers that already exist**, not a library saga state machine and not a third-party
+workflow engine:
 
-- **`MassTransitStateMachine<TInstance>` for the definition.** The transport abstraction
-  ([ADR-066](066-broker-transport-selection.md)) is MassTransit for every broker provider (RabbitMQ
-  and PostgreSQL built in, Azure Service Bus and Amazon SQS through adapter packages), so in a
-  broker deployment the state machine rides the bus that already exists. The `InProcess` provider
-  is not MassTransit: `AddBrokerMessaging` returns before `AddMassTransit` is ever called, and the
-  bus is the hand-written `InProcessMessageBus` dispatching through `IDomainEventDispatcher`. A coordinator therefore needs a broker provider, or
-  a MassTransit registration added for the in-process mode, before it has a bus to ride. Introducing
-  a second coordination technology beside MassTransit would mean two retry models, two dead-letter
-  destinations and two sets of transport configuration.
+- **Framework code over `IMessageBus`, not a MassTransit state machine.** MassTransit is banned
+  outright: `MassTransit_MustNotBeReferenced` fails the build on any `MassTransit*` PackageVersion
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:12-18`,
+  [ADR-118](118-message-transport-library-policy.md)), so the saga state machine this record first
+  described is not an available choice. The broker transports are framework code behind
+  `IBrokerTransport`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:23`):
+  RabbitMQ and PostgreSQL are built in
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:216-223`) and
+  any other provider is an adapter registered through `AddBrokerTransport` (`:189-198`). The
+  `InProcess` provider returns early (`:72-75`) and leaves `InProcessMessageBus` dispatching through
+  `IDomainEventDispatcher` (`.../Messaging/InProcessMessageBus.cs:18`). Every provider sits behind the
+  same `IMessageBus` (`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30`),
+  so a coordinator driven by its steps' integration events needs no second bus under any provider,
+  the in-process one included. Introducing a workflow engine beside the framework's own messaging
+  would mean two retry models, two dead-letter destinations and two sets of transport configuration.
 - **Durable correlation state per workflow instance.** One row per running workflow, keyed by a
   `CorrelationId`, carrying the current state and whatever the workflow needs to remember between
   steps. It belongs in the owning service's own database
   ([ADR-006](006-database-per-service.md)), the same placement the outbox and the inbox already take,
   which keeps the coordinator inside one transactional boundary with the data it coordinates and adds
   no shared store to race on.
-- **Timeouts as scheduled messages, not as a sweep.** A state machine expresses a deadline per
-  instance rather than as a periodic scan for stale rows. ADR-054's sweep cannot express that, but a
-  state machine is no longer the only thing that can: Store schedules one deadline per unpaid order
-  on ADR-114's internal-command queue, so a single wait against a single aggregate needs no
-  coordinator. What a coordinator adds is several deadlines per workflow instance, each interpreted
-  against instance state that lives nowhere else.
-- **Compensation hooks folding into ADR-054's backstop, not replacing it.** A state machine's
+- **Timeouts as scheduled internal commands, not as a sweep.** A coordinator expresses a deadline
+  per instance rather than as a periodic scan for stale rows. ADR-054's sweep cannot express that,
+  but a coordinator is not the only thing that can: Store schedules one deadline per unpaid order on
+  ADR-114's internal-command queue
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:16`)
+  through `ProcessTimeoutScheduler`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs:13`),
+  so a single wait against a single aggregate needs no coordinator. What a coordinator adds is
+  several deadlines per workflow instance, each interpreted against instance state that lives
+  nowhere else.
+- **Compensation hooks folding into ADR-054's backstop, not replacing it.** A coordinator's
   compensating transitions would call the same guarded, `Result`-returning domain transitions
   ADR-054 already insists on ("the sweep gets no private path into the aggregate"). The
   reconciliation sweep stays underneath as the backstop for the case the coordinator itself cannot
@@ -119,20 +140,17 @@ machine**, not a hand-rolled orchestrator and not a third-party workflow engine:
   catch; it does not make an external provider reliable.
 
 ### The constraint that shapes the technology choice
-MassTransit is **pinned to v8** and the pin is a build gate
-([ADR-016](016-lockstep-versioning-masstransit-pin.md)): `MassTransit`, `MassTransit.RabbitMQ`,
-`MassTransit.Azure.ServiceBus.Core`, `MassTransit.AmazonSQS` and
-`MassTransit.SqlTransport.PostgreSQL` are all held at 8.5.12 in
-`MMCA.Common/Directory.Packages.props:188-190,193,199`, because v9 requires a commercial license.
-The build gate checks a fixed list of exactly those five ids, so the EF saga repository the design
-needs would be a sixth MassTransit package, guarded only once its id is added. The design
-assumes the v8 saga state machine and its EF Core saga repository are sufficient, an assumption no
-source here exercises (no saga type and no `MassTransit.EntityFrameworkCore` version exists in any
-repo), so the pin is not known to block the design;
-what it blocks is assuming a future v9 feature, and it means the coordinator inherits the pin's own
-risk. If v8 stops receiving security fixes, a process manager built on it is inside the blast radius
-of that migration rather than beside it. That is a reason to build the coordinator when a workflow
-needs it, not in advance of one.
+MassTransit is **banned**, not pinned. MMCA.Common removed it in v1.316.0
+(`MMCA.Common/CHANGELOG.md:577`, [ADR-118](118-message-transport-library-policy.md)), and the
+build gate refuses any PackageVersion whose id starts with `MassTransit`, a prefix rule rather than a
+fixed list (`DependencyVersionTestsBase.cs:13-18`). No MassTransit version is declared in
+MMCA.Common (`MMCA.Common/Directory.Packages.props:164-167` is a comment stating the ban) or in
+MMCA.Store (`MMCA.Store/Directory.Packages.props:113-115`). The record's original technology choice,
+a v8 saga state machine with an EF Core saga repository, is therefore closed by a build gate and
+not only by the v9 commercial license. The coordinator is framework code instead and adds no
+package. What that costs is that no library supplies the correlation, state-transition and
+saga-persistence code: the implementing PR writes it and the framework owns it from then on. That is
+a reason to build the coordinator when a workflow needs it, not in advance of one.
 
 ### The trigger
 Build it when **the first real multi-step cross-service workflow appears**: a workflow with at least
@@ -146,22 +164,24 @@ record is the design the implementing PR starts from.
   simpler option being tolerated. Checkout's saga state is two fields on `Order`, and an orchestrator
   would introduce a state row that duplicates them, with the two able to disagree. ADR-054's argument
   is sound and this record does not weaken it.
-- **The coordinator is cheap to add and expensive to have prematurely.** In a broker deployment a
-  saga state machine is a class, a migration, one new package and a repository registration on a
-  MassTransit bus that already exists; under the `InProcess` provider it also needs a MassTransit
-  registration that does not exist today. What is
+- **The coordinator is bounded to add and expensive to have prematurely.** It is a correlation
+  entity, a migration, its step handlers and its timeout handlers on the messaging and
+  internal-command layers that already exist, with no new package and no new bus under any
+  provider. What is
   expensive is the standing cost: a second persistence model, a second failure mode (a stuck instance
   that is neither running nor complete), and a second place to look during an incident. Nothing today
   earns that.
 - **The design is the deliverable, not the code.** The failure this record prevents is a fifth status
   column, not the absence of a state machine. Whoever meets the trigger inherits a technology choice,
-  a placement, a licensing constraint and a relationship to ADR-054, which is most of the design work.
+  a placement, a build-gate constraint and a relationship to ADR-054, which is most of the design
+  work.
 - **Naming the trigger keeps the deferral falsifiable.** "We do not need one yet" is a claim that can
   be checked against a workflow inventory. Without the three-part test above it is a preference.
-- **One coordination technology, chosen for the transport the broker providers already use.** The
-  `InProcess` provider has no MassTransit bus, so this holds for broker deployments; a monolith
-  deployment adopting the coordinator takes on MassTransit either way. Reaching for a workflow
-  engine outside the bus would add an operational dependency to two production deployments to solve a
+- **One coordination technology: the framework's own messaging.** Every provider, `InProcess`
+  included, sits behind the same `IMessageBus`, and the broker transports with their retry,
+  redelivery and dead-lettering are framework code (ADR-118), so a coordinator built on them works in
+  a monolith and a broker deployment alike. Reaching for a workflow engine outside that messaging
+  would add an operational dependency to two production deployments to solve a
   problem neither currently has.
 
 ## Trade-offs
@@ -171,14 +191,15 @@ record is the design the implementing PR starts from.
 - **The trigger relies on someone recognizing it.** There is no inventory of workflow shapes and no
   gate that fires when a third step is added to a two-step flow. In practice the third status column
   is likelier to be noticed at review than at design time, and by then it exists.
-- **Nothing here is validated by running code.** No saga state machine has ever been built in this
-  workspace, so the shape above is a design on paper: the EF saga repository has not been exercised
-  against `SQLServerDbContext`, and the interaction between a saga's own persistence and the
+- **Nothing here is validated by running code.** No coordinator has ever been built in this
+  workspace, so the shape above is a design on paper: a correlation row has not been exercised
+  against `SQLServerDbContext`, and the interaction between the coordinator's own persistence and the
   outbox interceptor ([ADR-003](003-outbox-dual-dispatch.md)) is unexplored. Expect the implementing
   PR to find something this record did not anticipate.
-- **The v8 pin is inherited, not resolved.** A coordinator built on MassTransit v8 makes the pin
-  harder to leave, because a licensing or end-of-support forced move would then also be a workflow
-  migration rather than only a transport one.
+- **The coordination code is owned, not borrowed.** With MassTransit banned (ADR-118), no library
+  supplies saga persistence, correlation or state transitions, so the implementing PR writes them and
+  the framework maintains that surface from then on. The trade is a larger first PR in exchange for
+  no third-party licensing or end-of-support move sitting under a running workflow.
 - **ADR-054's sweep does not go away.** Even after a process manager exists, the reconciliation
   backstop is still needed for external systems that never reply, so the eventual state is two
   mechanisms rather than one replacing the other. This record's benefit is a narrower job for the
@@ -474,15 +495,74 @@ The Context and Decision anchors are re-pointed in place; the earlier Revisions 
    `MassTransitStateMachine`, `SagaStateMachineInstance`, `ISaga`, `InMemorySagaRepository` and
    `MassTransit.EntityFrameworkCore` still returns no match.
 
+## Revision (2026-12-06)
+
+Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
+resolution of 2026-11-12 and the absence evidence are unchanged. What moved is the technology the
+deferred coordinator would be built on: MassTransit is no longer pinned but banned, so the Context's
+`PeriodicBackgroundService` paragraph, the Decision's shape, its constraint section, three Rationale
+bullets (the cost bullet, "the design is the deliverable" and "one coordination technology"), two
+Trade-offs ("nothing here is validated by running code" and the former "the v8 pin is inherited")
+and the Related entries are rewritten in place, and the Status gains a sentence superseding its
+earlier MassTransit statements. The earlier Revisions, including their MassTransit statements, are
+kept as written.
+
+1. **MassTransit is banned, so the coordinator is framework code.** The build gate is now
+   `MassTransit_MustNotBeReferenced`, a prefix ban on any `MassTransit*` PackageVersion
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:12-18`),
+   not a fixed list of pinned ids; MMCA.Common removed the library in v1.316.0
+   (`MMCA.Common/CHANGELOG.md:577`) under ADR-118's Amendment (2026-11-23). No MassTransit version is
+   declared in `MMCA.Common/Directory.Packages.props` (`:164-167` is the comment stating the ban) or
+   in `MMCA.Store/Directory.Packages.props` (`:113-115`), and no MMCA.Common or MMCA.ADC `Source`
+   file has a `using MassTransit` or a MassTransit package reference; MMCA.Common names it only as
+   the banned id in architecture rules (`DependencyVersionTestsBase.cs:13-18`,
+   `.../Rules/Layering/ArchitectureRules.Transport.cs:16`,
+   `.../Rules/Layering/ArchitectureRules.CloudVendors.cs:38-39,59-60`). The Decision's shape is now a framework-native coordinator over
+   `IMessageBus` (`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30`) and
+   ADR-114's internal-command queue, the constraint section describes the ban rather than the v8
+   pin, and the Trade-off "the v8 pin is inherited" becomes "the coordination code is owned".
+2. **No provider is MassTransit any more.** RabbitMQ and PostgreSQL are built-in `IBrokerTransport`s
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:216-223`),
+   any other provider is an adapter registered through `AddBrokerTransport` (`:189-198`), and the
+   `InProcess` early return holds (`:72-75`) with `InProcessMessageBus` over `IDomainEventDispatcher`
+   (`.../Messaging/InProcessMessageBus.cs:18`). The earlier "a coordinator needs a broker provider,
+   or a MassTransit registration for the in-process mode" no longer applies: every provider sits
+   behind the same `IMessageBus`.
+3. **`PeriodicBackgroundService` has seven production subclasses, not five.** Beside the four
+   MMCA.Common jobs already listed, `NotificationCleanupService`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:46`,
+   base at `:52`) and `PostgreSqlDeadLetterCleanupService`
+   (`.../Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20`) derive the base;
+   MMCA.Store's `PaymentReconciliationService` is still the only reconciliation sweep, and MMCA.ADC
+   and MMCA.Helpdesk have none. None coordinates a workflow, so the absence conclusion holds. The
+   2026-11-23 Revision's "the count of five holds" is superseded by this item.
+4. Anchors re-verified against current source: `PaymentReconciliationService.cs:90` (class) and
+   `:97` (base), replacing `:81`/`:87`, with its defaults of a 10-minute interval and a 30-minute
+   stuck age unchanged; `PermissionGrantRefreshService.cs:33` (was `:36`),
+   `InternalCommandCleanupService.cs:45` (was `:46`), while `RefreshSessionCleanupService.cs:53` and
+   `OutboxCleanupService.cs:50` hold. In MMCA.Store, `Order` derives `ProcessManagerAggregateRoot` at
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:49` (was `:48`), the
+   saga-state sentence is at `:42-44` (was `:41-43`), `PaymentWindowStartedOn` at `:71` (was `:69`),
+   `StartPaymentWindow` at `:580` (was `:570`), `DecideTimeout` at `:1128` (was `:1115`) and its
+   fallback re-derivation at `:1138` (was `:1125`). `PlacedOrderFinalizer`
+   (`.../ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs:35`) injects the scheduler at `:38`
+   (was `:27`), declares `StartPaymentWindow` at `:81` (was `:36`) and `FinalizeAsync` at `:96` (was
+   `:51`), and arms at `:116` (was `:71`). The process-manager upgrade steps are
+   `MMCA.Common/UPGRADING.md:837-855` under the heading at `:833` (was `:465-466`). A per-repo content sweep of the MMCA.Common
+   and MMCA.ADC `Source` trees for `MassTransitStateMachine`, `SagaStateMachineInstance`, `ISaga`,
+   `InMemorySagaRepository` and `using MassTransit` returns no match.
+
 ## Related
 [ADR-054](054-saga-compensation-and-reconciliation.md) (the accepted mechanism this record defers an
 alternative to: choreographed compensation, the persisted aggregate marker, and the reconciliation
 sweep that would remain underneath a process manager),
 [ADR-003](003-outbox-dual-dispatch.md) (the at-least-once delivery, bounded retries and dead-lettering
 that make choreography sufficient today, and that a saga would sit on top of rather than replace),
-[ADR-066](066-broker-transport-selection.md) (the MassTransit transport abstraction the state machine
-would ride), [ADR-016](016-lockstep-versioning-masstransit-pin.md) (the v8 pin, its licensing reason
-and its build gate), [ADR-006](006-database-per-service.md) (where the correlation state would live:
+[ADR-066](066-broker-transport-selection.md) (per-environment broker transport selection, the
+providers a coordinator's step events travel over),
+[ADR-118](118-message-transport-library-policy.md) (the message transport library policy: native
+transports and the build gate that bans MassTransit, which rules out the saga state machine this
+record first described), [ADR-006](006-database-per-service.md) (where the correlation state would live:
 the owning service's own database, beside its outbox and inbox),
 [ADR-021](021-consumer-inbox-idempotency.md) (consume-edge dedup, which a saga needs exactly as much
 as a handler does), [ADR-052](052-background-job-execution.md) (the hosted-service family the

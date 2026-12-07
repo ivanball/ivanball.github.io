@@ -45,15 +45,19 @@ no-break-glass bullet names ADC's `runtime` dispatch input, the 2026-09-11 "four
 wording is superseded (`cross-browser-freshness` is a step of the single `freshness` job in
 `deploy.needs`), and anchors are refreshed after both `cost-guard.yml` files, both `deploy.yml` files,
 both Bicep templates, ADC's CONTRIBUTING, ADR-064 and `CostTagConventionTestsBase` moved.
+Revised 2026-12-06: `CostTagConventionTestsBase`'s database fact is recorded as also requiring a
+`service:` tag line in every non-`existing` database resource body, ADC's conference-mode S2 lift is
+scoped to the named hot-path databases, and anchors are refreshed after both `deploy.yml` files, both
+Bicep templates, ADC's CONTRIBUTING, ADR-064 and `CostTagConventionTestsBase` moved.
 
 ## Context
 Both deployed apps run a deliberately small production footprint: every Container App is declared with
 `maxReplicas: 2` (ADC's five scaled apps read `conferenceScaledMaxReplicas`, which `conferenceMode` raises
-to 4, `MMCA.ADC/infra/main.bicep:214`, while Notification keeps a literal `maxReplicas: 2`, `:2887`; the
-same mode lifts ADC's hot-path databases to S2, `:1306-1310`; see Revision (2026-10-06)) and every SQL
-database with the `Basic` tier
-(`MMCA.Store/infra/main.bicep:2020,2144,2311,2430,2548` and `:1247-1251`;
-`MMCA.ADC/infra/main.bicep:2394,2548,2696,2887,3040,3191` and `:1310`). That
+to 4, `MMCA.ADC/infra/main.bicep:234`, while Notification keeps a literal `maxReplicas: 2`, `:3403`; the
+same mode lifts only the attendee hot-path databases named in `conferenceScaledDatabaseNames` to S2,
+`:1552-1554`; see Revision (2026-10-06)) and every SQL database with the `Basic` tier
+(`MMCA.Store/infra/main.bicep:2534,2668,2844,2963,3079` and `:1498-1502`;
+`MMCA.ADC/infra/main.bicep:2882,3045,3207,3403,3556,3707` and `:1554`). That
 footprint is the cost baseline, and it is what the monthly bill is planned against.
 
 The footprint is also expected to move temporarily. A conference day, a load test, a slow query under
@@ -63,10 +67,11 @@ it is silent: nothing breaks, no alert fires on a healthy oversized system, and 
 traffic perfectly while costing several times its baseline.
 
 The existing control against that was the monthly Azure budget declared in both Bicep templates
-(`MMCA.Store/infra/main.bicep:1021-1056`, `MMCA.ADC/infra/main.bicep:1100-1135`), which notifies at 80% of
-actual spend and 100% of forecast spend. The Store template names the exact case it is meant to catch
+(`MMCA.Store/infra/main.bicep:1277-1305`, `MMCA.ADC/infra/main.bicep:1333-1361`), which notifies at 80% of
+actual spend and 100% of forecast spend (`MMCA.Store/infra/main.bicep:1287-1298`,
+`MMCA.ADC/infra/main.bicep:1343-1354`). The Store template names the exact case it is meant to catch
 in its own comment, "a scale-up (manual SQL-tier / replica) silently running for weeks"
-(`MMCA.Store/infra/main.bicep:1026`). A spend threshold is a lagging indicator: by the time it
+(`MMCA.Store/infra/main.bicep:1275`). A spend threshold is a lagging indicator: by the time it
 trips, weeks of the overspend have already happened, and the notification says a number, not which
 resource is wrong. What was missing was a check on the **configuration** itself, and a moment at which
 someone would have to look at it.
@@ -75,8 +80,8 @@ This is the FinOps sibling of the deploy gates the framework already records: AD
 provenance), ADR-060 (the performance-regression gate against a committed baseline) and ADR-062 (SLO
 alerting as code). ADR-064 decides the four proof-of-recency gates and mentions this gate only in
 passing: as "a FinOps cost check" among the jobs that "have the change itself as their subject"
-(`Website/docs-src/adr/064-deploy-recency-gates.md:50-51`), and as `cost-guard` in its list of
-`deploy.needs` jobs (`:86-87`, four-gate decision `:82-84`), but it does not decide it. This record
+(`Website/docs-src/adr/064-deploy-recency-gates.md:52-53`), and as `cost-guard` in its list of
+`deploy.needs` jobs (`:88-89`, four-gate decision `:84-86`), but it does not decide it. This record
 does.
 
 ## Decision
@@ -113,15 +118,15 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   **or** `Standard` at objective `S0` only, through the `sql_sku_ok` function
   (`MMCA.Store/.github/workflows/cost-guard.yml:71-77`, applied at `:111`), so a scaled-up Standard
   (S1 to S12) reports drift even though its tier reads `Standard`. Every Store database is Basic today: the live
-  per-service databases are declared Basic (`MMCA.Store/infra/main.bicep:1247-1251`) and the legacy
+  per-service databases are declared Basic (`MMCA.Store/infra/main.bicep:1498-1502`) and the legacy
   `MMCAStore` archive that used to sit beside them at S0 is gone, exported on 2026-09-02 to the
   bacpac blob `sql-archive/MMCAStore-20260902.bacpac` and then dropped
-  (`MMCA.Store/infra/main.bicep:1217-1224`). The wider window is kept anyway, and the workflow header
+  (`MMCA.Store/infra/main.bicep:1468-1475`, blob at `:1472`). The wider window is kept anyway, and the workflow header
   states why: so that a **deliberate** bump to S0 (the tier a Store database would be raised to under
   real load, or the tier a bacpac restore would land on) does not fail the gate as if it were an
   un-reverted surge, while anything above Standard S0 still does
   (`MMCA.Store/.github/workflows/cost-guard.yml:9-13`). ADC has no comparable headroom case: its
-  archive was dropped the same day (`MMCA.ADC/infra/main.bicep:1271-1277`) and its baseline stayed at
+  archive was dropped the same day (`MMCA.ADC/infra/main.bicep:1515-1521`) and its baseline stayed at
   `Basic` alone. The asymmetry is deliberate in both directions.
 
 - **It never mutates production.** Every Azure call is an `az ... list` or `az ... show`; the one
@@ -140,37 +145,37 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   (`MMCA.Store/.github/workflows/cost-guard.yml:61`, `MMCA.ADC/.github/workflows/cost-guard.yml:62`).
 
 - **`deploy` waits on it by name.** `cost-guard` is listed in `deploy.needs`
-  (`MMCA.Store/.github/workflows/deploy.yml:1318`, `MMCA.ADC/.github/workflows/deploy.yml:1571`), and
+  (`MMCA.Store/.github/workflows/deploy.yml:1483`, `MMCA.ADC/.github/workflows/deploy.yml:1712`), and
   because the deploy condition runs under `always()` with explicit per-need results, the condition
   requires `needs.cost-guard.result == 'success'` literally
-  (`MMCA.Store/.github/workflows/deploy.yml:1341-1351`, the literal at `:1347`;
-  `MMCA.ADC/.github/workflows/deploy.yml:1598-1609`, the literal at `:1604`). The only needs allowed to be `skipped` there are
+  (`MMCA.Store/.github/workflows/deploy.yml:1507-1517`, the literal at `:1513`;
+  `MMCA.ADC/.github/workflows/deploy.yml:1740-1751`, the literal at `:1746`). The only needs allowed to be `skipped` there are
   the diff-scoped gates, and the two lists are not symmetric. Store tolerates one, `e2e-gate`, which
-  runs when the diff touches the UI (`MMCA.Store/.github/workflows/deploy.yml:975,1351`). ADC tolerates
+  runs when the diff touches the UI (`MMCA.Store/.github/workflows/deploy.yml:1086,1517`). ADC tolerates
   `e2e-gate` plus `ai-eval-gate`, which runs when the diff touches the scoring code
-  (`MMCA.ADC/.github/workflows/deploy.yml:672,1608-1609`). Either way a cost-guard that fails, errors or
+  (`MMCA.ADC/.github/workflows/deploy.yml:759,1750-1751`). Either way a cost-guard that fails, errors or
   is skipped on a code push leaves `deploy` unrun; on a docs-only push `cost-guard` and `deploy` both
-  skip (`MMCA.ADC/.github/workflows/deploy.yml:1175,1602`,
-  `MMCA.Store/.github/workflows/deploy.yml:940,1345`).
+  skip (`MMCA.ADC/.github/workflows/deploy.yml:1263,1744`,
+  `MMCA.Store/.github/workflows/deploy.yml:1049,1511`).
 
 - **Gate on deploys only, never on pull requests.** The calling job carries
   `if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'`
-  (`MMCA.Store/.github/workflows/deploy.yml:938-952`, `if` at `:940`;
-  `MMCA.ADC/.github/workflows/deploy.yml:1173-1191`, `if` at `:1175`), because there is no production
+  (`MMCA.Store/.github/workflows/deploy.yml:1047-1063`, `if` at `:1049`;
+  `MMCA.ADC/.github/workflows/deploy.yml:1261-1279`, `if` at `:1263`), because there is no production
   OIDC on a PR and the deploy is PR-skipped anyway. Neither caller uses `secrets: inherit`: each
   passes an explicit map of exactly `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`
-  (`MMCA.Store/.github/workflows/deploy.yml:947-952`, `MMCA.ADC/.github/workflows/deploy.yml:1186-1191`),
+  (`MMCA.Store/.github/workflows/deploy.yml:1060-1063`, `MMCA.ADC/.github/workflows/deploy.yml:1276-1279`),
   so the caller passes none of the deploy's other secrets (environment-scoped secrets still reach the
   called job through its `environment: production`, `MMCA.Store/.github/workflows/cost-guard.yml:50`,
   `MMCA.ADC/.github/workflows/cost-guard.yml:25-27,51`), and both `cost-guard.yml` files
   declare those three as optional `workflow_call` secrets (`MMCA.Store/.github/workflows/cost-guard.yml:29-35`,
   `MMCA.ADC/.github/workflows/cost-guard.yml:28-34`). ADC's calling job also grants its own `id-token: write` and
-  `contents: read` (`MMCA.ADC/.github/workflows/deploy.yml:1178-1180`), because ADC's workflow-level
-  permissions deliberately omit `id-token` (`:43-52`); Store's calling job does the same
-  (`MMCA.Store/.github/workflows/deploy.yml:943-945`), because its workflow-level permissions omit
-  `id-token` too (`:55-64`). Both repos' CONTRIBUTING files list `cost-guard` among the push-only
+  `contents: read` (`MMCA.ADC/.github/workflows/deploy.yml:1266-1268`), because ADC's workflow-level
+  permissions deliberately omit `id-token` (`:47-56`); Store's calling job does the same
+  (`MMCA.Store/.github/workflows/deploy.yml:1052-1054`), because its workflow-level permissions omit
+  `id-token` too (`:58-67`). Both repos' CONTRIBUTING files list `cost-guard` among the push-only
   jobs that must **not** be added to branch protection (`MMCA.Store/CONTRIBUTING.md:42,122`,
-  `MMCA.ADC/CONTRIBUTING.md:43,117`).
+  `MMCA.ADC/CONTRIBUTING.md:43,121`).
 
 - **Raising the baseline is a reviewed repo change, not a click.** The ceiling lives in the workflow's
   `env` (`MMCA.Store/.github/workflows/cost-guard.yml:43`,
@@ -192,20 +197,24 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/CostTagConventionTestsBase.cs:29`)
   reads the consumer's embedded `infra/main.bicep` and fails when any `Microsoft.App/containerApps`
   resource has no `service:` key in the `tags:` line within the first lines of its body (`:58-76`,
-  pattern `:109`), or when the file does not contain the database tag line that unions into
-  `commonTags` a `service` value derived from the database name prefix (`:82-94`, expected line
-  `:89`). The check is textual: it does not itself require the union with `commonTags` on an app,
-  and the single database-line match covers every database only because each repo declares its
-  per-service databases in one loop resource (`MMCA.ADC/infra/main.bicep:1298-1316`, tag at `:1304`;
-  `MMCA.Store/infra/main.bicep:1239-1257`, tag at `:1245`). Today every app tag in both templates is that union
+  pattern `:138`). Its database fact (`:85-112`) makes two checks: every non-`existing`
+  `Microsoft.Sql/servers/databases` resource must carry a `tags:` line with a `service:` key inside
+  its own body (`:93-105`, patterns `:144`, `:148`), so a database declared outside the per-service
+  loop cannot ship untagged, and the file must still contain the loop's tag line that unions into
+  `commonTags` a `service` value derived from the database name prefix (expected line `:107`,
+  asserted at `:109`). The check is textual: it does not itself require the union with
+  `commonTags` on an app or on a database outside the loop, and each repo declares its per-service
+  databases in one loop resource (`MMCA.ADC/infra/main.bicep:1542-1560`, tag at `:1548`;
+  `MMCA.Store/infra/main.bicep:1490-1508`, tag at `:1496`). Today every app tag in both templates is that union
   (anchors below). A minimum
-  container-app count keeps it non-vacuous (`:36`, `:64-66`). ADC derives it with six apps and the
+  container-app count keeps it non-vacuous (`:36`, `:64-66`), and the database fact asserts at
+  least one database declaration before it checks any (`:93-96`). ADC derives it with six apps and the
   `ADC_` prefix
-  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/CostTagConventionTests.cs:10-14`;
-  tags at `MMCA.ADC/infra/main.bicep:1304,2133,2404,2558,2706,2901,3064`), and Store with five apps
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/CostTagConventionTests.cs:12,14`;
+  tags at `MMCA.ADC/infra/main.bicep:1548,2592,2892,3055,3217,3417,3580`), and Store with five apps
   and the `Store_` prefix
-  (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/CostTagConventionTests.cs:10-14`;
-  tags at `MMCA.Store/infra/main.bicep:1245,1831,2030,2154,2325,2454`). MMCA.Helpdesk has no
+  (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/CostTagConventionTests.cs:12,14`;
+  tags at `MMCA.Store/infra/main.bicep:1496,2317,2544,2678,2858,2987`). MMCA.Helpdesk has no
   derivation, consistent with it having no Azure deploy.
 
 **Adoption is the two deployed apps, in near-identical form apart from ADC's conference window (Revision (2026-10-06)).** The files differ in the resource name
@@ -265,7 +274,7 @@ and `load-tests.yml`, so neither has a rollout for this gate to block.
   where the deploy IS the revert and the gate passes on the deploy path (`:122-125`).
 - **There is no break-glass for this gate.** No `workflow_dispatch` input of `deploy.yml` bypasses
   it: the break-glass inputs cover only the four freshness gates (`skip_freshness_gates` plus
-  `skip_justification`, `MMCA.Store/.github/workflows/deploy.yml:27-39`,
+  `skip_justification`, `MMCA.Store/.github/workflows/deploy.yml:31-42`,
   `MMCA.ADC/.github/workflows/deploy.yml:13-20`), and ADC's one other input, the `runtime` framework
   choice (`MMCA.ADC/.github/workflows/deploy.yml:23-29`), selects what is built, not which gates run.
   Store's `cost-guard.yml` declares no inputs at all (ADC's declares only `deploy_gate`, a
@@ -287,7 +296,7 @@ and `load-tests.yml`, so neither has a rollout for this gate to block.
 - **Only two cost dimensions and one name prefix are covered.** Service Bus, Redis, Log Analytics
   retention and everything else in the resource group are invisible to the gate, as is any resource
   whose name does not start with the app prefix or that lives in another resource group. Store's
-  Service Bus is Standard tier (`MMCA.Store/infra/main.bicep:1285-1292`, tier at `:1291`) and would go unchecked if it
+  Service Bus is Standard tier (`MMCA.Store/infra/main.bicep:1537-1544`, tier at `:1543`) and would go unchecked if it
   were scaled up.
 - **The ceiling is an upper bound, not an equality.** Scaling a resource **below** the baseline is not
   drift, so an accidental `maxReplicas: 1` on a service that needs two, or a downgrade that costs
@@ -538,3 +547,45 @@ the live sections moved. Anchors inside the earlier dated revisions stay as writ
    assertion `:64-66`, database fact `:82-94` (expected line `:89`), pattern `:109`.
    `MMCA.ADC/CONTRIBUTING.md:43,117`. ADR-064's "change itself as their subject" passage
    (`Website/docs-src/adr/064-deploy-recency-gates.md:50-51`) and four-gate decision (`:82-84`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The gate mechanism, the `2` replica ceiling, the per-repo SQL
+tier sets, the budget thresholds (80% actual, 100% forecast), ADC's conference-mode window, the
+explicit three-secret caller maps, every archive fact and Store's Standard-tier Service Bus are
+unchanged; two statements are sharpened and anchors throughout the live sections moved. Anchors
+inside the earlier dated revisions stay as written.
+
+1. **The cost-tag database fact makes two checks.** `CostTagConventionTestsBase`'s database fact
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/CostTagConventionTestsBase.cs:85-112`)
+   first fails when any non-`existing` `Microsoft.Sql/servers/databases` resource lacks a `tags:`
+   line with a `service:` key in its own body (`:93-105`), then still requires the loop's union tag
+   line (expected `:107`, asserted `:109`). The Decision bullet no longer says the single tag-line
+   match is the whole database check.
+2. **ADC's conference-mode SQL lift is scoped.** `conferenceMode` raises to S2 only the databases
+   named in `conferenceScaledDatabaseNames`; every other ADC database stays Basic at capacity 5
+   (`MMCA.ADC/infra/main.bicep:235-238,1552-1554`). The Context now says "the attendee hot-path
+   databases named in `conferenceScaledDatabaseNames`".
+3. Anchors re-verified against current source: `deploy.needs`
+   (`MMCA.Store/.github/workflows/deploy.yml:1483`, `MMCA.ADC/.github/workflows/deploy.yml:1712`); the
+   `always()` condition: Store `:1507-1517` (literal `:1513`, docs-only `:1511`, `e2e-gate` tolerance
+   `:1517`), ADC `:1740-1751` (literal `:1746`, docs-only `:1744`, tolerances `:1750-1751`); the
+   calling job: Store `:1047-1063` (`if` `:1049`, permissions `:1052-1054`, secrets `:1060-1063`),
+   ADC `:1261-1279` (`if` `:1263`, permissions `:1266-1268`, `deploy_gate: true` `:1272-1273`,
+   secrets `:1276-1279`); diff-scoped gates: Store `e2e-gate` `if` `:1086`, ADC `ai-eval-gate` `if`
+   `:759`; workflow permissions: Store `:58-67`, ADC `:47-56`; Store break-glass inputs `:31-42`;
+   the `cross-browser-freshness` step of the `freshness` job: Store `:1189`, ADC `:1413`. Bicep: ADC
+   `conferenceMode` (`MMCA.ADC/infra/main.bicep:193`), `conferenceScaledMaxReplicas` `:234`, scaled
+   apps `:2882,3045,3207,3556,3707`, Notification literal `:3403` (comment `:3400-3402`), budget
+   `:1333-1361` (comment `:1329-1332`, thresholds `:1346`, `:1354`), AtlDevCon note `:1515-1521` (bacpac
+   deletion `:1520`), database loop `:1542-1560` (tag `:1548`), app tags
+   `:2592,2892,3055,3217,3417,3580`; Store `maxReplicas: 2` apps
+   (`MMCA.Store/infra/main.bicep:2534,2668,2844,2963,3079`), budget `:1277-1305` (comment
+   `:1273-1276`, thresholds `:1290`, `:1298`), `MMCAStore` archive note `:1468-1475` (blob `:1472`),
+   database loop `:1490-1508` (tag `:1496`, Basic sku `:1498-1502`), Service Bus `:1537-1544` (tier
+   `:1543`), app tags `:2317,2544,2678,2858,2987`. `CostTagConventionTestsBase` container-app pattern
+   `:138`; class `:29`, `MinimumContainerApps` `:36`, container-app fact `:58-76` and count assertion
+   `:64-66` unchanged. `CostTagConventionTests.cs` `MinimumContainerApps` and `DatabaseNamePrefix` at
+   `:12` and `:14` in both ADC and Store. `MMCA.ADC/CONTRIBUTING.md:43,121`
+   (`MMCA.Store/CONTRIBUTING.md:42,122` unchanged). ADR-064's "change itself as their subject"
+   passage (`Website/docs-src/adr/064-deploy-recency-gates.md:52-53`), its `deploy.needs` list
+   (`:88-89`) and four-gate decision (`:84-86`). Both `cost-guard.yml` files are unchanged.

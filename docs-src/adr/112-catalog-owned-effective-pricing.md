@@ -31,6 +31,12 @@ checkout-session paths.
 Revised 2026-11-23: anchors refreshed after the Catalog domain, checkout, order, receipt email,
 export, Catalog controller and Catalog service host edits moved them.
 
+Revised 2026-12-06: the effective-price rule is recorded as one C# rule plus its SQL restatement for
+storefront sorting (the on-sale filter restates only the discount window), and the cart lookup joins
+its in-memory callers; anchors refreshed
+after the Catalog domain, checkout, order, export, Catalog controller, Catalog persistence and Catalog
+service host edits moved them.
+
 ## Context
 MMCA.Store sells product variants, and a variant's price is one `Money` on the variant row
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30`).
@@ -46,7 +52,7 @@ extraction harder to reverse. Second, checkout already freezes a price: `CheckOu
 unit prices from Catalog through its `CheckOutPreflight` collaborator and `CheckOutDomainService`
 copies them onto order lines
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:89-91`,
-`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:85-91`,
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:86-92`,
 `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs:56,162-182`).
 The guest checkout and the order quote use the same price fetch
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:51`,
@@ -60,31 +66,45 @@ Catalog and Sales would have to consult.
 
 ## Decision
 **Promotional pricing is a variant-level owned value object, not an aggregate.** `VariantDiscount`
-(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:26`) is a
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Products/VariantDiscount.cs:27`) is a
 sealed record deriving from `ValueObject`: a `Kind` (percentage or special price), the figure, an
 optional inclusive-start / exclusive-end window, and an optional label capped at 50 characters. It
 has no identity, it is replaced wholesale, and it is flattened onto the variant's row as nullable
 columns
-(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:45-93`,
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:59-114`,
 migration `20260907185422_AddProductVariantDiscounts`, add-only per ADR-057). Product-level
 discounting is fan-out over the same value object, all or
 nothing: `Product.SetDiscountOnAllVariants` refuses a product that has no active variant to discount
 (`Product.NoActiveVariants`, an invariant error surfaced as 400) and otherwise validates the discount
 against every active variant's list price before it touches any of them
-(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:601-629`,
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:602-630`,
 `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductInvariants.cs:114`).
 
-**The list price is preserved and the effective price is computed in one method.**
+**The list price is preserved and the effective price is one rule.**
 `ProductVariant.Price` stays the list price whatever the discount says, so clearing a discount
 restores the original price with no bookkeeping. `ProductVariant.GetEffectivePrice(now)` and its
-static twin `ResolveEffectivePrice` are the single computation
-(`ProductVariant.cs:190-191,202-210`): they return the list price when there is no discount, when the window
-does not cover `now`, and when the stored pairing no longer resolves. Every caller goes through it:
-the DTO mapper for the read model
+static twin `ResolveEffectivePrice` are the rule written as C#
+(`ProductVariant.cs:191-192,203-211`): they return the list price when there is no discount, when the window
+does not cover `now`, and when the stored pairing no longer resolves. Every in-memory caller goes
+through it: the DTO mapper for the read model
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/DTOs/ProductVariantDTOMapper.cs:48-49`)
 and the cross-module pricing service over its projection
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductVariantService.cs:19,77-90,101`),
-both against an injected `TimeProvider`.
+both against an injected `TimeProvider`, and the cart lookup over its rows
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/VariantCartLookup/GetVariantCartInfoHandler.cs:69`).
+The storefront product query is the one place the rule is stated a second time:
+`StorefrontPriceExpressions` restates `ResolveEffectivePrice` branch for branch as an expression
+tree the database provider translates
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/StorefrontPriceExpressions.cs:15-16,30`,
+`EffectivePriceAt` at `:76`), so the storefront can ORDER BY a product's cheapest effective price
+inside SQL (`MinEffectivePriceAt` at `:106`, used at `StorefrontProductsSpecification.cs:109`). Its
+percentage branch rounds to cents (`StorefrontPriceExpressions.cs:43`) where the C# rule rounds to the
+list currency's minor units (`VariantDiscount.cs:229-232`); the two agree because every supported
+currency has two (`VariantDiscount.cs:205`). The same file also restates the discount window,
+`VariantDiscount.IsActiveAt` (`VariantDiscount.cs:197-199`), as `DiscountActiveAt`
+(`StorefrontPriceExpressions.cs:68-71`), and the "on sale" filter tests only that window: a product
+is on sale when any variant has a discount in force (`OnSaleAt` at `:122-127`, used at
+`StorefrontProductsSpecification.cs:84-85`). A change to either rule is a change to both copies.
 
 **Sales re-fetches at checkout, stores no cart price, and freezes the whole answer.**
 `IProductVariantService.GetUnitPricesAsync` replies with a `VariantUnitPrice` triple: the effective
@@ -93,19 +113,19 @@ price to charge, the list price it was struck from, and the active promotion's l
 `IProductVariantService.cs:104`). The label is resolved only while its discount is in force at the
 instant asked, so an expired or not-yet-open window names nothing (`ProductVariantService.cs:103`).
 `CheckOutPreflight` translates the triple into Sales' own `OrderLinePricing` record at the module
-boundary (`CheckOutPreflight.cs:97-99`, `OrderLinePricing.cs:22`), which is what keeps `Sales.Domain` free
+boundary (`CheckOutPreflight.cs:98-100`, `OrderLinePricing.cs:22`), which is what keeps `Sales.Domain` free
 of any reference to `Catalog.Shared`. The three values land on `OrderLine.UnitPrice`,
 `OrderLine.ListPrice` and `OrderLine.PromotionLabel` (`OrderLine.cs:30,42,49`), guarded by
 `OrderInvariants.EnsureListPriceIsValid` (non-negative, same currency, never below the unit price)
 and `EnsurePromotionLabelIsValid` (50 characters) (`OrderInvariants.cs:76,98-116,125-129`). Only
 `UnitPrice` is money owed for the merchandise: the line total and the order `Subtotal` follow from it
 alone. The payment total is `Order.Total`, which adds the shipping and tax quoted at checkout to the
-subtotal (`Order.cs:135-149`, `ApplyCharges` at `:524-559`; quoted at `CheckOutHandler.cs:100-102` and
+subtotal (`Order.cs:145-154`, `ApplyCharges` at `:535-570`; quoted at `CheckOutHandler.cs:100-102` and
 applied at `:183`), so the amount charged follows from the frozen unit prices plus that quote.
 
 **What the order saved is derived, not stored.** `OrderLine.Savings` and `Order.TotalSavings` are
-computed on read from the frozen pair and excluded from the EF mapping (`OrderLine.cs:65`,
-`Order.cs:169`): a stored total could only ever disagree with the two numbers it restates. Both places
+computed on read from the frozen pair and excluded from the EF mapping (`OrderLine.cs:68`,
+`Order.cs:175`; ignored at `OrderLineConfiguration.cs:47` and `OrderConfiguration.cs:119`): a stored total could only ever disagree with the two numbers it restates. Both places
 that show a saving read the frozen columns back off the order rather than off an event payload. The
 receipt email is scheduled by the `OrderPaid` handler, not written by it: `OrderPaidHandler` writes a
 `SendOrderPaidEmailInternalCommand` carrying the order id alone (ADR-114,
@@ -128,10 +148,10 @@ the order id and the customer id from it.
 `list_price = 3` and `promotion_label = 4`
 (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:106,109`) and
 the data-subject export line gains `list_price_amount = 6` and `promotion_label = 7`
-(`MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/Protos/user_sales_export.proto:118,121`,
-`UserSalesExportService.cs:79-80`): new numbers on existing messages, which a peer built against the
+(`MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/Protos/user_sales_export.proto:123,126`,
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:96-97`): new numbers on existing messages, which a peer built against the
 previous generation ignores. The `ProductVariantChanged` integration event keeps carrying the list
-price and nothing else (`Product.cs:559-560,579-580,624-625`), so ADR-010's schema-version rule is not engaged and
+price and nothing else (`Product.cs:560-561,580-581,625-626`), so ADR-010's schema-version rule is not engaged and
 ADR-083's one-lifecycle-event-per-entity taxonomy is unchanged. The two list-price columns land NOT NULL
 with defaults (`MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20260907232734_AddOrderLineListPrice.cs:28-44`)
 plus a guarded backfill from the unit price (`:60-63`), and `PromotionLabel` lands nullable
@@ -142,19 +162,20 @@ plus a guarded backfill from the unit price (`:60-63`), and `PromotionLabel` lan
 an order whose total the payment provider cannot charge, a zero total included, before anything is
 written (`CheckOutHandler.cs:190`, before `AddAsync` at `:195`; the guest checkout and the
 checkout-session creation run the same check at `GuestCheckOutHandler.cs:107` and
-`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:111`), so a discount that resolves to zero would produce a variant
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:129`), so a discount that resolves to zero would produce a variant
 that can be added to a cart and fails checkout whenever it leaves the order unchargeable. Catalog refuses that pairing at the write instead: `VariantDiscount.ApplyTo` fails with
-`EffectivePriceNotPositive` (`VariantDiscount.cs:61-62,216-218,237-239`), which in practice means a
+`EffectivePriceNotPositive` (`VariantDiscount.cs:70-71`, `ApplyTo` at `:215`, returned at
+`:235,256`), which in practice means a
 zero-priced variant cannot carry an active or scheduled discount. A discount whose window has ended
-is not re-checked when the list price changes (`ProductVariant.cs:130-131`) and stays on the row
-(`:138`), so a variant repriced to zero can still hold an ended one, which prices nothing.
+is not re-checked when the list price changes (`ProductVariant.cs:131-132`) and stays on the row
+(`:139`), so a variant repriced to zero can still hold an ended one, which prices nothing.
 
 The three write endpoints are gated on `catalog:pricing:manage`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Authorization/CatalogPermissions.cs:29`,
 `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductVariantsController.cs:132-133,149-150`,
-`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:156-157`), a narrower
+`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:157-158`), a narrower
 permission than variant management. All three take the product ETag in `If-Match` (ADR-035,
-`ProductVariantsController.cs:133,150`, `ProductsController.cs:157`); the two variant endpoints also carry the variant row version in the
+`ProductVariantsController.cs:133,150`, `ProductsController.cs:158`); the two variant endpoints also carry the variant row version in the
 body for ADR-035's `IRowVersioned` child overload (`ProductVariantSetDiscountRequest.cs:20`,
 `ProductVariantClearDiscountRequest.cs:18`), while the product-wide request carries none
 (`ProductSetDiscountRequest.cs:15-34`).
@@ -186,7 +207,7 @@ a sale that ends between cart-add and checkout charges the list price, with no r
   `ICacheInvalidating` and their controllers evict the `catalog:products` output-cache tag, so an
   admin edit is visible at once. A window that opens or closes on the clock evicts nothing, so a
   cached storefront read can show the pre-boundary price until the products cache policy's 60-second TTL expires
-  (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:64-65`, comment at `:62-63`).
+  (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66`, comment at `:63-64`).
   Checkout is never stale because it is a live cross-service call.
 - **An order line records the two prices and the promotion's name, not the promotion itself.** A line
   answers "struck from 24.99, charged at 19.99, Summer Sale", which is what the receipt, the order
@@ -195,14 +216,16 @@ a sale that ends between cart-add and checkout charges the list price, with no r
   label is a string frozen for display, not a reference into a promotion nobody models.
 - **No coupon codes, no category-wide or basket-level promotions, no stacking.** One discount per
   variant, replaced wholesale. A future Promotion aggregate is not foreclosed: it would resolve into
-  the same `ResolveEffectivePrice` call, which is the one place a price is decided.
+  the same `ResolveEffectivePrice` rule, which with its SQL restatement in
+  `StorefrontPriceExpressions` is where a price is decided.
 - **A discount cannot be applied to a free variant, and the list price of a variant with an active or
   scheduled discount cannot be changed to an inconsistent value.** `ChangePrice(price, now)` fails
-  rather than silently dropping the discount (`ProductVariant.cs:124-141`, the re-check at `:133` and
-  the failure at `:134-135`), so an admin repricing such a variant to a value the discount no longer
+  rather than silently dropping the discount (`ProductVariant.cs:125-142`, the re-check at `:134` and
+  the failure at `:135-136`), so an admin repricing such a variant to a value the discount no longer
   resolves against has to clear the discount first; a reprice the discount still resolves against
-  succeeds and keeps it (`:138`). A
-  discount whose window has already ended prices nothing and is skipped (`ProductVariant.cs:130-131`),
+  succeeds and keeps it (`:139`). A
+  discount whose window has already ended prices nothing and is skipped (`ProductVariant.cs:131-132`,
+  documented at `:116-120`),
   so an expired promotion never blocks a list-price change. Failing loudly beats repricing a
   storefront nobody asked to reprice.
 - **Two clocks answer the same question.** The DTO's `IsActive` flag and the checkout price are both
@@ -346,6 +369,55 @@ earlier dated revisions stay as written.
    command through `HandleConditionalCommandAsync`); and
    `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:64-65` (`ProductsCache`,
    `TimeSpan.FromSeconds(60)`, tags `catalog` and `catalog:products`, comment `:62-63`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the variant-level value object, the frozen pricing
+columns, the invariants, the 60-second products cache policy, the chargeable-total refusal and the
+wire and event contracts are unchanged. One Decision statement no longer described the code and is
+corrected in place, and anchors in the live sections moved. Anchors inside the earlier dated
+revisions stay as written.
+
+1. The effective price is no longer computed in one method only. `ResolveEffectivePrice` is the rule
+   in C#, and `StorefrontPriceExpressions` restates it branch for branch as a provider-translatable
+   expression tree
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/StorefrontPriceExpressions.cs:15-16,30`,
+   `EffectivePriceAt` at `:76`, `MinEffectivePriceAt` at `:106`) so the storefront query sorts on
+   the effective price in SQL (`StorefrontProductsSpecification.cs:109`). Its on-sale filter
+   (`StorefrontProductsSpecification.cs:84-85`, `OnSaleAt` at `StorefrontPriceExpressions.cs:122-127`)
+   tests only whether a discount is in force, through `DiscountActiveAt` (`:68-71`), the SQL
+   restatement of `VariantDiscount.IsActiveAt` (`VariantDiscount.cs:197-199`). The percentage branch
+   rounds to cents (`StorefrontPriceExpressions.cs:43`), matching the C# rule's minor-unit rounding
+   (`VariantDiscount.cs:229-232`) only because every supported currency has two minor units
+   (`VariantDiscount.cs:205`). The Decision now calls the C# method the rule and names both
+   restatements, and the Trade-offs entry on a future Promotion aggregate says the same.
+2. The in-memory callers include the cart lookup
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/VariantCartLookup/GetVariantCartInfoHandler.cs:69`)
+   beside the DTO mapper (`ProductVariantDTOMapper.cs:49`) and the pricing service
+   (`ProductVariantService.cs:101`).
+3. Anchors re-verified against current source:
+   `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:125-142`
+   (`ChangePrice`: ended-window check `:131`, guard `:132`, re-check `:134`, failure `:135-136`,
+   assignment that keeps the discount `:139`, documented at `:116-120`) and `:191-192,203-211`
+   (`GetEffectivePrice`, `ResolveEffectivePrice`); `VariantDiscount.cs:27` (the sealed record),
+   `:70-71` (`EffectivePriceNotPositive`), `:215` (`ApplyTo`) and `:235,256` (the failures);
+   `ProductVariantConfiguration.cs:59-114` (`OwnsOne(Discount)` at `:63-112`, the window and label
+   columns at `:100-111`, optional navigation at `:114`); `Product.cs:602-630`
+   (`SetDiscountOnAllVariants`: empty-set guard `:608-611`, every active variant validated
+   `:613-617`, apply loop `:619-627`) and `:560-561,580-581,625-626` (`ProductVariantChanged` with
+   the list price only), with `ProductInvariants.cs:114` unchanged; `CheckOutPreflight.cs:86-92`
+   (`ResolvePricesAsync`, `GetUnitPricesAsync`) and `:98-100` (`OrderLinePricing` translation,
+   boundary comment `:94-97`), with `OrderLinePricing.cs:22` unchanged;
+   `CreateCheckoutSessionHandler.cs:129` (`EnsureChargeable`), with `GuestCheckOutHandler.cs:107`
+   and `CheckOutHandler.cs:190` (before `AddAsync` at `:195`) unchanged; `OrderLine.cs:68`
+   (`Savings`) with `:30,42,49` unchanged, ignored at `OrderLineConfiguration.cs:47`; `Order.cs:145-154`
+   (`Total`, `Subtotal`, `ShippingCost`, `TaxAmount`), `:535-570` (`ApplyCharges`) and `:175`
+   (`TotalSavings`, ignored at `OrderConfiguration.cs:119`); `user_sales_export.proto:123,126` and
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:96-97`,
+   with `product_variants.proto:106,109` unchanged; `ProductsController.cs:157-158`
+   (`PricingManage`, `SupportsIfMatch`), with `ProductVariantsController.cs:132-133,149-150` and
+   `CatalogPermissions.cs:29` unchanged; and
+   `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66` (`ProductsPolicy`,
+   `TimeSpan.FromSeconds(60)`, comment `:63-64`).
 
 ## Related
 - [ADR-006](006-database-per-service.md), [ADR-008](008-service-extraction-topology.md): each service

@@ -9,6 +9,7 @@ Revised 2026-10-26: startup initialization is recorded as `InitializeAtStartupAs
 Revised 2026-10-28: the opt-in `ColorModeStamp` document attribute (`Layout:StampColorModeOnDocument`) is recorded as a post-render step of the theme lifecycle, and the `MmcaThemeProviders` startup and interactivity-marker anchors are refreshed.
 Revised 2026-10-31: all three Store heads, the MAUI head included, opt in to `Layout:StampColorModeOnDocument`, the MAUI head's `store.css` link is recorded beside the pre-paint route, and the Store and `theme.js` anchors are refreshed.
 Revised 2026-11-23: the MAUI host pre-paint now takes the native `MmcaTheme` user-agent token first on a session's first page (Android, iOS, MacCatalyst) and reads localStorage before the cookie, can stamp `data-mmca-color-mode` before first paint (Store's MAUI head opts in), and also sets the navigation-bar fallback; ADC's `MauiHostShellTests` now requires the pre-paint script and ADC's host `app.css` fallback is gone, the Store WASM client's opt-in arrives through `/client-config`, `ColorModeStamp` catches its failures inline, and anchors are refreshed.
+Revised 2026-12-06: both best-effort theme interop guards now swallow `OperationCanceledException` through the shared `JsInteropFailure.IsUnavailable`, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
 
 ## Context
 `MMCATheme` (`MMCA.Common.UI/Theme/MMCATheme.cs`) has always defined a complete, brand-tuned `PaletteDark`
@@ -24,7 +25,7 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
 ## Decision
 
 1. **Bind the existing theme.** The shared `MainLayout` renders a single `<MmcaThemeProviders />`
-   component (`MMCA.Common.UI/Layout/MainLayout.razor:17`), which owns the four Mud providers plus the
+   component (`MMCA.Common.UI/Layout/MainLayout.razor:16`), which owns the four Mud providers plus the
    Day/Dark lifecycle in one place. Inside that component `MudThemeProvider` is bound with
    `Theme="@Theme"` and `@bind-IsDarkMode`
    (`MMCA.Common.UI/Theme/MmcaThemeProviders.razor:14`), a two-way binding to that component's own
@@ -44,21 +45,23 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
 
 3. **Theme is restored after first render (from the cookie/localStorage, or on MAUI from a known
    native value): the no-flash SSR bootstrap is outstanding.** `MmcaThemeProviders.OnAfterRenderAsync(firstRender)` calls
-   `ThemeService.InitializeAtStartupAsync` (`MmcaThemeProviders.razor:69`), which on a web head (no
+   `ThemeService.InitializeAtStartupAsync` (`MmcaThemeProviders.razor:68`), which on a web head (no
    native value) runs `ThemeService.InitializeAsync` to read the persisted value via JS interop
    (`ThemeService.cs:53-56`); it deliberately does **not** run during SSR prerender, so the bound
-   `IsDarkMode` is corrected just after hydration. The call is wrapped in `ThemeInterop.TryAsync`,
-   which swallows `JSException`, `JSDisconnectedException` and `InvalidOperationException`
-   (`ThemeInterop.cs:19-30`), so a failure of one of those three types keeps the initial mode rather
-   than killing the circuit; any other exception type (an interop call timeout's
-   `TaskCanceledException`, for example) is not caught and escapes `OnAfterRenderAsync`. The
+   `IsDarkMode` is corrected just after hydration. The call is wrapped in `ThemeInterop.TryAsync`
+   (`ThemeInterop.cs:18-29`), whose filter (`:25`) defers to the shared
+   `JsInteropFailure.IsUnavailable` (`MMCA.Common.UI/Common/JsInteropFailure.cs:27-31`): it swallows
+   `InvalidOperationException`, `JSDisconnectedException`, `JSException` and
+   `OperationCanceledException`, the last covering the `TaskCanceledException` an interop call throws
+   when it outlives the JS interop timeout. A failure of any of those four types keeps the initial
+   mode rather than killing the circuit; any other exception type escapes `OnAfterRenderAsync`. The
    cookie-as-single-source-of-truth persistence of ADR-027 is reused (on MAUI a known native value
    outranks the cookie at startup, below), but the *server-side* prerender read that makes locale flash-free (a `data-theme`
    attribute / inline `<head>` script emitted from the cookie before Blazor hydrates) is **not yet wired for
    theme**. On web heads a brief wrong-theme flash on first paint is therefore currently possible;
    emitting the theme server-side at prerender to close it is tracked as follow-up. MAUI heads do not
    wait for JS: `MMCA.Common.UI.Maui` registers `IInitialThemeModeSource` as
-   `MauiInitialThemeModeSource` (`MMCA.Common.UI.Maui/DependencyInjection.cs:69`), and
+   `MauiInitialThemeModeSource` (`MMCA.Common.UI.Maui/DependencyInjection.cs:96`), and
    `MmcaThemeProviders.OnInitialized` seeds `_isDarkMode` from it before subscribing
    (`MmcaThemeProviders.razor:50`), so the first frame paints in the stored mode. A known native
    value is authoritative at startup: `InitializeAtStartupAsync` (`ThemeService.cs:72-73`) routes it
@@ -80,7 +83,7 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
    follows localStorage, then the cookie. The matching rules in
    Common's `app.css` (`MMCA.Common.UI/wwwroot/app.css:100-126`) paint the host surface in that mode
    until `MmcaThemeProviders` marks the page interactive (`data-mmca-interactive`,
-   `MmcaThemeProviders.razor:90-106`); every selector requires `data-mmca-theme`, so web heads, which
+   `MmcaThemeProviders.razor:89-105`); every selector requires `data-mmca-theme`, so web heads, which
    do not load the script, are untouched. Both MAUI heads load it as the first script in `<head>`
    (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/wwwroot/index.html:8`,
    `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/wwwroot/index.html:15`), and neither head carries an
@@ -105,21 +108,22 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
    are more specific than that bare `body` selector, so the pre-paint seed still wins. The test reads
    only the inline styles and the head's own `app.css` (`MauiHostShellTests.cs:40-41`, `:163`), so it
    does not see `store.css`. ADC's
-   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/MauiHostShellTests.cs:43-83`)
-   requires the pre-paint route itself: `theme-prepaint.js` loaded as a classic script (`:54-56`) in
-   `<head>` (`:59`) ahead of the first stylesheet (`:60-63`), and Common's `app.css` linked
-   (`:65-67`); it then checks only inline `<style>` blocks for a light `html`/`body` background
-   (`:69-82`). Because the script-tag assertion is unconditional, removing `theme-prepaint.js` from
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/MauiHostShellTests.cs:44-84`)
+   requires the pre-paint route itself: `theme-prepaint.js` loaded as a classic script (`:55-57`) in
+   `<head>` (`:60`) ahead of the first stylesheet (`:59-64`), and Common's `app.css` linked
+   (`:66-68`); it then checks only inline `<style>` blocks for a light `html`/`body` background
+   (`:70-83`). Because the script-tag assertion is unconditional, removing `theme-prepaint.js` from
    ADC's `index.html` fails the test. The head's own linked stylesheets
    (`_content/MMCA.ADC.Conference.UI/adc-ui.css` and `MMCA.ADC.UI.styles.css`,
    `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/wwwroot/index.html:11-12`) are not read by the test. After marking
    the page interactive, `OnAfterRenderAsync` also calls the opt-in `ColorModeStamp.ApplyAsync`
-   (`MmcaThemeProviders.razor:76`, and again after every theme change at `:127`, inside
-   `RerenderSafeAsync`, `:115-137`): with `Layout:StampColorModeOnDocument` set (a `bool` that
+   (`MmcaThemeProviders.razor:75`, and again after every theme change at `:126`, inside
+   `RerenderSafeAsync`, `:114-136`): with `Layout:StampColorModeOnDocument` set (a `bool` that
    defaults to false, `LayoutSettings.cs:51`) it stamps
-   `<html data-mmca-color-mode="light|dark">` for an app's own stylesheet (`ColorModeStamp.cs:24-35`),
-   best-effort: it catches `JSException`, `JSDisconnectedException` and `InvalidOperationException`
-   inline (`ColorModeStamp.cs:37`) rather than through `ThemeInterop.TryAsync`. It is deliberately a
+   `<html data-mmca-color-mode="light|dark">` for an app's own stylesheet (`ColorModeStamp.cs:23-42`,
+   opt-in check `:25`), best-effort: it catches inline rather than through `ThemeInterop.TryAsync`
+   (`ColorModeStamp.cs:32-41`), with the same `JsInteropFailure.IsUnavailable` filter (`:38`), so the
+   same four failure types, interop timeouts included, are swallowed. It is deliberately a
    separate attribute (`theme.js:91-93`, `:96`) from the pre-paint `data-mmca-theme` (stamped at
    `theme-prepaint.js:73`) and runs only after an interactive render, so it does not close the
    web-head first-paint flash. A MAUI head can stamp it before the first paint as well: when the
@@ -360,6 +364,27 @@ Store opt-in mechanics.
    `MmcaThemeProviders.razor:14`, `:36`, `:38`, `:50`, `:76`, `app.css:96-97`, `:100-126`, `:110`,
    `:115`, `:124`, `BrandColors.cs:66`, `:136`, `store.css:89-94`, `:117-118`, `theme.js:91-93`,
    `:96`, ADC `index.html:8` and Store MAUI `appsettings.json:21` unchanged.
+
+## Revision (2026-12-06)
+Re-verified against current source. The binding, the `ThemeService` preference model, the startup
+initialization path, the MAUI first-frame source, the host pre-paint, the web-head flash scope and
+the `ColorModeStamp` opt-in are unchanged; what moved is the set of failures the best-effort
+interop guards swallow, and a one-line shift in several anchors.
+1. Decision 3: `ThemeInterop.TryAsync` (`ThemeInterop.cs:18-29`) and the inline catch in
+   `ColorModeStamp.ApplyAsync` (`ColorModeStamp.cs:38`) both filter on the shared
+   `JsInteropFailure.IsUnavailable` (`MMCA.Common.UI/Common/JsInteropFailure.cs:27-31`), which
+   adds `OperationCanceledException` to `InvalidOperationException`, `JSDisconnectedException` and
+   `JSException`. An interop call timeout's `TaskCanceledException` is therefore swallowed and no
+   longer escapes `OnAfterRenderAsync`. The three-type statements in the 2026-10-26 (item 3) and
+   2026-11-23 (item 6) revisions are superseded.
+2. Anchors re-verified against current source: shared `MainLayout.razor:16` (superseding `:17`);
+   `MMCA.Common.UI.Maui/DependencyInjection.cs:96` (superseding `:69`);
+   `MmcaThemeProviders.razor:68`, `:75`, `:126`, `:114-136` and `:89-105` (superseding `:69`,
+   `:76`, `:127`, `:115-137` and `:90-106`); `ThemeInterop.cs:18-29`, `:25` (superseding `:19-30`);
+   `ColorModeStamp.cs:23-42`, `:25`, `:32-41`, `:38` (superseding `:24-35` and `:37`); ADC
+   `MauiHostShellTests.cs:44-84`, `:55-57`, `:60`, `:59-64`, `:66-68`, `:70-83` (superseding
+   `:43-83`, `:54-56`, `:59`, `:60-63`, `:65-67`, `:69-82`); `MmcaThemeProviders.razor:14`, `:36`,
+   `:38`, `:48-50`, `:56` and ADC `index.html:8`, `:11-12` unchanged.
 
 ## Related
 [ADR-027](027-multi-locale-i18n.md) (shares the cookie source-of-truth and the `User` preference migration,

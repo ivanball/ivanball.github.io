@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -289,7 +289,12 @@
           its two <code>HttpContext.Items</code> keys are removed, so the default order has eighteen steps and the
           dead-weight trade-off is retired; <code>Build()</code> gains three invariants (authentication before the
           soft-deleted-user check and before the view-as guard, routing before the view-as guard). See
-          Revision (2026-12-03).</p>
+          Revision (2026-12-03).
+          Revised 2026-12-06: the default order has nineteen steps again (the JSON request-body size limit sits
+          between routing and CORS), the composed service-host start-up adds a MiniProfiler step through the
+          configure overload when <code>UseMiniProfiler</code> is true, OpenAPI is recorded as Development-only unless
+          opted out, and the no-validator pass-through no longer cites a cached <code>false</code> entry that is never
+          written; anchors refreshed. See Revision (2026-12-06).</p>
           <h2 id="context">Context</h2>
           <p>In ASP.NET Core, middleware order is behavior, not style: a rate limiter placed before authentication
           partitions every request as anonymous, an HTTPS redirect placed in front of a gRPC call breaks the
@@ -297,10 +302,10 @@
           Each of those is a silent, correct-looking build.</p>
           <p>The framework already ships that pipeline as a single call. Three accepted records cite it as <em>where</em>
           their middleware sits: ADR-019 relies on forwarded headers running before the rate limiter
-          (<code>019-rate-limiting.md:159-163</code>), ADR-047 pins <code>SoftDeletedUserMiddleware</code> between authentication and
-          authorization (<code>047-soft-deleted-user-session-revocation.md:62-66</code>), and ADR-073 places
+          (<code>019-rate-limiting.md:183-192</code>), ADR-047 pins <code>SoftDeletedUserMiddleware</code> between authentication and
+          authorization (<code>047-soft-deleted-user-session-revocation.md:72</code>), and ADR-073 places
           <code>TenantResolutionMiddleware</code> immediately after <code>UseAuthentication</code> because claim-first resolution needs
-          a populated principal (<code>073-multi-tenancy-model.md:139-141</code>). All three take the pipeline as given
+          a populated principal (<code>073-multi-tenancy-model.md:160-162</code>). All three take the pipeline as given
           context. None of them decides it, and nothing else does either, so the one ordering that every host in
           both production apps depends on has been an implementation detail of a method rather than a recorded
           decision. This record makes the pipeline itself the decision.</p>
@@ -318,36 +323,37 @@
           hand-ordered list.</li>
           <li><strong>The order is data, not prose.</strong> Each step is a named <code>MiddlewarePipelineStep</code> (a name plus the
           configure delegate), the names are constants on <code>MiddlewarePipelineStepNames</code>
-          (<code>Startup/Pipeline/MiddlewarePipelineStepNames.cs:17-74</code>, declared in application order), and
-          <code>MiddlewarePipelineBuilder.CreateDefault()</code> (<code>Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-147</code>) seeds
-          the eighteen defaults: exception handler, correlation id, request localization, forwarded headers, gRPC-exempt HTTPS redirect, response compression, routing,
-          CORS, authentication, tenant resolution, rate limiter, soft-deleted-user check, read-only view-as
+          (<code>Startup/Pipeline/MiddlewarePipelineStepNames.cs:17-81</code>, declared in application order), and
+          <code>MiddlewarePipelineBuilder.CreateDefault()</code> (<code>Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-151</code>) seeds
+          the nineteen defaults: exception handler, correlation id, request localization, forwarded headers, gRPC-exempt HTTPS redirect, response compression, routing,
+          JSON request-body size limit (after routing because the ceiling applies only to an endpoint that
+          states no request size of its own, which is endpoint metadata, <code>:82-86</code>), CORS, authentication, tenant resolution, rate limiter, soft-deleted-user check, read-only view-as
           guard (ADR-137), authorization,
           output cache, JWKS and OIDC discovery endpoints, controllers. Both overloads route through one
           private helper that builds the list and applies it in order (<code>WebApplicationExtensions.cs:164-175</code>).</li>
           <li><strong>A scoped escape hatch, validated at startup.</strong> The
           <code>UseCommonMiddlewarePipeline(Action&lt;MiddlewarePipelineBuilder&gt;)</code> overload
           (<code>WebApplicationExtensions.cs:40</code>) hands the host the seeded builder, which can <code>InsertBefore</code>,
-          <code>InsertAfter</code>, <code>Replace</code>, or <code>Remove</code> steps by name (<code>MiddlewarePipelineBuilder.cs:155-218</code>;
-          unknown anchors and duplicate names throw). <code>Build()</code> (<code>:250-283</code>) then re-checks the load-bearing
+          <code>InsertAfter</code>, <code>Replace</code>, or <code>Remove</code> steps by name (<code>MiddlewarePipelineBuilder.cs:153-224</code>;
+          unknown anchors and duplicate names throw). <code>Build()</code> (<code>:256-289</code>) then re-checks the load-bearing
           adjacencies below and throws naming the violated invariant: authentication immediately before
-          tenant resolution (<code>:252-255</code>), authentication before rate limiting (<code>:257-260</code>), forwarded
-          headers before the HTTPS redirect (<code>:262-265</code>), authentication before the soft-deleted-user check
-          (<code>:267-270</code>), authentication before the view-as guard (<code>:272-275</code>) and routing before the view-as
-          guard (<code>:277-280</code>), each with its reason in the message, so a customized pipeline fails while
+          tenant resolution (<code>:258-261</code>), authentication before rate limiting (<code>:263-266</code>), forwarded
+          headers before the HTTPS redirect (<code>:268-271</code>), authentication before the soft-deleted-user check
+          (<code>:273-276</code>), authentication before the view-as guard (<code>:278-281</code>) and routing before the view-as
+          guard (<code>:283-286</code>), each with its reason in the message, so a customized pipeline fails while
           the host is starting instead of misordering silently. An invariant binds only when both of its
           steps are still present, so dropping a whole capability (both members of a pair) stays legal.</li>
           <li><strong>Authentication before tenant resolution, and the code says why.</strong> The <code>TenantResolution</code> step
-          sits immediately after <code>Authentication</code> (<code>MiddlewarePipelineBuilder.cs:92-98</code>), because the claim
+          sits immediately after <code>Authentication</code> (<code>MiddlewarePipelineBuilder.cs:98-104</code>), because the claim
           strategy reads <code>HttpContext.User</code>, which carries token claims only once authentication has run
-          (comment at <code>:94-97</code>, ADR-073). <code>Build()</code> enforces the adjacency (<code>:252-255</code>).</li>
+          (comment at <code>:100-103</code>, ADR-073). <code>Build()</code> enforces the adjacency (<code>:258-261</code>).</li>
           <li><strong>Authentication before rate limiting, and the code says why.</strong> The <code>RateLimiting</code> step runs
           after authentication on purpose: the global partition keys on the authenticated principal and routes
           anonymous traffic down a <code>NoLimiter</code> branch, so an unpopulated <code>HttpContext.User</code> would make every
           request look anonymous and the per-user cap would never engage (comment at
-          <code>MiddlewarePipelineBuilder.cs:102-105</code>, ADR-019). <code>Build()</code> enforces the precedence (<code>:257-260</code>).</li>
+          <code>MiddlewarePipelineBuilder.cs:108-111</code>, ADR-019). <code>Build()</code> enforces the precedence (<code>:263-266</code>).</li>
           <li><strong>Forwarded headers before anything that reads the client IP, trusting any proxy.</strong>
-          The <code>ForwardedHeaders</code> step (<code>MiddlewarePipelineBuilder.cs:48-54</code>) builds its options from the
+          The <code>ForwardedHeaders</code> step (<code>MiddlewarePipelineBuilder.cs:49-54</code>) builds its options from the
           framework&#39;s one posture, <code>CommonForwardedHeaders.Create()</code> (<code>:54</code>;
           <code>Startup/CommonForwardedHeaders.cs:42-53</code>): <code>XForwardedFor | XForwardedProto | XForwardedHost</code>
           (<code>CommonForwardedHeaders.cs:33-34</code>) with both <code>KnownProxies</code> and <code>KnownIPNetworks</code> cleared
@@ -357,11 +363,11 @@
           (<code>Startup/CommonForwardedHeadersExtensions.cs:24-25</code>), so a service and a UI host behind the same
           ingress read the scheme, host and client address identically. It sits ahead of the rate limiter,
           which is the ordering ADR-019 depends on, and <code>Build()</code> enforces that it precedes the HTTPS redirect
-          (<code>MiddlewarePipelineBuilder.cs:262-265</code>).</li>
+          (<code>MiddlewarePipelineBuilder.cs:268-271</code>).</li>
           <li><strong>HTTPS redirect is exempted for cleartext HTTP/2, which is the gRPC case.</strong> The redirect is wrapped
           in <code>app.UseWhen</code> and skipped for any request that matches
           <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> (<code>MiddlewarePipelineBuilder.cs:70-72</code>), a predicate
-          defined as <code>!Request.IsHttps &amp;&amp; HttpProtocol.IsHttp2(Request.Protocol)</code> (<code>:358-364</code>), because
+          defined as <code>!Request.IsHttps &amp;&amp; HttpProtocol.IsHttp2(Request.Protocol)</code> (<code>:364-370</code>), because
           extracted services are reached over HTTP/2 cleartext (h2c) and a 307 on those requests breaks the
           call (comment at <code>:58-62</code>, ADR-012). The exemption keys on the protocol Kestrel negotiated during
           connection setup, which no header can fake; it does not read <code>Content-Type</code> and it does not read
@@ -369,72 +375,83 @@
           exists yet (comment at <code>:64-69</code>). Matching on a <code>Content-Type</code> of <code>application/grpc</code> was the
           original shape and was replaced as forgeable: any caller could have set that header and been served
           plaintext (SEC-Common-44). The predicate is <code>public</code> so a host that rebuilds this step through the
-          configure overload reuses it rather than reinventing the weaker check (<code>:353-357</code>).</li>
+          configure overload reuses it rather than reinventing the weaker check (<code>:359-363</code>).</li>
           <li><strong>The soft-deleted-user check sits between the limiter and authorization.</strong>
-          <code>SoftDeletedUserMiddleware</code> (<code>Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:40</code>)
-          is the <code>SoftDeletedUserFilter</code> step (<code>MiddlewarePipelineBuilder.cs:108-110</code>), after <code>RateLimiting</code>
+          <code>SoftDeletedUserMiddleware</code> (<code>Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:41</code>)
+          is the <code>SoftDeletedUserFilter</code> step (<code>MiddlewarePipelineBuilder.cs:114-116</code>), after <code>RateLimiting</code>
           and before <code>Authorization</code>, so a revoked account is rejected before any endpoint authorizes it
           (ADR-047).</li>
           <li><strong>JWKS and OIDC discovery are always mapped.</strong> The <code>JwksEndpoint</code> and <code>OidcDiscoveryEndpoint</code> steps
-          (<code>MiddlewarePipelineBuilder.cs:129-140</code>) are unconditional; a non-Identity host answers with an
-          empty key set or a 404 rather than a different pipeline shape (comment at <code>:131-135</code>;
-          <code>OidcDiscoveryEndpointExtensions.cs:58-62</code> is the 404 path).</li>
+          (<code>MiddlewarePipelineBuilder.cs:135-146</code>) are unconditional; a non-Identity host answers with an
+          empty key set or a 404 rather than a different pipeline shape (comment at <code>:137-141</code>;
+          <code>OidcDiscoveryEndpointExtensions.cs:67-70</code> is the 404 path).</li>
           <li><strong>The order is frozen by a fitness function.</strong> <code>MiddlewarePipelineOrderTestsBase</code>
-          (<code>Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:31</code>) is the edge
+          (<code>Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:29</code>) is the edge
           counterpart of ADR-014&#39;s <code>DecoratorPipelineOrderTestsBase</code>: it seeds the default builder, applies
-          the subclass&#39;s <code>Configure</code> customization if any (<code>:37</code>), and asserts the step sequence is exactly
-          the documented order (<code>:63-68</code>) and that <code>Build()</code>&#39;s invariants hold (<code>:72-78</code>). No
+          the subclass&#39;s <code>Configure</code> customization if any (<code>:35</code>), and asserts the step sequence is exactly
+          the documented order (<code>:61-68</code>) and that <code>Build()</code>&#39;s invariants hold (<code>:70-78</code>). No
           <code>WebApplication</code> is built, so it runs in the fast unit tier. The framework subclasses it in its own
           test pass (<code>Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/MiddlewarePipelineOrderTests.cs:12</code>), and all
           three consumer repos subclass it next to their decorator-order tests, each with no overrides
-          because every host runs the zero-argument overload (the seven service hosts through
-          <code>UseMmcaServiceHostAsync</code>, Helpdesk Web by calling it directly):
-          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:16</code>,
-          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:16</code>
+          because every host runs the zero-argument overload as configured (the seven service hosts through
+          <code>UseMmcaServiceHostAsync</code> with <code>UseMiniProfiler</code> false, Helpdesk Web by calling it directly):
+          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:20</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:19</code>
           and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MiddlewarePipelineOrderTests.cs:15</code>.</li>
           <li><strong>Conditional middleware is registered unconditionally and adapts at runtime.</strong> Both
-          <code>TenantResolutionMiddleware</code> (the <code>TenantResolution</code> step, <code>MiddlewarePipelineBuilder.cs:92-98</code>) and
-          <code>SoftDeletedUserMiddleware</code> (the <code>SoftDeletedUserFilter</code> step, <code>:108-110</code>) are always in the chain:
+          <code>TenantResolutionMiddleware</code> (the <code>TenantResolution</code> step, <code>MiddlewarePipelineBuilder.cs:98-104</code>) and
+          <code>SoftDeletedUserMiddleware</code> (the <code>SoftDeletedUserFilter</code> step, <code>:114-116</code>) are always in the chain:
           the first passes the request straight through unless <code>Tenancy:Enabled</code> is set, and also when the
           request path is excluded (<code>Middleware/TenantResolutionMiddleware.cs:63</code>, settings read at <code>:61</code>).
           On an enabled host a request that resolves no tenant is rejected, unless the host has opted out
-          with <code>RequireTenant</code> false (default <code>true</code>, <code>Persistence/Tenancy/TenancySettings.cs:102</code> in
+          with <code>RequireTenant</code> false (default <code>true</code>, <code>Persistence/Tenancy/TenancySettings.cs:100</code> in
           <code>MMCA.Common.Infrastructure</code>), in which case it also passes through with no tenant set and runs as
           a system caller (<code>TenantResolutionMiddleware.cs:76-82</code>). The second resolves <code>ISoftDeletedUserValidator</code>
-          lazily (remarks at <code>Middleware/SoftDeletedUserMiddleware.cs:51-61</code>, the <code>GetService</code> call at <code>:117</code>)
+          lazily (remarks at <code>Middleware/SoftDeletedUserMiddleware.cs:52-62</code>, the <code>GetService</code> call at <code>:118</code>)
           rather than taking it as a parameter, so a host with no implementation registered does not fail.
-          It is not a pure no-op there, though: an unauthenticated request passes straight through (<code>:75-83</code>),
-          but an authenticated one still reads the shared deleted-user cache marker (<code>:85-106</code>) and is
-          answered 401 when the marker is set (<code>:108-115</code>); with no validator, every other cache result
-          passes the request through: a cache miss, an unreachable cache, or an explicit cached <code>false</code>
-          entry, because the validator null check (<code>:117-125</code>, remarks <code>:58-60</code>) runs before the
-          <code>cachedResult is false</code> branch (<code>:127-134</code>). Either way the pipeline is literally one shape on
+          It is not a pure no-op there, though: an unauthenticated request passes straight through (<code>:76-84</code>),
+          but an authenticated one still reads the shared deleted-user cache marker (<code>:86-107</code>) and is
+          answered 401 when the marker is set (<code>:109-116</code>); with no validator, every other cache result
+          (a cache miss or an unreachable cache) passes the request through at the validator null check
+          (<code>:118-126</code>, remarks <code>:59-61</code>). No <code>false</code> entry exists to read: a &quot;not deleted&quot; answer is never
+          cached (comment at <code>:128-130</code>), and the middleware&#39;s only cache write stores the <code>true</code> marker (<code>:155</code>), as does the
+          framework&#39;s other writer of the same key
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:111</code>). Either way the pipeline is literally one shape on
           every host rather than a per-host permutation.</li>
           <li><strong>Every REST/gRPC host runs it.</strong> All seven extracted services in the two production apps reach it
           through the composed service-host start-up in <code>MMCA.Common.ServiceHost</code>: each calls
           <code>await app.UseMmcaServiceHostAsync(host)</code> (ADC Identity
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:323</code>, ADC Conference
-          <code>MMCA.ADC.Conference.Service/Program.cs:375</code>, ADC Engagement
-          <code>MMCA.ADC.Engagement.Service/Program.cs:246</code>, ADC Notification
-          <code>MMCA.ADC.Notification.Service/Program.cs:145</code>, Store Catalog
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:118</code>, Store Identity
-          <code>MMCA.Store.Identity.Service/Program.cs:141</code> and Store Sales
-          <code>MMCA.Store.Sales.Service/Program.cs:154</code>), and that method
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:43</code>) maps
-          the health endpoints (<code>:55</code>), then calls the zero-argument <code>UseCommonMiddlewarePipeline()</code> (<code>:56</code>),
-          then maps the OpenAPI document (<code>:57</code>) and, in Development only, gRPC reflection (<code>:59-64</code>). The
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:300</code>, ADC Conference
+          <code>MMCA.ADC.Conference.Service/Program.cs:380</code>, ADC Engagement
+          <code>MMCA.ADC.Engagement.Service/Program.cs:255</code>, ADC Notification
+          <code>MMCA.ADC.Notification.Service/Program.cs:152</code>, Store Catalog
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:119</code>, Store Identity
+          <code>MMCA.Store.Identity.Service/Program.cs:142</code> and Store Sales
+          <code>MMCA.Store.Sales.Service/Program.cs:155</code>), and that method
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44</code>) maps
+          the health endpoints (<code>:56</code>), then runs the pipeline (<code>:57-64</code>), then maps the OpenAPI document
+          (<code>:66</code>) and, in Development only, gRPC reflection (<code>:68-73</code>). The pipeline call branches on
+          <code>ApplicationSettings:UseMiniProfiler</code> (<code>:57</code>; the property defaults to false,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:14</code>): when false it
+          is the zero-argument <code>UseCommonMiddlewarePipeline()</code> (<code>:63</code>); when true it is the configure overload
+          with the framework&#39;s own <code>ServiceHostProfiling.InsertMiddleware</code> (<code>:59</code>), which inserts a
+          <code>MiniProfiler</code> step immediately after <code>TenantResolution</code> (<code>ServiceHostProfiling.cs:24-27</code>). All seven
+          service <code>appsettings.json</code> files set it false (for example
+          <code>MMCA.ADC.Conference.Service/appsettings.json:25</code>, <code>MMCA.Store.Catalog.Service/appsettings.json:26</code>),
+          so as configured every service host runs the zero-argument pipeline. The
           reference app calls the pipeline directly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:170</code>), the one host that does, and because
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:160</code>), the one host that does, and because
           that tree <strong>is</strong> the <code>mmca-app</code> template (<code>MMCA.Helpdesk/.template.config/template.json:5,7</code>,
           ADR-065), a scaffolded app gets the same line.</li>
-          <li><strong>Hosts extend it by appending, after the call, or through the builder.</strong> OpenAPI outside
-          Production needs no host line: it is mapped inside the composed call
-          (<code>ServiceHostApplicationExtensions.cs:57</code>, with the Production gate inside
-          <code>OpenApiEndpointExtensions.cs:61</code>). Service hosts map their other extra endpoints below the
+          <li><strong>Hosts extend it by appending, after the call, or through the builder.</strong> OpenAPI needs no host
+          line: it is mapped inside the composed call (<code>ServiceHostApplicationExtensions.cs:66</code>), and the
+          document is served in Development only unless <code>OpenApi:ExposeOutsideDevelopment</code> is true
+          (<code>OpenApiEndpointExtensions.cs:71-72</code>), so Staging answers 404 like Production. Service hosts map
+          their other extra endpoints below the
           composed call: the Notification host adds the SignalR hub
-          (<code>MMCA.ADC.Notification.Service/Program.cs:150</code>, whose mapping method <code>SignalRExtensions.cs:18-19</code>
+          (<code>MMCA.ADC.Notification.Service/Program.cs:157</code>, whose mapping method <code>SignalRExtensions.cs:18-19</code>
           documents as &quot;This should be called after
-          <code>WebApplicationExtensions.UseCommonMiddlewarePipeline</code>&quot;) and gRPC services (<code>:160</code> and <code>:168</code>). A
+          <code>WebApplicationExtensions.UseCommonMiddlewarePipeline</code>&quot;) and gRPC services (<code>:167</code> and <code>:175</code>). A
           host that needs a change inside the edge uses the configure overload instead. Only a host that
           calls the pipeline directly can do that: <code>UseMmcaServiceHostAsync</code> has one overload, which takes no
           <code>Action&lt;MiddlewarePipelineBuilder&gt;</code> (<code>MMCA.Common.ServiceHost/PublicAPI.Shipped.txt:32</code>), so a
@@ -442,19 +459,19 @@
           every one of the eight production and reference hosts runs the zero-argument overload.</li>
           </ul>
           <p>Scope is REST and gRPC service hosts. The Blazor UI hosts and the YARP gateways deliberately do not
-          call it: the gateways compose a much thinner chain (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:173-231</code>,
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:161-189</code>), and the UI hosts run the framework&#39;s
+          call it: the gateways compose a much thinner chain (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:178-236</code>,
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:165-193</code>), and the UI hosts run the framework&#39;s
           own Blazor host pipeline instead, <code>UseMmcaBlazorWebPipeline</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:181</code>; ADC
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:128</code>, <code>:130</code> on the net10.0 <code>#else</code> branch,
-          Store <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:92</code>), which reuses two pieces of this
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120</code>, <code>:122</code> on the net10.0 <code>#else</code> branch,
+          Store <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:86</code>), which reuses two pieces of this
           pipeline through public methods. The first is the forwarded-headers posture, opened first via
           <code>UseCommonUiForwardedHeaders()</code> (<code>BlazorWebHostExtensions.cs:185</code>), which applies the same
           <code>CommonForwardedHeaders.Create()</code> options the <code>ForwardedHeaders</code> step uses
           (<code>Startup/CommonForwardedHeadersExtensions.cs:24-25</code>). The second is the localization half via
           <code>UseCommonRequestLocalization()</code> (<code>BlazorWebHostExtensions.cs:201</code>), which is the public method the
           pipeline&#39;s <code>RequestLocalization</code> step calls (<code>MiddlewarePipelineBuilder.cs:47</code>,
-          <code>WebApplicationExtensions.cs:74</code>).</p>
+          <code>WebApplicationExtensions.cs:53</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Order is behavior, so it belongs to the framework, not to each host.</strong> Four of the adjacencies above
@@ -488,24 +505,30 @@
           overload makes the escape hatch scoped instead of all-or-nothing for a host that calls the pipeline
           directly (today only Helpdesk Web). For the seven service hosts the hatch is all-or-nothing again:
           they reach the pipeline through <code>UseMmcaServiceHostAsync</code>, whose one overload takes no builder
-          delegate and calls the zero-argument pipeline
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:43</code>,
-          <code>:56</code>), so customizing their edge means giving up the composed start-up and calling the pipeline
+          delegate and chooses the pipeline form itself (the zero-argument pipeline, or the framework&#39;s
+          MiniProfiler insertion when <code>UseMiniProfiler</code> is true)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44</code>,
+          <code>:57-64</code>), so customizing their edge means giving up the composed start-up and calling the pipeline
           by hand. What remains true: the fitness function is opt-in per repo. All
           three consumer repos have taken it up, so nothing is currently uncovered, but a future repo that
           never subclasses it would get only the startup validation, and only for the invariants <code>Build()</code>
           knows about, not for the full sequence.</li>
           <li><strong>The extension API is a new public surface to hold stable.</strong> Step names are now contract:
           renaming a constant on <code>MiddlewarePipelineStepNames</code>, or reordering in a way the invariants do not
-          cover, is a behavior change for any host using the configure overload. No host uses it yet, which
+          cover, is a behavior change for any host using the configure overload. No consumer host calls it
+          directly yet, but the framework&#39;s own composed start-up does when <code>UseMiniProfiler</code> is true
+          (<code>ServiceHostApplicationExtensions.cs:57-59</code>), anchoring its step by name with
+          <code>InsertAfter(MiddlewarePipelineStepNames.TenantResolution, ...)</code> (<code>ServiceHostProfiling.cs:24-27</code>),
+          so a rename or reorder already has one consumer inside the framework (off as configured). That
           makes this cheap today and easy to underestimate later.</li>
           <li><strong>Controllers are mapped inside the call.</strong> Because the <code>Controllers</code> step is last
-          (<code>MiddlewarePipelineBuilder.cs:156-158</code>), every endpoint a host maps after the call is registered
+          (<code>MiddlewarePipelineBuilder.cs:148-150</code>), every endpoint a host maps after the call is registered
           after controller routing. Hosts that need a hub or a gRPC service simply map it later; a host that
           calls the pipeline directly and genuinely needs something ahead of controllers can
           <code>InsertBefore(Controllers, ...)</code> through the configure overload instead of abandoning the method. A
-          service host cannot: <code>UseMmcaServiceHostAsync</code> hard-codes the zero-argument call
-          (<code>ServiceHostApplicationExtensions.cs:56</code>), so it would have to abandon the composed start-up.</li>
+          service host cannot: <code>UseMmcaServiceHostAsync</code> takes no builder delegate and picks the pipeline
+          form itself (<code>ServiceHostApplicationExtensions.cs:57-64</code>), so it would have to abandon the composed
+          start-up.</li>
           <li><strong>Trusting any proxy is a deliberate security trade.</strong> With <code>KnownProxies</code> and <code>KnownIPNetworks</code>
           cleared (<code>Startup/CommonForwardedHeaders.cs:49-50</code>), <code>X-Forwarded-For</code> is accepted from any caller, so the IP-keyed rate-limit
           partitions are spoofable by anything that can reach a service directly. This is safe only because the
@@ -514,7 +537,7 @@
           assumption stated in the code: the ingress is the only thing that can reach the container
           (<code>CommonForwardedHeaders.cs:19-20</code>).</li>
           <li><strong>Security-response headers are not in this pipeline.</strong> ADR-023&#39;s <code>UseCommonSecurityHeaders</code> is applied
-          by the gateways and UI hosts only (<code>MMCA.ADC.Gateway/Program.cs:188</code>, <code>MMCA.Store.Gateway/Program.cs:175</code>,
+          by the gateways and UI hosts only (<code>MMCA.ADC.Gateway/Program.cs:193</code>, <code>MMCA.Store.Gateway/Program.cs:179</code>,
           and for both UI hosts inside <code>UseMmcaBlazorWebPipeline</code> at <code>BlazorWebHostExtensions.cs:186</code>). A
           service host exposed directly, without a gateway in front, would serve responses without them.</li>
           <li><strong>The method summary does not restate the order.</strong> The method&#39;s summary comment
@@ -720,6 +743,57 @@
           <code>Routing</code> must precede <code>ViewAsGuard</code>, because the guard reads the selected endpoint&#39;s metadata to
           let the end-view-as action through (<code>MiddlewarePipelineBuilder.cs:267-280</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The ordering rules, the six <code>Build()</code> invariants, the fitness
+          function and the eight call sites hold as written; the step count, the composed service-host
+          pipeline call, the OpenAPI gate and the no-validator wording moved, and most anchors shifted.</p>
+          <ol>
+          <li><strong>The default order has nineteen steps.</strong> <code>CreateDefault()</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-151</code>)
+          seeds a <code>JsonBodySizeLimit</code> step (<code>JsonRequestBodyLimitMiddleware</code>, <code>:82-86</code>) between <code>Routing</code> and
+          <code>Cors</code>; its constant is declared in order (<code>MiddlewarePipelineStepNames.cs:42</code>), listed in the
+          fitness function&#39;s expected names (<code>MiddlewarePipelineOrderTestsBase.cs:47</code>) and shipped
+          (<code>MMCA.Common.API/PublicAPI.Shipped.txt:580</code>). The Decision list now names it.</li>
+          <li><strong>The composed service-host start-up has a second pipeline form.</strong> <code>UseMmcaServiceHostAsync</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44</code>) calls
+          the configure overload with <code>ServiceHostProfiling.InsertMiddleware</code> when
+          <code>ApplicationSettings:UseMiniProfiler</code> is true (<code>:57-60</code>), inserting a <code>MiniProfiler</code> step right after
+          <code>TenantResolution</code> (<code>ServiceHostProfiling.cs:24-27</code>), and the zero-argument form otherwise (<code>:63</code>).
+          The setting defaults to false (<code>ApplicationSettings.cs:14</code>) and every service <code>appsettings.json</code> sets
+          it false, so the service hosts run the zero-argument pipeline as configured. It still has one
+          public overload with no builder delegate (<code>MMCA.Common.ServiceHost/PublicAPI.Shipped.txt:32</code>). The
+          &quot;Every REST/gRPC host&quot; bullet, the fitness-function bullet, the controllers trade-off (which said
+          it &quot;hard-codes the zero-argument call&quot;) and the retired-costs trade-off (which said it &quot;calls the
+          zero-argument pipeline&quot;) now say so, and the step-names trade-off records the framework&#39;s own use
+          of the configure overload.</li>
+          <li><strong>OpenAPI is Development-only, not Production-gated.</strong> <code>MapCommonOpenApi</code> (called at
+          <code>ServiceHostApplicationExtensions.cs:66</code>) serves the document in Development, or anywhere
+          <code>OpenApi:ExposeOutsideDevelopment</code> is true (<code>OpenApiEndpointExtensions.cs:71-72</code>), so Staging also
+          answers 404. The extension bullet no longer says &quot;outside Production&quot;.</li>
+          <li><strong>No cached <code>false</code> entry exists.</strong> The soft-deleted-user middleware never caches a &quot;not deleted&quot;
+          answer (<code>SoftDeletedUserMiddleware.cs:128-130</code>) and writes only the <code>true</code> marker (<code>:155</code>); there is
+          no <code>cachedResult is false</code> branch. With no validator, a cache miss or an unreachable cache passes at
+          the null check (<code>:118-126</code>). The Conditional-middleware bullet drops the stale case and branch.</li>
+          <li>Anchors re-verified against current source: <code>MiddlewarePipelineStepNames.cs:17-81</code>; the builder&#39;s
+          forwarded headers (<code>:49-54</code>), tenant resolution (<code>:98-104</code>, comment <code>:100-103</code>), rate-limit comment
+          (<code>:108-111</code>), soft-deleted-user step (<code>:114-116</code>), JWKS and OIDC discovery (<code>:135-146</code>, comment
+          <code>:137-141</code>), output cache (<code>:131-133</code>), controllers (<code>:148-150</code>), edit methods (<code>:153-224</code>),
+          <code>Build()</code> (<code>:256-289</code>, invariants <code>:258-261</code>, <code>:263-266</code>, <code>:268-271</code>, <code>:273-276</code>, <code>:278-281</code>,
+          <code>:283-286</code>) and <code>IsCleartextHttp2</code> (<code>:364-370</code>, remarks <code>:359-363</code>); <code>UseCommonRequestLocalization</code>
+          (<code>WebApplicationExtensions.cs:53</code>); the service host&#39;s health endpoints (<code>:56</code>) and gRPC reflection
+          (<code>:68-73</code>); the <code>SoftDeletedUserMiddleware</code> class (<code>:41</code>), lazy-resolution remarks (<code>:52-62</code>),
+          unauthenticated pass-through (<code>:76-84</code>), marker read (<code>:86-107</code>), 401 (<code>:109-116</code>) and <code>GetService</code>
+          (<code>:118</code>); <code>TenancySettings.cs:100</code>; the OIDC 404 path (<code>OidcDiscoveryEndpointExtensions.cs:67-70</code>);
+          the fitness class (<code>MiddlewarePipelineOrderTestsBase.cs:29</code>), <code>Configure</code> (<code>:35</code>) and its tests
+          (<code>:61-68</code>, <code>:70-78</code>), with the ADC subclass at <code>:20</code> and Store at <code>:19</code>; the service call sites (ADC
+          Identity <code>:300</code>, Conference <code>:380</code>, Engagement <code>:255</code>, Notification <code>:152</code>; Store Catalog <code>:119</code>,
+          Identity <code>:142</code>, Sales <code>:155</code>) and Helpdesk Web (<code>MMCA.Helpdesk.Web/Program.cs:160</code>); the
+          Notification hub (<code>:157</code>) and gRPC services (<code>:167</code>, <code>:175</code>); the UI hosts (ADC
+          <code>MMCA.ADC.UI.Web/Program.cs:120</code>, <code>:122</code>; Store <code>MMCA.Store.UI.Web/Program.cs:86</code>); the gateway
+          chains (ADC <code>:178-236</code>, security headers <code>:193</code>; Store <code>:165-193</code>, security headers <code>:179</code>); and the
+          cross-ADR citations in Context (<code>019-rate-limiting.md:183-192</code>,
+          <code>047-soft-deleted-user-session-revocation.md:72</code>, <code>073-multi-tenancy-model.md:160</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the in-process sibling: one fixed decorator order for commands
           and queries), <a href="019-rate-limiting.html">ADR-019</a> (depends on forwarded headers before the limiter and on the
@@ -728,7 +802,7 @@
           immediately after authentication), <a href="027-multi-locale-i18n.html">ADR-027</a> (the request localization this
           pipeline wires at <code>:47</code>), <a href="012-grpc-host-transport.html">ADR-012</a> (the h2c transport the HTTPS-redirect
           exemption exists for), <a href="040-authenticated-output-caching-for-public-reads.html">ADR-040</a> (the output cache
-          at <code>:139-141</code>), <a href="023-security-response-headers.html">ADR-023</a> (the edge middleware deliberately NOT in this
+          at <code>:131-133</code>), <a href="023-security-response-headers.html">ADR-023</a> (the edge middleware deliberately NOT in this
           pipeline), <a href="008-service-extraction-topology.html">ADR-008</a> (the extraction path this shared edge preserves).</p>
           
         <div class="doc-foot btn-row">
@@ -753,6 +827,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

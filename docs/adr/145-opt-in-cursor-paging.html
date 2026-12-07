@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-145: Opt-In Cursor Paging on List Endpoints (Beside Offset Paging) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:511, :529). Off for every controller unless it carries…">
+  <meta name="description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123, :1141). Off for every controller unless it carries…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-145: Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)">
-  <meta property="og:description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:511, :529). Off for every controller unless it carries…">
+  <meta property="og:description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123, :1141). Off for every controller unless it carries…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-145: Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)">
-  <meta name="twitter:description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:511, :529). Off for every controller unless it carries…">
+  <meta name="twitter:description" content="Accepted (2026-11-12). Released in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123, :1141). Off for every controller unless it carries…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"145 · Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)","item":"https://ivanball.github.io/docs/adr/145-opt-in-cursor-paging.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -258,15 +258,18 @@
           <h1 id="adr-145-opt-in-cursor-paging-on-list-endpoints-beside-offset-paging">ADR-145: Opt-In Cursor Paging on List Endpoints (Beside Offset Paging)</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-11-12). Released in MMCA.Common v1.289.0
-          (<code>MMCA.Common/CHANGELOG.md:511</code>, <code>:529</code>). Off for every controller unless it carries
+          (<code>MMCA.Common/CHANGELOG.md:1123</code>, <code>:1141</code>). Off for every controller unless it carries
           <code>[SupportsCursorPaging]</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Pagination/SupportsCursorPagingAttribute.cs:3-14</code>).
-          Revised 2026-11-23: anchors refreshed after later MMCA.Common releases (through v1.315.0) moved them.</p>
+          Revised 2026-11-23: anchors refreshed after later MMCA.Common releases (through v1.315.0) moved them.
+          Revised 2026-12-06: <code>IEntityQueryService.GetPageByCursorAsync</code> is an abstract interface member since
+          v1.330.0 (<code>MMCA.Common/CHANGELOG.md:201</code>, <code>:209</code>), so a custom query service must implement it to
+          compile instead of answering 500; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The generic list surface of <a href="034-generic-entity-query-layer.html">ADR-034</a> pages by offset:
           <code>GET {controller}/paged</code> takes a page number and size and reports the total in the <code>X-Pagination</code>
-          header (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:25</code>,
-          <code>:153-157</code>). Two forces made that insufficient on its own:</p>
+          header (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:26</code>,
+          <code>:154-157</code>). Two forces made that insufficient on its own:</p>
           <ul>
           <li><strong>Offset paging degrades with depth.</strong> Page 37 costs the database a scan of the 36 pages before it,
           where a keyset read costs one index seek regardless of depth, given an index that covers the sort
@@ -281,7 +284,7 @@
           records <code>IEntityQuerier.GetPageByCursorAsync</code> with <code>KeysetPageRequest</code>, <code>KeysetCollectionResult&lt;T&gt;</code>
           and a versioned base64url cursor
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:318-319</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:630-687</code>).
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:651-708</code>).
           No query-service method and no HTTP endpoint reached it, so a client could not use it.</p>
           <h2 id="decision">Decision</h2>
           <p><strong>Keyset paging is an opt-in action on <code>EntityControllerBase</code> and a method on the entity query service,
@@ -291,67 +294,67 @@
           <li><strong>The action.</strong> <code>GetCursorPageAsync</code> answers <code>GET {controller}/cursor</code> with the parameters
           <code>sortColumn</code>, <code>sortDirection</code>, <code>cursor</code> and <code>pageSize</code> (default 10, <code>[Range(1, int.MaxValue)]</code>), and
           returns <code>KeysetCollectionResult&lt;TEntityDTO&gt;</code> or Problem Details (400, 500)
-          (<code>EntityControllerBase.cs:403-413</code>). It is <code>virtual</code>, like the other generic reads.</li>
+          (<code>EntityControllerBase.cs:417-427</code>). It is <code>virtual</code>, like the other generic reads.</li>
           <li><strong>Page size is clamped twice, never rejected above the floor.</strong> The action takes
-          <code>Math.Min(pageSize, MaxPageSize)</code> (<code>EntityControllerBase.cs:419</code>), where <code>MaxPageSize</code> is
+          <code>Math.Min(pageSize, MaxPageSize)</code> (<code>EntityControllerBase.cs:433</code>), where <code>MaxPageSize</code> is
           <code>ApplicationSettings.MaxPageSize</code> (default 500) clamped to the pipeline&#39;s unbounded-result ceiling
-          (<code>EntityControllerBase.cs:58-64</code>;
+          (<code>EntityControllerBase.cs:59-66</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:17</code>).
-          <code>KeysetPageRequest</code> then clamps into <code>[1, 1000]</code> (<code>KeysetPagination.cs:26</code>, <code>:51</code>, <code>:62</code>).</li>
+          <code>KeysetPageRequest</code> then clamps into <code>[1, 1000]</code> (<code>KeysetPagination.cs:27</code>, <code>:52</code>, <code>:63</code>).</li>
           <li><strong>Direction.</strong> <code>sortDirection</code> must be empty, <code>asc</code> or <code>desc</code> (case-insensitive); anything else is
           <code>Error.InvalidSortDirection</code>, answered before any read
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/QueryFieldService.cs:591-605</code>;
-          <code>EntityControllerBase.cs:415-417</code>). Only <code>desc</code> sets <code>Descending</code> (<code>EntityControllerBase.cs:420</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:647-666</code>;
+          <code>EntityControllerBase.cs:429-431</code>). Only <code>desc</code> sets <code>Descending</code> (<code>EntityControllerBase.cs:434</code>).</li>
           <li><strong>One sort column, validated against the response contract.</strong> <code>EntityQueryService.GetPageByCursorAsync</code>
           validates the name exactly as the list read does (<code>DTOToEntityPropertyMap</code>, <code>FieldContract</code> and the
           entity&#39;s properties) and fails before the repository runs; a name found in <code>DTOToEntityPropertyMap</code>
           is replaced by its entity value
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/EntityQueryService.cs:528-560</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:590-614</code>). The
           repository resolves the name to a public instance property of the entity and answers
           <code>Error.InvalidEntityField</code> for anything else, a mapped navigation path included
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/KeysetQueryBuilder.cs:35-47</code>;
-          <code>EFReadRepository.cs:637-646</code>). An empty <code>sortColumn</code> pages by <code>Id</code> alone.</li>
+          <code>EFReadRepository.cs:658-667</code>). An empty <code>sortColumn</code> pages by <code>Id</code> alone.</li>
           <li><strong><code>Id</code> is the tie-break.</strong> With a sort column the order is <code>(sortKey, Id)</code>, and the <code>Id</code> tie-break
           always ascends, which the seek predicate assumes; with no sort column the order is <code>Id</code> in the
           requested direction (<code>KeysetQueryBuilder.cs:50-51</code>, <code>:76-81</code>).</li>
           <li><strong>The cursor is opaque and a malformed one is a 400.</strong> A cursor is the base64url form of
           <code>v1|{hasSortValue}|{sortValue}|{id}</code> with each value segment base64url-encoded again, so a value
           containing the separator cannot forge one; it is neither signed nor encrypted and carries only values
-          already in the rows the caller received (<code>KeysetPagination.cs:110-124</code>). Wrong version, bad base64,
+          already in the rows the caller received (<code>KeysetPagination.cs:111-125</code>). Wrong version, bad base64,
           wrong segment count, or values that do not parse as the entity&#39;s key and sort types fail
-          (<code>KeysetPagination.cs:169-190</code>; <code>EFReadRepository.cs:694-722</code>) as the validation error
-          <code>Error.InvalidCursor</code>, never as a silent first page (<code>EFReadRepository.cs:652-662</code>).</li>
+          (<code>KeysetPagination.cs:170-191</code>; <code>EFReadRepository.cs:715-743</code>) as the validation error
+          <code>Error.InvalidCursor</code>, never as a silent first page (<code>EFReadRepository.cs:673-683</code>).</li>
           <li><strong>The next cursor comes from one probe row, not a count.</strong> The read takes <code>PageSize + 1</code> rows; the
           extra row only proves a next page exists, and <code>NextCursor</code> is null on the last page
-          (<code>EFReadRepository.cs:669-686</code>; <code>KeysetPagination.cs:93-107</code>).</li>
+          (<code>EFReadRepository.cs:690-707</code>; <code>KeysetPagination.cs:93-107</code>).</li>
           <li><strong>Read scope and tenant filter apply.</strong> The action resolves <code>GetReadSpecificationAsync</code> once and
-          passes it down (<code>EntityControllerBase.cs:422-427</code>), the hook the other generic reads use
-          (<code>EntityControllerBase.cs:115</code>, <code>:170</code>). Only the specification&#39;s criteria apply
-          (<code>applyShape: false</code>, <code>EFReadRepository.cs:648-650</code>). The context&#39;s global query filters stay in
-          force: the tenant filter is a named query filter (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:626</code>,
-          <code>:721</code>), and the one filter a specification can lift is the soft-delete filter
-          (<code>EFReadRepository.cs:41</code>, <code>:573-582</code>).</li>
+          passes it down (<code>EntityControllerBase.cs:436-441</code>), the hook the other generic reads use
+          (<code>EntityControllerBase.cs:116</code>, <code>:171</code>). Only the specification&#39;s criteria apply
+          (<code>applyShape: false</code>, <code>EFReadRepository.cs:669-671</code>). The context&#39;s global query filters stay in
+          force: the tenant filter is a named query filter (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:718</code>,
+          <code>:818</code>), and the one filter a specification can lift is the soft-delete filter
+          (<code>EFReadRepository.cs:36-42</code>, <code>:580-589</code>).</li>
           <li><strong>What the keyset read deliberately lacks.</strong> Compared with <code>GET {controller}/paged</code> there is no total
           count, no <code>X-Pagination</code> header, no <code>fields</code> projection, no includes and no filter dictionary: the
-          keyset read takes a specification only (<code>EntityControllerBase.cs:398-402</code>;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:173</code>).
-          The result type carries no total and no page number by design (<code>KeysetPagination.cs:78-85</code>).</li>
-          <li><strong>The service method is a defaulted interface member.</strong> <code>IEntityQueryService.GetPageByCursorAsync</code>
-          has a default body answering <code>Error.Unexpected</code> with <code>Query.CursorPagingNotSupported</code> (500), so an
-          implementation that predates it keeps compiling; <code>EntityQueryService</code> overrides it and maps the rows
-          with <code>DTOMapper</code> in repository order (<code>IEntityQueryService.cs:24-28</code>, <code>:160-182</code>;
-          <code>EntityQueryService.cs:562-566</code>).</li>
+          keyset read takes a specification only (<code>EntityControllerBase.cs:412-416</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:163</code>).
+          The result type carries no total and no page number by design (<code>KeysetPagination.cs:79-86</code>).</li>
+          <li><strong>The service method is an abstract interface member.</strong> <code>IEntityQueryService.GetPageByCursorAsync</code>
+          has no default body, so every implementation of the interface provides it or does not compile
+          (<code>IEntityQueryService.cs:152-167</code>; the default body was removed in v1.330.0,
+          <code>MMCA.Common/CHANGELOG.md:209</code>). <code>EntityQueryService</code> implements it and maps the rows with
+          <code>DTOMapper</code> in repository order (<code>EntityQueryService.cs:590-621</code>, <code>:620</code>).</li>
           <li><strong>The opt-in marker and the convention.</strong> <code>[SupportsCursorPaging]</code> is a public, inherited class
           attribute, so declaring it on an abstract base opts in every derived controller
           (<code>SupportsCursorPagingAttribute.cs:9-14</code>). The action carries the internal
-          <code>[OptInAction(typeof(SupportsCursorPagingAttribute))]</code> (<code>EntityControllerBase.cs:404</code>), an
+          <code>[OptInAction(typeof(SupportsCursorPagingAttribute))]</code> (<code>EntityControllerBase.cs:418</code>), an
           <code>IActionModelConvention</code> that removes the action from the controller&#39;s application model unless the
           controller carries the marker
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Pagination/OptInActionAttribute.cs:16-33</code>). A
           removed action has no route and no API description, so the API document of a controller without the
           marker is exactly what it was; the convention is read off the base action, so an override that does
           not opt in is removed as well (<code>OptInActionAttribute.cs:10-14</code>). The change feed (<code>GetChangesAsync</code>,
-          ADR-144) uses the same convention with its own marker (<code>EntityControllerBase.cs:456-457</code>).</li>
+          ADR-144) uses the same convention with its own marker (<code>EntityControllerBase.cs:470-471</code>).</li>
           <li><strong>Reflection-based authorization tests skip what is not an endpoint.</strong> The convention removes the
           action from the application model, not from the type: <code>GetCursorPageAsync</code> is still a public method of
           every derived controller. A fitness test that enumerates controller methods by reflection and demands
@@ -372,26 +375,27 @@
           <li><strong>Opt-in costs nothing for a controller that does not use it.</strong> Removing the action from the
           application model, rather than answering 404 from a live action, keeps the route, the API document and
           the authorization surface of every other controller unchanged.</li>
-          <li><strong>Honest failures.</strong> A bad cursor or an unknown sort column is a 400 the client can act on, and a
-          query service that cannot serve the read says so with a named code instead of returning a wrong page.</li>
+          <li><strong>Honest failures.</strong> A bad cursor or an unknown sort column is a 400 the client can act on, never a
+          silent first page, and a query service that lacks the read fails at compile time instead of returning
+          a wrong page at run time.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>No random access and no total.</strong> A cursor client cannot jump to page N or show &quot;1-20 of 3,412&quot;; that
-          is the price of the seek (<code>KeysetPagination.cs:12-16</code>, <code>:78-81</code>).</li>
+          is the price of the seek (<code>KeysetPagination.cs:12-16</code>, <code>:79-83</code>).</li>
           <li><strong>One sort key.</strong> The read orders by a single column plus <code>Id</code>; a multi-column user sort stays on the
-          offset endpoint (<code>EFReadRepository.cs:667</code>; <code>KeysetQueryBuilder.cs:62-81</code>).</li>
+          offset endpoint (<code>EFReadRepository.cs:688</code>; <code>KeysetQueryBuilder.cs:62-81</code>).</li>
           <li><strong>A thinner read than <code>paged</code>.</strong> No projection, includes or filter dictionary: a client that needs a
           filtered or projected page uses <code>paged</code>, or the adopter narrows <code>GetReadSpecificationAsync</code>.</li>
           <li><strong>The sort column must be on the response contract.</strong> An entity property the DTO does not expose
           cannot key a cursor page, even when it would be the natural order (Consequences, the Helpdesk case).</li>
           <li><strong>A cursor carries values in clear.</strong> It is opaque by contract, not by cryptography; that is safe only
-          because it holds values the caller already received (<code>KeysetPagination.cs:121-122</code>).</li>
+          because it holds values the caller already received (<code>KeysetPagination.cs:122-123</code>).</li>
           <li><strong>A cursor does not record its sort.</strong> It holds the last row&#39;s sort value and <code>Id</code>, not the column or
           the direction. A cursor replayed with a different <code>sortColumn</code> or <code>sortDirection</code> is accepted whenever
           its values still parse for the new column, and the read then seeks from a position that means nothing
           in the new order
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:700-720</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:722-740</code>).
           A client keeps the sort fixed for the life of a cursor.</li>
           <li><strong>The seek is only as cheap as the index.</strong> Nothing creates or requires an index on the sort column:
           the read orders by the sort column and then <code>Id</code> and takes one row more than the page
@@ -413,15 +417,15 @@
           2026-11-11). It freezes the seek format into the public contract, so a format change would break
           clients, and it invites hand-built boundaries the server must defend. The versioned opaque cursor lets
           a later <code>v2</code> encoding coexist while <code>TryDecode</code> keeps rejecting what it does not understand
-          (<code>KeysetPagination.cs:114-118</code>). Revisit only if an external consumer needs a stable, documented seek
+          (<code>KeysetPagination.cs:115-119</code>). Revisit only if an external consumer needs a stable, documented seek
           key and accepts the versioning burden.</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
           <li><strong>Adopting it is one attribute.</strong> Put <code>[SupportsCursorPaging]</code> on the entity controller (or on an
           abstract base to opt in a family). A custom query service that does not derive from
-          <code>EntityQueryService</code> must also override <code>GetPageByCursorAsync</code>, or the endpoint answers 500
-          (<code>SupportsCursorPagingAttribute.cs:9-12</code>).</li>
+          <code>EntityQueryService</code> must also implement <code>GetPageByCursorAsync</code>, which has no default body, or it does
+          not compile (<code>IEntityQueryService.cs:164-167</code>).</li>
           <li><strong>The client call is the adopter&#39;s.</strong> Common.UI ships no cursor client, so the adopter writes the GET.</li>
           <li><strong>Worked example: the Helpdesk ticket list.</strong> <code>TicketsController</code> carries the marker
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs:47-49</code>).
@@ -461,6 +465,52 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The endpoint, its clamping, direction and sort-column validation,
+          the opaque cursor, the probe row, the read-scope hook, the named tenant filter and the opt-in
+          convention all behave as Decision states. One thing changed in substance: the query-service method is
+          no longer a defaulted interface member, and several files moved to <code>Services/Query/</code>.</p>
+          <ol>
+          <li><code>IEntityQueryService.GetPageByCursorAsync</code> is abstract: its declaration ends with no body
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:164-167</code>),
+          and the <code>CursorPagingNotSupported</code> code no longer exists anywhere under <code>MMCA.Common/Source</code>.
+          v1.330.0 removed the default body (<code>MMCA.Common/CHANGELOG.md:201</code>, Breaking note at <code>:209</code>). Decision,
+          point 10, the &quot;Honest failures&quot; rationale and the adoption consequence now say that a custom query
+          service must implement the method to compile, instead of answering 500 at run time. The v1.289.0
+          entry (<code>MMCA.Common/CHANGELOG.md:1141</code>) still describes the default body, which was accurate for that
+          release.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>The v1.289.0 release heading and its cursor-paging entry: <code>MMCA.Common/CHANGELOG.md:1123</code>, <code>:1141</code>.</li>
+          <li><code>X-Pagination</code> in the class summary: <code>EntityControllerBase.cs:26</code>; <code>[HttpGet(&quot;paged&quot;)]</code> and its
+          response types at <code>:154-157</code>; <code>MaxPageSize</code> at <code>:59-66</code> (<code>Math.Clamp</code> at <code>:64</code>); the read-scope hook
+          in the other generic reads at <code>:116</code>, <code>:171</code>.</li>
+          <li><code>GetCursorPageAsync</code>, from <code>[HttpGet(&quot;cursor&quot;)]</code> through the signature:
+          <code>EntityControllerBase.cs:417-427</code>; <code>[OptInAction(typeof(SupportsCursorPagingAttribute))]</code> at <code>:418</code>;
+          the remarks on the thin read at <code>:412-416</code>; the direction check at <code>:429-431</code>;
+          <code>Math.Min(pageSize, MaxPageSize)</code> at <code>:433</code>; the <code>desc</code>-only <code>Descending</code> at <code>:434</code>;
+          <code>GetReadSpecificationAsync</code> and the <code>QueryService.GetPageByCursorAsync</code> call at <code>:436-441</code>.</li>
+          <li>The change feed&#39;s <code>[HttpGet(&quot;changes&quot;)]</code> and its <code>[OptInAction(typeof(SupportsChangeFeedAttribute))]</code>:
+          <code>EntityControllerBase.cs:470-471</code>.</li>
+          <li><code>QueryFieldService.ValidateSortDirection</code>:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:647-666</code>.</li>
+          <li><code>EntityQueryService.GetPageByCursorAsync</code>:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:590-621</code>
+          (sort-column validation <code>:597-607</code>, mapped-name swap <code>:609-614</code>, repository call and
+          <code>DTOMapper.MapToDTOs</code> mapping <code>:616-620</code>); the keyset-read remark in the interface at
+          <code>IEntityQueryService.cs:163</code>.</li>
+          <li><code>EFReadRepository.cs</code>: the keyset read at <code>:651-708</code>; <code>Error.InvalidEntityField</code> at <code>:658-667</code>;
+          <code>applyShape: false</code> at <code>:671</code>; <code>Error.InvalidCursor</code> at <code>:673-683</code>; <code>ApplyOrdering</code> at <code>:688</code>; the
+          probe row at <code>:690-707</code>; <code>TryBuildSeekPredicate</code> at <code>:715-743</code> (decode and parse at <code>:722-740</code>);
+          <code>SoftDeleteFilterOnly</code> at <code>:42</code> (doc <code>:36-41</code>); <code>BaseQueryFor</code> at <code>:580-589</code>, with
+          <code>IgnoreQueryFilters(SoftDeleteFilterOnly)</code> at <code>:586-588</code>.</li>
+          <li><code>TenantFilterName</code> at <code>ApplicationDbContext.cs:718</code> and its <code>HasQueryFilter(TenantFilterName, filter)</code>
+          application at <code>:818</code>; <code>SoftDeleteFilterName</code> at <code>:715</code>, applied at <code>:706</code>.</li>
+          <li><code>KeysetPagination.cs</code>: <code>MaxPageSize = 1000</code> at <code>:27</code>; the clamps at <code>:52</code>, <code>:63</code>; the
+          <code>KeysetCollectionResult</code> doc and record at <code>:79-86</code>; the <code>KeysetCursor</code> doc at <code>:111-125</code> (format
+          <code>:115-116</code>, versioning <code>:117-119</code>, not signed <code>:122-123</code>); <code>TryDecode</code> at <code>:170-191</code>.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -479,6 +529,7 @@
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

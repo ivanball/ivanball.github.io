@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -329,12 +329,18 @@
           edge are unchanged; see the Revision (2026-11-30) at the end.
           Revised 2026-12-03 (MMCA.Common v1.331.0): <code>CacheOptions</code> keeps only <code>DefaultDuration</code>; the
           entry-options default is removed and the stores apply the configured duration themselves. See the
-          Revision (2026-12-03) at the end.</p>
+          Revision (2026-12-03) at the end.
+          Revised 2026-12-06: counters moved off <code>ICacheService</code> to the atomic, fixed-window <code>ICounterStore</code>
+          (MMCA.Common v1.325.0), reversing the non-atomic counter position; <code>MemoryCacheService</code> invalidates
+          prefixes by generation tokens, <code>AddCommonHybridCache</code> throws at registration without a shared
+          distributed cache, the public output-cache policy also gates on and keys by the API version, ADC
+          Conference&#39;s <code>ConferenceCache</code> policy is gone, and anchors are refreshed. See the Revision
+          (2026-12-06) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework needs caching in two distinct places. Inside the application pipeline, query results
           are memoized and invalidated on mutation (the Caching decorators of ADR-014, keyed by
-          <code>IQueryCacheable</code> / <code>ICacheInvalidating</code>), and a brute-force counter backs login protection
-          (ADR-019). At the HTTP edge, public/anonymous read endpoints want their responses served without
+          <code>IQueryCacheable</code> / <code>ICacheInvalidating</code>), and a lockout flag backs login protection (ADR-029;
+          its brute-force counters live in <code>ICounterStore</code>, see Trade-offs). At the HTTP edge, public/anonymous read endpoints want their responses served without
           touching a handler at all. These two needs have different lifetimes, different invalidation models,
           and different failure tolerances, so a single cache primitive does not fit both.</p>
           <p>The application-pipeline need also has to survive the monolith-to-services move (ADR-006/008): the
@@ -350,55 +356,67 @@
           <ul>
           <li><strong>One abstraction.</strong> <code>ICacheService</code> (<code>MMCA.Common.Application/Interfaces/ICacheService.cs</code>) exposes
           <code>GetAsync</code> / <code>SetAsync</code> / <code>RemoveAsync</code> / <code>RemoveByPrefixAsync</code>. Application code (the ADR-014
-          Caching decorators, <code>LoginProtectionService</code>) depends only on this interface, never on a concrete
-          cache or on Redis.</li>
+          Caching decorators, <code>LoginProtectionService</code>) depends on this interface, never on a concrete
+          cache or on Redis. Counters are not part of it: they live in <code>ICounterStore</code>
+          (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:6-7</code>, <code>ICounterStore.cs:23</code>), so
+          <code>LoginProtectionService</code> takes both, counting in the counter store and keeping the lockout flag
+          and the instant the lockout ends (a second key) in the cache
+          (<code>MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:16-17</code>, <code>:34-36</code>, <code>:43-44</code>, the
+          expiry key at <code>:91</code>).</li>
           <li><strong>The backing store is chosen at startup, not in code (amended by ADR-077).</strong> <code>AddCaching(configuration)</code>
-          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:30</code>, where the configuration parameter is
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:29</code>, where the configuration parameter is
           optional, called from <code>AddInfrastructure</code> at
-          <code>MMCA.Common.Infrastructure/DependencyInjection.cs:141</code>) registers <code>MemoryCacheService</code> with
-          <code>TryAddSingleton</code> (<code>DependencyInjection.Caching.cs:79-99</code>). The shared-store substrate is
+          <code>MMCA.Common.Infrastructure/DependencyInjection.cs:147</code>) registers <code>MemoryCacheService</code> with
+          <code>TryAddSingleton</code> (<code>DependencyInjection.Caching.cs:84-105</code>). The shared-store substrate is
           <code>HybridCacheService</code> (L1 in-process plus L2 distributed, ADR-077), registered by
-          <code>AddCommonHybridCache(...)</code> (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:162</code>), which
-          replaces the registration this call made (<code>RemoveAll&lt;ICacheService&gt;</code> at <code>:188</code>). A host that registers
+          <code>AddCommonHybridCache(...)</code> (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:198</code>), which
+          replaces the registration this call made (<code>RemoveAll&lt;ICacheService&gt;</code> at <code>:226</code>). A host that registers
           a real <code>IDistributedCache</code> (one that is not the in-memory <code>MemoryDistributedCache</code>) without that call
           does not fall back to memory: resolving <code>ICacheService</code> throws an <code>InvalidOperationException</code> naming
-          <code>AddCommonHybridCache</code> (<code>:89-92</code>), because a silent in-process fallback would make single-use records,
-          counters and the lockout flag per-replica (<code>:81-85</code>). The monolith with no distributed cache gets
+          <code>AddCommonHybridCache</code> (<code>:91-97</code>), because a silent in-process fallback would make single-use records
+          and the lockout flag per-replica (<code>:86-90</code>). The monolith with no distributed cache gets
           in-process caching for free; a host that wires Redis gets the shared store with no application-code
           change. This is the same &quot;monolith now, scale or extract later&quot; extension point as
           <code>InProcessMessageBus</code> vs <code>BrokerMessageBus</code> (ADR-003/006/008). <code>AddCommonHybridCache</code>, unlike the
-          Redis wrappers in Trade-offs below, has no guard of its own, so the framework pairs it with a guarded
-          helper, <code>AddCommonHybridCacheWhenRedisConfigured(configuration, connectionName = &quot;redis&quot;)</code>
-          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:226</code>), which calls it only when the named
-          connection string is non-empty (<code>:232-235</code>) and otherwise leaves the registration untouched. No
+          Redis wrappers in Trade-offs below, does not no-op without Redis: it fails fast at registration,
+          throwing an <code>InvalidOperationException</code> when no <code>IDistributedCache</code> is registered before it, or only
+          the in-memory <code>MemoryDistributedCache</code> (<code>EnsureSharedDistributedCacheRegistered</code>, called at <code>:200</code>,
+          defined at <code>:312-329</code>). So the framework pairs it with a guarded helper,
+          <code>AddCommonHybridCacheWhenRedisConfigured(configuration, connectionName = &quot;redis&quot;)</code>
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:264</code>), which calls it only when the named
+          connection string is non-empty (<code>:270-273</code>) and otherwise leaves the registration untouched. No
           service calls that helper itself: the composed service host does, once, for every service built on
           it (<code>services.AddCommonHybridCacheWhenRedisConfigured(configuration)</code>,
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:95</code>), and all
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:97</code>), and all
           seven ADC and Store services are built on it through <code>builder.AddMmcaServiceHost(...)</code>: ADC
-          Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82</code>), Notification
+          Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>), Notification
           (<code>.../MMCA.ADC.Notification.Service/Program.cs:58</code>), Engagement
-          (<code>.../MMCA.ADC.Engagement.Service/Program.cs:58</code>), Identity
-          (<code>.../MMCA.ADC.Identity.Service/Program.cs:82</code>), Store Catalog
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>), Sales
-          (<code>.../MMCA.Store.Sales.Service/Program.cs:51</code>) and Identity
-          (<code>.../MMCA.Store.Identity.Service/Program.cs:37</code>). So <code>HybridCacheService</code> is the live
+          (<code>.../MMCA.ADC.Engagement.Service/Program.cs:59</code>), Identity
+          (<code>.../MMCA.ADC.Identity.Service/Program.cs:76</code>), Store Catalog
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>), Sales
+          (<code>.../MMCA.Store.Sales.Service/Program.cs:52</code>) and Identity
+          (<code>.../MMCA.Store.Identity.Service/Program.cs:38</code>). So <code>HybridCacheService</code> is the live
           <code>ICacheService</code> wherever Redis is configured, and <code>MemoryCacheService</code> is what runs where it is
           not: local runs, tests, and any host that wires no Redis.</li>
-          <li><strong>Prefix invalidation, implemented per store.</strong> <code>IMemoryCache</code> has no key-enumeration API, so
-          <code>MemoryCacheService</code> tracks live keys in a <code>ConcurrentDictionary</code> (kept in sync by a post-eviction
-          callback) to support <code>RemoveByPrefixAsync</code>. <code>HybridCacheService</code> never walks the keyspace: every
-          <code>:</code> boundary of a key (the empty root, then each prefix ending at <code>:</code>) carries a generation token, the
-          tokens in force are folded into the key an entry is stored under, and <code>RemoveByPrefixAsync</code> replaces
-          one token, so every entry written under the old token stops being addressed on every replica and
-          expires on its own TTL (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:9-13</code>). The
-          invalidation is one Redis <code>SET</code> under <code>{namespace}hcg:{prefix}</code>, whatever the size of the keyspace
-          (<code>CachePrefixGenerations.cs:217-238</code>, the write at <code>:237</code>, the key built at <code>:281</code>); when no
-          <code>IConnectionMultiplexer</code> is registered the tokens live in the process, so the invalidation reaches that
-          process only and is warned once (<code>:224-231</code>). Both stores enforce one argument contract: a prefix is
-          empty or ends at a <code>:</code> boundary, otherwise <code>ArgumentException</code>
-          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixContract.cs:17-27</code>, called at
-          <code>MemoryCacheService.cs:146</code> and <code>HybridCacheService.cs:335</code>), the shape every
-          <code>ICacheInvalidating.CachePrefix</code> takes (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:92-112</code>).</li>
+          <li><strong>Prefix invalidation by generation tokens, in both stores.</strong> Neither store walks the keyspace
+          (<code>IMemoryCache</code> has no key-enumeration API, and the shared store must not SCAN): every <code>:</code> boundary
+          of a key (the empty root, then each prefix ending at <code>:</code>) carries a generation token, the tokens in
+          force are folded into the key an entry is stored under, and <code>RemoveByPrefixAsync</code> replaces one token,
+          so every entry written under the old token stops being addressed and expires on its own TTL
+          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:9-13</code>, which serves both
+          <code>HybridCacheService</code> and <code>MemoryCacheService</code>; the memory store holds no key index,
+          <code>MemoryCacheService.cs:14-19</code>, the tokens at <code>:52</code>). With Redis the invalidation is one <code>SET</code> under
+          <code>{namespace}hcg:{prefix}</code>, whatever the size of the keyspace, and every replica observes it
+          (<code>CachePrefixGenerations.cs:220-241</code>, the write at <code>:240</code>, the key built at <code>:284</code>); when no
+          <code>IConnectionMultiplexer</code> is registered the tokens live in the process, so the invalidation reaches
+          that process only and is warned once (<code>:227-235</code>). <code>MemoryCacheService</code> never uses a multiplexer: it
+          builds its tokens with no Redis and a discarded logger, so its invalidation is always process-local
+          and logs no such warning (<code>MemoryCacheService.cs:76-83</code>). Both stores
+          enforce one argument contract: a prefix is empty or ends at a <code>:</code> boundary, otherwise
+          <code>ArgumentException</code> (<code>MMCA.Common.Infrastructure/Caching/CachePrefixContract.cs:17-27</code>, called at
+          <code>MemoryCacheService.cs:159</code> and <code>HybridCacheService.cs:334</code>), the shape every
+          <code>ICacheInvalidating.CachePrefix</code> takes (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:80-102</code>,
+          the shape named at <code>:83</code>).</li>
           <li><strong>A short default TTL bounds staleness.</strong> The 30 seconds is one figure with one home:
           <code>CacheOptions.DefaultDuration</code> (<code>= TimeSpan.FromSeconds(30)</code>,
           <code>MMCA.Common.Infrastructure/Caching/CacheOptions.cs:17</code>), a bare <code>TimeSpan</code> and the only member of
@@ -410,37 +428,37 @@
           <code>AddCaching</code> when it receives configuration
           (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:53-56</code>), and is what the cache services
           apply to an entry whose caller supplies no expiration (<code>MemoryCacheService.cs:138</code>,
-          <code>HybridCacheService.cs:410</code>). The same section carries the memory store&#39;s entry limit
+          <code>HybridCacheService.cs:413</code>). The same section carries the memory store&#39;s entry limit
           (<code>CacheSettings.cs:55</code>), an optional L1 ceiling for <code>HybridCacheService</code> (<code>:68</code>, at least one second
           when set, <code>:67</code>) and the populate-lock timeout (<code>:84</code>). The short default means even a prefix invalidation that
           cannot reach every replica (memory mode, or the hybrid store without a multiplexer, where the
           generation tokens are process-local) self-heals within seconds. With Redis configured the bound is
           the local expiration: a single-key removal clears L2 and this process&#39;s L1, but other replicas&#39; L1
           copies keep serving the removed value until their local expiration lapses
-          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:305-316</code>), and a prefix invalidation
+          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:304-315</code>), and a prefix invalidation
           reaches another replica once its remembered generation token expires, within the local duration plus
-          one refresh round trip (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:37-42</code>). Both
-          are bounded by <code>Cache:LocalCacheDuration</code> (30 seconds by default, <code>HybridCacheService.cs:71</code>; the L1
-          lifetime is the shorter of the entry TTL and that ceiling, <code>WriteOptions</code> at <code>:458-469</code>, the
-          comparison at <code>:466</code>).</li>
+          one refresh round trip (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:38-46</code>). Both
+          are bounded by <code>Cache:LocalCacheDuration</code> (30 seconds by default, <code>HybridCacheService.cs:72</code>; the L1
+          lifetime is the shorter of the entry TTL and that ceiling, <code>WriteOptions</code> at <code>:411-422</code>, the
+          comparison at <code>:419</code>).</li>
           </ul>
           <h3 id="tier-2-an-http-output-cache-edge">Tier 2: an HTTP output-cache edge</h3>
           <ul>
           <li><strong>The pipeline always enables it; policies are opt-in per host.</strong> <code>MMCA.Common.API</code> calls
           <code>app.UseOutputCache()</code> in the shared middleware pipeline, which is a builder of named steps rather
           than a run of inline calls: the step is registered at
-          <code>MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:139-141</code> under the name
+          <code>MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:131-133</code> under the name
           <code>MiddlewarePipelineStepNames.OutputCache</code>
           (<code>MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineStepNames.cs:71</code>). The pipeline ships no
           policies. The composed service host registers <code>AddOutputCache(...)</code> once for every service built on
           it, with a <code>NoCache</code> base policy, then hands the options to the service&#39;s own
           <code>ConfigureOutputCache</code> callback
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:110-114</code>, the
-          base at <code>:112</code>), so all seven services carry the <code>NoCache</code> base and no service registers
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:112-116</code>, the
+          base at <code>:114</code>), so all seven services carry the <code>NoCache</code> base and no service registers
           <code>AddOutputCache</code> itself. Identity, Sales, Engagement and Notification supply no callback, while the
           read-heavy public services add real cacheable named policies on top of that base
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:136</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:57</code>). ADC
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:58</code>). ADC
           Conference and Store Catalog are the adopters today, with named policies and <code>[OutputCache]</code> on their
           public read controllers.</li>
           <li><strong>Public-read policies cache authenticated requests too (amended by ADR-040).</strong> The framework UI
@@ -450,11 +468,15 @@
           cache only anonymous traffic: they register their public-read policies through
           <code>OutputCacheOptions.AddPublicEndpointPolicy(name, expiration, tags)</code>
           (<code>MMCA.Common.API/Caching/OutputCacheOptionsExtensions.cs:20</code>), backed by
-          <code>PublicEndpointOutputCachePolicy</code> (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:47</code>),
+          <code>PublicEndpointOutputCachePolicy</code> (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:55</code>),
           whose <code>CacheRequestAsync</code> caches GET/HEAD regardless of the caller&#39;s auth state
-          (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:106-143</code>, via the private helpers
+          (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:117</code>, via the private helpers
           <code>IsCacheableRequest</code> / <code>IsBypassedCaller</code> at
-          <code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:165</code> and <code>:172</code>). ADC Conference and Store Catalog
+          <code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:233</code> and <code>:240</code>). On a host that
+          versions its API, caching also requires a readable API version: a request whose version is
+          ambiguous or unparseable is neither served from nor stored into the cache (<code>:123-126</code>), and the
+          resolved version joins the key so a v1 body is never replayed to a v2 request (<code>:154-157</code>,
+          rationale <code>:48-52</code>). ADC Conference and Store Catalog
           register these policies on their public read controllers; ADR-040 records that the built-in default
           policy served 0% of logged-in (bearer-carrying) traffic on conference day.</li>
           <li><strong>One adopter exempts a privileged role from the cache.</strong> <code>AddPublicEndpointPolicy</code> has a second
@@ -462,40 +484,39 @@
           (<code>MMCA.Common.API/Caching/OutputCacheOptionsExtensions.cs:34</code>): a caller in one of the named roles
           skips the cache entirely, no lookup and no storage, and always reads fresh. The policy class also
           takes a list of cache-bypassing permissions through a four-argument constructor
-          (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:92</code>, the role check at <code>:175</code> and the
-          permission check at <code>:188</code>), which no <code>AddPublicEndpointPolicy</code> overload exposes, so a host that
+          (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:103</code>, the role check at <code>:243</code> and the
+          permission check at <code>:256</code>), which no <code>AddPublicEndpointPolicy</code> overload exposes, so a host that
           needs it registers the policy with the built-in <code>AddPolicy(name, policy)</code>. Store Catalog&#39;s three
           policies use the plain overload and cache every caller alike
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:59-60</code>, <code>:64-65</code>, <code>:68-69</code>).
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:60-61</code>, <code>:65-66</code>, <code>:69-70</code>).
           ADC Conference exempts privileged callers from ten of its eleven public-read policies, passing an
           <code>adminBypassRoles</code> array projected from <code>ConferenceReadAudience.PrivilegedRoles</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:174</code>), the same list the API
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:172</code>), the same list the API
           layer&#39;s visibility checks read, because those roles receive an elevated payload (unpublished rows)
           that must never be stored under a key the public shares. Nine of the ten use the bypass overload
-          (<code>:175</code>, <code>:193-199</code> and <code>:216</code>); the tenth, the sessions policy
+          (<code>:173</code>, <code>:191-197</code> and <code>:214</code>); the tenth, the sessions policy
           (<code>ConferenceCacheTags.SessionsPolicy</code>), constructs the policy directly so it can
           also bypass a caller holding <code>ConferencePermissions.SessionAssetsManage</code>, because the session-assets
-          read answers that permission with materials the public cannot see (<code>:186-192</code>, rationale <code>:181-185</code>).
+          read answers that permission with materials the public cannot see (<code>:184-190</code>, rationale <code>:179-183</code>).
           So &quot;cache authenticated requests too&quot; holds for the attendee and anonymous traffic that is the
           conference-day load, and stops at the privileged reader. The one public-read policy with no bypass
-          list, <code>NowNextCache</code> (<code>:202</code>), returns the same payload to every role. Conference also registers a
-          twelfth named policy, <code>ConferenceCache</code>, through the plain built-in <code>AddPolicy</code> (<code>:143-144</code>), not
-          as a public-read policy: it keeps the built-in default semantics (no caching for an
-          <code>Authorization</code>-carrying request) because a permission-gated controller also references it, and
-          a public-read policy must never back a permission-gated endpoint (<code>:138-142</code>).</li>
+          list, <code>NowNextCache</code> (<code>:200</code>), returns the same payload to every role. Those eleven are all the
+          named policies Conference registers: there is no further plain built-in policy beside them.</li>
           <li><strong>The output-cache store itself is Redis-backed wherever a service runs more than one replica.</strong>
           <code>AddOutputCache</code> defaults to a per-replica in-memory store, so a tag eviction reaches only the replica
           that served the mutation. Both adopters register a shared store through the framework wrapper
           <code>builder.AddRedisOutputCaching()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:103</code>), which holds
-          the framework&#39;s single <code>AddStackExchangeRedisOutputCache(...)</code> call (<code>:111</code>) and no-ops when the named
-          connection string is blank (<code>:106-109</code>). They reach it by setting the service-host option
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:112</code>), which holds
+          the framework&#39;s single <code>AddStackExchangeRedisOutputCache(...)</code> call (<code>:124</code>) and no-ops when the named
+          connection string is blank (<code>:114-117</code>). The store opens no connection of its own: it rides the
+          host&#39;s <code>IConnectionMultiplexer</code> (<code>:125-128</code>), registering the Redis client itself only when none is
+          registered yet (<code>:119-122</code>). They reach it by setting the service-host option
           <code>UseRedisOutputCaching = true</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:55</code>), which the
           composed host checks before calling the wrapper
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:90-93</code>): ADC
-          Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:129</code>) and Store Catalog
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:53</code>). No other service sets it.
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:92-95</code>): ADC
+          Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:135</code>) and Store Catalog
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54</code>). No other service sets it.
           The adopters still lean on the wrapper&#39;s no-op where no Redis is configured.
           <code>AddOutputCache</code> registers its store with <code>TryAdd</code>, so the explicit registration wins regardless of
           call order, and with no Redis configured the in-memory store still applies, which is correct at a
@@ -547,72 +568,72 @@
           bounds cross-replica staleness rather than removing it: with Redis configured each replica still
           holds an L1 copy, and an eviction on one replica leaves the others&#39; copies serving for up to
           <code>Cache:LocalCacheDuration</code> (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:29-32</code>,
-          <code>:305-316</code>; see the next bullet).</li>
+          <code>:304-315</code>; see the next bullet).</li>
           <li><strong>Cross-replica prefix invalidation needs the multiplexer, and the composed service host registers it
           once through one framework wrapper.</strong> <code>HybridCacheService.RemoveByPrefixAsync</code>
-          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:333-337</code>) writes its generation token
+          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:332-336</code>) writes its generation token
           through the <code>IConnectionMultiplexer</code> the registration resolves
-          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:193</code>); without one the tokens are
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:231</code>); without one the tokens are
           process-local, so the invalidation reaches the invalidating process only and is warned once
-          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:224-231</code>). Putting it there is no
+          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:227-235</code>). Putting it there is no
           longer each host&#39;s business: <code>builder.AddRedisCaching()</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:69</code>) registers the
-          distributed cache (<code>:76</code>) and the client (<code>:77</code>) together, both with <code>DisableHealthChecks = true</code>, and
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:70</code>) registers the
+          distributed cache (<code>:77</code>) and the client (<code>:78</code>) together, both with <code>DisableHealthChecks = true</code>, and
           no-ops when the named connection string is blank. The wrapper exists because the raw Aspire
           integrations register an untagged <code>StackExchange.Redis</code> health check, which readiness therefore
           includes, and against Azure Managed Redis that check issues <code>CLUSTER INFO</code>, a command the client
           refuses outside admin mode: every probe threw and every replica reported not ready
           (<a href="025-startup-warmup-readiness.html">ADR-025</a> owns that decision and the PING-only replacement check).
           The wrapper is called once, unconditionally, by the composed service host
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:89</code>), since it
-          no-ops on its own (<code>RedisCachingExtensions.cs:71-74</code>), so all seven ADC and Store services reach it
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91</code>), since it
+          no-ops on its own (<code>RedisCachingExtensions.cs:72-75</code>), so all seven ADC and Store services reach it
           through <code>AddMmcaServiceHost</code> (Tier 1 above lists the seven call sites). Only
-          <code>AddCommonHybridCache()</code>, which has no guard of its own, is reached conditionally, through the
-          guarded <code>AddCommonHybridCacheWhenRedisConfigured(...)</code> helper the same host calls
-          (<code>ServiceHostBuilderExtensions.cs:95</code>). No service
-          <code>Program.cs</code> in either repo&#39;s <code>Source/</code> tree calls <code>AddRedisCaching</code>, and the wrapper holds the only
-          <code>AddRedisDistributedCache</code> / <code>AddRedisClient</code> calls (<code>RedisCachingExtensions.cs:76-77</code>). So whenever Redis is
+          <code>AddCommonHybridCache()</code>, which throws rather than no-ops without a shared distributed cache, is
+          reached conditionally, through the guarded <code>AddCommonHybridCacheWhenRedisConfigured(...)</code> helper the
+          same host calls (<code>ServiceHostBuilderExtensions.cs:97</code>). No service
+          <code>Program.cs</code> in either repo&#39;s <code>Source/</code> tree calls <code>AddRedisCaching</code>. The wrappers in
+          <code>RedisCachingExtensions.cs</code> hold the framework&#39;s <code>AddRedisDistributedCache</code> / <code>AddRedisClient</code>
+          calls: <code>AddRedisCaching</code> makes both (<code>:77-78</code>), and <code>AddRedisOutputCaching</code> registers the client a
+          second way only when no client is registered yet (<code>:119-122</code>). So whenever Redis is
           configured, a prefix invalidation is one Redis write that every replica observes, whatever the size
           of the keyspace. It does not reach every copy at once, though: another replica&#39;s L1 copy of a single
           removed key keeps serving until its local expiration lapses
-          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:305-316</code>), and another replica stops
+          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:304-315</code>), and another replica stops
           serving an invalidated prefix once its remembered token expires, within <code>Cache:LocalCacheDuration</code>
           (30 seconds by default) plus one refresh round trip
-          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:37-42</code>); a read that must see a
-          removal everywhere goes through <code>GetFromSharedStoreAsync</code> (<code>HybridCacheService.cs:266</code>). So the 30-second
+          (<code>MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:38-46</code>); a read that must see a
+          removal everywhere goes through <code>GetFromSharedStoreAsync</code> (<code>HybridCacheService.cs:265</code>). So the 30-second
           bound is the cross-replica backstop in hybrid mode as well as the whole answer in memory mode, where
           prefix removal self-heals within seconds instead.</li>
           <li><strong>Distributed mode pays serialization and a network hop.</strong> Values cross the wire as JSON; large or
           hot objects cost more than the in-process path.</li>
-          <li><strong>Counter increments are not atomic, and that is the accepted position.</strong>
-          <code>ICacheService.IncrementAsync</code> is a default interface member implemented as a read-modify-write
-          (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:133</code>), which <code>MemoryCacheService</code> inherits.
-          With Redis configured the override that runs is <code>HybridCacheService.IncrementAsync</code>
-          (<code>MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:362</code>), also a read-modify-write rather
-          than Redis <code>INCR</code>, with both legs on L2 only (remarks at <code>:339-361</code>). The reason is a storage
-          format mismatch, documented on the interface
-          (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:126-132</code>): <code>INCR</code> writes a Redis
-          string, while <code>StackExchangeRedisCache</code> (the L2 under <code>HybridCache</code>) stores every entry as a Redis
-          hash (<code>absexp</code> / <code>sldexp</code> /
-          <code>data</code>, read back with <code>HMGET</code>). An <code>INCR</code>-written counter therefore makes the next read of that key
-          fail with <code>WRONGTYPE</code>, which surfaces as a 500 on whatever endpoint owns the counter (registration and
-          login, in the ADR-029 case). A counter has to live in the same storage format as the reads that
-          consult it, so readability wins over atomicity here: the ADR-029 brute-force and rate-limit counters
-          can undercount under genuinely concurrent increments, and an occasional lost increment is the accepted
-          cost of a counter that is always readable. The interface says the same thing: its <code>&lt;summary&gt;</code> states
-          the member is not atomic in any shipped implementation
-          (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:115-121</code>), and its <code>&lt;remarks&gt;</code> records that no
-          shipped implementation overrides it with Redis <code>INCR</code>, for the storage-format reason above
-          (<code>:126-132</code>, the sentence at <code>:129-131</code>).</li>
+          <li><strong>Counters are not cache entries.</strong> A counter written through a get and a set cannot be
+          incremented atomically, so the cache has no increment member: counters live in <code>ICounterStore</code>
+          (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:6-7</code>;
+          <code>MMCA.Common.Application/Interfaces/ICounterStore.cs:23</code>, <code>IncrementAsync</code> at <code>:34</code>), registered by
+          <code>AddCaching</code> beside the cache and chosen the same way as the distributed lock
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:137-149</code>). With a multiplexer the
+          <code>RedisCounterStore</code> increments and sets the expiry in one Lua script, so the count is atomic across
+          replicas (<code>MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:9-13</code>, the call at <code>:90-91</code>)
+          while Redis answers; on a Redis fault, or while its outage circuit is open, it counts in a
+          process-local <code>InMemoryCounterStore</code> instead, so through an outage each replica enforces its limits
+          on what it saw itself (<code>RedisCounterStore.cs:24-33</code>, <code>:83-86</code>, <code>:96-99</code>; <code>ICounterStore.cs:18-20</code>);
+          with no multiplexer <code>InMemoryCounterStore</code> counts in the process. The window is fixed: the first increment
+          sets the lifetime and later increments never extend it (<code>ICounterStore.cs:10-13</code>). The
+          <code>WRONGTYPE</code> hazard that once kept counters non-atomic does not arise, because counters are plain
+          Redis strings under their own <code>ctr:</code> segment, disjoint from the hash-shaped cache entries under
+          <code>hc:</code> (<code>RedisCounterStore.cs:16-21</code>). This reverses the earlier accepted position (a non-atomic
+          read-modify-write through the cache, chosen for readability) as of MMCA.Common v1.325.0
+          (<code>MMCA.Common/CHANGELOG.md:401</code>); see the Revision (2026-12-06).</li>
           <li><strong>Output caching is opt-in per service.</strong> The composed host registers <code>AddOutputCache</code> with the
           <code>NoCache</code> base for every service
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:110-114</code>), so a
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:112-116</code>), so a
           read-heavy service that supplies no <code>ConfigureOutputCache</code> callback with a real named policy
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:60</code>) gets no edge
           caching (the <code>NoCache</code> base is the safe default), the same audit-the-inventory caveat as other opt-in
           capabilities (ADR-019/020/021). Adopting a policy is only half the decision: the store behind it is
           per-replica memory unless the service also sets <code>UseRedisOutputCaching</code> (<code>MmcaServiceHostOptions.cs:55</code>),
-          which makes the host call the shared Redis output-cache wrapper (<code>ServiceHostBuilderExtensions.cs:90-93</code>,
+          which makes the host call the shared Redis output-cache wrapper (<code>ServiceHostBuilderExtensions.cs:92-95</code>,
           Tier 2 above), and that is what a multi-replica adopter needs for tag eviction to reach every replica
           (ADR-040).</li>
           <li><strong>No client tier, by decision.</strong> The framework offers no client-side read cache (removed
@@ -667,8 +688,8 @@
           requests too, not only anonymous traffic, and its
           <code>CacheVaryByRules.QueryKeys = &quot;*&quot;</code> rule is the key shape the optional client tier mirrors),
           <a href="077-hybridcache-substrate.html">ADR-077</a> (amends this ADR&#39;s Tier 1: the opt-in <code>HybridCacheService</code>
-          substrate, the disjoint <code>hc:</code> keyspace that generalizes the <code>WRONGTYPE</code> lesson recorded in the counter
-          trade-off above, and the L1 bypass that keeps <code>IncrementAsync</code> semantics unchanged),
+          substrate and the disjoint <code>hc:</code> keyspace that generalizes the <code>WRONGTYPE</code> lesson; counters now sit
+          under their own <code>ctr:</code> segment in <code>ICounterStore</code>, per the counter trade-off above),
           <a href="090-event-upcaster-registration.html">ADR-090</a> (the upcaster registration and the
           <code>RegisterUpcastedIntegrationEventConsumer&lt;TEvent&gt;</code> sibling that a future reshape of this ADR&#39;s
           <code>OutputCacheEvictionRequested</code> contract would go through).</p>
@@ -1544,6 +1565,69 @@
           default-TTL bullet is re-anchored to match: <code>CacheSettings.cs:40-41</code>, <code>:55</code>, <code>:67-68</code>, <code>:84</code>;
           <code>DependencyInjection.Caching.cs:53-56</code>. The value is still 30 seconds.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The two tiers, the memory-or-shared swap, the generation-token
+          invalidation in the shared store and the output-cache edge are unchanged. What moved: counters left
+          the cache (reversing this ADR&#39;s earlier non-atomic counter position), the memory store&#39;s prefix
+          mechanism, the hybrid registration&#39;s failure mode, the public policy&#39;s version handling, and one ADC
+          policy.</p>
+          <ol>
+          <li><strong>Counters are atomic and live in <code>ICounterStore</code>; this reverses the earlier decision.</strong> Up to
+          this revision the Trade-offs accepted <code>ICacheService.IncrementAsync</code> as a non-atomic
+          read-modify-write, trading atomicity for a counter readable through the cache. MMCA.Common v1.325.0
+          removed that member (<code>MMCA.Common/CHANGELOG.md:401</code>); <code>ICacheService</code> now states counters live
+          elsewhere (<code>MMCA.Common.Application/Interfaces/ICacheService.cs:6-7</code>). <code>ICounterStore</code>
+          (<code>MMCA.Common.Application/Interfaces/ICounterStore.cs:23</code>, <code>IncrementAsync</code> <code>:34</code>, fixed window
+          <code>:10-13</code>) is registered by <code>AddCaching</code>
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:137-149</code>): <code>RedisCounterStore</code> runs one
+          Lua script on a plain string under <code>ctr:</code> (<code>Caching/RedisCounterStore.cs:9-21</code>, <code>:90-91</code>), and
+          <code>InMemoryCounterStore</code> counts in the process otherwise. <code>LoginProtectionService</code> takes both
+          <code>ICacheService</code> and <code>ICounterStore</code>, counting in the latter and keeping the lockout flag and the
+          lockout-end instant in the cache (<code>Auth/LoginProtectionService.cs:16-17</code>, <code>:34-36</code>, <code>:43-44</code>). The Context, the Tier 1 abstraction
+          bullet, the counter trade-off and Related are rewritten to match.</li>
+          <li><strong><code>MemoryCacheService</code> invalidates prefixes by generation tokens too.</strong> It keeps no key index and
+          no post-eviction callback; it uses <code>CachePrefixGenerations</code> with process-local tokens, the model
+          <code>HybridCacheService</code> uses (<code>Caching/MemoryCacheService.cs:14-19</code>, <code>:52</code>, <code>RemoveByPrefixAsync</code>
+          <code>:157-160</code>; <code>CachePrefixGenerations.cs:9</code> names both stores). The Tier 1 prefix bullet says so.</li>
+          <li><strong><code>AddCommonHybridCache</code> fails fast without a shared distributed cache.</strong> It throws
+          <code>InvalidOperationException</code> at registration when no <code>IDistributedCache</code> is registered, or only
+          <code>MemoryDistributedCache</code> (<code>DependencyInjection.Caching.cs:200</code>, <code>:312-329</code>). The guarded helper
+          remains the conditional form for an optional Redis (<code>:264</code>, guard <code>:270-273</code>).</li>
+          <li><strong>The public output-cache policy is version-aware.</strong> On a host that versions its API, a request
+          whose version cannot be read is neither served from nor stored into the cache, and the resolved
+          version joins the key (<code>MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:48-52</code>,
+          <code>:123-126</code>, <code>:154-157</code>).</li>
+          <li><strong>ADC Conference registers eleven named policies, not twelve.</strong> The plain built-in
+          <code>ConferenceCache</code> policy no longer exists; no <code>ConferencePolicy</code> reference remains in
+          <code>MMCA.ADC/Source</code>, and the <code>ConfigureOutputCache</code> callback holds only the eleven public-read
+          policies (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142-215</code>). The earlier
+          Status sentences and revisions that name it describe the state on their date.</li>
+          <li><strong><code>AddRedisOutputCaching</code> rides the host multiplexer.</strong> The output-cache store takes the host&#39;s
+          <code>IConnectionMultiplexer</code> and registers the Redis client itself only when none is registered
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:119-128</code>), so
+          <code>AddRedisCaching</code> is no longer the only <code>AddRedisClient</code> call.</li>
+          <li><strong>Anchors re-verified against current source:</strong> <code>DependencyInjection.cs:147</code> (<code>AddCaching</code> call);
+          <code>DependencyInjection.Caching.cs</code> <code>AddCaching</code> <code>:29</code>, factory <code>:84-105</code> (throw <code>:91-97</code>, rationale
+          <code>:86-90</code>), <code>AddCommonHybridCache</code> <code>:198</code>, <code>RemoveAll&lt;ICacheService&gt;</code> <code>:226</code>, multiplexer <code>:231</code>;
+          <code>CachePrefixGenerations.cs</code> <code>InvalidateAsync</code> <code>:220-241</code> (write <code>:240</code>, process-local warn-once
+          <code>:227-235</code>), key builder <code>:284</code>, staleness bound <code>:38-46</code>; <code>HybridCacheService.cs</code>
+          <code>LocalCacheDefault</code> <code>:72</code>, <code>GetFromSharedStoreAsync</code> <code>:265</code>, <code>RemoveAsync</code> <code>:304-315</code>,
+          <code>RemoveByPrefixAsync</code> <code>:332-336</code> (<code>EnsureBoundary</code> <code>:334</code>), <code>WriteOptions</code> <code>:411-422</code> (default
+          <code>:413</code>, comparison <code>:419</code>); <code>MemoryCacheService.cs:159</code> (<code>EnsureBoundary</code>);
+          <code>ICacheService.cs:80-102</code> (prefix shape <code>:83</code>); <code>ServiceHostBuilderExtensions.cs</code> <code>AddRedisCaching</code>
+          <code>:91</code>, output-cache gate <code>:92-95</code>, hybrid helper <code>:97</code>, <code>AddOutputCache</code> <code>:112-116</code> (base <code>:114</code>);
+          <code>RedisCachingExtensions.cs</code> <code>AddRedisCaching</code> <code>:70</code> (no-op <code>:72-75</code>, calls <code>:77-78</code>),
+          <code>AddRedisOutputCaching</code> <code>:112</code> (no-op <code>:114-117</code>, <code>AddStackExchangeRedisOutputCache</code> <code>:124</code>);
+          <code>MiddlewarePipelineBuilder.cs:131-133</code>; <code>PublicEndpointOutputCachePolicy.cs</code> class <code>:55</code>,
+          four-argument constructor <code>:103</code>, <code>CacheRequestAsync</code> <code>:117</code>, <code>IsCacheableRequest</code> <code>:233</code>,
+          <code>IsBypassedCaller</code> <code>:240</code> (role <code>:243</code>, permission <code>:256</code>); <code>AddMmcaServiceHost</code> in ADC Conference
+          <code>Program.cs:88</code>, Engagement <code>:59</code>, Identity <code>:76</code>, Notification <code>:58</code>, Store Catalog <code>:33</code>, Sales
+          <code>:52</code>, Identity <code>:38</code>; <code>UseRedisOutputCaching</code> Conference <code>:135</code>, Catalog <code>:54</code>;
+          <code>ConfigureOutputCache</code> Conference <code>:142</code>, Catalog <code>:58</code>; Conference <code>adminBypassRoles</code> <code>:172</code>,
+          bypass overloads <code>:173</code>, <code>:191-197</code>, <code>:214</code>, sessions policy <code>:184-190</code> (rationale <code>:179-183</code>),
+          <code>NowNextCache</code> <code>:200</code>; Catalog policies <code>:60-61</code>, <code>:65-66</code>, <code>:69-70</code>; <code>HybridCacheService.cs:410</code>
+          from the Revision (2026-12-03) is now <code>:413</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1585,6 +1669,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

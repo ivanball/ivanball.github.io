@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -273,7 +273,8 @@
           Amended 2026-11-12: <code>AddAzureDataProtection()</code> and its two DataProtection packages now live in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references and type-forwards, so the call and its keys are unchanged; the Decision&#39;s Azure path, package bullet and citations are corrected in place (<a href="134-cloud-neutral-core-vendor-adapters.html">ADR-134</a>).
           Revised 2026-11-23: Store now adopts the call on three hosts (UI, Identity, Sales), each with its own blob and discriminator, a missing gate-2 key logs one startup Warning outside Development, the gate-2 repository variable reads as set on both repositories, ADC&#39;s per-app identity opt-in and key-ring access alert are recorded, and anchors refreshed across Common, both hosts, both templates and both deploy workflows.
           Amended 2026-11-24 (MMCA.Common 1.318.0): the AWS key ring moves from Systems Manager Parameter Store to one S3 object written by the framework&#39;s own <code>IXmlRepository</code>, gated on <code>DataProtection:S3ObjectUri</code>, with <code>DataProtection:KmsKeyId</code> selecting SSE-KMS; the <code>Amazon.AspNetCore.DataProtection.SSM</code> dependency is gone and the retired <code>DataProtection:SsmParameterPrefix</code> key fails startup. The Decision&#39;s AWS bullet, the one-ring key list and the package bullet are corrected in place. See Amendment (2026-11-24) at the end.
-          Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): <code>MMCA.Common.Azure</code> no longer type-forwards <code>AzureDataProtectionExtensions</code>; the class lives only in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references, so the call and its keys are unchanged and only a binary compiled against an older <code>MMCA.Common.Azure</code> is rebuilt (<code>MMCA.Common/UPGRADING.md:39</code>). The Decision&#39;s package bullet is corrected in place; the Amendment (2026-11-12) note above records the state on that date.</p>
+          Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): <code>MMCA.Common.Azure</code> no longer type-forwards <code>AzureDataProtectionExtensions</code>; the class lives only in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references, so the call and its keys are unchanged and only a binary compiled against an older <code>MMCA.Common.Azure</code> is rebuilt (<code>MMCA.Common/UPGRADING.md:39</code>). The Decision&#39;s package bullet is corrected in place; the Amendment (2026-11-12) note above records the state on that date.
+          Revised 2026-12-06: neither template declares the key-ring data-plane grant any more (Store&#39;s readiness flag and role guard and ADC&#39;s <code>grantAvatarStorageRole</code> are gone, the operator&#39;s <code>bootstrap-identities.ps1</code> makes the grant, and Store&#39;s blob URI is unconditional with gate 2 on <code>hasDataProtectionKek</code> alone), ADC&#39;s template no longer creates the gate-2 key, the AWS retired-key tripwire is gone, and anchors refreshed throughout. See Revision (2026-12-06).</p>
           <h2 id="context">Context</h2>
           <p>ASP.NET Core&#39;s DataProtection default keeps the key ring <strong>in memory, per process</strong>. That is correct
           for a single-process host and wrong for a scaled-out one: every replica generates its own keys, so an
@@ -286,10 +287,10 @@
           independently scaled hosts, and in ADC the two hosts that mint those payloads (the UI host and the
           Identity service, which also does OAuth correlation and state cookie cryptography) both scale to
           <code>maxReplicas: conferenceScaledMaxReplicas</code>, which is 2, or 4 in conference mode
-          (<code>MMCA.ADC/infra/main.bicep:214</code>; <code>:2394</code> Identity service, <code>:3191</code> UI host, whose minimum also
-          rises to the cap in conference mode at <code>:3190</code>). Of those two
+          (<code>MMCA.ADC/infra/main.bicep:234</code>; <code>:2882</code> Identity service, <code>:3707</code> UI host, whose minimum also
+          rises to the cap in conference mode at <code>:3706</code>). Of those two
           minting hosts, only the Identity service runs with <strong>no session affinity</strong>; the UI ingress is sticky
-          (<code>MMCA.ADC/infra/main.bicep:3081-3083</code>), which narrows the UI window rather than closing it, since
+          (<code>MMCA.ADC/infra/main.bicep:3597-3599</code>), which narrows the UI window rather than closing it, since
           affinity is lost on a replica restart, a revision swap, or a dropped affinity cookie.</p>
           <p>Nothing in the record decided <strong>where the key ring lives</strong>. ADR-061 decides how a running app reaches
           a secret (Key Vault reference resolved by a managed identity) and ADR-045 decides that blob storage is
@@ -339,25 +340,30 @@
           work <strong>without</strong> the Key Vault Crypto User role, because that role assignment is granted out of band
           and can lag a deployment. Folding the second step into the first would turn an optional hardening
           gap into a total authentication outage, so a missing key is a Warning, not a failure. The deployment
-          template records the same reasoning (<code>MMCA.ADC/infra/main.bicep:1716-1721</code>). Both templates ship the
-          gate-2 path, default off (see the 2026-09-10 revision); a deployment turns it on through the
-          <code>DATA_PROTECTION_KEY_VAULT_KEY_URI</code> repository variable (<code>MMCA.ADC/.github/workflows/deploy.yml:1673</code>,
-          <code>:1907-1908</code>; <code>MMCA.Store/.github/workflows/deploy.yml:1406</code>, <code>:1558-1559</code>). That is repository
+          template records the same reasoning (<code>MMCA.ADC/infra/main.bicep:2084-2087</code>). Both templates carry
+          the gate-2 switch-on, a <code>dataProtectionKeyVaultKeyUri</code> parameter that defaults to empty and gates
+          the env entry through <code>hasDataProtectionKek</code> (ADC <code>MMCA.ADC/infra/main.bicep:169</code>, <code>:208</code>; Store
+          <code>MMCA.Store/infra/main.bicep:145</code>, <code>:172</code>). They differ on the key itself: ADC&#39;s <code>dataprotection-kek</code> key is
+          created once by an operator, not by the template (<code>MMCA.ADC/infra/main.bicep:2455-2461</code>), while
+          Store&#39;s template can still create it behind <code>createDataProtectionKeyVaultKey</code>, default <code>false</code>
+          (<code>MMCA.Store/infra/main.bicep:142</code>, <code>:2046</code>). A deployment turns gate 2 on through the
+          <code>DATA_PROTECTION_KEY_VAULT_KEY_URI</code> repository variable (<code>MMCA.ADC/.github/workflows/deploy.yml:1833</code>,
+          <code>:2120-2121</code>; <code>MMCA.Store/.github/workflows/deploy.yml:1591</code>, <code>:1771-1772</code>). That is repository
           configuration, not source: as read on 2026-11-23 the variable is set on both the ADC and the Store
           repository.</li>
           <li><strong>One <code>DefaultAzureCredential</code> instance serves both sinks</strong> (<code>AzureDataProtectionExtensions.cs:77</code>), so
           they share a single token cache. A deployed host authenticates with its managed identity and a
           developer machine falls back to the local Azure CLI or Visual Studio sign-in; ADC pins <strong>which</strong>
-          identity with <code>AZURE_CLIENT_ID</code> on both adopting apps (<code>MMCA.ADC/infra/main.bicep:2270</code>, <code>:3123</code>).</li>
+          identity with <code>AZURE_CLIENT_ID</code> on both adopting apps (<code>MMCA.ADC/infra/main.bicep:2741</code>, <code>:3639</code>).</li>
           <li><strong>ADC adopts it on exactly the two hosts that mint the payloads.</strong> The Identity service calls it
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:109</code>) and so does the Web UI host
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:47</code>), each inside the composed host&#39;s
-          <code>AfterServiceDefaults</code> callback, after <code>AddAzureMonitorExporter()</code> (UI <code>:46</code>, Identity <code>:101</code>).
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:103</code>) and so does the Web UI host
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:48</code>), each inside the composed host&#39;s
+          <code>AfterServiceDefaults</code> callback, after <code>AddAzureMonitorExporter()</code> (UI <code>:47</code>, Identity <code>:95</code>).
           <code>AddAzureKeyVaultConfiguration()</code> is the <code>ConfigureConfigurationSources</code> callback in both hosts (UI
-          <code>:39</code>, Identity <code>:94</code>; the reason is in the comments at UI <code>:36-38</code> and Identity <code>:91-93</code>), and the
+          <code>:40</code>, Identity <code>:88</code>; the reason is in the comments at UI <code>:37-39</code> and Identity <code>:85-87</code>), and the
           framework runs that callback before <code>AddServiceDefaults()</code> and the <code>AfterServiceDefaults</code> callback
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:77</code> -&gt; <code>:83</code> -&gt;
-          <code>:84</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:82</code> -&gt;
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:79</code> -&gt; <code>:85</code> -&gt;
+          <code>:86</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:82</code> -&gt;
           <code>:85</code> -&gt; <code>:86</code>), because <code>ConfigurationManager</code> loads each source as it is added, so the vault has to
           be layered in before anything reads configuration, the blob URI included. The Conference,
           Engagement and Notification hosts and the Gateway call only the exporter (Gateway Key Vault
@@ -366,20 +372,24 @@
           mint neither a session cookie nor an antiforgery token.</li>
           <li><strong>In ADC, infrastructure provisions one private container, not a new storage account.</strong>
           <code>dataprotection-keys</code> is created on the existing avatar storage account with <code>publicAccess: &#39;None&#39;</code>
-          (<code>MMCA.ADC/infra/main.bicep:1700-1706</code>), deliberately unlike the public <code>avatars</code> and
-          <code>session-assets</code> containers beside it (<code>:1670-1676</code>, <code>:1686-1692</code>), and both apps are pointed at
-          <code>.../dataprotection-keys/keys.xml</code> with the shared discriminator <code>MMCA.ADC</code> (<code>:2268-2269</code>,
-          <code>:3121-3122</code>), unconditionally. No extra role assignment is needed on default parameters: the
-          ADR-045 Storage Blob Data Contributor grant to the shared apps identity is scoped to the storage
-          <strong>account</strong>, so it already covers this container (comment <code>:1708-1715</code>, scope <code>:1724</code>, principal
-          <code>:1727</code>). That grant is itself guarded by <code>grantAvatarStorageRole</code>, default <code>false</code>, because the
-          deploy identity deliberately lacks role-assignment rights (<code>:155</code>, <code>:1710-1711</code>, <code>:1722</code>). Under the
-          opt-in <code>usePerAppIdentities</code> (default <code>false</code>, <code>:39</code>) the Identity and UI apps run as their own
-          identities (<code>:1887</code>, <code>:1902</code>) and their <code>dataprotection-keys</code> grants come from
-          <code>MMCA.ADC/scripts/security/bootstrap-identities.ps1:21-24</code>, not from the template. The account&#39;s blob
-          data-plane audit explicitly covers reads of <code>dataprotection-keys/keys.xml</code> (comment <code>:1640-1642</code>,
-          diagnostic setting at <code>:1648</code>), and an alert fires on a successful request to that container by any
-          principal other than the apps, Identity or UI identity, or by account key or SAS (<code>:943-984</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep:2070-2076</code>, <code>publicAccess: &#39;None&#39;</code> at <code>:2074</code>), deliberately unlike the
+          public <code>avatars</code> and <code>session-assets</code> containers beside it (<code>:2040-2046</code>, <code>:2056-2062</code>), and both
+          apps are pointed at <code>.../dataprotection-keys/keys.xml</code> with the shared discriminator <code>MMCA.ADC</code>
+          (<code>:2739-2740</code>, <code>:3637-3638</code>), unconditionally. The template declares no data-plane role assignment
+          at all: the deploy identity deliberately lacks role-assignment rights, so the Storage Blob Data
+          Contributor grants are made out of band by
+          <code>MMCA.ADC/scripts/security/bootstrap-identities.ps1</code>, per identity and per container (comment
+          <code>MMCA.ADC/infra/main.bicep:2078-2083</code>). The script grants <code>dataprotection-keys</code> to the Identity and
+          UI app identities (<code>bootstrap-identities.ps1:21-22</code>, <code>:83</code>, <code>:88</code>), the identities the two apps run
+          as under the opt-in <code>usePerAppIdentities</code> (default <code>false</code>, <code>MMCA.ADC/infra/main.bicep:39</code>; identity
+          symbols <code>:2242-2244</code>, <code>:2257-2259</code>). How the shared apps identity, which both apps use on default
+          parameters, holds its grant is recorded in the disaster-recovery runbook rather than the template or
+          the script (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:188</code>): a one-time manual Storage Blob Data
+          Contributor grant scoped to the storage account (<code>MMCA.ADC/Docs/MobileReleaseRunbook.md:123</code>,
+          scope <code>:139</code>). The account&#39;s blob
+          data-plane audit explicitly covers reads of <code>dataprotection-keys/keys.xml</code> (comment <code>:2011</code>,
+          diagnostic setting at <code>:2018</code>), and an alert fires on a successful request to that container by any
+          principal other than the apps, Identity or UI identity, or by account key or SAS (<code>:1053-1063</code>).</li>
           <li><strong>AWS: one S3 object, written by the framework&#39;s own repository.</strong> <code>AddAwsDataProtection()</code> is
           gated on <code>DataProtection:S3ObjectUri</code> in <code>s3://bucket/path/keys.xml</code> form
           (<code>AwsDataProtectionExtensions.cs:23</code>, <code>:35</code>-<code>:39</code>; read at <code>:72</code>, a no-op when blank at <code>:78</code>-<code>:81</code>,
@@ -420,25 +430,25 @@
           logs one startup Warning outside Development when no key is named (<code>:116</code>-<code>:121</code>). The repository and
           the KMS encryptor and decryptor are hand-written because Google&#39;s DataProtection packages are
           prerelease only and a stable package cannot depend on a prerelease (NU5104)
-          (<code>MMCA.Common/Directory.Packages.props:255</code>-<code>:259</code>, <code>MMCA.Common/CHANGELOG.md:19</code>); see Alternatives
+          (comment <code>MMCA.Common/Directory.Packages.props:221</code>-<code>:225</code>); see Alternatives
           rejected.</li>
           <li><strong>A host keeps exactly one key ring.</strong> Each adapter&#39;s gate set without its call fails
           <code>ValidateOnStart</code>, naming the call
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:26</code>, <code>:32</code>,
           <code>:43</code>; checks at <code>:101</code>-<code>:105</code>, <code>:111</code>-<code>:115</code>, <code>:121</code>-<code>:125</code>), and setting more than one of
           <code>DataProtection:BlobStorageUri</code>, <code>DataProtection:S3ObjectUri</code> and <code>DataProtection:GcsObjectUri</code>
-          fails startup as well (the key list at <code>:84</code>-<code>:89</code>, the check at <code>:173</code>-<code>:178</code>): whichever
+          fails startup as well (the key list at <code>:77</code>-<code>:82</code>, the check at <code>:161</code>-<code>:166</code>): whichever
           registration runs last would own the repository, so services that disagree on the order would mint
           payloads the others cannot decrypt (<code>:158</code>-<code>:160</code>).</li>
           <li><strong>Each cloud&#39;s dependencies live in its own adapter package.</strong>
           <code>Azure.Extensions.AspNetCore.DataProtection.Blobs</code> and <code>.Keys</code> are referenced by
           <code>MMCA.Common.Azure.Startup</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:22</code>, <code>:26</code>,
-          pinned at <code>MMCA.Common/Directory.Packages.props:277</code>-<code>:278</code>), the package that also carries
+          pinned at <code>MMCA.Common/Directory.Packages.props:243</code>-<code>:244</code>), the package that also carries
           <code>AddAzureDataProtection()</code> itself
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:20</code>, <code>:54</code>)
           with no persistence or messaging dependency (its only project reference is MMCA.Common.Aspire,
-          <code>MMCA.Common.Azure.Startup.csproj:4</code>, <code>:37</code>). <code>MMCA.Common.Azure</code> references it
+          <code>MMCA.Common.Azure.Startup.csproj:33</code>). <code>MMCA.Common.Azure</code> references it
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>), and the call keeps the same <code>MMCA.Common.Azure</code>
           namespace (<code>AzureDataProtectionExtensions.cs:7</code>), so a host on the full adapter writes the same call.
           A host that needs only start-up plumbing (for example a gateway) references <code>MMCA.Common.Azure.Startup</code>
@@ -447,57 +457,53 @@
           <code>MMCA.Common/Directory.Packages.props:186</code>; the AWS key ring needs no DataProtection package of its
           own), and <code>Google.Cloud.Kms.V1</code> by <code>MMCA.Common.Gcp</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/MMCA.Common.Gcp.csproj:23</code>, pinned at
-          <code>Directory.Packages.props:260</code>), so a host references only the cloud it runs on.</li>
+          <code>Directory.Packages.props:226</code>), so a host references only the cloud it runs on.</li>
           </ul>
           <p><strong>Both consumers have now adopted it (2026-08-13).</strong> MMCA.Store originally had no call site and no
           <code>DataProtection</code> configuration anywhere in the repo, even though its UI, Identity and Sales container
-          apps also run at <code>maxReplicas: 2</code> (<code>MMCA.Store/infra/main.bicep:2548</code> UI host, <code>:2020</code> Identity
-          service, <code>:2311</code> Sales service). Three Store hosts now call <code>AddAzureDataProtection()</code>, each inside
+          apps also run at <code>maxReplicas: 2</code> (<code>MMCA.Store/infra/main.bicep:3079</code> UI host, <code>:2534</code> Identity
+          service, <code>:2844</code> Sales service). Three Store hosts now call <code>AddAzureDataProtection()</code>, each inside
           the composed host&#39;s <code>AfterServiceDefaults</code> callback after <code>AddAzureMonitorExporter()</code>, with
           <code>AddAzureKeyVaultConfiguration()</code> as the <code>ConfigureConfigurationSources</code> callback that runs first:</p>
           <ul>
           <li><strong>The UI host</strong> (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:50</code>; exporter <code>:45</code>, Key
           Vault <code>:39</code>), for the SSR session cookie and antiforgery tokens.</li>
-          <li><strong>The Identity service</strong> (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:62</code>;
-          exporter <code>:56</code>, Key Vault <code>:48</code>), because the two-factor secret is stored protected with the ring,
-          so every replica and every later revision must be able to unprotect it (comment <code>:58-61</code>).</li>
-          <li><strong>The Sales service</strong> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:82</code>;
-          exporter <code>:76</code>, Key Vault <code>:63</code>), because it protects the Stripe webhook signing secret it shares
-          through the cache (comment <code>:78-81</code>). Sales registers <code>SharedDataProtectionKeyRing</code> only when the
-          <code>AzureDataProtection</code> receipt is present (<code>:111-119</code>); without it the secret is kept unprotected
+          <li><strong>The Identity service</strong> (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:63</code>;
+          exporter <code>:57</code>, Key Vault <code>:49</code>), because the two-factor secret is stored protected with the ring,
+          so every replica and every later revision must be able to unprotect it (comment <code>:59-62</code>).</li>
+          <li><strong>The Sales service</strong> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:83</code>;
+          exporter <code>:77</code>, Key Vault <code>:64</code>), because it protects the Stripe webhook signing secret it shares
+          through the cache (comment <code>:79-82</code>). Sales registers <code>SharedDataProtectionKeyRing</code> only when the
+          <code>AzureDataProtection</code> receipt is present (<code>:112-120</code>); without it the secret is kept unprotected
           rather than written in a form no other replica can read.</li>
           </ul>
           <p>The Catalog service and the Gateway call only the exporter (Gateway Key Vault
           <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:67</code>, exporter <code>:74</code>), never
           <code>AddAzureDataProtection</code>. The infrastructure side has landed and is live. Store
-          diverges from ADC in four ways worth recording:</p>
+          diverges from ADC in three ways worth recording:</p>
           <ul>
           <li><strong>A new dedicated storage account, not a reused one.</strong> Store has no public-blob workload to share an
           account with, so the template provisions its own <code>Standard_LRS</code> account <code>dataProtectionStorage</code> with
-          <code>allowBlobPublicAccess: false</code> (<code>MMCA.Store/infra/main.bicep:1549</code>, <code>:1559</code>, <code>:1564</code>) and its own
-          private <code>dataprotection-keys</code> container (<code>:1579-1585</code>, <code>publicAccess: &#39;None&#39;</code> at <code>:1583</code>), with a
+          <code>allowBlobPublicAccess: false</code> (<code>MMCA.Store/infra/main.bicep:1935</code>, <code>:1945</code>, <code>:1950</code>) and its own
+          private <code>dataprotection-keys</code> container (<code>:1965-1971</code>, <code>publicAccess: &#39;None&#39;</code> at <code>:1969</code>), with a
           diagnostic setting that sends the account&#39;s blob reads, writes and deletes to Log Analytics
-          (<code>:1595</code>).</li>
+          (<code>:1981</code>).</li>
           <li><strong>One ring per host, not one shared ring.</strong> Each adopting host has its own blob and its own
-          discriminator: the UI <code>keys.xml</code> with <code>MMCA.Store</code> (<code>:2517</code>, <code>:2521</code>), Identity <code>identity-keys.xml</code>
-          with <code>MMCA.Store.Identity</code> (<code>:1991-1992</code>), and Sales <code>sales-keys.xml</code> with <code>MMCA.Store.Sales</code>
-          (<code>:2293-2294</code>), so no Store host can read another&#39;s payloads.</li>
-          <li><strong>The blob URI is gated behind a readiness flag.</strong> The UI&#39;s <code>DataProtection__ApplicationName</code> is
-          unconditional (<code>:2517</code>), but every <code>DataProtection__BlobStorageUri</code> is appended only when the
-          <code>dataProtectionStorageReady</code> parameter is true (default <code>false</code> at <code>:131</code>; UI <code>:2520-2521</code>), and
-          Identity and Sales gate their discriminator on the same flag (<code>:1990-1993</code>, <code>:2292-2295</code>). The flag
-          exists because <code>AddAzureDataProtection</code> gates on the presence of the URI, never on reachability:
-          wiring the URI before the data-plane grant exists would 403 on the first protect call rather than
-          degrade. That flag is true in production: the deploy workflow passes
-          <code>&quot;dataProtectionStorageReady&quot;: {&quot;value&quot;: true}</code> in its base parameters
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1454</code>). Gate 2 is <code>hasDataProtectionKek</code> alone on the UI
-          (<code>main.bicep:158</code>, <code>:2522-2528</code>) and the readiness flag AND <code>hasDataProtectionKek</code> on Identity and
-          Sales (<code>:1994-1996</code>, <code>:2298-2299</code>).</li>
-          <li><strong>Its own role-assignment guard.</strong> The Storage Blob Data Contributor grant is guarded by Store&#39;s
-          own <code>grantDataProtectionStorageRole</code> parameter (default <code>false</code> at <code>:128</code>), with the account-scoped
-          role assignment at <code>:1636</code>, deliberately separate from the readiness flag above: one says whether
-          THIS deployment creates the grant, the other says whether the grant already exists. Store has the
-          same opt-in <code>usePerAppIdentities</code> mode as ADC (<code>:29</code>, default <code>false</code>; comment <code>:1989</code>).</li>
+          discriminator: the UI <code>keys.xml</code> with <code>MMCA.Store</code> (<code>:3049</code>, <code>:3052</code>), Identity <code>identity-keys.xml</code>
+          with <code>MMCA.Store.Identity</code> (<code>:2505-2506</code>), and Sales <code>sales-keys.xml</code> with <code>MMCA.Store.Sales</code>
+          (<code>:2826-2827</code>), so no Store host can read another&#39;s payloads.</li>
+          <li><strong>The grant is out of band, as in ADC, but the template can still create the gate-2 key.</strong> Every <code>DataProtection__BlobStorageUri</code>
+          is wired unconditionally and the template declares no data-plane role assignment (comment
+          <code>:2003-2014</code>): the Storage Blob Data Contributor grant on the <code>dataprotection-keys</code> container comes
+          from <code>MMCA.Store/scripts/security/bootstrap-identities.ps1</code>, for each per-app identity always and
+          for the shared apps identity with <code>-IncludeSharedIdentity</code> (<code>bootstrap-identities.ps1:17-18</code>,
+          <code>:26-30</code>). Because <code>AddAzureDataProtection</code> gates on the presence of the URI, never on
+          reachability, that grant is a prerequisite: a deploy that runs before it exists 403s on the first
+          protect call rather than degrading (<code>main.bicep:2010-2014</code>). Unlike ADC, Store&#39;s template can also
+          create the <code>dataprotection-kek</code> key behind <code>createDataProtectionKeyVaultKey</code> (<code>:142</code>, <code>:2046</code>).
+          Gate 2 is <code>hasDataProtectionKek</code> (<code>:172</code>) alone on all three hosts (Identity <code>:2508-2510</code>, Sales
+          <code>:2831-2833</code>, UI <code>:3053-3059</code>). Store has the same opt-in <code>usePerAppIdentities</code> mode as ADC (<code>:29</code>,
+          default <code>false</code>).</li>
           </ul>
           <p>The framework side needed no change for any of the three: each delta was one call site plus
           infrastructure, against a capability that already shipped in the package Store consumes.</p>
@@ -510,27 +516,26 @@
           <li><strong>Uncoupling the two gates is the load-bearing choice.</strong> The correctness fix (persistence) and the
           hardening step (encryption at rest) have different failure modes and different prerequisites. If they
           were one switch, a role assignment that has not been applied yet would take authentication down for
-          everyone, which is strictly worse than a key ring that is stored under an account-scoped data-plane
-          grant and not additionally encrypted.</li>
+          everyone, which is strictly worse than a key ring that is stored under a data-plane grant and not
+          additionally encrypted.</li>
           <li><strong>A silent no-op keeps the framework&#39;s default posture.</strong> Local development, the test tiers and the
           Helpdesk seed are all single-process. Making the Azure path opt-in through the presence of one
           configuration value means no host pays an Azure dependency at startup for a problem it does not have.</li>
           <li><strong>Reusing the avatar storage account avoids new infrastructure, where there is one to reuse.</strong> In
-          ADC the account, its managed-identity grant and its deployment path already exist (ADR-045); a
-          private container beside the public one is the whole delta. Store has no public-blob workload and
-          therefore no account to ride on, so it provisions a dedicated one instead: the shared rule is the
-          private container and the account-scoped grant, not the specific account.</li>
+          ADC the account and its deployment path already exist (ADR-045); a private container beside the
+          public one is the whole template delta. Store has no public-blob workload and therefore no account
+          to ride on, so it provisions a dedicated one instead: the shared rule is the private container and
+          a data-plane grant made out of band by the operator script, not the specific account.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>The key ring is encrypted at rest only where gate 2 was switched on.</strong> Both templates ship the
-          path and both default it off (2026-09-10 revision), so on default parameters the ring is protected
-          by the container being private and the account grant being narrow, not by a Key Vault key. Turning
-          it on is a deployment decision (one repository variable plus the Key Vault Crypto User grant). That
-          variable lives in repository configuration rather than source; as read on 2026-11-23 it is set for
-          both ADC and Store, so a deploy that reads it injects <code>DataProtection__KeyVaultKeyUri</code> into the ADC
-          Identity and UI apps and into all three Store rings (<code>MMCA.Store/infra/main.bicep:1994</code>, <code>:2298</code>,
-          <code>:2522</code>). Whether a Store deploy has applied it is not determinable from source; the Store deploy run
+          <li><strong>The key ring is encrypted at rest only where gate 2 was switched on.</strong> Both templates default the
+          key URI to empty, so on default parameters the ring is protected by the container being private and
+          the data-plane grant being narrow, not by a Key Vault key. Turning it on is a deployment decision
+          (the key, one repository variable and the Key Vault Crypto User grant). That variable lives in
+          repository configuration rather than source; as read on 2026-11-23 it is set for both ADC and Store,
+          so a deploy that reads it injects <code>DataProtection__KeyVaultKeyUri</code> into the ADC Identity and UI apps
+          and into all three Store rings (<code>MMCA.Store/infra/main.bicep:2509</code>, <code>:2832</code>, <code>:3059</code>). Whether a Store deploy has applied it is not determinable from source; the Store deploy run
           history (read 2026-11-23) shows successful push deploys of <code>main</code> after the variable was last
           updated, so one very likely has. A host running without the key logs one startup Warning naming it
           (<code>AzureDataProtectionExtensions.cs:95-99</code>).</li>
@@ -726,8 +731,8 @@
           <li><strong>Google&#39;s own ASP.NET Core DataProtection packages (for example
           <code>Google.Cloud.AspNetCore.DataProtection.Kms</code>) instead of a hand-written repository and encryptor.</strong>
           Weighed 2026-10-25 and declined. They are prerelease only, and a stable <code>MMCA.Common.Gcp</code> cannot
-          depend on a prerelease package (NU5104) (<code>MMCA.Common/Directory.Packages.props:255</code>-<code>:259</code>,
-          <code>MMCA.Common/CHANGELOG.md:19</code>). The cost is code the framework now maintains: one repository
+          depend on a prerelease package (NU5104) (comment <code>MMCA.Common/Directory.Packages.props:221</code>-<code>:225</code>).
+          The cost is code the framework now maintains: one repository
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/DataProtection/GcsXmlRepository.cs:31</code>) and a KMS
           encryptor and decryptor pair beside it. Revisit when Google publishes stable releases of those
           packages; the adapter call and its keys can stay while the implementation moves to them.</li>
@@ -894,12 +899,61 @@
           key list and the package bullet. The 2026-10-25 revision and the Status lines before this one keep the
           Parameter Store wording as a historical record. Neither deployed consumer runs on AWS, so no host
           changes.</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. Both Azure gates and their independence, the blob no-op, the
+          adopting hosts (ADC Identity and UI; Store UI, Identity and Sales) and their vault-first ordering, the
+          private <code>dataprotection-keys</code> containers, the ADC replica cap and sticky UI ingress, the Store
+          dedicated account and per-host rings, and the one-ring tripwire all hold. What changed is where the
+          data-plane grant comes from, Store&#39;s blob URI wiring, ADC&#39;s gate-2 key creation and the AWS
+          retired-key check, plus anchors throughout.</p>
+          <ol>
+          <li><strong>Store: no readiness flag and no role guard.</strong> Neither <code>dataProtectionStorageReady</code> nor
+          <code>grantDataProtectionStorageRole</code> exists in <code>MMCA.Store/infra/main.bicep</code> or its <code>deploy.yml</code>, and the
+          template declares no role assignment for the key ring (comment <code>MMCA.Store/infra/main.bicep:2003-2009</code>).
+          <code>DataProtection__BlobStorageUri</code> is wired unconditionally on Identity, Sales and UI (<code>:2506</code>, <code>:2827</code>,
+          <code>:3052</code>; comment <code>:2010-2014</code>), and the Storage Blob Data Contributor grant on the container comes
+          from <code>MMCA.Store/scripts/security/bootstrap-identities.ps1:17-18</code>, <code>:26-30</code> (per-app identities
+          always, the shared apps identity with <code>-IncludeSharedIdentity</code>). Gate 2 is <code>hasDataProtectionKek</code>
+          (<code>main.bicep:172</code>) alone on all three hosts (<code>:2508-2510</code>, <code>:2831-2833</code>, <code>:3053-3059</code>). The
+          Decision&#39;s readiness-flag and role-guard bullets are replaced in place by one bullet, and the
+          Rationale&#39;s &quot;account-scoped grant&quot; wording is corrected.</li>
+          <li><strong>ADC: no template grant.</strong> <code>grantAvatarStorageRole</code> and the account-scoped assignment are gone;
+          the template declares no data-plane access (comment <code>MMCA.ADC/infra/main.bicep:2078-2083</code>) and
+          <code>MMCA.ADC/scripts/security/bootstrap-identities.ps1</code> grants <code>dataprotection-keys</code> per identity
+          (<code>:21-22</code>, <code>:83</code>, <code>:88</code>). That script lists the per-app Identity and UI identities only; the
+          shared apps identity that both apps run as on default parameters gets a one-time manual grant
+          scoped to the storage account, recorded in the disaster-recovery runbook
+          (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:188</code>; <code>MMCA.ADC/Docs/MobileReleaseRunbook.md:123</code>, scope
+          <code>:139</code>).</li>
+          <li><strong>ADC no longer creates the gate-2 key.</strong> <code>createDataProtectionKeyVaultKey</code> is removed from the ADC
+          template; the operator creates <code>dataprotection-kek</code> once (comment <code>MMCA.ADC/infra/main.bicep:2455-2461</code>),
+          and only <code>dataProtectionKeyVaultKeyUri</code> (<code>:169</code>) and <code>hasDataProtectionKek</code> (<code>:208</code>) remain. Store
+          keeps the switch (<code>MMCA.Store/infra/main.bicep:142</code>, <code>:2046</code>). The Decision&#39;s and Trade-offs&#39; &quot;both
+          templates ship the gate-2 path&quot; is corrected in place; the 2026-09-10 table stays as recorded.</li>
+          <li><strong>The AWS retired-key check is gone.</strong> <code>DataProtection:SsmParameterPrefix</code> no longer appears in
+          MMCA.Common source; the startup tripwire for it was removed in 1.326.0
+          (<code>MMCA.Common/CHANGELOG.md:375</code>). The Amendment (2026-11-24) and the Status line of that date keep
+          the earlier wording as a historical record.</li>
+          <li>Anchors re-verified against current source: ADC UI <code>Program.cs:37-39</code>, <code>:40</code>, <code>:47</code>, <code>:48</code>; ADC
+          Identity <code>Program.cs:85-87</code>, <code>:88</code>, <code>:95</code>, <code>:103</code>; Store Identity <code>Program.cs:49</code>, <code>:57</code>, <code>:59-62</code>,
+          <code>:63</code>; Store Sales <code>Program.cs:64</code>, <code>:77</code>, <code>:79-82</code>, <code>:83</code>, <code>:112-120</code>;
+          <code>ServiceHostBuilderExtensions.cs:79</code>, <code>:85</code>, <code>:86</code>; <code>HostIntegrationTripwire.cs:77-82</code>, <code>:161-166</code>;
+          <code>MMCA.Common/Directory.Packages.props:221-225</code>, <code>:226</code>, <code>:243-244</code>;
+          <code>MMCA.Common.Azure.Startup.csproj:33</code>; ADC <code>infra/main.bicep:234</code> (cap), <code>:2882</code> and <code>:3707</code> (scale,
+          inside <code>identityApp</code> at <code>:2590</code> and <code>uiApp</code> at <code>:3578</code>), <code>:3706</code> (UI minimum), <code>:3597-3599</code>
+          (sticky), <code>:2040-2046</code>, <code>:2056-2062</code>, <code>:2070-2076</code> (containers), <code>:2018</code> (blob diagnostics),
+          <code>:1053-1063</code> (alert), <code>:2084-2087</code> (gate-2 comment), <code>:2739-2741</code> and <code>:3637-3639</code> (env),
+          <code>:2242-2244</code>, <code>:2257-2259</code> (identities); ADC <code>deploy.yml:1833</code>, <code>:2120-2121</code>; Store
+          <code>infra/main.bicep:1935</code>, <code>:1945</code>, <code>:1950</code>, <code>:1965-1971</code>, <code>:1981</code>, <code>:2505-2506</code>, <code>:2826-2827</code>,
+          <code>:3049</code>, <code>:3052</code>, <code>:2534</code>, <code>:2844</code>, <code>:3079</code>; Store <code>deploy.yml:1591</code>, <code>:1771-1772</code>. The earlier
+          revisions keep their anchors as a historical record.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-022 (the browser session cookies whose decryption this makes replica-independent, together with
           the antiforgery tokens the SSR pages mint), ADR-008 (the multi-host topology that created the problem;
           the adopting hosts are the ones that mint auth payloads), ADR-061 (managed identity as the runtime
           credential model, which this reuses for a payload that is state rather than a secret), ADR-045 (the
-          storage account, the account-scoped data-plane grant, and the <code>DefaultAzureCredential</code> pattern this
+          storage account, the Storage Blob Data Contributor data-plane grant, and the <code>DefaultAzureCredential</code> pattern this
           container rides on), ADR-024 (the WebSockets-only SignalR client transport, recorded in its
           2026-10-07 revision: with no negotiate request, connect cannot land on a different replica than
           negotiate, so the hub needs no session affinity either).</p>
@@ -930,6 +984,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-24-the-aws-key-ring-is-one-s3-object">Amendment (2026-11-24): the AWS key ring is one S3 object</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

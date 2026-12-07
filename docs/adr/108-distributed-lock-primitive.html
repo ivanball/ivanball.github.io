@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -279,13 +279,17 @@
           (#615) and the ADC Bicep line shifts.
           Revised 2026-11-23: adoption is eight call sites, the eighth being the framework&#39;s
           <code>PasskeyChallenges</code>; the two-factor site now also guards recovery-code redemption and is registered
-          by Store&#39;s Identity service; ADC&#39;s Redis runs without high availability; anchors refreshed.</p>
+          by Store&#39;s Identity service; ADC&#39;s Redis runs without high availability; anchors refreshed.
+          Revised 2026-12-06: adoption is nine direct call sites plus the opt-in <code>CycleLock</code> of
+          <code>PeriodicBackgroundService</code> (five framework cleanup sweeps and Store&#39;s payment reconciliation), the
+          ninth being the framework&#39;s <code>PermissionRoleEditUnit</code>; <code>OAuthControllerBase</code> now requires the lock and
+          has no unlocked path; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Both deployed apps run more than one replica of every service. ADC&#39;s Conference container app
-          (<code>MMCA.ADC/infra/main.bicep:2402</code>) scales with <code>minReplicas: 1</code> and
-          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:2548</code>), which is 2 by default and 4 in
-          conference mode (<code>:214</code>); Identity and Engagement scale the same way (<code>:2394</code>, <code>:2696</code>) and
-          Notification at a fixed <code>maxReplicas: 2</code> (<code>:2887</code>). Anything in the framework that
+          (<code>MMCA.ADC/infra/main.bicep:2890</code>) scales with <code>minReplicas: 1</code> and
+          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:3045</code>), which is 2 by default and 4 in
+          conference mode (<code>:234</code>); Identity and Engagement scale the same way (<code>:2882</code>, <code>:3207</code>) and
+          Notification at a fixed <code>maxReplicas: 2</code> (<code>:3403</code>). Anything in the framework that
           relies on &quot;only one of these runs at a time&quot; therefore runs once per replica unless the exclusion
           lives somewhere all the replicas can see.</p>
           <p>The in-process tools do not reach that far. A <code>SemaphoreSlim</code>, or the striped <code>KeyedSemaphoreStripe</code>
@@ -293,10 +297,10 @@
           callers inside one process only. The framework already had a second, stronger answer for durable
           queue work: a database claim-lease. <code>OutboxProcessor</code> stamps <code>LockedUntil</code> and a <code>LockToken</code> in a
           conditional <code>ExecuteUpdateAsync</code> so exactly one replica wins a row
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:348</code>,
-          claim at <code>:371-379</code>), and <code>ScheduledJobRunner</code> does the same on <code>ScheduledJobEntry</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:413</code>, claim at
-          <code>:440-448</code>). That pattern needs a row to claim.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:467</code>,
+          claim at <code>:491-496</code>), and <code>ScheduledJobRunner</code> does the same on <code>ScheduledJobEntry</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:448</code>, claim at
+          <code>:475-481</code>). That pattern needs a row to claim.</p>
           <p>Some critical sections have no such row. The API idempotency filter&#39;s window between executing an
           action and storing its response is guarded by a cache entry, not a database row (ADR-017, ADR-026):
           two duplicates landing on different replicas both miss the cache, both execute, and the second
@@ -320,7 +324,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs:30</code>) exposes only
           <code>TryAcquireAsync(string key, TimeSpan ttl, TimeSpan wait, CancellationToken)</code> returning
           <code>Task&lt;IAsyncDisposable?&gt;</code> (<code>:59-63</code>). The interface is public and frozen in the API baseline
-          (<code>Application/PublicAPI.Shipped.txt:598-599</code>); both implementations are <code>internal sealed</code> in
+          (<code>Application/PublicAPI.Shipped.txt:626-627</code>); both implementations are <code>internal sealed</code> in
           Infrastructure, so a consumer binds to the contract and never to a backend.</p>
           </li>
           <li><p><strong>Best-effort, stated on the type.</strong> The contract documents itself as &quot;a best-effort lock, not a
@@ -356,7 +360,7 @@
           (<code>:106-110</code>). Keys carry a
           <code>lock:</code> prefix so locks cannot collide with cache entries in a shared instance (<code>:30</code>), qualified
           by the same cache key namespace the cache uses (<code>:55</code>, <code>CacheKeyNamespace.Qualify</code> at
-          <code>Infrastructure/Caching/CacheKeyPrefix.cs:133</code>). Waiting polls every 50ms (<code>:40</code>). Single-instance
+          <code>Infrastructure/Caching/CacheKeyPrefix.cs:164</code>). Waiting polls every 50ms (<code>:40</code>). Single-instance
           semantics are deliberate: &quot;this is the one-Redis lock, not Redlock&quot; (<code>:19-23</code>).</p>
           </li>
           <li><p><strong>The fallback is process-local and says so once.</strong> With no Redis client registered,
@@ -370,65 +374,65 @@
           holds (<code>:18-25</code>).</p>
           </li>
           <li><p><strong>Registration rides with the cache, and is unconditional.</strong> <code>AddCaching</code>
-          (<code>Infrastructure/DependencyInjection.Caching.cs:30</code>, reached from <code>AddInfrastructure</code> at
-          <code>Infrastructure/DependencyInjection.cs:141</code>) <code>TryAddSingleton</code>s an <code>IDistributedLock</code> (<code>DependencyInjection.Caching.cs:109</code>):
-          <code>RedisDistributedLock</code> when an <code>IConnectionMultiplexer</code> resolves (<code>DependencyInjection.Caching.cs:111-118</code>),
-          <code>InProcessDistributedLock</code> otherwise (<code>DependencyInjection.Caching.cs:120-122</code>).
+          (<code>Infrastructure/DependencyInjection.Caching.cs:29</code>, reached from <code>AddInfrastructure</code> at
+          <code>Infrastructure/DependencyInjection.cs:147</code>) <code>TryAddSingleton</code>s an <code>IDistributedLock</code> (<code>DependencyInjection.Caching.cs:118</code>):
+          <code>RedisDistributedLock</code> when an <code>IConnectionMultiplexer</code> resolves (<code>DependencyInjection.Caching.cs:120-127</code>),
+          <code>InProcessDistributedLock</code> otherwise (<code>DependencyInjection.Caching.cs:129-131</code>).
           <code>TryAdd</code> means a host that registered its own implementation first keeps it. Both branches are
-          asserted (<code>Infrastructure.Tests/DependencyInjectionTests.cs:82-84</code>, <code>:95-97</code>). In production the
+          asserted (<code>Infrastructure.Tests/DependencyInjectionTests.cs:103-105</code>, <code>:116-118</code>). In production the
           multiplexer comes from <code>AddRedisCaching</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:69</code>, client at
-          <code>:77</code>), which is itself a no-op when no connection string is configured (<code>:71-74</code>).</p>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:70</code>, client at
+          <code>:78</code>), which is itself a no-op when no connection string is configured (<code>:72-74</code>).</p>
           </li>
           <li><p><strong>First consumer: the idempotency filter&#39;s execute-then-store window.</strong> <code>IdempotencyFilter</code>
           resolves the lock with <code>GetService</code> on the slow path
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:149</code>) and runs
-          the guarded section under it (<code>:239</code>, acquired at <code>:251</code>) with a 30s TTL (<code>:98</code>) and a 5s wait (<code>:105</code>). A duplicate
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:154</code>) and runs
+          the guarded section under it (<code>:258</code>, acquired at <code>:269-271</code>) with a 30s TTL (<code>:101</code>) and a 5s wait (<code>:108</code>). A duplicate
           that cannot acquire within the wait re-checks the cache; finding nothing, it gets 409 Conflict
-          rather than a second execution (<code>:262-271</code>, result at <code>:302-311</code>). A lock backend that faults is
+          rather than a second execution (<code>:281-293</code>, result at <code>:321</code>). A lock backend that faults is
           treated differently from a lock that is held: the action runs unguarded and the degradation is
-          counted, so a Redis blip does not become a write outage (<code>:254-260</code>). With no lock registered the
-          filter falls back to its striped semaphore (<code>:200</code>, stripe at <code>:91</code>).</p>
+          counted, so a Redis blip does not become a write outage (<code>:273-279</code>). With no lock registered the
+          filter falls back to its striped semaphore (<code>:157</code>, stripe at <code>:94</code>).</p>
           </li>
           <li><p><strong>Second consumer: ADC&#39;s AI scoring pass.</strong> <code>ScoreEventSessionsInternalCommandHandler</code> takes the
           lock as a primary-constructor dependency rather than resolving it from a service scope
-          (<code>ScoreEventSessionsInternalCommandHandler.cs:51</code>) and claims the event with
-          <code>TryAcquireAsync(ClaimKey(eventId), ClaimTimeToLive, ClaimWait, ...)</code> (<code>:85-87</code>), where the key is
-          <code>scoring:inflight:{eventId}</code> (<code>:124-125</code>), the TTL is 15 minutes (<code>:63</code>) and the wait is
-          <code>TimeSpan.Zero</code> (<code>:70</code>), so a duplicate trigger logs and reports success rather than queueing
-          behind the pass already covering the same work (<code>:89-93</code>). The <code>await using</code> on the handle releases
+          (<code>ScoreEventSessionsInternalCommandHandler.cs:55</code>) and claims the event with
+          <code>TryAcquireAsync(ClaimKey(eventId), ClaimTimeToLive, ClaimWait, ...)</code> (<code>:84-86</code>), where the key is
+          <code>scoring:inflight:{eventId}</code> (<code>:121-122</code>), the TTL is 15 minutes (<code>:66</code>) and the wait is
+          <code>TimeSpan.Zero</code> (<code>:73</code>), so a duplicate trigger logs and reports success rather than queueing
+          behind the pass already covering the same work (<code>:88-92</code>). The <code>await using</code> on the handle releases
           on success, on failure, and by TTL when the replica is killed mid-pass.</p>
           </li>
           <li><p><strong>The choose-between rule.</strong> Work that already owns a durable row uses the claim-lease: the
           outbox and the scheduler both stamp <code>LockedUntil</code> plus a <code>LockToken</code> in a conditional update whose
-          predicate is the exclusion (<code>OutboxProcessor.cs:371-379</code>, <code>ScheduledJobRunner.cs:440-448</code>), which
+          predicate is the exclusion (<code>OutboxProcessor.cs:491-496</code> over the <code>FilterClaimable</code> predicate at
+          <code>:553</code>, <code>ScheduledJobRunner.cs:475-481</code>), which
           survives a Redis outage and needs no extra dependency. <code>IDistributedLock</code> is for a section whose
           state is not a row it can conditionally update: a cache entry, an external paid API call, a pass
           over rows it does not own. Inventing a row purely to hold a lease is not the answer for those, and
           neither is holding a database transaction open across the work.</p>
           </li>
-          <li><p><strong>Adoption is exactly these eight call sites.</strong> The third is ADC&#39;s question submit cap:
+          <li><p><strong>Adoption is these nine direct call sites plus the periodic-sweep cycle lock.</strong> The third is ADC&#39;s question submit cap:
           <code>SubmitQuestionHandler</code> takes the lock as a constructor dependency
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:35</code>)
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:36</code>)
           and serializes the per-(session, user) open-question cap, whose count-then-insert is not one
-          atomic statement, under a claim keyed <code>session-question:submit:{sessionId}:{userId}</code> (<code>:109-110</code>,
-          taken at <code>:150</code>) with a 30 second TTL (<code>:50</code>) and a 2 second wait (<code>:58</code>); a submit that cannot
+          atomic statement, under a claim keyed <code>session-question:submit:{sessionId}:{userId}</code> (<code>:116-117</code>,
+          taken at <code>:156-157</code>) with a 30 second TTL (<code>:51</code>) and a 2 second wait (<code>:59</code>); a submit that cannot
           get in within the wait is answered with the same cap failure the count itself would have
           returned, so contention never surfaces as a fault. The fourth is the framework&#39;s password-reset
           token redemption: <code>PasswordResetTokenService</code> takes the lock as a constructor dependency
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:36</code>) and
-          runs the read, compare and remove of one token under <code>lock:{tokenKey}</code> (<code>:106-117</code>) with a 10
-          second TTL (<code>:41</code>) and a 5 second wait (<code>:43</code>), so two concurrent redemptions of one token do not
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:38</code>) and
+          runs the read, compare and remove of one token under <code>lock:{tokenKey}</code> (taken at <code>:112</code>) with a 10
+          second TTL (<code>:43</code>) and a 5 second wait (<code>:45</code>), so two concurrent redemptions of one token do not
           both succeed while the lock holds (best-effort per point 2: a holder paused past the TTL, or a host
-          on the process-local fallback of point 7, is not excluded across replicas); a redemption that cannot take the lock is answered as an invalid token (<code>:109-112</code>).
+          on the process-local fallback of point 7, is not excluded across replicas); a redemption that cannot take the lock is answered as an invalid token (<code>:114</code>).
           The fifth is the framework&#39;s OAuth exchange-code redemption: <code>OAuthControllerBase</code> takes a
-          nullable lock as its fourth primary-constructor parameter
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:60</code>), with a
-          three-argument protected constructor that passes none (<code>:102</code>), and, when one is supplied, reads
-          and burns the single-use code under <code>lock:{cacheKey}</code> (<code>:309-323</code>, taken at <code>:312-314</code>) with a
-          10 second TTL (<code>:92</code>) and a 5 second wait (<code>:93</code>); a redeem that cannot take the lock is answered
-          as an invalid code (<code>:315-318</code>), and with no lock the read-then-burn runs unlocked, single-use per
-          replica only (<code>:304-307</code>). ADC&#39;s <code>OAuthController</code> passes the lock through
+          required, non-nullable lock as its fourth primary-constructor parameter
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:56</code>) and
+          always reads and burns the single-use code under <code>lock:{cacheKey}</code> (taken at <code>:343-345</code>, redeemed
+          at <code>:351-354</code>) with a 10 second TTL (<code>:109</code>) and a 5 second wait (<code>:110</code>); a redeem that cannot
+          take the lock is answered as an invalid code (<code>:346-349</code>). There is no unlocked path, since
+          <code>AddCaching</code> always registers a lock (<code>DependencyInjection.Caching.cs:118</code>, point 8). ADC&#39;s <code>OAuthController</code> passes the lock through
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:25</code>).
           The sixth is Store&#39;s Stripe webhook registration: <code>StripeWebhookRegistrationService</code> runs as a
           background service on every Sales replica, and its list-then-delete-or-create reconcile is
@@ -436,7 +440,7 @@
           replicas booting together could each mint an endpoint and hold different signing secrets. It takes
           the lock as a constructor dependency
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:52</code>)
-          and runs the reconcile under <code>stripe:webhook-registration:{expectedUrl}</code> (<code>:252</code>, taken at
+          and runs the reconcile under <code>stripe:webhook-registration:{expectedUrl}</code> (<code>:248</code>, taken at
           <code>:147-149</code>) with a 2 minute TTL (<code>:69</code>) and a 30 second wait (<code>:76</code>); it re-reads the shared secret
           once the lock is held (<code>:164</code>), so a replica that waited adopts the first one&#39;s mint instead of
           minting again, and a replica that cannot take the lock reads the shared secret once more and leaves
@@ -455,9 +459,9 @@
           TTL, or a host on the process-local fallback of point 7, is not excluded across replicas), and a
           submission on either path that cannot take the lock is answered as an invalid code, never as a
           second success (<code>:179-182</code>, <code>:125-128</code>). Only the opt-in <code>AddTwoFactorAuthentication</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:46</code>) registers
-          <code>TwoFactorAuthenticator</code> (<code>:62</code>). Store&#39;s Identity service calls it
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:96</code>); no host in MMCA.ADC or
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48</code>) registers
+          <code>TwoFactorAuthenticator</code> (<code>:66</code>). Store&#39;s Identity service calls it
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:97</code>); no host in MMCA.ADC or
           MMCA.Helpdesk does.
           The eighth is the framework&#39;s passkey challenge store: <code>PasskeyChallenges</code> (in
           <code>MMCA.Common.Application</code>) takes the lock as a constructor dependency
@@ -468,19 +472,47 @@
           <code>lock:passkeys:user:{userId}</code> (<code>:92-94</code>). It is registered by the opt-in <code>AddPasskeys</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:51</code>), which
           ADC&#39;s Identity service calls
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:194</code>); ADC sets
-          <code>Passkeys:Enabled</code> to false (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:134</code>),
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:174</code>); ADC sets
+          <code>Passkeys:Enabled</code> to false (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:131</code>),
           so the site is registered there but inert.
-          No other MMCA.Common component, nothing else in MMCA.Store, and nothing in MMCA.Helpdesk takes a
-          lock today. The primitive is shipped and registered in every host that calls <code>AddInfrastructure</code>,
-          and used in eight places, every one registered in an ADC or Store service host (the passkey site
-          stays inert while ADC keeps <code>Passkeys:Enabled</code> false). That an application takes no lock
-          of its own is the rule applied, not a gap to close: a lock is reached for only when there is
-          duplicate work to collapse that persistence cannot guard (point 2), and work that owns a durable
-          row takes the claim-lease instead (point 11). Store&#39;s other multi-replica work is guarded by
-          persistence, which is why the Stripe registration is its one lock: it is the one section whose
-          state lives outside a row. An adoption difference between the two apps is therefore sanctioned
-          by points 2 and 11, and this point only records where the rule currently lands.</p>
+          The ninth is the framework&#39;s role-permission edit: <code>PermissionRoleEditUnit</code> takes the lock as a
+          constructor dependency
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs:22</code>)
+          and runs one edit of a role&#39;s stored grants under a per-role, case-folded key (<code>:70-71</code>) with a
+          30 second TTL (<code>:28</code>) and a 5 second wait (<code>:31</code>), inside one transaction, so two administrators
+          editing the same role cannot each diff against rows the other is rewriting; an edit that cannot
+          take the lock is answered with a <code>PermissionGrant.RoleBusy</code> conflict (<code>:51-61</code>). Only the opt-in
+          <code>AddStoredPermissionGrants</code> (<code>DependencyInjection.Auth.cs:183</code>) registers it (<code>:205</code>). ADC&#39;s
+          Identity service calls it
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:233</code>), and so does Store&#39;s
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:112</code>); no host in
+          MMCA.Helpdesk does.
+          Beyond the direct sites, <code>PeriodicBackgroundService</code> exposes an opt-in <code>CycleLock</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55</code>,
+          <code>null</code> by default): a sweep that returns one takes it at the start of each cycle on a key naming
+          the entry assembly and the service type (<code>:62-63</code>), with a TTL of one interval and a zero wait
+          (<code>:165-167</code>), so other replicas that wake inside that interval skip the cycle (<code>:181-185</code>), and a
+          lock store that faults runs the cycle anyway (fail open, <code>:173-179</code>), which is why it is for
+          idempotent work only (<code>:20-26</code>). Five framework sweeps take an optional (nullable) lock and
+          return it as their <code>CycleLock</code>: <code>OutboxCleanupService</code>
+          (<code>Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:57</code>, <code>:85</code>),
+          <code>InternalCommandCleanupService</code>, <code>RefreshSessionCleanupService</code>, <code>NotificationCleanupService</code>
+          and <code>PostgreSqlDeadLetterCleanupService</code>. Store&#39;s <code>PaymentReconciliationService</code> instead takes a
+          required, non-nullable lock
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:94</code>)
+          and returns it as its <code>CycleLock</code> the same way (<code>:113</code>), so one Sales replica per interval asks
+          Stripe about stranded orders; its correctness
+          rests on the rowversion token, not on the lock (<code>:84-87</code>, <code>:107-112</code>).
+          No other MMCA.Common component takes a lock today, and nothing in MMCA.Helpdesk&#39;s own source
+          does. The primitive is shipped and registered in every host that calls <code>AddInfrastructure</code>
+          (the passkey site stays inert while ADC keeps <code>Passkeys:Enabled</code> false). That an application takes
+          no lock of its own is the rule applied, not a gap to close: a lock is reached for only when there
+          is duplicate work to collapse that persistence cannot guard (point 2), and work that owns a durable
+          row takes the claim-lease instead (point 11). Store&#39;s two locks fit that rule: the Stripe
+          registration is the one section whose state lives outside a row, and the reconciliation sweep&#39;s
+          cycle lock only collapses duplicate Stripe calls that persistence already makes harmless. An
+          adoption difference between the two apps is therefore sanctioned by points 2 and 11, and this
+          point only records where the rule currently lands.</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -509,7 +541,7 @@
           (<code>RedisDistributedLock.cs:19-23</code>), so a primary loss between acquire and replicate is a window in
           which two replicas both believe they hold the key. That is why point 2 is a contract term and not a
           caveat. ADC&#39;s instance has no replica to fail over to (<code>highAvailability: &#39;Disabled&#39;</code>,
-          <code>MMCA.ADC/infra/main.bicep:1799</code>), so there the same loss arrives by a different route: a node loss
+          <code>MMCA.ADC/infra/main.bicep:2155</code>), so there the same loss arrives by a different route: a node loss
           drops the stored lock keys, and a new caller can acquire a key whose previous holder is still
           working.</li>
           <li><strong>The fallback is correct only at one replica.</strong> A multi-replica host with no Redis connection gets
@@ -527,21 +559,26 @@
           <li><strong>ADC deliberately shares one key namespace across its services.</strong> <code>lock:</code> separates locks from
           cache entries, and the cache key namespace separates hosts: an explicit <code>Cache:KeyPrefix</code> wins,
           otherwise the prefix defaults to <code>Application:Namespace</code> or, when that is unset, the host&#39;s
-          <code>IHostEnvironment.ApplicationName</code> (<code>CacheKeyPrefix.cs:85-100</code>, explicit prefix at <code>:89-93</code>;
-          <code>Infrastructure/Configuration/ApplicationNamespace.cs:53-68</code>), so by default each extracted service
+          <code>IHostEnvironment.ApplicationName</code> (<code>CacheKeyPrefix.cs:116-131</code>, explicit prefix at <code>:120-124</code>;
+          <code>Infrastructure/Configuration/ApplicationNamespace.cs:60</code>), so by default each extracted service
           host gets its own prefix. ADC overrides that: all four ADC services set <code>Application:Namespace</code> to
           <code>adc</code> and the same <code>Cache:KeyPrefix</code> of <code>adc:</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:52</code>, <code>:59</code>, and the same in the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49</code>, <code>:56</code>, and the same in the
           Identity, Engagement and Notification service hosts) and share one Redis instance
-          (<code>MMCA.ADC/infra/main.bicep:1791</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2219</code>,
-          <code>:2480</code>, <code>:2620</code>, <code>:2786</code>). Two ADC
+          (<code>MMCA.ADC/infra/main.bicep:2147</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2683</code>,
+          <code>:2969</code>, <code>:3123</code>, <code>:3298</code>). Two ADC
           services choosing the same logical key would collide, and today only the callers&#39; key shapes
           prevent it.</li>
           <li><strong>409 is a real cost to a caller.</strong> The idempotency filter answers a duplicate whose original is
-          still in flight with a conflict rather than a longer wait (<code>IdempotencyFilter.cs:262-271</code>), so the
+          still in flight with a conflict rather than a longer wait (<code>IdempotencyFilter.cs:281-293</code>), so the
           client has to retry. That is deliberate, but it is behavior the TTL and wait pairing tunes rather
           than removes.</li>
-          <li><strong>Eight consumers is a thin evidence base.</strong> The contract&#39;s edges (TTL loss, wait expiry, idempotent
+          <li><strong>Production evidence is thin at the edges.</strong> Nine direct call sites and six cycle-lock sweeps
+          are wired, though not all of them run in a deployed host: the passkey site is inert in ADC
+          (point 12), and <code>PostgreSqlDeadLetterCleanupService</code> runs only under the PostgreSql broker
+          transport (<code>Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:102-108</code>),
+          which no ADC or Store service host configures. The sites that do run exercise the happy path, but
+          the contract&#39;s edges (TTL loss, wait expiry, idempotent
           disposal) are exercised by unit tests against a mocked <code>IDatabase</code>
           (<code>Infrastructure.Tests/Concurrency/RedisDistributedLockTests.cs:60-202</code>, seven cases) and by the
           in-process tests, not against a live Redis under failover. The behavior most likely to matter in
@@ -748,6 +785,72 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The primitive, its contract, both implementations, the
+          registration and the choose-between rule are unchanged; adoption grew past the recorded eight sites,
+          the OAuth site lost its optional form, and most anchors moved.</p>
+          <ol>
+          <li>Point 12 no longer says &quot;exactly these eight call sites&quot;. The ninth direct site is
+          <code>PermissionRoleEditUnit</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs:22</code>),
+          which serializes one role&#39;s grant edit under a per-role key (30 second TTL at <code>:28</code>, 5 second
+          wait at <code>:31</code>) and answers a lock miss with a <code>PermissionGrant.RoleBusy</code> conflict (<code>:51-61</code>).</li>
+          <li>Point 12 now records the opt-in <code>CycleLock</code> of <code>PeriodicBackgroundService</code>
+          (<code>Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55</code>): one turn per interval
+          across replicas, TTL of one interval and zero wait (<code>:165-167</code>), failing open (<code>:173-179</code>). Five
+          framework cleanup sweeps return it (for example <code>OutboxCleanupService.cs:85</code>), and so does
+          Store&#39;s <code>PaymentReconciliationService</code>, from a required rather than optional lock
+          (<code>PaymentReconciliationService.cs:94</code>, <code>:113</code>), so Store&#39;s
+          Stripe registration is no longer its one lock and the closing sentence that said so is rewritten.
+          The Trade-offs bullet that called eight consumers a thin evidence base now counts nine direct
+          sites and six cycle-lock sweeps, noting that the passkey site and the PostgreSql dead-letter
+          sweep do not run in any deployed ADC or Store host; the edge-case coverage gap it records is
+          unchanged. Point 12 also names the opt-in <code>AddStoredPermissionGrants</code> that registers the ninth
+          site and the ADC and Store Identity hosts that call it.</li>
+          <li>Point 12&#39;s <code>OAuthControllerBase</code> lock is a required, non-nullable fourth primary-constructor
+          parameter (<code>OAuthControllerBase.cs:56</code>); the three-argument constructor and the unlocked
+          read-then-burn path are gone, so every redeem runs under the lock (<code>:343-354</code>).</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Public API baseline: <code>Application/PublicAPI.Shipped.txt:626-627</code>.</li>
+          <li><code>CacheKeyNamespace.Qualify</code> at <code>CacheKeyPrefix.cs:164</code>; the default namespace logic at
+          <code>:116-131</code> (explicit prefix at <code>:120-124</code>), resolving through <code>ApplicationNamespace.Resolve</code>
+          (<code>ApplicationNamespace.cs:60</code>).</li>
+          <li>Registration (point 8): <code>AddCaching</code> at <code>DependencyInjection.Caching.cs:29</code>,
+          <code>TryAddSingleton&lt;IDistributedLock&gt;</code> at <code>:118</code>, the Redis branch at <code>:120-127</code>, the in-process
+          fallback at <code>:129-131</code>; <code>AddInfrastructure</code> reaches it at <code>DependencyInjection.cs:147</code>; the DI
+          tests at <code>DependencyInjectionTests.cs:103-105</code> and <code>:116-118</code>; <code>AddRedisCaching</code> at
+          <code>RedisCachingExtensions.cs:70</code>, its no-op guard at <code>:72-74</code> and its client at <code>:78</code>.</li>
+          <li>Idempotency filter (point 9): <code>GetService</code> at <code>IdempotencyFilter.cs:154</code>, the locked section
+          at <code>:258</code> (acquired at <code>:269-271</code>), TTL at <code>:101</code>, wait at <code>:108</code>, the 409 path at <code>:281-293</code>
+          (result at <code>:321</code>), the fault path at <code>:273-279</code>, the stripe fallback at <code>:157</code> (stripe at <code>:94</code>).</li>
+          <li>Scoring handler (point 10): the lock at <code>:55</code>, TTL at <code>:66</code>, wait at <code>:73</code>, acquisition at
+          <code>:84-86</code>, skip at <code>:88-92</code>, key at <code>:121-122</code>.</li>
+          <li>Question submit (point 12): the lock at <code>SubmitQuestionHandler.cs:36</code>, key at <code>:116-117</code>,
+          acquisition at <code>:156-157</code>, TTL at <code>:51</code>, wait at <code>:59</code>.</li>
+          <li>Password reset (point 12): the lock at <code>PasswordResetTokenService.cs:38</code>, TTL at <code>:43</code>, wait
+          at <code>:45</code>, acquisition at <code>:112</code>, lock miss at <code>:114</code>.</li>
+          <li><code>OAuthControllerBase</code> (point 12): TTL at <code>:109</code>, wait at <code>:110</code>, acquisition at <code>:343-345</code>,
+          lock miss at <code>:346-349</code>.</li>
+          <li><code>StripeWebhookRegistrationService</code> (point 12): key at <code>:248</code>; the lock (<code>:52</code>), TTL (<code>:69</code>),
+          wait (<code>:76</code>) and acquisition (<code>:147-149</code>) are unchanged.</li>
+          <li>Two-factor and passkeys (point 12): <code>AddTwoFactorAuthentication</code> at
+          <code>DependencyInjection.Auth.cs:48</code>, registration at <code>:66</code>; Store&#39;s call at
+          <code>MMCA.Store.Identity.Service/Program.cs:97</code>; ADC&#39;s <code>AddPasskeys</code> call at
+          <code>MMCA.ADC.Identity.Service/Program.cs:174</code> and <code>Passkeys:Enabled</code> false at <code>appsettings.json:131</code>.</li>
+          <li>Outbox and scheduler claim-lease: <code>ClaimEligibleAsync</code> at <code>OutboxProcessor.cs:467</code>, the
+          <code>FilterClaimable</code> predicate at <code>:553</code> (chosen at <code>:491-492</code>) and the conditional update at
+          <code>:495-496</code>; <code>TryClaimNextDueAsync</code> at <code>ScheduledJobRunner.cs:448</code>,
+          predicate and update at <code>:475-481</code>.</li>
+          <li>ADC appsettings: Conference <code>Application:Namespace</code> at <code>appsettings.json:49</code> and
+          <code>Cache:KeyPrefix</code> at <code>:56</code>.</li>
+          <li>ADC Bicep: <code>conferenceScaledMaxReplicas</code> at <code>main.bicep:234</code>, the Conference app at <code>:2890</code>
+          with its scale at <code>:3045</code>, the Identity and Engagement scale lines at <code>:2882</code> and <code>:3207</code>,
+          Notification&#39;s fixed <code>maxReplicas: 2</code> at <code>:3403</code>, the Redis resource at <code>:2147</code> with
+          <code>highAvailability: &#39;Disabled&#39;</code> at <code>:2155</code>, and the per-app <code>ConnectionStrings__redis</code>
+          injections at <code>:2683</code>, <code>:2969</code>, <code>:3123</code> and <code>:3298</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="017-request-idempotency.html">ADR-017</a> (the HTTP idempotency filter, the first consumer, whose
           409-on-lock-miss this record explains), <a href="026-caching-strategy.html">ADR-026</a> (the cache registration
@@ -783,6 +886,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

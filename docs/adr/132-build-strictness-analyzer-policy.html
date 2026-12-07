@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -270,7 +270,12 @@
           per framework leg (<code>11250</code>) with <code>22500</code> on the release run, four Common job floors move (two lower,
           two higher), both
           consumers gain integration-tier coverage floors and Store&#39;s line filter drops the service hosts, the
-          comparison script runs three checks, and the pin-divergence report in <code>/nuget-audit</code> is recorded.</p>
+          comparison script runs three checks, and the pin-divergence report in <code>/nuget-audit</code> is recorded.
+          Revised 2026-12-06: Meziantou moves to <code>3.0.344</code> in all four repos, the ADC, Store and Helpdesk unit
+          and integration count floors and several Common job floors rise, the ADC and Store browser E2E runs
+          now carry a count floor, Common&#39;s RabbitMQ and Azure Service Bus emulator floors are recorded, the
+          comparison script no longer passes (the consumer props block differs), and the props, <code>.editorconfig</code>
+          and workflow anchors are re-pointed.</p>
           <h2 id="context">Context</h2>
           <p>Four repos (<code>MMCA.Common</code>, <code>MMCA.ADC</code>, <code>MMCA.Store</code>, <code>MMCA.Helpdesk</code>) share one framework, one set of
           conventions, and a large share of their code is written or edited by agents. A convention that lives
@@ -300,33 +305,33 @@
           command-line build too.</li>
           <li><strong>Five third-party analyzer packages run on every project in the strict build.</strong> Meziantou,
           Microsoft.VisualStudio.Threading, Roslynator, SonarAnalyzer and StyleCop are referenced from the
-          root props of each repo (<code>MMCA.Common/Directory.Build.props:168-187</code>,
-          <code>MMCA.ADC/Directory.Build.props:152-171</code>, <code>MMCA.Store/Directory.Build.props:149-168</code>,
+          root props of each repo (<code>MMCA.Common/Directory.Build.props:154-173</code>,
+          <code>MMCA.ADC/Directory.Build.props:153-172</code>, <code>MMCA.Store/Directory.Build.props:150-169</code>,
           <code>MMCA.Helpdesk/Directory.Build.props:33-52</code>). Two kinds of project are outside it. Docker Compose
           <code>.dcproj</code> projects are excluded by the condition on that item group
-          (<code>MMCA.Common/Directory.Build.props:167</code>, <code>MMCA.ADC/Directory.Build.props:151</code>,
-          <code>MMCA.Store/Directory.Build.props:148</code>, <code>MMCA.Helpdesk/Directory.Build.props:32</code>), because they
+          (<code>MMCA.Common/Directory.Build.props:153</code>, <code>MMCA.ADC/Directory.Build.props:152</code>,
+          <code>MMCA.Store/Directory.Build.props:149</code>, <code>MMCA.Helpdesk/Directory.Build.props:32</code>), because they
           have no compiler to run an analyzer in. Common adds a sixth analyzer,
           Microsoft.CodeAnalysis.PublicApiAnalyzers (the RS0016/RS0017 public API baseline), only on its
-          <code>Source</code> projects, never on a <code>.dcproj</code> and never on <code>MMCA.Common.UI.Maui</code> (<code>MMCA.Common/Directory.Build.props:148-155</code>). Common&#39;s two build tools, the FACTS generator and the perf
+          <code>Source</code> projects, never on a <code>.dcproj</code> and never on <code>MMCA.Common.UI.Maui</code> (<code>MMCA.Common/Directory.Build.props:134-141</code>). Common&#39;s two build tools, the FACTS generator and the perf
           gate, are isolated from the strict build through <code>MMCA.Common/build/Directory.Build.props</code>
           (<code>MMCA.Common/build/facts/facts.csproj:5</code>) and turn off <code>TreatWarningsAsErrors</code>,
           <code>EnforceCodeStyleInBuild</code> and <code>RunAnalyzers</code> (<code>MMCA.Common/build/facts/facts.csproj:14-16</code>,
           <code>MMCA.Common/build/perfgate/perfgate.csproj:14-16</code>). The packages are pinned
-          through Central Package Management (<code>MMCA.Common/Directory.Packages.props:363</code>, <code>:369-372</code>, PublicApiAnalyzers at <code>:368</code>;
-          <code>MMCA.ADC/Directory.Packages.props:97-101</code>; <code>MMCA.Store/Directory.Packages.props:86-89</code>, <code>:98</code>;
-          <code>MMCA.Helpdesk/Directory.Packages.props:32-36</code>). The pins are per repo and are not required to
-          match; today all four carry the same versions (Meziantou <code>3.0.342</code>, Threading <code>18.12.1</code>,
+          through Central Package Management (<code>MMCA.Common/Directory.Packages.props:317</code>, <code>:323-326</code>, PublicApiAnalyzers at <code>:322</code>;
+          <code>MMCA.ADC/Directory.Packages.props:94-98</code>; <code>MMCA.Store/Directory.Packages.props:83-86</code>, <code>:95</code>;
+          <code>MMCA.Helpdesk/Directory.Packages.props:31-35</code>). The pins are per repo and are not required to
+          match; today all four carry the same versions (Meziantou <code>3.0.344</code>, Threading <code>18.12.1</code>,
           Roslynator <code>5.0.1</code>, SonarAnalyzer <code>10.37.0.15768</code>, StyleCop <code>1.3.180</code>, a stable release).</li>
           <li><strong>Every analyzer diagnostic defaults to error severity.</strong> The shared <code>.editorconfig</code> block sets
-          <code>dotnet_analyzer_diagnostic.severity = error</code> (<code>MMCA.Common/.editorconfig:313</code>, the same line in
-          <code>MMCA.ADC/.editorconfig:313</code>, <code>MMCA.Store/.editorconfig:313</code> and <code>MMCA.Helpdesk/.editorconfig:313</code>);
+          <code>dotnet_analyzer_diagnostic.severity = error</code> (<code>MMCA.Common/.editorconfig:314</code>, the same line in
+          <code>MMCA.ADC/.editorconfig:314</code>, <code>MMCA.Store/.editorconfig:314</code> and <code>MMCA.Helpdesk/.editorconfig:314</code>);
           individual rules are then relaxed or disabled by name, with the reason beside them, rather than
           the default being lowered.</li>
           <li><strong>One analyzer baseline, shared above a marker.</strong> Each repo&#39;s root <code>.editorconfig</code> states the
           contract at its head (<code>MMCA.Common/.editorconfig:5</code>) and carries the <code># REPO-SPECIFIC DELTAS</code>
-          marker at <code>:797</code> in all four files (<code>MMCA.ADC/.editorconfig:797</code>, <code>MMCA.Store/.editorconfig:797</code>,
-          <code>MMCA.Helpdesk/.editorconfig:797</code>). Everything above the marker is meant to be identical across
+          marker at <code>:798</code> in all four files (<code>MMCA.ADC/.editorconfig:798</code>, <code>MMCA.Store/.editorconfig:798</code>,
+          <code>MMCA.Helpdesk/.editorconfig:798</code>). Everything above the marker is meant to be identical across
           the four repos; per-repo overrides go below it.</li>
           <li><strong>The shared block is checked by a script, and an edit to it triggers a reminder.</strong>
           <code>Tools/Scripts/compare-analyzer-config.ps1</code> (workspace root) reads all four files as lines
@@ -337,60 +342,70 @@
           END SHARED CONSUMER BUILD BASELINE markers in the ADC and Store <code>Directory.Build.props</code>
           (<code>:59-88</code>), and whole-file identity, line endings ignored, of <code>global.json</code> in all four repos and
           of <code>Directory.Build.targets</code>, <code>nuget.config</code> and <code>local.props.template</code> in ADC and Store
-          (<code>:90-106</code>). Any of the three failing exits <code>1</code> (<code>:110</code>), otherwise it exits <code>0</code> (<code>:114</code>); it
-          passed all three on 2026-11-23. The <code>.editorconfig</code> check is line-set equality, not byte equality
-          (<code>:12-13</code>): reading by line drops line endings, and a default <code>Compare-Object</code> is case-insensitive
-          and does not compare line order, so a CRLF/LF difference, a case-only change or a reordered block
-          passes (the contract header at <code>MMCA.Common/.editorconfig:6</code> calls the block byte-identical, which
-          overstates what is checked). The post-edit hook does not run the script itself: on an edit to any
+          (<code>:90-106</code>). Any of the three failing exits <code>1</code> (<code>:110</code>), otherwise it exits <code>0</code> (<code>:114</code>). A run
+          on 2026-12-06 fails: the <code>.editorconfig</code> and whole-file checks pass, but the consumer props block
+          differs at block line 57, a comment that reads differently in ADC and Store
+          (<code>MMCA.ADC/Directory.Build.props:76</code>, <code>MMCA.Store/Directory.Build.props:73</code>). The <code>.editorconfig</code>
+          check is line-set equality, not byte equality (<code>:12-13</code>): reading by line drops line endings, and
+          a default <code>Compare-Object</code> is case-insensitive and does not compare line order, so a CRLF/LF
+          difference, a case-only change or a reordered block passes. The contract header says as much: the
+          block &quot;holds the same lines&quot; and the check &quot;ignores case and line order&quot;
+          (<code>MMCA.Common/.editorconfig:5-9</code>), and the note under the marker qualifies its own
+          &quot;byte-identical&quot; the same way (<code>:800-802</code>). The post-edit hook does not run the script itself: on an edit to any
           of the four <code>.editorconfig</code> files it emits a FOLLOW-UP REQUIRED message naming the script and the
           obligation to mirror an above-marker change (<code>.claude/hooks/post-edit-followups.sh:24-31</code>), and it
           emits a similar message for the ADC and Store shared build files (<code>:34-38</code>).</li>
           <li><strong>CI asserts a minimum test count, so an empty run fails.</strong> The solution-wide unit runs carry
           <code>--minimum-expected-tests</code>. Common runs its unit suite once per framework leg
-          (<code>build-and-test-tfm</code>, matrix <code>net10.0</code>/<code>net11.0</code>, <code>MMCA.Common/.github/workflows/ci.yml:100</code>,
-          <code>:110</code>) with a per-leg floor of <code>11250</code> (<code>:177</code>, rationale at <code>:171-175</code>), and its release run
-          covers both frameworks in one pass with <code>22500</code> (<code>MMCA.Common/.github/workflows/release.yml:101</code>).
-          ADC carries <code>5000</code> on its <code>net11.0</code> unit run (<code>MMCA.ADC/.github/workflows/deploy.yml:448</code>,
-          rationale at <code>:438-444</code>) and again on its <code>net10.0</code> leg (<code>:606-609</code>), Store <code>2650</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:363</code>, rationale at <code>:355</code>), Helpdesk <code>1</code>
-          (<code>MMCA.Helpdesk/.github/workflows/ci.yml:122</code>). The integration tiers carry their own (ADC <code>450</code> at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1036</code>, Store <code>250</code> at
-          <code>MMCA.Store/.github/workflows/deploy.yml:802</code>), as do Common&#39;s gallery E2E (<code>ci.yml:489</code>, <code>1</code>),
-          Redis (<code>:1065</code>, <code>14</code>), per-engine PostgreSQL and SQL Server (<code>:1125</code>, <code>12</code>; <code>:1185</code>, <code>5</code>), AWS
-          LocalStack (<code>:1245</code>, <code>13</code>), Google Cloud emulator (<code>:1312</code>, <code>14</code>) and AppHost (<code>:1402</code>, <code>1</code>) jobs,
-          Common&#39;s Helpdesk canary (<code>ci.yml:811</code>, <code>40</code>), ADC&#39;s AppHost tests
-          (<code>MMCA.ADC/.github/workflows/apphost-tests.yml:98</code>, <code>1</code>, rationale at <code>:13</code>) and both consumers&#39;
-          cross-service jobs (<code>1</code> each, <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:114</code>, <code>:173</code>;
-          <code>MMCA.Store/.github/workflows/cross-service-tests.yml:119</code>, <code>:172</code>). Adoption is not universal: the
-          ADC and Store browser E2E runs carry no floor (<code>MMCA.ADC/.github/workflows/e2e.yml:424-427</code>,
-          <code>MMCA.Store/.github/workflows/e2e.yml:464-468</code>), and ADC&#39;s live AI judge omits it on purpose,
-          because without its API key every case skips (<code>MMCA.ADC/.github/workflows/deploy.yml:704</code>, note at
-          <code>:705-707</code>), while the gating golden-replay and prompt-contract step in the same job keeps a floor
-          of <code>1</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:702</code>, step at <code>:695</code>, rationale at <code>:696-697</code>).</li>
+          (<code>build-and-test-tfm</code>, matrix <code>net10.0</code>/<code>net11.0</code>, <code>MMCA.Common/.github/workflows/ci.yml:104</code>,
+          <code>:114</code>) with a per-leg floor of <code>11250</code> (<code>:193</code>, rationale at <code>:178-182</code>), and its release run
+          covers both frameworks in one pass with <code>22500</code> (<code>MMCA.Common/.github/workflows/release.yml:150</code>).
+          ADC carries <code>6800</code> on its <code>net11.0</code> unit run (<code>MMCA.ADC/.github/workflows/deploy.yml:507</code>,
+          rationale at <code>:497-503</code>) and again on its <code>net10.0</code> leg (<code>:686</code>, step at <code>:683</code>), Store <code>3800</code>
+          (<code>MMCA.Store/.github/workflows/deploy.yml:429</code>, rationale from <code>:421</code>), Helpdesk <code>235</code>
+          (<code>MMCA.Helpdesk/.github/workflows/ci.yml:166</code>, rationale at <code>:158</code>). The integration tiers carry
+          their own (ADC <code>650</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:1122</code>, Store <code>350</code> at
+          <code>MMCA.Store/.github/workflows/deploy.yml:909</code>), as do Common&#39;s gallery E2E (<code>ci.yml:519</code>, <code>145</code>),
+          Redis (<code>:1113</code>, <code>14</code>), per-engine PostgreSQL and SQL Server (<code>:1173</code>, <code>20</code>; <code>:1284</code>, <code>5</code>),
+          RabbitMQ (<code>:1225</code>, <code>8</code>), AWS LocalStack (<code>:1344</code>, <code>18</code>), Google Cloud emulator (<code>:1410</code>, <code>14</code>),
+          Azure Service Bus emulator (<code>:1470</code>, <code>6</code>) and AppHost (<code>:1545</code>, <code>1</code>) jobs, Common&#39;s Helpdesk
+          canary (<code>ci.yml:823</code>, <code>40</code>), ADC&#39;s AppHost tests
+          (<code>MMCA.ADC/.github/workflows/apphost-tests.yml:83</code>, <code>1</code>, rationale at <code>:13</code>), both consumers&#39;
+          cross-service jobs (ADC <code>11</code> and <code>3</code>, <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:126</code>,
+          <code>:191</code>; Store <code>6</code> and <code>2</code>, <code>MMCA.Store/.github/workflows/cross-service-tests.yml:141</code>, <code>:203</code>) and
+          both consumers&#39; browser E2E runs (ADC <code>223</code>, <code>MMCA.ADC/.github/workflows/e2e.yml:488</code>, rationale
+          at <code>:461-470</code>; Store <code>165</code>, <code>MMCA.Store/.github/workflows/e2e.yml:519</code>, rationale at <code>:501-510</code>).
+          Two runs deliberately carry no count floor. ADC&#39;s live AI judge has none because without its API
+          key every case skips (<code>MMCA.ADC/.github/workflows/deploy.yml:793</code>, note at <code>:794-796</code>), while the
+          gating golden-replay and prompt-contract step in the same job keeps a floor of <code>1</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:791</code>, step at <code>:784</code>, rationale at <code>:785-786</code>). Common&#39;s
+          weekly load tier runs its test executable with no <code>--minimum-expected-tests</code>
+          (<code>MMCA.Common/.github/workflows/load-tests.yml:64</code>) and instead checks that all three scenario
+          summaries were written (<code>:66-72</code>); it is not a merge gate (<code>:10-12</code>).</li>
           <li><strong>CI enforces line-coverage floors per tier, not on the merged report.</strong> Common gates the
           unit, architecture and bUnit tier with generated code excluded at <code>68.3</code> percent
-          (<code>MMCA.Common/.github/workflows/ci.yml:603</code>, comparison at <code>:618</code>), merging the two per-framework
-          unit reports first (<code>:608-615</code>), and says why the merged all-tier report is not used: the gallery
-          E2E tier dilutes it (<code>:600</code>, rationale at <code>:597-602</code>). ADC gates its own code (filtered to
-          <code>MMCA.ADC.*</code> minus the test, <code>*.Service</code> host and <code>*.Contracts</code> assemblies,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:486</code>) at <code>55.5</code> percent line coverage (<code>:488</code>, comparison at
-          <code>:490</code>) and adds an Application-layer branch floor of <code>77.5</code> percent (filter <code>:515</code>, floor <code>:524</code>,
-          comparison <code>:526</code>), which also fails when the report covers fewer than four Application
-          assemblies (<code>:518</code>); both run on the <code>net11.0</code> unit leg only. Store does
+          (<code>MMCA.Common/.github/workflows/ci.yml:647</code>, the floor and comparison on one line), merging the
+          two per-framework unit reports first (<code>:637-644</code>), and says why the merged all-tier report is not
+          used: the gallery E2E tier dilutes it (<code>:629</code>, rationale at <code>:626-631</code>). ADC gates its own code
+          (filtered to <code>MMCA.ADC.*</code> minus the test, <code>*.Service</code> host and <code>*.Contracts</code> assemblies,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:545</code>) at <code>55.5</code> percent line coverage (<code>:547</code>, comparison at
+          <code>:549</code>) and adds an Application-layer branch floor of <code>77.5</code> percent (filter <code>:574</code>, floor <code>:583</code>,
+          comparison <code>:585</code>), which also fails when the report covers fewer than four Application
+          assemblies (<code>:577</code>); both run on the <code>net11.0</code> unit leg only. Store does
           the same over <code>MMCA.Store.*</code> minus tests, the <code>*.Service</code> hosts and <code>*.Contracts</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:400</code>, the host exclusion explained at <code>:390-392</code>)
-          at <code>51.6</code> percent line (<code>:402</code>, <code>:404</code>) and <code>72.8</code> percent Application-layer branch (<code>:435</code>, <code>:437</code>),
-          which also fails when the report covers fewer than three Application assemblies (<code>:429</code>). Both
+          (<code>MMCA.Store/.github/workflows/deploy.yml:466</code>, the host exclusion explained at <code>:456-458</code>)
+          at <code>51.6</code> percent line (<code>:468</code>, <code>:470</code>) and <code>72.8</code> percent Application-layer branch (<code>:501</code>, <code>:503</code>),
+          which also fails when the report covers fewer than three Application assemblies (<code>:495</code>). Both
           consumers also gate the integration tier on an Infrastructure+API line floor (ADR-147): ADC
-          <code>42.5</code> percent (<code>MMCA.ADC/.github/workflows/deploy.yml:1065</code>, filter <code>:1057</code>, at least six
-          assemblies <code>:1060</code>, rationale <code>:1040-1046</code>), Store <code>33.0</code> percent
-          (<code>MMCA.Store/.github/workflows/deploy.yml:830</code>, filter <code>:822</code>, at least five assemblies <code>:825</code>,
-          rationale <code>:806-811</code>). Every consumer floor fails closed when its coverage file is missing
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:479-482</code>, <code>:509-512</code>, <code>:1050-1053</code>;
-          <code>MMCA.Store/.github/workflows/deploy.yml:396</code>, <code>:423</code>, <code>:815-818</code>). Common also runs a
+          <code>42.5</code> percent (<code>MMCA.ADC/.github/workflows/deploy.yml:1151</code>, filter <code>:1143</code>, at least six
+          assemblies <code>:1146</code>, rationale <code>:1126-1132</code>), Store <code>33.0</code> percent
+          (<code>MMCA.Store/.github/workflows/deploy.yml:937</code>, filter <code>:929</code>, at least five assemblies <code>:932</code>,
+          rationale <code>:913-918</code>). Every consumer floor fails closed when its coverage file is missing
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:538-540</code>, <code>:568-570</code>, <code>:1136-1138</code>;
+          <code>MMCA.Store/.github/workflows/deploy.yml:462</code>, <code>:489</code>, <code>:922-924</code>). Common also runs a
           non-required CRAP-score risk ratchet over the unit and Testcontainers reports
-          (<code>MMCA.Common/.github/workflows/ci.yml:620-624</code>, ADR-147), which is outside this floor policy.
+          (<code>MMCA.Common/.github/workflows/ci.yml:649-656</code>, step at <code>:683</code>, ADR-147), which is outside this
+          floor policy.
           Helpdesk has no coverage floor in its CI. The
           values are configuration and change by ratchet; current test counts and measured coverage belong
           to <code>MMCA.Common/FACTS.md</code> and are not restated here.</li>
@@ -442,10 +457,12 @@
           <li><strong>Floors lag and can be gamed.</strong> A count floor set below the real count lets a large deletion pass,
           a coverage floor kept two points under the measured value absorbs small regressions, and both rise
           only when someone ratchets them. A count floor can also be lowered on purpose, in the PR that
-          deletes tests (<code>MMCA.Common/.github/workflows/ci.yml:174</code>); Common&#39;s Redis and AWS LocalStack floors
-          sit one lower than in the 2026-10-28 revision. Coverage measures lines executed, not behavior asserted, so a test
-          that runs code without checking it raises the number. Floors are also uneven: the ADC and Store browser E2E
-          runs carry no count floor (Common&#39;s gallery E2E does), and Helpdesk&#39;s coverage is not gated.</li>
+          deletes tests (<code>MMCA.Common/.github/workflows/ci.yml:181</code>, and the same wording for ADC&#39;s browser
+          E2E at <code>MMCA.ADC/.github/workflows/e2e.yml:468-469</code>); Common&#39;s Redis floor sits one lower than in
+          the 2026-10-28 revision. Coverage measures lines executed, not behavior asserted, so a test
+          that runs code without checking it raises the number. Floors are also uneven: ADC&#39;s live AI judge
+          and Common&#39;s weekly load tier carry no count floor (the load tier counts scenario summaries
+          instead), and Helpdesk&#39;s coverage is not gated.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
           <p>Re-verified against current source. The policy is unchanged: warnings as errors, five analyzer
@@ -590,6 +607,70 @@
           <code>:429</code>, <code>:435</code>, <code>:437</code>, <code>:423</code>. Unchanged and confirmed: <code>MMCA.Helpdesk/Directory.Build.props:13-17</code>,
           <code>:32</code>, <code>:33-52</code>, and <code>MMCA.Common/.editorconfig:5</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The policy shape is unchanged: warnings as errors, five analyzer
+          packages on every non-<code>.dcproj</code> project, Common&#39;s source-only PublicApiAnalyzers group,
+          error-by-default severity, the shared <code>.editorconfig</code> block above the marker, Common&#39;s per-leg
+          <code>11250</code> and release <code>22500</code> floors, and the coverage floors <code>68.3</code>, <code>55.5</code>/<code>77.5</code>, <code>51.6</code>/<code>72.8</code>,
+          <code>42.5</code> and <code>33.0</code>. What moved is one analyzer pin, most consumer and several Common count floors,
+          the browser E2E floors, the comparison result, and nearly every anchor.</p>
+          <ol>
+          <li>Meziantou.Analyzer is now <code>3.0.344</code> in all four repos
+          (<code>MMCA.Common/Directory.Packages.props:317</code>, <code>MMCA.ADC/Directory.Packages.props:94</code>,
+          <code>MMCA.Store/Directory.Packages.props:83</code>, <code>MMCA.Helpdesk/Directory.Packages.props:31</code>); the other
+          four pins are unchanged and identical. Decision 2 records it.</li>
+          <li>Count floors rose: ADC unit <code>6800</code> on both legs (<code>MMCA.ADC/.github/workflows/deploy.yml:507</code>,
+          <code>:686</code>), Store unit <code>3800</code> (<code>MMCA.Store/.github/workflows/deploy.yml:429</code>), Helpdesk <code>235</code>
+          (<code>MMCA.Helpdesk/.github/workflows/ci.yml:166</code>), ADC integration <code>650</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1122</code>), Store integration <code>350</code>
+          (<code>MMCA.Store/.github/workflows/deploy.yml:909</code>), Common gallery E2E <code>145</code>
+          (<code>MMCA.Common/.github/workflows/ci.yml:519</code>), PostgreSQL <code>20</code> (<code>:1173</code>) and AWS LocalStack <code>18</code>
+          (<code>:1344</code>), and the cross-service jobs ADC <code>11</code>/<code>3</code>
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:126</code>, <code>:191</code>) and Store <code>6</code>/<code>2</code>
+          (<code>MMCA.Store/.github/workflows/cross-service-tests.yml:141</code>, <code>:203</code>). Redis <code>14</code>, SQL Server <code>5</code>,
+          Google Cloud emulator <code>14</code>, AppHost <code>1</code>, Helpdesk canary <code>40</code> and ADC AppHost tests <code>1</code> are
+          unchanged. Decision 6 records the values.</li>
+          <li>Two Common floored jobs were not yet listed: RabbitMQ <code>8</code>
+          (<code>MMCA.Common/.github/workflows/ci.yml:1225</code>) and Azure Service Bus emulator <code>6</code> (<code>:1470</code>).
+          Decision 6 now lists both.</li>
+          <li>The ADC and Store browser E2E runs now carry a count floor, ADC <code>223</code>
+          (<code>MMCA.ADC/.github/workflows/e2e.yml:488</code>, rationale <code>:461-470</code>) and Store <code>165</code>
+          (<code>MMCA.Store/.github/workflows/e2e.yml:519</code>, rationale <code>:501-510</code>). Decision 6 drops &quot;Adoption is
+          not universal&quot;, and the Trade-offs bullet now names ADC&#39;s live AI judge and Common&#39;s weekly
+          load tier (<code>MMCA.Common/.github/workflows/load-tests.yml:64</code>, scenario-count check at <code>:66-72</code>)
+          as the unfloored runs. Because AWS LocalStack rose, that bullet no longer says it sits below its 2026-10-28 value.</li>
+          <li><code>Tools/Scripts/compare-analyzer-config.ps1</code> exits <code>1</code> on 2026-12-06: the <code>.editorconfig</code> and
+          whole-file checks pass, but the ADC/Store <code>Directory.Build.props</code> shared block differs at block
+          line 57 (<code>MMCA.ADC/Directory.Build.props:76</code> against <code>MMCA.Store/Directory.Build.props:73</code>, both
+          comments). Decision 5 no longer claims a pass. The <code>.editorconfig</code> contract header no longer calls
+          the block byte-identical (<code>MMCA.Common/.editorconfig:5-9</code>), and the note under the marker
+          qualifies the word itself (<code>:800-802</code>), so Decision 5 drops the parenthetical that said the header
+          overstated the check.</li>
+          <li>Anchors re-verified against current source: analyzer group <code>MMCA.Common/Directory.Build.props:153</code>,
+          <code>:154-173</code>, PublicApiAnalyzers group <code>:134-141</code>; <code>MMCA.ADC/Directory.Build.props:152</code>,
+          <code>:153-172</code>; <code>MMCA.Store/Directory.Build.props:149</code>, <code>:150-169</code>. Pins
+          <code>MMCA.Common/Directory.Packages.props:317</code>, <code>:323-326</code>, PublicApiAnalyzers <code>:322</code>;
+          <code>MMCA.ADC/Directory.Packages.props:94-98</code>; <code>MMCA.Store/Directory.Packages.props:83-86</code>, <code>:95</code>;
+          <code>MMCA.Helpdesk/Directory.Packages.props:31-35</code>. Severity line <code>.editorconfig:314</code> and marker
+          <code>:798</code> in all four repos. Common <code>ci.yml</code> job <code>:104</code>, matrix <code>:114</code>, unit floor <code>:193</code>, rationale
+          <code>:178-182</code>, lowering wording <code>:181</code>, Redis <code>:1113</code>, SQL Server <code>:1284</code>, Google Cloud emulator
+          <code>:1410</code>, AppHost <code>:1545</code>, Helpdesk canary <code>:823</code>; <code>release.yml:150</code>. ADC unit rationale
+          <code>MMCA.ADC/.github/workflows/deploy.yml:497-503</code>, <code>net10.0</code> step <code>:683</code>; AI golden replay step
+          <code>:784</code>, rationale <code>:785-786</code>, floor <code>:791</code>, live judge <code>:793</code>, note <code>:794-796</code>; AppHost tests
+          <code>MMCA.ADC/.github/workflows/apphost-tests.yml:83</code>. Store unit rationale
+          <code>MMCA.Store/.github/workflows/deploy.yml:421</code>; Helpdesk rationale
+          <code>MMCA.Helpdesk/.github/workflows/ci.yml:158</code>. Coverage: Common
+          <code>MMCA.Common/.github/workflows/ci.yml:647</code>, merge <code>:637-644</code>, rationale <code>:626-631</code>, dilution
+          <code>:629</code>, CRAP ratchet <code>:649-656</code>, step <code>:683</code>; ADC <code>MMCA.ADC/.github/workflows/deploy.yml:545</code>,
+          <code>:547</code>, <code>:549</code>, <code>:538-540</code>, <code>:574</code>, <code>:577</code>, <code>:583</code>, <code>:585</code>, <code>:568-570</code>, <code>:1143</code>, <code>:1146</code>, <code>:1151</code>,
+          <code>:1126-1132</code>, <code>:1136-1138</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:466</code>, <code>:456-458</code>,
+          <code>:468</code>, <code>:470</code>, <code>:462</code>, <code>:492</code>, <code>:495</code>, <code>:501</code>, <code>:503</code>, <code>:489</code>, <code>:929</code>, <code>:932</code>, <code>:937</code>,
+          <code>:913-918</code>, <code>:922-924</code>. Unchanged and confirmed: Decision 1 anchors, <code>MMCA.Helpdesk/Directory.Build.props:32</code>,
+          <code>:33-52</code>, <code>MMCA.Common/build/facts/facts.csproj:5</code>, <code>:14-16</code>,
+          <code>MMCA.Common/build/perfgate/perfgate.csproj:14-16</code>, the script anchors (<code>:12-13</code>, <code>:39</code>, <code>:48</code>,
+          <code>:77</code>, <code>:101</code>, <code>:110</code>, <code>:114</code>), <code>MMCA.ADC/.github/workflows/apphost-tests.yml:13</code>, and
+          <code>MMCA.Common/.github/dependabot.yml:19-25</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (fitness tests, the other executable-convention
           layer), <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (lockstep package versioning, which
@@ -617,6 +698,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

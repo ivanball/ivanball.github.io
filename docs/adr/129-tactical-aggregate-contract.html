@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-129-the-tactical-aggregate-contract">ADR-129: The Tactical Aggregate Contract</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC <code>Speaker</code> aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk <code>Ticket</code>, ADC <code>Speaker</code> and Store <code>Product</code> aggregates moved their child-access and <code>Result.Combine</code> lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate&#39;s children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed.</p>
+          <p>Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC <code>Speaker</code> aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk <code>Ticket</code>, ADC <code>Speaker</code> and Store <code>Product</code> aggregates moved their child-access and <code>Result.Combine</code> lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate&#39;s children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store <code>internal</code> <code>SetXxx</code> wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC <code>Speaker</code> example no longer cites a <code>SetItems</code> call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Every entity in the four repos is written the same way: a sealed class over a framework base, a
           private constructor, a static <code>Create(...)</code> returning <code>Result&lt;T&gt;</code>, private setters, named mutation
@@ -290,7 +290,7 @@
           domain event list (<code>:17-51</code>) and the child-access members below. The fitness rules recognize an
           aggregate root by a base type whose name starts with <code>AuditableAggregateRootEntity</code>, and an entity
           by any of the three bases
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs:109-119</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs:110-120</code>).</li>
           <li><strong>The gate is one shared base with eight facts.</strong> <code>EntityConventionTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs:10</code>)
           declares the facts at <code>:14-36</code>; each body lives once in
@@ -299,23 +299,23 @@
           (<code>ArchitectureRules.Entities.cs:8-16</code>), so a broken filter fails instead of checking nothing.</li>
           <li><strong>Construction is factory-only.</strong> Every aggregate root needs a public static <code>Create</code> with at least
           one overload returning <code>Result&lt;TSelf&gt;</code> (<code>ArchitectureRules.Entities.cs:19-41</code>), and no public
-          instance constructor (<code>:167-177</code>). The <code>Result&lt;T&gt;</code> rule also reaches every concrete type in Domain
+          instance constructor (<code>:167-178</code>). The <code>Result&lt;T&gt;</code> rule also reaches every concrete type in Domain
           and Shared that exposes a <code>Create</code> (<code>:53-80</code>); a type with no <code>Create</code> is unaffected, and other
           construction sugar such as <code>Money.Zero()</code> is out of scope because only the <code>Create</code> name is governed
           (<code>:49-51</code>).</li>
           <li><strong>Entities are sealed.</strong> Any concrete module-domain type inheriting one of the three bases must be
           sealed (<code>ArchitectureRules.Entities.cs:103-112</code>); the rule checks concrete classes only (<code>:105-107</code>), so an abstract module-domain class over an entity base is not caught.</li>
           <li><strong>Entities live in Domain.</strong> No concrete type inheriting an entity base may sit in an Application or
-          Infrastructure layer assembly (<code>ArchitectureRules.Entities.cs:180-191</code>).</li>
+          Infrastructure layer assembly (<code>ArchitectureRules.Entities.cs:180-192</code>).</li>
           <li><strong>No public setters; mutation goes through named domain methods.</strong> Every public instance property
           of a module-domain entity must have no setter, an <code>init</code>-only setter, or a non-public one
-          (<code>ArchitectureRules.Entities.cs:149-164</code>, compliance stated at <code>:129-136</code>). Navigation properties are
-          included rather than exempted, so a collection is replaced through a <code>SetXxx</code> method (<code>:133-136</code>).
+          (<code>ArchitectureRules.Entities.cs:150-165</code>, compliance stated at <code>:130-137</code>). Navigation properties are
+          included rather than exempted, so a collection is replaced through a <code>SetXxx</code> method (<code>:134-137</code>).
           An <code>init</code> setter is detected by its <code>IsExternalInit</code> modreq and counts as compliant
-          (<code>RuleHelpers.cs:129-143</code>). Fields are not inspected (<code>ArchitectureRules.Entities.cs:144-145</code>).</li>
+          (<code>RuleHelpers.cs:130-146</code>, modreq test at <code>:140-142</code>). Fields are not inspected (<code>ArchitectureRules.Entities.cs:145-146</code>).</li>
           <li><strong>DTOs and requests stay out of the model.</strong> A type ending in <code>DTO</code> or <code>Request</code>, or implementing
           <code>IBaseDTO</code>, fails in Domain; a DTO fails in Infrastructure, while a <code>*Request</code> is allowed there as an
-          outbound HTTP payload (<code>ArchitectureRules.Entities.cs:193-217</code>).</li>
+          outbound HTTP payload (<code>ArchitectureRules.Entities.cs:194-218</code>).</li>
           <li><strong>Child access goes through the root.</strong> <code>GetChildOrNotFound&lt;TChild, TChildId&gt;</code> is a protected static
           member of the aggregate base that returns the active child by id or a <code>NotFound</code> failure carrying
           the caller as source and the child type as target, skipping soft-deleted children
@@ -325,17 +325,19 @@
           static helpers build on the lookup: <code>RemoveChildOrNotFound</code> (lookup then the child&#39;s <code>Delete()</code>,
           <code>:159</code>), <code>RestoreChild</code> (reactivates a soft-deleted child, <code>:213</code>) and <code>DeleteChildren</code> (soft-deletes
           every active child for a cascading <code>Delete()</code>, <code>:274</code>). All five are protected, so only the aggregate
-          calls them directly; aggregates still expose <code>internal</code> <code>SetXxx</code> wrappers over <code>SetItems</code> for
-          manual navigation loading (for example
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:420-421</code>, <code>:427-428</code>), which
-          Application-layer navigation populators call
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductNavigationPopulator.cs:28</code>).
-          No fitness rule requires the use of any of these helpers. What is gated is that a cascading delete
+          calls them directly; an aggregate whose child rows are loaded separately still exposes <code>internal</code>
+          <code>SetXxx</code> wrappers over <code>SetItems</code> (for example
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:421-422</code>, <code>:428-429</code>),
+          and <code>SetProductImages</code> is the one Application-layer command handlers call, after loading the child rows themselves (the image
+          upload, delete and reorder handlers, for example
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs:32</code>,
+          also <code>ReorderImages/ReorderProductImagesHandler.cs:51</code> and <code>UploadImage/UploadProductImageHandler.cs:56</code>);
+          <code>SetProductVariants</code> has no caller. No fitness rule requires the use of any of these helpers. What is gated is that a cascading delete
           exists: <code>AggregatesCascadeSoftDeleteToChildren</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:100-143</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:100-127</code>)
           reads the IL of every concrete aggregate root that declares a child collection and fails it when it
           has no <code>Delete()</code> override, or when that override&#39;s own instructions contain neither a call to
-          <code>DeleteChildren</code> nor a virtual call to any zero-argument <code>Delete</code> (<code>:148-186</code>), unless the type is
+          <code>DeleteChildren</code> nor a virtual call to any zero-argument <code>Delete</code> (<code>:132-170</code>), unless the type is
           on a reviewed exemption list. It runs as the one fact of <code>CascadeSoftDeleteConventionTestsBase</code>
           (<code>.../Bases/Domain/CascadeSoftDeleteConventionTestsBase.cs:18-31</code>), which all four repos subclass
           (for example
@@ -349,9 +351,9 @@
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:19-25</code>),
           and Store exempts <code>Category</code>, whose <code>Delete()</code> refuses while children are assigned
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/CascadeSoftDeleteConventionTests.cs:19-24</code>).</li>
-          <li><strong>Invariants are static classes composed with <code>Result.Combine</code>.</strong> <code>Result.Combine(params ReadOnlySpan&lt;Result&gt;)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:124</code>)
-          throws on an empty argument list (<code>:126-129</code>) and otherwise returns success or one failure holding
-          every error from every failed input (<code>:131-144</code>). Its arguments are evaluated before the call, so
+          <li><strong>Invariants are static classes composed with <code>Result.Combine</code>.</strong> <code>Result.Combine(params ReadOnlySpan&lt;Result&gt;)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:134</code>)
+          throws on an empty argument list (<code>:136-139</code>) and otherwise returns success or one failure holding
+          every error from every failed input (<code>:141-154</code>). Its arguments are evaluated before the call, so
           every invariant runs and every violation is reported; it does not short-circuit. That an <code>*Invariants</code> class is static is fitness-gated
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs:78-88</code>,
           run as <code>InvariantClasses_ShouldBe_Static</code> at <code>.../Bases/Governance/NamingConventionTestsBase.cs:31</code>, subclassed by
@@ -363,9 +365,10 @@
           finds a comment through <code>GetChildOrNotFound</code> (<code>:143</code>). <code>TicketInvariants</code> is the static class
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:13</code>,
           <code>Result.Combine</code> at <code>:24</code>, <code>:30</code>, <code>:37</code>). The ADC and Store aggregates use the same members, for
-          example <code>Speaker</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:441</code>,
-          <code>:498</code>, <code>:517</code>) and <code>Product</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:421</code>, <code>:468</code>, <code>:487</code>).</li>
+          example <code>Speaker</code> (<code>RestoreChild</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> at
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:427</code>, <code>:447</code>,
+          <code>:526</code>) and <code>Product</code> (<code>SetItems</code>, <code>RemoveChildOrNotFound</code> and <code>GetChildOrNotFound</code> at
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:422</code>, <code>:469</code>, <code>:488</code>).</li>
           <li><strong>Adoption: all four repos subclass the full base.</strong> The three application repos subclass it
           unchanged: MMCA.ADC
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/EntityConventionTests.cs:3-6</code>),
@@ -418,17 +421,19 @@
           <li><strong>Eager evaluation has a cost.</strong> Every argument to <code>Result.Combine</code> runs before the call, so an
           invariant that depends on an earlier one passing must guard itself or run in a separate step.</li>
           <li><strong>The setter rule sees accessibility, not intent.</strong> A public setter called only from inside the
-          aggregate still fails (<code>ArchitectureRules.Entities.cs:139-141</code>), and a public mutable field is left
-          to the analyzers rather than this rule (<code>:144-145</code>).</li>
+          aggregate still fails (<code>ArchitectureRules.Entities.cs:140-142</code>), and a public mutable field is left
+          to the analyzers rather than this rule (<code>:145-146</code>).</li>
           <li><strong>Layer placement covers two layers.</strong> The rule scans Application and Infrastructure assemblies only
-          (<code>ArchitectureRules.Entities.cs:182</code>); an entity declared in an API or UI assembly is not caught by
+          (<code>ArchitectureRules.Entities.cs:183</code>); an entity declared in an API or UI assembly is not caught by
           it.</li>
           <li><strong>The cascade rule proves existence, not coverage.</strong> An aggregate with two child collections that
           cascades only one still passes, so a unit test on the aggregate pins the second
-          (<code>ArchitectureRules.CascadeSoftDelete.cs:88-90</code>); only direct calls in the override are read, so a
+          (<code>ArchitectureRules.CascadeSoftDelete.cs:87-90</code>); only direct calls in the override are read, so a
           loop moved into a private helper is reported even though it cascades (<code>:85-87</code>); any virtual call
-          to a zero-argument <code>Delete</code> counts as a child delete (<code>:183-186</code>); and only collections declared on
-          the aggregate itself are inspected (<code>:90-91</code>).</li>
+          to a zero-argument <code>Delete</code> counts as a child delete, with only the non-virtual <code>base.Delete()</code>
+          excluded (<code>:167-170</code>); only collections declared on the aggregate itself are inspected
+          (<code>:90-91</code>); and grandchildren reached through a child are left to that child&#39;s own cascade
+          (<code>:91-92</code>).</li>
           <li><strong>The <code>Create</code> check is by name.</strong> A type with no <code>Create</code> method is outside the <code>Result&lt;T&gt;</code> rule
           entirely (<code>ArchitectureRules.Entities.cs:67-70</code>), so a factory under another name is unchecked.</li>
           </ul>
@@ -513,6 +518,40 @@
           <code>:421</code>, <code>:428</code>), <code>:468</code> (<code>RemoveChildOrNotFound</code>, also <code>:304</code>), <code>:487</code> (<code>GetChildOrNotFound</code>, also
           <code>:517</code>, <code>:551</code>, <code>:573</code>) and <code>:142-143</code> (<code>DeleteChildren</code> in <code>Delete()</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The construction, encapsulation, placement, child-access and
+          cascade-existence contract is unchanged, as are <code>Result.Combine</code> and the <code>RuleHelpers</code> recognition.
+          Two statements about the example aggregates were wrong and one limit of the cascade rule was missing;
+          every other change is a moved anchor.</p>
+          <ol>
+          <li>The Store <code>internal</code> wrappers are called by command handlers, not by a navigation populator:
+          <code>ProductNavigationPopulator</code> does not exist. <code>SetProductImages</code> is called by the image delete,
+          reorder and upload handlers after they load the image rows
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/DeleteImage/DeleteProductImageHandler.cs:32</code>,
+          <code>ReorderImages/ReorderProductImagesHandler.cs:51</code>, <code>UploadImage/UploadProductImageHandler.cs:56</code>),
+          and <code>SetProductVariants</code> has no caller (its only occurrence is its own definition). The child-access bullet now says so.</li>
+          <li>ADC <code>Speaker</code> no longer calls <code>SetItems</code>; its example now cites <code>RestoreChild</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:427</code>),
+          <code>RemoveChildOrNotFound</code> (<code>:447</code>, also <code>:512</code>) and <code>GetChildOrNotFound</code> (<code>:526</code>).</li>
+          <li>The cascade trade-off gains the rule&#39;s fourth documented limit, grandchildren left to the child&#39;s
+          own cascade
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:91-92</code>),
+          and the &quot;any virtual zero-argument <code>Delete</code> counts&quot; limit now points at <code>IsChildDeleteCall</code>
+          (<code>:167-170</code>), which excludes only the non-virtual <code>base.Delete()</code>.</li>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/RuleHelpers.cs:110-120</code> (aggregate and
+          entity recognition) and <code>:130-146</code> (<code>HasPublicMutableSetter</code>, <code>IsExternalInit</code> modreq at
+          <code>:140-142</code>); <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:134</code>
+          (<code>Combine</code>), <code>:136-139</code> (empty throw) and <code>:141-154</code> (aggregation);
+          <code>ArchitectureRules.CascadeSoftDelete.cs:100-127</code> (rule), <code>:132-170</code> (IL reading), limits at
+          <code>:85-87</code>, <code>:87-90</code> and <code>:90-91</code>. Store
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/Product.cs:421-422</code> and
+          <code>:428-429</code> (the wrappers, <code>SetItems</code> at <code>:422</code>, <code>:429</code>), <code>:469</code> (<code>RemoveChildOrNotFound</code>, also
+          <code>:305</code>), <code>:488</code> (<code>GetChildOrNotFound</code>, also <code>:518</code>, <code>:552</code>, <code>:574</code>) and <code>:143-144</code>
+          (<code>DeleteChildren</code> in <code>Delete()</code>). <code>ArchitectureRules.Entities.cs:150-165</code> (setter rule), compliance
+          at <code>:130-137</code> and <code>:134-137</code>, limits at <code>:140-142</code> and <code>:145-146</code>, <code>:167-178</code> (constructor rule),
+          <code>:180-192</code> (layer placement, layer array at <code>:183</code>) and <code>:194-218</code> (DTO and request rule).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="013-result-pattern.html">ADR-013</a> (the <code>Result&lt;T&gt;</code> factories this contract requires),
           <a href="068-value-objects-as-validated-primitives.html">ADR-068</a> (value-object factories and the static
@@ -542,6 +581,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -13,6 +13,7 @@ Revised 2026-10-26: anchors refreshed across both apps' Program.cs, AppHost and 
 Revised 2026-10-28: anchors refreshed across ADC's and Store's Bicep files and two ADC Program.cs files after line shifts in recent releases; no decision or value changed.
 Amended 2026-11-12: the local Aspire startup probe for each service resource is selected by `WithMmcaServiceInfrastructure` from an explicit `ServiceEndpointProfile` value (the first 2026-08-29 update below).
 Revised 2026-11-23: hosts now select their Kestrel profile through `MmcaServiceHostOptions` on `AddMmcaServiceHost` instead of calling `ConfigureEndpointsWithHealthProbe` themselves, both Notification gRPC services are authorized, the Context lists ADC's service-token edges (Engagement -> Identity verified-user lookup, Identity -> Engagement ticket invitation, Engagement -> Conference event-live validation), and anchors refreshed across both apps.
+Revised 2026-12-06: east-west gRPC clients retry only a failure to reach the peer, their circuit breaker counts failing grpc-status values and expired deadlines, and unary calls get a 5 s default deadline, so the 2026-08-29 resilience update no longer calls a status-aware predicate deferred; the Context marks which ADC edges carry a service token (Notification -> Identity attendee lookup does, Engagement -> Conference event-live validation is anonymous); anchors refreshed across both apps and MMCA.Common.
 ## Update (2026-06-22): Store converged to Profile A
 Store originally chose Profile B, but its cross-service gRPC failed in Azure Container Apps. With
 `Http1AndHttp2` Kestrel + `transport: 'auto'` ingress on a **cleartext** endpoint there is no ALPN, so
@@ -100,16 +101,16 @@ adds a dedicated `Http1`-only Kestrel listener whose only job is to answer the p
 `httpGet` probes, on a port that is never exposed via ingress:
 
 - The three Profile A hosts (Identity, Conference, Engagement) listen on **8081**. Bicep injects
-  `HealthProbe__Port=8081` (`MMCA.ADC/infra/main.bicep:2192`, `:2461`, `:2606`) and points startup,
-  liveness, and readiness at it (three `httpGet` probes on 8081, `main.bicep:2366-2384` for
-  Identity, under the explanatory comment at `:2353`). The listener is added by each service's
-  `AddMmcaServiceHost` call (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:82`,
-  Conference `Program.cs:82`, Engagement `Program.cs:58`; see the 2026-08-07 update below); the per-service
+  `HealthProbe__Port=8081` (`MMCA.ADC/infra/main.bicep:2652`, `:2949`, `:3103`) and points startup,
+  liveness, and readiness at it (three `httpGet` probes on 8081, `main.bicep:2857-2872` for
+  Identity, under the explanatory comment at `:2841`). The listener is added by each service's
+  `AddMmcaServiceHost` call (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76`,
+  Conference `Program.cs:88`, Engagement `Program.cs:59`; see the 2026-08-07 update below); the per-service
   `KestrelConfiguration.ConfigureHttp2WithHealthProbe` helper this update originally named no longer
   exists and has been replaced by a shared framework method (see the 2026-08-07 update below).
 - The mixed-endpoint host (Notification) listens on **8082**, one port above its `grpc` endpoint:
-  `HealthProbe__Port=8082` at `main.bicep:2772`, with all three probes on 8082 at
-  `main.bicep:2840-2858`. Its listener is added by the `AddMmcaServiceHost` call at
+  `HealthProbe__Port=8082` at `main.bicep:3283`, with all three probes on 8082 at
+  `main.bicep:3359-3374`. Its listener is added by the `AddMmcaServiceHost` call at
   `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58` and is strictly
   additive on top of the config-declared 8080 and 8081 endpoints, explicitly so that all four
   services probe the same way.
@@ -125,12 +126,12 @@ DB-aware check), which is why ADC moved, and (two days later) why Store followed
 
 **2. `WithJwksDiscovery(identity, gateway)` is local Aspire wiring, not ADC's production rule.**
 The two-argument call sites are all in the AppHost
-(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370-372`), which configures the local
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), which configures the local
 Aspire environment only. In production ACA, ADC's Bicep hardcodes the **direct in-cluster authority**
-`http://${identityApp.name}` on every token-validating service: Conference (`main.bicep:2484`),
-Engagement (`:2623`), and Notification (`:2789`). Identity's own ingress is `transport: 'http2'`
-(`main.bicep:2150`; Conference `:2421` and Engagement `:2575` match, while Notification `:2722`,
-the Gateway `:2916`, and the UI `:3079` stay `'http'`), so envoy accepts the HTTP/1.1 JwtBearer
+`http://${identityApp.name}` on every token-validating service: Conference (`main.bicep:2973`),
+Engagement (`:3126`), and Notification (`:3301`). Identity's own ingress is `transport: 'http2'`
+(`main.bicep:2609`; Conference `:2909` and Engagement `:3072` match, while Notification `:3233`,
+the Gateway `:3432`, and the UI `:3595` stay `'http'`), so envoy accepts the HTTP/1.1 JwtBearer
 metadata fetch and carries it to the container. That is exactly the arrangement the Store update
 above describes, so the
 "JWKS authority differs by environment" nuance is **not** Store-specific: both apps route discovery
@@ -152,18 +153,18 @@ HTTP/1.1 `httpGet`.** The pattern is now uniform:
   per-service `KestrelConfiguration.ConfigureHttp2WithHealthProbe`; those copies have since been
   folded into one framework method (the 2026-08-07 update below). Store's hosts reach it through
   their `AddMmcaServiceHost` calls,
-  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:37` and
-  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32`.
+  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:38` and
+  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`.
 - **Bicep injects the port and points startup, liveness, and readiness at it.** Store sets
-  `HealthProbe__Port=8081` on Identity (`MMCA.Store/infra/main.bicep:2001`) and Catalog (`:2126`),
+  `HealthProbe__Port=8081` on Identity (`MMCA.Store/infra/main.bicep:2515`) and Catalog (`:2650`),
   with `/alive` for startup and liveness and `/health/ready` for readiness on 8081
-  (`main.bicep:2014-2016` and `:2138-2140`). ADC is unchanged (8081 for the three Profile A hosts,
+  (`main.bicep:2528-2530` and `:2662-2664`). ADC is unchanged (8081 for the three Profile A hosts,
   8082 for Notification): its Bicep line anchors drift with unrelated observability commits, and
-  were last re-verified and corrected in the 2026-07-25 section above on 2026-11-23.
+  were last re-verified and corrected in the 2026-07-25 section above on 2026-12-06.
 - **Hosts whose default endpoint never went Http2-only keep probing their traffic port.** Store's
-  Sales, Gateway, and UI probe 8080 directly (`MMCA.Store/infra/main.bicep:2305-2307`, `:2415-2424`,
-  `:2540-2542`), because an `Http1AndHttp2` endpoint answers the HTTP/1.1 probe on its own. (The
-  Gateway's readiness probe targets `/alive`, not `/health/ready`, `main.bicep:2424`: its
+  Sales, Gateway, and UI probe 8080 directly (`MMCA.Store/infra/main.bicep:2838-2840`, `:2948-2957`,
+  `:3071-3073`), because an `Http1AndHttp2` endpoint answers the HTTP/1.1 probe on its own. (The
+  Gateway's readiness probe targets `/alive`, not `/health/ready`, `main.bicep:2957`: its
   `/health/ready` fans out to every downstream.)
 
 Rule: the dedicated probe listener is part of Profile A, not an app-specific workaround. A host that
@@ -186,7 +187,7 @@ declares no explicit listener at all (`:119`), so the endpoint defaults stand al
 dynamic local ports keep working. No ADC or Store host calls it directly (the framework's own sample service host still does,
 `MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleService/Program.cs:36`): the
 composed service-host start-up `AddMmcaServiceHost` makes the framework's one call
-(`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:79`) with the
+(`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:81`) with the
 host's `MmcaServiceHostOptions.Protocols` (default `HttpProtocols.Http2`,
 `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:42`) and
 `RedeclareCleartextEndpoint` (default `true`, `:49`). Both deployed profiles are that one call with
@@ -196,13 +197,13 @@ different option values:
   an explicit `Listen` call overrides the container's `ASPNETCORE_HTTP_PORTS` binding, so the h2c
   traffic endpoint has to be re-declared alongside the probe port
   (`KestrelEndpointExtensions.cs:49-52`). Their `AddMmcaServiceHost` calls: ADC Identity
-  `Program.cs:82`, Conference `Program.cs:82`, Engagement `Program.cs:58`; Store Identity
-  `Program.cs:37`, Catalog `Program.cs:32`.
+  `Program.cs:76`, Conference `Program.cs:88`, Engagement `Program.cs:59`; Store Identity
+  `Program.cs:38`, Catalog `Program.cs:33`.
 - **The mixed-endpoint hosts** set `Protocols = HttpProtocols.Http1AndHttp2` and
   `RedeclareCleartextEndpoint = false`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:79-80`, comment `:72-78`, and
-  Store's Sales at `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:69-70`, comment
-  `:65-68`). That flag is the
+  Store's Sales at `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:70-71`, comment
+  `:66-69`). That flag is the
   parameter name for the "strictly additive" behavior the 2026-07-25 update described: a host whose
   endpoints come from configuration must not re-bind a port the configuration already owns
   (`KestrelEndpointExtensions.cs:53-59`, `:64-68`).
@@ -212,20 +213,20 @@ app's source, and every service that constrains its Kestrel protocols does it th
 framework method (the Gateway and UI hosts constrain nothing and keep the platform defaults).
 (This section originally recorded Store's Sales as
 the one holdout still writing the call literally. That is no longer true: Sales runs the
-mixed-endpoint profile on the shared helper, `Program.cs:69-70`. See the 2026-08-14 update below.)
+mixed-endpoint profile on the shared helper, `Program.cs:70-71`. See the 2026-08-14 update below.)
 
 **2. Notification's `grpc` endpoint now serves two gRPC services, both authorized.** The
 mixed-endpoint profile is no longer a one-edge exception. Notification maps `LiveChannelGrpcService`
 (the best-effort Engagement push ingress, with
 `.RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)`, so only a service token is
-accepted, `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:160`) and
-`UserNotificationExportGrpcService` with `.RequireAuthorization()` (`:168`) on the same `Http2`-only
+accepted, `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`) and
+`UserNotificationExportGrpcService` with `.RequireAuthorization()` (`:175`) on the same `Http2`-only
 `grpc` endpoint. The second consumer is Identity: its data-subject export aggregates the user's
 notification inbox rows through the client registered at
-`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:304`, wired by
+`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:289`, wired by
 `identityService.WithReference(notificationService)` locally
-(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:293`) and by the same
-`services__notification__grpc__0` discovery variable in production (`MMCA.ADC/infra/main.bicep:2247`,
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:298`) and by the same
+`services__notification__grpc__0` discovery variable in production (`MMCA.ADC/infra/main.bicep:2713`,
 pointing at the `additionalPortMappings` h2c port). The contracts are
 `Protos/live_channel.proto:21` and `Protos/user_notification_export.proto:17` in
 `MMCA.ADC.Notification.Contracts`. Transport-wise nothing changes, which is the point: the one extra
@@ -255,7 +256,7 @@ host to `Http2`-only, but by adding a dedicated `Http2`-only named endpoint besi
 is not only the WebSocket Upgrade handshake. Sales' default endpoint has to stay HTTP/1.1-capable
 because the ACA `http`-transport envoy delivers HTTP/1.1 and because the Gateway forwards Sales'
 REST routes plus the Stripe webhook over HTTP/1.1
-(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:65-68`).
+(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-69`).
 
 - **Kestrel:** `http` on 8080 `Http1AndHttp2` and `grpc` on 8081 `Http2`, both declared in
   configuration (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:11-13` and
@@ -263,26 +264,26 @@ REST routes plus the Stripe webhook over HTTP/1.1
   grpc 5267, at `:32-47`) for the same reason Notification uses that file rather than a launch
   profile (`:27-28`); there the ports sit below 49152 because Windows reserves blocks of the
   dynamic range as Hyper-V/WinNAT excluded port ranges (`:29-31`). The host reaches the shared
-  framework method through `AddMmcaServiceHost` (`Program.cs:51`) with
+  framework method through `AddMmcaServiceHost` (`Program.cs:52`) with
   `Protocols = HttpProtocols.Http1AndHttp2` and `RedeclareCleartextEndpoint = false`
-  (`Program.cs:69-70`), exactly as Notification does.
+  (`Program.cs:70-71`), exactly as Notification does.
 - **The gRPC service is authorized, not merely internal:** `UserSalesExportGrpcService` is mapped
-  with `.RequireAuthorization()` (`Program.cs:160`) because it returns personal data keyed by a raw
+  with `.RequireAuthorization()` (`Program.cs:161`) because it returns personal data keyed by a raw
   `CustomerId`; the caller forwards the end user's JWT. That matches the reasoning recorded for
   ADC's export endpoint in the 2026-08-07 update.
 - **Discovery:** Identity registers the client with `AddSalesUserExportClient()`
-  (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:132`), whose default service
+  (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:133`), whose default service
   name is the named-endpoint scheme `_grpc.sales`
   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/DependencyInjection.cs:51`). Locally the
   AppHost wires `identityService.WithReference(salesService)`
   (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:285`); in production the Bicep injects
   `services__sales__grpc__0 = http://<prefix>-sales:8081` on Identity
-  (`MMCA.Store/infra/main.bicep:1940`).
-- **ACA:** Sales' main ingress stays `transport: 'http'` (`main.bicep:2171`) and the gRPC port is an
-  internal TCP `additionalPortMappings` entry on 8081 (starting `:2178`), the same TCP-passthrough
+  (`MMCA.Store/infra/main.bicep:2441`).
+- **ACA:** Sales' main ingress stays `transport: 'http'` (`main.bicep:2700`) and the gRPC port is an
+  internal TCP `additionalPortMappings` entry on 8081 (starting `:2707`), the same TCP-passthrough
   arrangement ADC's Notification uses. Sales still needs no `HealthProbe__Port`: its
   `Http1AndHttp2` default endpoint answers the platform's HTTP/1.1 probes on 8080 directly
-  (`:2305-2307`).
+  (`:2838-2840`).
 
 Consequence for this ADR's taxonomy: **no deployed host is pure Profile B any more.**
 `Http1AndHttp2` survives in both apps only as the default-endpoint half of the mixed-endpoint
@@ -301,35 +302,50 @@ deliberately pick different ones because their cross-service topologies differ:
 - **MMCA.ADC** has a **bidirectional** gRPC pair (Conference <-> Engagement, plus Notification ->
   Identity). A gRPC client over h2c must reach a server that speaks HTTP/2 on cleartext. That was
   the original topology; today ADC also runs Identity -> Engagement (the authorized
-  `UserEngagementExportGrpcService`, `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:269`,
-  wired at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:292`, and the service-only
+  `UserEngagementExportGrpcService`, `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:279`,
+  wired at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:297`, and the service-only
   `TicketInvitationGrpcService`, mapped with
-  `.RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)` at Engagement `Program.cs:276`,
+  `.RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)` at Engagement `Program.cs:286`,
   client `AddEngagementTicketInvitationClient` at
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:306`), Engagement -> Identity (the
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:291`), Engagement -> Identity (the
   `VerifiedUserLookupGrpcService`, mapped with
-  `.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)` at Identity `Program.cs:351`,
-  client `AddIdentityVerifiedUserLookupClient` at Engagement `Program.cs:221`, AppHost `:271`,
-  production discovery `services__identity__http__0` at `MMCA.ADC/infra/main.bicep:2642`),
+  `.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)` at Identity `Program.cs:326`,
+  client `AddIdentityVerifiedUserLookupClient` at Engagement `Program.cs:230`, AppHost `:274`,
+  production discovery `services__identity__http__0` at `MMCA.ADC/infra/main.bicep:3145`),
   Engagement -> Conference event-live validation (`AddConferenceEventLiveValidationClient`,
-  Engagement `Program.cs:219`, AppHost `:267`), Identity -> Notification and Engagement ->
-  Notification (AppHost `:293`, `:282`), Notification -> Conference
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:120`, AppHost `:306`), and
+  Engagement `Program.cs:228`, AppHost `:270`), Identity -> Notification and Engagement ->
+  Notification (AppHost `:298`, `:287`), Notification -> Conference
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:120`, AppHost `:311`), and
   Identity -> Conference (the authorized `UserConferenceExportGrpcService`, mapped by
-  `ConferenceGrpcEndpoints.Map` at `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:384`
+  `ConferenceGrpcEndpoints.Map` at `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:389`
   with `.RequireAuthorization()` at `ConferenceGrpcEndpoints.cs:28`, client
-  `AddConferenceUserExportClient` at `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:305`,
-  AppHost `:298`, production discovery `services__conference__http__0` at
-  `MMCA.ADC/infra/main.bicep:2253`).
+  `AddConferenceUserExportClient` at `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:290`,
+  AppHost `:303`, production discovery `services__conference__http__0` at
+  `MMCA.ADC/infra/main.bicep:2719`).
+  Four of these edges carry a service token on calls with no user token to forward, through a
+  client that calls `WithServiceToken()`: Engagement -> Identity verified-user lookup
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72`), Notification
+  -> Identity attendee lookup (`AttendeesGrpcService` with `InternalCallerPolicy` at Identity
+  `Program.cs:314`, client at `MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43`), Identity ->
+  Engagement ticket invitation (`MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103`), and
+  Engagement -> Notification live-channel push
+  (`MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`, mapped with `ServiceCallerPolicy` at
+  Notification `Program.cs:167`). Event-live validation is not one of them:
+  `EventLiveValidationGrpcService` is mapped `.AllowAnonymous()` (`ConferenceGrpcEndpoints.cs:44`)
+  and its client attaches no service token. The Conference <-> Engagement pair also carries
+  Engagement -> Conference session-bookmark validation (`SessionBookmarksGrpcService`,
+  `.RequireAuthorization()` at `ConferenceGrpcEndpoints.cs:20`, client registered at Engagement
+  `Program.cs:227`), `BookmarkCountsGrpcService` (anonymous, Engagement `Program.cs:270`) and
+  `VerifiedParticipantGrpcService` (`.RequireAuthorization()`, `:293`).
 - **MMCA.Store** was *originally assumed* to have only **one-directional, consumer-only** gRPC edges
   (Sales -> Catalog, Sales -> Identity). That assumption proved wrong in Azure Container Apps (Catalog
   and Identity **do** serve inbound cleartext gRPC) which is why Store later converged on Profile A
   (see the Update above). Today Store also runs two Identity-driven export edges: Identity -> Sales
   (the authorized `UserSalesExportGrpcService`,
-  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:160`, AppHost
+  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:161`, AppHost
   `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:285`) and Identity -> Catalog (the
   authorized `UserCatalogExportGrpcService`,
-  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:128`, AppHost `:297`).
+  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:129`, AppHost `:297`).
   The original-assumption sentences in these two bullets are kept as historical rationale; the
   edge lists are current.
 
@@ -352,7 +368,7 @@ Use when services must **serve** gRPC on cleartext (any bidirectional / inbound 
   `ConfigureEndpointDefaults` call itself: it lives inside the shared framework method
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Kestrel/KestrelEndpointExtensions.cs:92`), which
   `AddMmcaServiceHost` invokes with its default `Protocols = HttpProtocols.Http2`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:79`,
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:81`,
   `MmcaServiceHostOptions.cs:42`), so a Profile A host states no protocol at all. The
   cleartext endpoint is HTTP/2-only (h2c prior knowledge), so peer gRPC clients negotiate without
   TLS/ALPN.
@@ -366,7 +382,7 @@ Use when services must **serve** gRPC on cleartext (any bidirectional / inbound 
   backchannel is HTTP/1.1 and **cannot** reach the Http2-only Identity endpoint directly, so the
   authority is set to the **gateway** HTTPS origin; the gateway terminates TLS, speaks HTTP/1.1 + 2
   via ALPN, and routes `/.well-known/*` on to Identity over HTTP/2 (ADR-004). This is the
-  **local Aspire** wiring only (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370-372`).
+  **local Aspire** wiring only (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`).
   **In production ACA both apps set the direct in-cluster authority** `http://<identity app>` and let
   the `transport: 'http2'` ingress carry the HTTP/1.1 metadata fetch to the container: see the
   2026-07-25 update above for the ADC Bicep anchors.
@@ -375,7 +391,7 @@ Use when services must **serve** gRPC on cleartext (any bidirectional / inbound 
   inbound gRPC from a dedicated `Http2`-only named endpoint (the mixed-endpoint profile in the update
   above), today two authorized services on that one endpoint: the service-only
   `LiveChannelGrpcService` and the user-token `UserNotificationExportGrpcService`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:160`, `:168`). So "serves no
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`, `:175`). So "serves no
   inbound gRPC" no longer holds for the host, only for its default endpoint.
 
 ### Profile B: `Http1AndHttp2` + HTTPS/ALPN + no cluster version pair + direct JWKS (Store's original choice; now retained only as the default-endpoint half of the mixed-endpoint profile)
@@ -387,7 +403,7 @@ Use when no service needs to **serve** gRPC on cleartext (consumer-only / one-di
   `Protocols = HttpProtocols.Http1AndHttp2` and `RedeclareCleartextEndpoint = false` to
   `AddMmcaServiceHost`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:79-80`,
-  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:69-70`). The cleartext endpoint
+  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:70-71`). The cleartext endpoint
   defaults to HTTP/1.1 (no ALPN); the **HTTPS** endpoint negotiates HTTP/1.1 **or** HTTP/2 via ALPN.
   gRPC clients use the HTTPS endpoint
   (the AppHost selects the `https` launch profile) so they get HTTP/2 through ALPN.
@@ -405,7 +421,7 @@ Use when no service needs to **serve** gRPC on cleartext (consumer-only / one-di
   gateway-routed form, `salesService.WithJwksDiscovery(identityService, gateway)`
   (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:338`) and
   `notificationService.WithJwksDiscovery(identityService, gateway)`
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:370`).)*
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376`).)*
 
 ## Update (2026-08-29): Aspire-local health gating for Http2-only endpoints, and the downstream probe negotiates its version
 
@@ -421,8 +437,8 @@ carried no Aspire health check at all and every `WaitFor` on them waited only fo
 over HTTP/2 exact version against the resource's existing endpoint, exactly the profile the
 gateway's downstream probe already speaks. Neither the MMCA.ADC nor the MMCA.Store AppHost picks the
 probe per service by hand (the framework's own sample AppHost does,
-`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:60`,
-`:72`, `:85`): each
+`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:64`,
+`:76`, `:89`): each
 service resource states its cleartext profile as an explicit `ServiceEndpointProfile` value
 (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/ServiceEndpointProfile.cs:7`) passed to
 `WithMmcaServiceInfrastructure` (ADR-098;
@@ -433,8 +449,8 @@ registers `WithH2cHealthCheck` on the named endpoint, or on `DefaultEndpointName
 mixed-endpoint profile's `Http1AndHttp2` default endpoint, registers Aspire's stock
 `WithHttpHealthCheck`. Both probe `DefaultProbePath` (`ServiceInfrastructureExtensions.cs:81`, `:83`).
 ADC passes `Http2Only` for Identity, Conference and Engagement and `Mixed` for Notification, naming
-its `http` endpoint (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:221`, `:196`, `:158`,
-`:137`); Store passes `Http2Only` for Catalog and Identity and `Mixed` for Sales, naming its `http`
+its `http` endpoint (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:222`, `:197`, `:160`,
+`:138`); Store passes `Http2Only` for Catalog and Identity and `Mixed` for Sales, naming its `http`
 endpoint (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:162`, `:187`, `:246`). Every probe
 targets **`/alive` (liveness), not `/health/ready`**: service readiness includes the warm-up gate,
 whose OIDC metadata task fetches through the gateway, and the gateway `WaitFor`s the services, so a
@@ -468,25 +484,33 @@ the client-side circuit breaker is the only thing on that path that notices a pe
 therefore stated explicitly rather than left at the standard resilience handler's library defaults.
 
 The values live in `HttpResilienceDefaults` as its `Grpc`-prefixed members
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:57-93`), applied by
-`AddTypedGrpcClient` (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:144-164`):
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:61-135`), applied by
+`AddTypedGrpcClient` (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225`):
 
 | Knob | Value | Why |
 |------|-------|-----|
-| `FailureRatio` | 0.5 | An in-cluster peer is healthy or hard-down; a tighter ratio trips on ordinary replica-rollover blips (`HttpResilienceDefaults.cs:81`) |
-| `MinimumThroughput` | 10 | Keeps one failed call against a low-traffic service from opening the breaker (`:87`) |
-| `BreakDuration` | 10 s | About one container-replica restart, so recovery is not gated on the breaker (`:93`) |
+| `FailureRatio` | 0.5 | An in-cluster peer is healthy or hard-down; a tighter ratio trips on ordinary replica-rollover blips (`HttpResilienceDefaults.cs:96`) |
+| `MinimumThroughput` | 10 | Keeps one failed call against a low-traffic service from opening the breaker (`:102`) |
+| `BreakDuration` | 10 s | About one container-replica restart, so recovery is not gated on the breaker (`:108`) |
 
 The timeouts are the east-west path's own rather than the outbound-HTTP 30 s / 90 s: an 8 s attempt
-timeout and a 20 s total request timeout (`:72`, `:75`), about ten times the slowest measured
-east-west gRPC p99 of 784 ms (`:69`), so a hung peer no longer holds its caller for a minute and
-a half (`:57-61`). The sampling duration (60 s, `:18`) and the one-retry budget (`:32`) are shared
-with the outbound-HTTP path that `MMCA.Common.Aspire`'s `ConfigureHttpClientDefaults` applies. A
+timeout and a 20 s total request timeout (`:79`, `:90`), the attempt timeout about ten times the
+slowest measured east-west gRPC p99 of 784 ms (`:75-76`), so a hung peer no longer holds its caller
+for a minute and a half (`:61-72`). Below both sits a 5 s default deadline (`GrpcCallDeadline`,
+`:87`) that the typed client puts on any unary call whose caller set none, through
+`GrpcDefaultDeadlineInterceptor` (`DependencyInjection.cs:132`). The peer receives that deadline
+too, so a hung call ends as `DeadlineExceeded` at 5 s, before the attempt timeout fires; a deadline
+the caller sets always wins. The sampling duration (60 s, `HttpResilienceDefaults.cs:18`) and the one-retry budget (`:32`)
+are shared with the outbound-HTTP path that `MMCA.Common.Aspire`'s `ConfigureHttpClientDefaults`
+applies, but that path's own resilience handler is removed from every typed gRPC client
+(`DependencyInjection.cs:171-180`), so each client runs exactly one pipeline, this one, with its
+concurrency limiter sized from `GrpcMaxConcurrentCalls` (1000, `HttpResilienceDefaults.cs:117`) and
+`GrpcConcurrentCallQueueLimit` (0, `:125`), applied at `DependencyInjection.cs:220-221`. A
 consumer whose edge is legitimately slower passes `AddTypedGrpcClient`'s optional
 `configureResilience` callback, which runs after the defaults and so only needs to set what differs
-(`DependencyInjection.cs:101`, `:167`); it must keep the sampling duration at least twice the
+(`DependencyInjection.cs:117`, `:224`); it must keep the sampling duration at least twice the
 attempt timeout, which the resilience library validates when the client is first resolved
-(`:92-97`).
+(`:108-113`).
 
 **Keep-alive stays as configured, with no per-service knob.** The typed client forces its primary
 handler to a `SocketsHttpHandler` (the global HTTP defaults can wrap the primary handler in a way
@@ -497,12 +521,23 @@ replica rollover pick up new DNS. Socket-level pings do not count as user traffi
 platform, and these in-cluster defaults are sufficient at current scale, so the values stay a single
 framework constant rather than a per-service setting.
 
-**A gRPC-status-aware retry predicate is deliberately deferred.** Retries stay at the HTTP level,
-where the standard handler already classifies transient faults. Adding a predicate over
-`StatusCode.Unavailable` / `DeadlineExceeded` would put a second retry authority on the same call,
-and the failure modes seen so far (a peer restarting, a cold replica) are already covered by the
-one-retry budget plus the breaker. Revisit it when a real failure mode needs status-level
-discrimination, not before.
+**The retry is not status-aware; the breaker is.** Every gRPC call is a POST, so the typed client
+replaces the standard handler's transient-fault classification with its own retry predicate: within
+the one-retry budget it retries only a failure to reach the peer before the request was sent, an
+`HttpRequestException` whose `HttpRequestError` is `NameResolutionError`, `ConnectionError` or
+`SecureConnectionError` (an ACA replica rollover) (`DependencyInjection.cs:203-208`). A grpc-status,
+an attempt timeout, or a failure after the request frames were written is never replayed, because
+the peer may already have run the call. The circuit breaker does read gRPC outcomes: its HTTP
+predicate is widened by `GrpcCircuitBreakerPredicate.Extend` (`DependencyInjection.cs:216`) to count
+a response carrying grpc-status `Unavailable`, `Internal`, `Unknown` or `DeadlineExceeded`
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:55`),
+and `GrpcDeadlineObserverHandler`, added inside the resilience handler so it runs once per attempt
+(`DependencyInjection.cs:229`), marks a request whose deadline expired so the breaker counts that
+too. A peer that fails as HTTP 200 with a failing status, or hangs until the 5 s deadline, therefore
+moves the breaker even though neither is retried. These behaviors postdate the v1.168.0 release
+this section is named for: the pre-send-only retry predicate shipped in v1.247.0
+(`MMCA.Common/CHANGELOG.md:1884`), and the default deadline, the status-aware breaker predicate and
+the deadline observer in v1.326.0 (`CHANGELOG.md:367`).
 
 ### When to use which
 - **Any service that hosts an inbound gRPC server reachable over cleartext h2c (especially a
@@ -834,6 +869,65 @@ fact, three missing ADC edges, and line positions across both apps.
    `:60`, `:72`, `:85`; `HttpResilienceDefaults.cs` `:18`, `:32`, `:72`, `:75`, `:81`, `:87`, `:93`;
    Grpc `DependencyInjection.cs` `:101`, `:144-164`, `:167`. The 2026-09-07 and 2026-10-06
    Revisions keep their original anchors as a historical record.
+
+## Revision (2026-12-06)
+Re-verified against current source. No profile changed: both apps still run Profile A on their
+gRPC-serving hosts and the mixed-endpoint profile on ADC Notification and Store Sales, and every
+port, transport, authority and discovery value both Bicep files set is unchanged (still no
+`tcpSocket` probe in either file). What moved is the east-west gRPC client's resilience behavior,
+the service-token labelling of ADC's edges, and line positions across both apps and MMCA.Common.
+
+1. The east-west gRPC client's retry and breaker changed, and the 2026-08-29 resilience update is
+   rewritten in place. The retry predicate retries only a failure to reach the peer
+   (`NameResolutionError`, `ConnectionError`, `SecureConnectionError`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:203-208`), replacing the
+   standard handler's transient-fault classification. The circuit breaker counts grpc-status
+   `Unavailable`, `Internal`, `Unknown` and `DeadlineExceeded` (`:216`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:55`)
+   and an expired deadline (`GrpcDeadlineObserverHandler`, `DependencyInjection.cs:229`). Unary calls
+   get a 5 s default deadline (`GrpcDefaultDeadlineInterceptor`, `:132`;
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87`), below the
+   8 s attempt timeout, so a hung peer ends as `DeadlineExceeded` at 5 s. The outbound-HTTP
+   resilience handler is stripped from gRPC clients (`DependencyInjection.cs:171-180`), leaving one
+   pipeline whose concurrency limiter is sized from `GrpcMaxConcurrentCalls`
+   (`HttpResilienceDefaults.cs:117`, applied at `DependencyInjection.cs:220-221`). The paragraph that
+   called a status-aware predicate deliberately deferred no longer described the code: the retry is
+   still not status-aware, but the breaker is.
+2. The Context ADC bullet now says which edges carry a service token. Notification -> Identity
+   (`AttendeesGrpcService` with `InternalCallerPolicy`,
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:314`, client
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43`) is one of the
+   four, and Engagement -> Conference event-live validation is not: `EventLiveValidationGrpcService`
+   is mapped `.AllowAnonymous()`
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:44`). The
+   2026-11-23 Status sentence that grouped event-live validation with the service-token edges stays
+   as written; this item supersedes it.
+3. Anchors re-verified against current source: ADC `MMCA.ADC/infra/main.bicep` transports `:2609`,
+   `:2909`, `:3072` (`http2`) and `:3233`, `:3432`, `:3595` (`http`); `HealthProbe__Port` `:2652`,
+   `:2949`, `:3103` (8081) and `:3283` (8082); Identity probes `:2857-2872` (comment `:2841`);
+   Notification probes `:3359-3374`; direct authority `:2973`, `:3126`, `:3301`;
+   `services__notification__grpc__0` `:2713`; `services__conference__http__0` on Identity `:2719`;
+   `services__identity__http__0` on Engagement `:3145`. ADC `AddMmcaServiceHost` Identity
+   `Program.cs:76`, Conference `:88`, Engagement `:59` (Notification `:58` unchanged); Notification
+   mappings `:167`, `:175`; Engagement export `:279`, ticket invitation `:286`; Identity
+   verified-user lookup `:326`, clients `:289-291`; Engagement clients `:228`, `:230`; Conference
+   `ConferenceGrpcEndpoints.Map` `:389`. ADC AppHost `WithJwksDiscovery` `:376-378`, edges `:270`,
+   `:274`, `:287`, `:297`, `:298`, `:303`, `:311`, profiles `:138`, `:160`, `:197`, `:222`. Store
+   `MMCA.Store/infra/main.bicep`: `HealthProbe__Port` Identity `:2515`, Catalog `:2650`; probes
+   Identity `:2528-2530`, Catalog `:2662-2664`, Sales `:2838-2840`, Gateway `:2948-2957` (readiness
+   on `/alive` at `:2957`), UI `:3071-3073`; Sales transport `:2700`, `additionalPortMappings` from
+   `:2707`; `services__sales__grpc__0` `:2441`. Store `AddMmcaServiceHost` Identity `Program.cs:38`,
+   Catalog `:33`, Sales `:52` (`Protocols` and `RedeclareCleartextEndpoint` `:70-71`, comment
+   `:66-69`); export mappings Sales `:161`, Catalog `:129`; Identity clients `:133`, `:134` (Store
+   AppHost unchanged). Common `ServiceHostBuilderExtensions.cs:81`; sample AppHost `:64`, `:76`,
+   `:89`; `HttpResilienceDefaults.cs` `:79`, `:90`, `:96`, `:102`, `:108`, `:75-76`, `:61-72`;
+   Grpc `DependencyInjection.cs` `:117`, `:190-225`, `:224`, `:108-113`. The 2026-09-07 and
+   2026-10-06 Revisions keep their original anchors as a historical record; the rate-limit and
+   redirect code they cite now lives at `IsRateLimitBypassed`
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:72`
+   (`IsGrpcEndpoint` declared at `:133` and called at `:76`, endpoint metadata read at `:141-145`, applied at `:170`) and
+   `MiddlewarePipelineBuilder.IsCleartextHttp2` at `MiddlewarePipelineBuilder.cs:364` (check
+   `:368-369`, `UseHttpsRedirection` branch `:71-72`).
 
 ## Related
 - ADR-004 (cross-service token validation via JWKS / OIDC discovery), ADR-007 (gRPC cross-service

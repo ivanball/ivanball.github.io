@@ -9,6 +9,7 @@ Revised 2026-10-21: anchors refreshed after the live drain, upvote handler and q
 Revised 2026-10-26: anchors refreshed after the live poll open handler and question submit handler moved.
 Revised 2026-10-28: the moderation handler's queue writes (one unconditional event write plus a Pending-count write only for an approved or dismissed Pending question, not one write per branch), with the live poll close and moderation handler anchors refreshed.
 Revised 2026-11-23: the `ITransactional` premise narrowed to the four enqueuing commands (the ticket roster commands in Engagement do implement it), with the scoring trigger, scoring handler, queue registration, drain processor registration, upvote handler and live poll open handler anchors refreshed.
+Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), `DropOldest` becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by `TalliedAtTicks`), with queue, drain, scoring and handler anchors refreshed.
 
 ## Context
 ADR-052 ran two different kinds of work through one mechanism: ephemeral broadcasts that must not
@@ -20,16 +21,16 @@ the difference between them.
 The expensive half has moved out. Session scoring is scheduled as a durable internal command
 ([ADR-114](114-internal-commands-durable-job-queue.md)): the trigger endpoint writes a row through
 `IInternalCommandScheduler.ScheduleAsync`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:149-153`)
-and answers `202 Accepted` once the row is written (`:161`), with a failed schedule surfaced through
-`HandleFailure` (`:157`), an unknown event answered 404 by an existence check before anything is
-scheduled (`:143-146`), and a `[FeatureGate(ConferenceFeatures.SessionScoring)]` gate (`:135`)
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:98-102`)
+and answers `202 Accepted` once the row is written (`:110`), with a failed schedule surfaced through
+`HandleFailure` (`:106`), an unknown event answered 404 by an existence check before anything is
+scheduled (`:93-96`), and a `[FeatureGate(ConferenceFeatures.SessionScoring)]` gate (`:84`)
 answering 404 while the flag is off, and the framework's leased, retrying,
 dead-lettering processor runs the pass. Duplicate runs are held off across replicas by a per-event
 `IDistributedLock` claim taken inside the handler
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:85-87`,
-`ClaimTimeToLive` of 15 minutes at `:63`, `ClaimWait` of `TimeSpan.Zero` at `:70`), and the loser of
-that claim logs and returns `Result.Success()` (`:89-93`). The handler's remarks say where its
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs:84-86`,
+`ClaimTimeToLive` of 15 minutes at `:66`, `ClaimWait` of `TimeSpan.Zero` at `:73`), and the loser of
+that claim logs and returns `Result.Success()` (`:88-92`). The handler's remarks say where its
 retries come from: the framework's processor completes a row only on a successful result, and
 anything else consumes an attempt, backs off, and dead-letters at `InternalCommands:MaxAttempts`
 (`:26-28`).
@@ -47,31 +48,50 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
   interface both resolving to the **one** instance (`TryAddSingleton<LiveChannelPublishQueue>()` plus
   `TryAddSingleton<ILiveChannelPublishQueue>(sp => sp.GetRequiredService<LiveChannelPublishQueue>())`
   at
-  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:59-60`,
-  with the "one concrete singleton, exposed to handlers via the interface" note at `:58`). Registering
+  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:55-56`,
+  with the "one concrete singleton, exposed to handlers via the interface" note at `:54`). Registering
   the two separately would give producers a queue nobody drains. Capacity is a per-job constant
   (`1024` at
-  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:18`,
-  applied by `Channel.CreateBounded` at `:33`).
-- **The full mode is `DropOldest`, and the drop is invisible to the caller.** Under backpressure the
-  freshest broadcast is worth more than the oldest and the request path must never block
-  (`BoundedChannelFullMode.DropOldest` at `LiveChannelPublishQueue.cs:36`). Until the queue is
-  completed at host shutdown (`Complete()` at `:66`), `TryWrite` **always** returns true, because the
-  mode evicts to make room; after completion a write is refused silently. `Enqueue` does not check it
-  either way (`:56`, `TryWrite` at `:59`), so no caller can learn from a return value that anything
-  was discarded. The channel's `itemDropped` callback (`:40`) is therefore the only real signal, and
-  it is wired to both an `Interlocked` counter and a `Warning` log naming the channel, the event and
-  the running total (`OnItemDropped` at `:68-72`, increment at `:70`, log call at `:71`, message at
-  `:76`), with the total exposed as `DroppedCount` (`:47`).
+  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:35`,
+  applied by `Channel.CreateBounded` at `:57`).
+- **Tallies are coalesced, latest wins.** A work item may carry an optional `CoalesceKey` and
+  `CoalesceOrder`
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/ILiveChannelPublishQueue.cs:19-24`);
+  a tally that a newer tally fully supersedes sets the key (a poll's results via `PollTallyKey`, a
+  question's upvote count via `QuestionUpvoteKey`, at `:29` and `:35`), and a structural broadcast
+  leaves it null and is never coalesced. A keyed item takes ONE channel slot per key until the drain
+  dequeues it: a newer tally for a key that already holds a slot replaces the pending one when its
+  order is not lower, adds nothing to the channel and is counted in `CoalescedCount`
+  (`LiveChannelPublishQueue.cs:96-109`, increment at `:104`, exposed at `:77`). The drain passes every item it reads
+  through `Resolve` (`:126-135`), which returns a structural item as is and turns a slot into the
+  newest tally its key holds, freeing the key under the lock (`:133-134`) before the publish runs
+  (`LiveChannelPublishProcessor.cs:127-129`), so a tally arriving during that publish queues a new
+  slot. A burst of votes on one poll therefore costs one publish per drain pass, and tallies take at
+  most one slot per key (remarks at `:11-20`). That bound is per key, not in total: tallies across
+  many distinct polls or questions still share the channel with the structural broadcasts.
+- **The full mode is `DropOldest`, as a last resort, and the drop is invisible to the caller.** With
+  tallies coalesced the channel holds the structural broadcasts plus one slot per active tally key,
+  so it fills only when the drain stalls or falls behind that combined load; then the oldest items
+  beyond `Capacity` are lost, structural or tally alike, and the request path still never blocks (`BoundedChannelFullMode.DropOldest` at
+  `LiveChannelPublishQueue.cs:60`, remarks at `:18-20`). Until the queue is completed at host
+  shutdown (`Complete()` at `:141`), `TryWrite` **always** returns true, because the mode evicts to
+  make room; after completion a write is refused silently. `Enqueue` returns `void` (`:86`): it does
+  not check a keyless write (`TryWrite` at `:92`), and for a keyed write it checks the result only to
+  release the claimed slot when the queue is already completed (`:111-116`), so no caller can learn
+  that anything was discarded. The channel's `itemDropped` callback (`:64`) is therefore the only
+  real signal, and it is wired to both an `Interlocked` counter and a `Warning` log naming the
+  channel, the event and the running total (`OnItemDropped` at `:143-155`, which first frees a
+  dropped slot's key at `:147-151`, increment at `:153`, log call at `:154`, message at `:159`), with
+  the total exposed as `DroppedCount` (`:74`).
   The full mode is a per-job choice, not a rule: a job whose requests coalesce may use a capacity-one
   channel with `DropWrite` instead, as ADC's bookmark cache-eviction signal does
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/Services/BookmarkCacheEvictionSignal.cs:27-30`),
   where any number of requests made while one is pending collapse into it and the drop is the intent.
-- **A `BackgroundService` drain per queue**, `SingleReader` (`LiveChannelPublishQueue.cs:37`),
+- **A `BackgroundService` drain per queue**, `SingleReader` (`LiveChannelPublishQueue.cs:61`),
   consuming with a `WaitToReadAsync(stoppingToken)` loop. The live drain also tests the stopping
   token before each `TryRead`
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:85-90`,
-  test and `TryRead` at `:94`; the `BackgroundService` base at `:44`, registered by
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:91-100`,
+  test and `TryRead` at `:96`; the `BackgroundService` base at `:46`, registered by
   `AddHostedService<LiveChannelPublishProcessor>()` at
   `MMCA.ADC.Engagement.Infrastructure/DependencyInjection.cs:26`). The test and the read are two
   separate steps, so a stop that lands between them still dequeues one item onto a cancelled token.
@@ -79,27 +99,29 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:56-60`).
   Because it is a hosted service the
   host owns the work. The drain is a singleton, so it resolves scoped services through
-  `IServiceScopeFactory` per item (`CreateAsyncScope` at `LiveChannelPublishProcessor.cs:130`).
+  `IServiceScopeFactory` per item (`CreateAsyncScope` at `LiveChannelPublishProcessor.cs:138`).
+  Every item read, in the loop and in the shutdown drain alike, passes through the queue's `Resolve`
+  first, and a slot that resolves to nothing is skipped (`PublishAsync` at `:127-130`).
 - **Shutdown flushes rather than drops, inside one bounded budget.** The live drain overrides
-  `StopAsync` (`LiveChannelPublishProcessor.cs:53-82`): it completes the queue first (`:57`), so the
+  `StopAsync` (`LiveChannelPublishProcessor.cs:55-84`): it completes the queue first (`:59`), so the
   remaining items are a finite set, then gives the whole stop one `ShutdownDrainBudget` of 5 seconds
-  (`:50`, applied at `:59`). Within that budget it cancels the stopping token and waits for
-  `ExecuteAsync` to return (`base.StopAsync` at `:67`). That cancellation aborts the publish in
-  progress rather than letting it finish: the drain publishes on the stopping token (`:96`),
+  (`:52`, applied at `:61`). Within that budget it cancels the stopping token and waits for
+  `ExecuteAsync` to return (`base.StopAsync` at `:69`). That cancellation aborts the publish in
+  progress rather than letting it finish: the drain publishes on the stopping token (`:98`),
   `BestEffort` passes it through and rethrows the cancellation
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/BestEffort.cs:57-63`), and the gRPC
-  adapter forwards it to the call and turns `Cancelled` into an `OperationCanceledException`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:49-53`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:57-63`), and
+  the gRPC adapter forwards it to the call and turns `Cancelled` into an `OperationCanceledException`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:49-55`).
   That item was already dequeued, so it is lost. Then, only if
   the worker has let go of the single reader, publishes the remaining items in FIFO order on its own
-  token (`DrainRemainingAsync` at `:74`, defined at `:109`), because the stopping token is already
+  token (`DrainRemainingAsync` at `:76`, defined at `:111`), because the stopping token is already
   cancelled. Anything still queued when the budget runs out is counted and logged as a `Warning`
-  (`:77-81`, message at `:140-143`) and abandoned. The flush is best effort: it narrows the loss at a
+  (`:79-83`, message at `:150`) and abandoned. The flush is best effort: it narrows the loss at a
   deploy or scale-in, it does not make the queue durable.
 - **One failure posture per drain, stated once.** Each item runs inside `BestEffort.ExecuteAsync`
-  (`LiveChannelPublishProcessor.cs:125`) so one failed publish cannot kill the loop, and shutdown
+  (`LiveChannelPublishProcessor.cs:133`) so one failed publish cannot kill the loop, and shutdown
   cancellation is handled on its own arm that returns quietly instead of recording an error
-  (`:100-105`, with a second arm for an exhausted budget in `DrainRemainingAsync` at `:118-121`).
+  (`:102-107`, with a second arm for an exhausted budget in `DrainRemainingAsync` at `:120-123`).
 - **Post-commit work is enqueued after the write is durable, never beside it.** The failure this
   rules out is enqueuing while the write can still be undone, which leaves the queued work describing
   state that never persisted. Two shapes satisfy it and both are in use:
@@ -107,10 +129,11 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
     (ADR-003) with no sequencing code in the command handler. `LivePollVoteChangedHandler` implements
     `IDomainEventHandler<LivePollVoteChanged>`
     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:41`)
-    and enqueues at `:79`; `SessionQuestionUpvoteChangedHandler` implements
+    and enqueues at `:81` with a coalesce key and order (`:85-86`);
+    `SessionQuestionUpvoteChangedHandler` implements
     `IDomainEventHandler<SessionQuestionUpvoteChanged>`
     (`.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:43`) and
-    enqueues at `:86`. Both are singletons that open their own scope (`:53`, `:55`) and wrap the work
+    enqueues at `:88` with a coalesce key and order (`:92-93`, the order stamped at `:75`). Both are singletons that open their own scope (`:53`, `:55`) and wrap the work
     in `BestEffort.ExecuteAsync` (`:51`, `:53`).
   - *From the command handler side of a non-transactional command, once its save has returned.*
     `TransactionalCommandDecorator` wraps only commands implementing `ITransactional` and passes
@@ -121,9 +144,9 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
     `.../Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:10`), so for these handlers
     `SaveChangesAsync` **is** the commit. Three of the four sites get the ordering
     structurally, because a `MutateEntityHandlerBase` subclass
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:339`,
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:347`,
     over the shared `MutateEntityHandlerCore` at `:52`) holds no save of its own: the base saves at
-    `:322`, logs at `:324` and then awaits the `OnMutatedAsync` post-save hook at `:325`, and the
+    `:330`, logs at `:332` and then awaits the `OnMutatedAsync` post-save hook at `:333`, and the
     enqueue is the body of that hook. `CloseLivePollHandler` declares the base at
     `.../LivePolls/UseCases/Close/CloseLivePollHandler.cs:24` and enqueues from the hook at `:71`
     (queue write at `:92-93`); `OpenLivePollHandler` at
@@ -131,16 +154,16 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
     `ModerateQuestionHandler` at `.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:28`
     and `:97`, whose helper (`:114`) builds the event name and payload outside the guard (`:126-144`)
     and then wraps its work in `BestEffort.ExecuteAsync` (`:146`): the moderation event write is
-    unconditional (`:148`), and the Pending-count write (`:162`) follows only when a Pending question
+    unconditional (`:148`), and the Pending-count write (`:158-159`) follows only when a Pending question
     was approved or dismissed (`:150`).
   - *One site keeps the ordering by hand, and the rule is stated in its own terms.*
     `SubmitQuestionHandler` implements `ICommandHandler<SubmitQuestionCommand, Result<SessionQuestionDTO>>`
-    directly (`.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:39`), so it owns its
+    directly (`.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:40`), so it owns its
     sequence. Its save is not inline: the count-decide-insert-save sequence runs inside
-    `CreateUnderClaimAsync` (`:144`) under a per-`(session, user)` `IDistributedLock` claim (`:150`,
-    `SaveChangesAsync` at `:186`), and `HandleAsync` calls that helper at `:95`, logs at `:99` and
-    awaits `EnqueueSubmittedAsync(question)` at `:101`, whose `BestEffort.ExecuteAsync` body
-    (`:207-208`) writes the queue at `:219` (approved) and `:234` (pending count). The rule a
+    `CreateUnderClaimAsync` (`:151`) under a per-`(session, user)` `IDistributedLock` claim (`:157`,
+    `SaveChangesAsync` at `:193`), and `HandleAsync` calls that helper at `:102`, logs at `:106` and
+    awaits `EnqueueSubmittedAsync(question)` at `:108`, whose `BestEffort.ExecuteAsync` body
+    (`:215-216`) writes the queue at `:227` (approved) and `:238` (pending count). The rule a
     future edit has to keep is therefore **the enqueue stays below the `CreateUnderClaimAsync` call**,
     not below a save statement in the same method.
 - **Work that must run does not go here.** Anything expensive, paid, long-running or not
@@ -168,8 +191,13 @@ Two implementations exist: `LiveChannelPublishQueue` / `LiveChannelPublishProces
 - **`DropOldest` is the honest mode for ephemeral work.** A live broadcast has a shelf life measured
   in seconds; holding the request path open to deliver a stale one trades a real cost for a worthless
   gain. The counter and the warning keep the discard visible even though the caller cannot see it.
-- **Single reader gives ordering for free**, which the live-channel case needs per session, at the
-  cost of one item at a time.
+- **Coalescing, not ordering, is what keeps tallies correct.** The single reader drains this
+  replica's queue FIFO, but no delivery order is promised: handlers enqueue after their own commits
+  in no fixed order and every Engagement replica has its own queue, so a stale tally can reach a
+  client after a fresher one. The tally payloads carry a monotonic marker (`TalliedAtTicks`) that
+  the client uses to ignore an older one, and the slot keeps the highest `CoalesceOrder` for the
+  same reason (`LiveChannelPublishQueue.cs:23-28`, `LiveChannelPublishProcessor.cs:13-16`). The
+  single reader costs one item at a time; coalescing keeps that cheap under a vote burst.
 - **One boundary, one question.** The split with ADR-114 reduces to "would losing this item be
   noticed as anything more than a missed UI refresh?" If yes, it is an internal command; if no, it is
   a channel item. Keeping both behind one mechanism is what made ADR-052 drift.
@@ -180,18 +208,25 @@ Two implementations exist: `LiveChannelPublishQueue` / `LiveChannelPublishProces
   crash, a stop that outlasts the budget, or a write after the queue is completed still loses
   items, and even a stop well inside the budget loses the item being published when it lands,
   because the stopping token cancels that publish and nothing retries it
-  (`LiveChannelPublishProcessor.cs:67`, `:96`, `:100-105`). Accepted because
+  (`LiveChannelPublishProcessor.cs:69`, `:98`, `:102-107`). Accepted because
   every job left here is ephemeral by definition. Work that must survive a crash belongs in the
   outbox (ADR-003) or the internal-command queue (ADR-114), not here.
 - **Drops are silent at the call site.** The producer has no way to know, and the counter
-  (`LiveChannelPublishQueue.cs:47`) and the `Warning` line (`:76`) only help someone who goes
+  (`LiveChannelPublishQueue.cs:74`) and the `Warning` line (`:159`) only help someone who goes
   looking at logs. A sustained backlog shows up as UI staleness before it shows up as an alert.
 - **A drain is a serialization point.** One reader means a slow item delays the queue behind it. That
-  is harmless for broadcasts at the observed conference-day load; a job kind that needs parallelism
-  needs its own queue rather than a wider reader, or ordering is lost.
+  is harmless for broadcasts at the observed conference-day load, and coalescing caps the tally share
+  of the backlog at one slot per key; a job kind that needs parallelism needs its own queue rather
+  than a wider reader, since the queue is built for one (`SingleReader` at
+  `LiveChannelPublishQueue.cs:61`).
+- **Coalescing is only safe for a fully superseding payload.** A keyed item is replaced, not
+  queued, so a key must be set only on a tally a newer tally makes redundant; a structural
+  broadcast given a key would be silently folded away. The queue cannot tell the two apart except
+  by the key, which the producers take from the two key helpers
+  (`ILiveChannelPublishQueue.cs:29`, `:35`).
 - **One post-save ordering is remembered rather than enforced.** The three base-class handlers cannot
   express the wrong order, but `SubmitQuestionHandler` can: an edit that lifted its enqueue above the
-  `CreateUnderClaimAsync` call (`SubmitQuestionHandler.cs:95`, `:101`) would broadcast a question that
+  `CreateUnderClaimAsync` call (`SubmitQuestionHandler.cs:102`, `:108`) would broadcast a question that
   may never have persisted, and no test or analyzer catches that shape.
 - **Choosing this over ADR-114 is a per-job judgement.** Putting must-run work on a `DropOldest`
   channel loses it silently, and putting a broadcast through a durable command pays a row, a poll
@@ -355,6 +390,70 @@ handler and `OpenLivePollHandler`.
    enqueue call (`:88`, inside the `OnMutatedAsync` override at `:83`) and the queue write
    (`:109-110`). Unchanged and confirmed: the trigger's existence check (`:143-146`) and
    `LivePollVoteChangedHandler.cs` (`:41`, `:51`, `:53`, `:79`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision (bounded `DropOldest` channel, single-reader
+hosted drain, bounded shutdown flush, post-commit enqueue in both shapes, must-run work on ADR-114)
+is unchanged; what moved is the live queue, which now coalesces tallies and promises no delivery
+order, plus line numbers across the queue, the drain, the scoring trigger and handler and the
+enqueuing handlers.
+1. Tallies are coalesced, latest wins. `LiveChannelPublishWorkItem` carries an optional
+   `CoalesceKey` and `CoalesceOrder`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/ILiveChannelPublishQueue.cs:19-24`);
+   a keyed item holds one channel slot per key, a newer tally replaces the pending one and is
+   counted in `CoalescedCount`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:96-109`,
+   `:77`), and the drain passes every item through `Resolve` (`:126-135`;
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:127-130`).
+   The vote and upvote handlers set the key and order
+   (`.../LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:85-86`,
+   `.../SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:92-93`). The
+   Decision gains a coalescing bullet, and `DropOldest` is now described as the last resort when the
+   drain stalls or falls behind (`LiveChannelPublishQueue.cs:18-20`).
+2. `Enqueue` is still `void`, so no caller learns of a discard, but it no longer ignores the write
+   result in every case: a keyless write is unchecked (`LiveChannelPublishQueue.cs:92`), and a
+   keyed write that fails after completion releases its claimed slot (`:111-116`).
+   `OnItemDropped` also frees a dropped slot's key (`:147-151`).
+3. The Rationale no longer says the single reader gives ordering for free, and the serialization
+   trade-off no longer warns that a wider reader loses ordering: the queue and drain remarks state
+   that no delivery order is promised and clients drop a stale tally by `TalliedAtTicks`
+   (`LiveChannelPublishQueue.cs:23-28`, `LiveChannelPublishProcessor.cs:13-16`). A new trade-off
+   records that coalescing is safe only for a fully superseding payload.
+4. Anchors re-verified against current source: in `LiveChannelPublishQueue.cs`, `Capacity`
+   (`:35`), `CreateBounded` (`:57`), `DropOldest` (`:60`), `SingleReader` (`:61`), `itemDropped`
+   (`:64`), `DroppedCount` (`:74`), `Enqueue` (`:86`), `Complete()` (`:141`), `OnItemDropped`
+   (`:143-155`, increment `:153`, log call `:154`) and the drop message (`:159`, also in
+   Trade-offs); the queue singletons
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:55-56`,
+   note at `:54`); in `LiveChannelPublishProcessor.cs`, the `BackgroundService` base (`:46`),
+   `ShutdownDrainBudget` (`:52`, applied at `:61`), `StopAsync` (`:55-84`), `Complete()` (`:59`),
+   `base.StopAsync` (`:69`), the `DrainRemainingAsync` call (`:76`, defined at `:111`), the
+   abandon check (`:79-83`) and its message (`:150`), the `WaitToReadAsync` loop (`:91-100`), the
+   stop test and `TryRead` (`:96`), the publish on the stopping token (`:98`), the cancellation arm
+   (`:102-107`), the `DrainRemainingAsync` arm (`:120-123`), `BestEffort.ExecuteAsync` (`:133`)
+   and `CreateAsyncScope` (`:138`); `BestEffort` now lives at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:57-63`; the
+   gRPC adapter range
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:49-55`);
+   in
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`,
+   the `[FeatureGate]` attribute (`:84`), the existence check (`:93-96`), the `ScheduleAsync`
+   statement (`:98-102`), `HandleFailure` (`:106`) and `Accepted()` (`:110`); in
+   `.../ScoreEventSessions/ScoreEventSessionsInternalCommandHandler.cs`, the claim (`:84-86`),
+   `ClaimTimeToLive` (`:66`), `ClaimWait` (`:73`) and the loser's block (`:88-92`); the enqueue
+   calls in `LivePollVoteChangedHandler.cs` (`:81`) and `SessionQuestionUpvoteChangedHandler.cs`
+   (`:88`); the moderation Pending-count write
+   (`.../SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:158-159`); in
+   `.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs`, the `ICommandHandler`
+   declaration (`:40`), `CreateUnderClaimAsync` (defined at `:151`, claim at `:157`),
+   `SaveChangesAsync` (`:193`), the helper call (`:102`), the log (`:106`), the
+   `EnqueueSubmittedAsync` call (`:108`, body at `:215-216`) and the queue writes (`:227`, `:238`),
+   also in Trade-offs; and the `MutateEntityHandlerBase` lines
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:347`,
+   save `:330`, log `:332`, hook `:333`). Unchanged and confirmed: the scoring handler's retry
+   remarks (`:26-28`), `MutateEntityHandlerCore` (`:52`), both domain event handler declarations,
+   scopes and `BestEffort` lines, and the live poll and moderation base declarations and queue
+   writes (`CloseLivePollHandler.cs:24`, `:92-93`; `OpenLivePollHandler.cs:27`, `:109-110`).
 
 ## Related
 [ADR-114](114-internal-commands-durable-job-queue.md) (the durable, leased, retrying queue that owns

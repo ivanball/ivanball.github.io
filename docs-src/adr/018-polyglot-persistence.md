@@ -34,6 +34,10 @@ Revised 2026-10-07: anchors refreshed after the v1.233.0 release.
 Revised 2026-10-21: anchors refreshed against the Common v1.250.0 source (Aspire data-source helpers).
 Revised 2026-10-26: anchors refreshed after the Common v1.261.0 release.
 Revised 2026-11-23: anchors refreshed after the Common v1.314.0 release.
+Revised 2026-12-06: Cosmos entities assign their own ids (the client-side `CosmosIntIdValueGenerator`
+was removed in v1.324.0 and `[IdValueGenerated]` on a Cosmos entity now fails model build, so moving
+an entity with a generated key to Cosmos also means dropping the attribute and assigning its id in
+its factory), and the work list for adding an engine is stated.
 
 ## Context
 ADR-006 (database-per-service) splits storage along the **Name** axis: several physically separate
@@ -66,11 +70,21 @@ per entity configuration.
    **Engine** axis is this ADR. What each engine does (connection-string and migrations-assembly keys,
    key and table mapping, substitution priority, capabilities such as being relational) lives in one
    registry, `DataSourceEngines`, with one `IDataSourceEngine` per engine
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:19-28`).
-   The registry and the interface are internal (`DataSourceEngines.cs:19`, `IDataSourceEngine.cs:18`),
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:23-32`).
+   The registry and the interface are internal (`DataSourceEngines.cs:23`, `IDataSourceEngine.cs:18`),
    not a consumer extension point: the engine set is a closed enum only Common extends
-   (`DataSourceEngines.cs:9-12`), and adding an engine takes a new `DataSource` member, a context class,
-   an `IDataSourceEngine` class, and one line in `Registered` (`:15-16`).
+   (`DataSourceEngines.cs:9-12`). Routing a new engine takes one `IDataSourceEngine` class and one line
+   in `Registered` (`:26-32`), but the engine as a whole also needs a `DataSource` member, a sealed
+   context class, a configuration interface and base class, connection-string properties on
+   `ConnectionStringSettings`, `DataSourceEntrySettings` and `TenantDataSourceOverrideSettings`, a
+   `ConnectionStringSettingsValidator` case, and, for an engine that runs migrations, a
+   `DesignTimeDbContextHelper` `Create` method (`:15-20`; the helper has one each for SQL Server,
+   PostgreSQL and SQLite, `DesignTimeDbContextHelper.cs:64`, `:86`, `:107`, and none for Cosmos).
+   That comment's list is not exhaustive: a relational engine that should gate readiness also needs
+   its connection-string key in the Aspire database health checks, which name the three relational
+   keys explicitly (`Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:243-245`), and an AppHost
+   `With{Engine}DataSource` helper (`Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:587`,
+   `:618`, `:648`, `:674`).
 2. **Engine is a one-line declaration on the entity's configuration.** A configuration derives from an
    engine shim base (`EntityTypeConfigurationSQLServer` / `EntityTypeConfigurationPostgreSQL` /
    `EntityTypeConfigurationCosmos` / `EntityTypeConfigurationSqlite`), or annotates
@@ -80,9 +94,14 @@ per entity configuration.
    (`EntityTypeConfiguration.cs:43-46`) and hands the mapping to that engine
    (`:78`): table + schema for SQL Server and PostgreSQL, whose two mappings are deliberately
    identical, table for SQLite, container + partition key for Cosmos, plus
-   the right key generation (server identity, vs. client-side `CosmosIntIdValueGenerator`, vs. never).
+   the right key generation: the relational engines use server identity (`ValueGeneratedOnAdd`) for
+   an entity marked `[IdValueGenerated]` and `ValueGeneratedNever` otherwise
+   (`SQLServerDataSourceEngine.cs:103-106`, `PostgreSQLDataSourceEngine.cs:102-105`,
+   `SqliteDataSourceEngine.cs:99-102`), and Cosmos never generates a key (item 6).
    The configuration **body is portable**: moving an entity between engines is a single attribute
-   change with no body edits.
+   change with no body edits, except that an entity marked `[IdValueGenerated]` cannot move to Cosmos
+   until it drops the attribute and assigns its id in its factory
+   (`CosmosDataSourceEngine.cs:98-105`).
 3. **One concrete context per engine, one instance per database.** `SQLServerDbContext`,
    `PostgreSQLDbContext`
    (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/PostgreSQLDbContext.cs:24`),
@@ -97,7 +116,7 @@ per entity configuration.
    plus `CosmosDatabaseName` and a migrations assembly for the
    two server engines, `SQLServerMigrationsAssembly` and `PostgreSQLMigrationsAssembly`, which SQLite
    and Cosmos leave empty at the top level (`DataSourceResolver.cs:275`, `:307-308`;
-   `SqliteDataSourceEngine.cs:74`, `CosmosDataSourceEngine.cs:73`) and which a named entry can override per source
+   `SqliteDataSourceEngine.cs:74`, `CosmosDataSourceEngine.cs:72`) and which a named entry can override per source
    (`DataSourceEntrySettings.cs:37`, `:64`); a named entry also carries a `SqliteMigrationsAssembly`
    (`DataSourceEntrySettings.cs:55`, read by its engine at `SqliteDataSourceEngine.cs:77-80`)), read from either
    configuration shape: the top-level `ConnectionStrings` section, or a named entry under `DataSources`.
@@ -121,23 +140,26 @@ per entity configuration.
    (ADR-002); cross-source consistency flows through the outbox (ADR-003) for every relational engine.
    A Cosmos-backed aggregate has no outbox (see item 6).
 6. **Cosmos specifics.** All of a module's entities share one container (so intra-module relationships
-   and the navigation populators work), the entity Id is the partition key, Ids are generated client-side
-   (`CosmosIntIdValueGenerator`, since a document store has no server identity), and relational-only
-   constructs (indexes) are stripped at model-build time. Cosmos has no outbox table: its engine is
+   and the navigation populators work), the entity Id is the partition key and is never generated
+   (`ValueGeneratedNever`, `CosmosDataSourceEngine.cs:113`): the entity assigns its own id in its
+   factory, typically a `Guid`, and an entity marked `[IdValueGenerated]` is refused with an
+   `InvalidOperationException` at model build (`:98-105`), since a document store has no server
+   identity and a client-side counter cannot be unique across instances. Relational-only constructs
+   (indexes) are stripped at model-build time. Cosmos has no outbox table: its engine is
    registered as non-relational
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:44`),
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:43`),
    `CosmosDbContext` ignores the outbox and internal-command tables and skips the base model
    (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:123-127`, `:139-143`),
    so its events dispatch in-process only: the save interceptor writes outbox rows only for a relational
    engine
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:259`,
-   the synchronous save path at `:143`),
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:283`,
+   the synchronous save path at `:148-149`),
    and `BrokerEventBus` throws when the outbox target is not relational
    (`Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:70-77`).
 7. **The host surface reads the same two shapes.** The Aspire AppHost helpers
    `With{SQLServer,PostgreSQL,Cosmos,Sqlite}DataSource` inject the `DataSources__{logicalName}__*`
    environment variables for the source they attach
-   (`Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:596`, `:626`, `:655-656`, `:680`). The
+   (`Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:598`, `:629`, `:659-660`, `:685`). The
    database health checks enumerate the top-level section and every named
    entry, deduplicated by connection string, so each physical relational database (SQL Server,
    PostgreSQL or SQLite) contributes exactly one readiness check and the entries that collapse onto one
@@ -173,13 +195,20 @@ per entity configuration.
 - **Each engine carries its own operational model.** Separate EF provider, separate migration story
   (Cosmos has no relational migrations), separate backup/restore and cost profile. Adding an engine to a
   deployment is a real operational commitment, not just a connection string.
-- **Cosmos constraints leak into modeling.** Container-per-module, Id-as-partition-key, and client-side
-  Id generation are not the relational defaults; an aggregate moved to Cosmos must tolerate them. It
+- **Cosmos constraints leak into modeling.** Container-per-module and Id-as-partition-key are not
+  relational concepts, and Cosmos removes the generated-key option: a self-assigned id is already the
+  relational default, but `[IdValueGenerated]` is opt-in there
+  (`Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:48-50`) and refused on Cosmos.
+  An aggregate moved to Cosmos must tolerate all three. It
   also gives up the outbox: its events dispatch in-process only, and broker mode cannot target it.
 - **Latent today.** The plumbing is complete, tested, and in production, but no production entity uses a
   non-SQL engine, so the cross-engine paths (degrade across engines, the `CrossSourceSpecification`
-  helper, Cosmos client-side Id generation) are proven by tests and a reverted local trial rather than by
-  production load until the first migration ships.
+  helper) are proven by tests and a reverted local trial rather than by production load until the
+  first migration ships. Cosmos self-assigned ids are proven by tests alone
+  (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosGeneratedKeyTests.cs`):
+  the local trial predates them, and the trial aggregate's `[IdValueGenerated]` children (for example
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionSpeaker.cs:13`)
+  would now fail model build on Cosmos.
 
 ## Related
 ADR-006 (database-per-service: the **Name** axis this ADR's **Engine** axis is orthogonal to; they share
@@ -370,3 +399,52 @@ rule all behave as described. Only line anchors moved.
    throw), and `:57-61` and `:76` (the `requireDatabase` parameter and
    `AddInfrastructureHealthChecks`). The Status note dated 2026-09-09 still cites
    `EntityTypeConfiguration.cs:77`; the call is at `:78`.
+
+## Revision (2026-12-06)
+
+Re-verified against current source. The engine registry, the engine-delegated mapping, the
+top-level migrations assembly only the two server engines carry, the relational-only outbox gate,
+the Aspire data-source helpers and the 2026-08-29 substitution rule all behave as described. Cosmos
+key generation moved: the client-side `CosmosIntIdValueGenerator` was removed in v1.324.0
+(`MMCA.Common/CHANGELOG.md:443`), and the work list for adding an engine was understated.
+
+1. Decision items 2 and 6 and the Trade-offs no longer describe client-side Cosmos id generation. The
+   Cosmos engine maps the key `ValueGeneratedNever`
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:113`),
+   so a Cosmos entity assigns its own id in its factory (typically a `Guid`), and an entity marked
+   `[IdValueGenerated]` throws `InvalidOperationException` at model build (`:98-105`), because a
+   client-side counter cannot be unique across instances or a restart. Decision item 2 now states
+   the relational key rule precisely (server identity only for an `[IdValueGenerated]` entity,
+   `ValueGeneratedNever` otherwise: `SQLServerDataSourceEngine.cs:103-106`,
+   `PostgreSQLDataSourceEngine.cs:102-105`, `SqliteDataSourceEngine.cs:99-102`) and that such an
+   entity must drop the attribute and assign its id before it can move to Cosmos. The Trade-offs now
+   credit Cosmos self-assigned ids to `CosmosGeneratedKeyTests` alone: the reverted local trial
+   predates the change, and its `Session` children carry `[IdValueGenerated]`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionSpeaker.cs:13`,
+   `SessionCategoryItem.cs:13`, `SessionQuestionAnswer.cs:13`, `SessionAiScore.cs:12`). The Status
+   sentence calling an engine move "a config-base-class change plus connection strings" is left as
+   written (earlier Status sentences are not rewritten); the 2026-12-06 Status clause carries the
+   Cosmos exception.
+2. Decision item 1 now states the work list for a new engine from the registry's own comment
+   (`DataSourceEngines.cs:15-20`): the `IDataSourceEngine` class and the `Registered` line are only
+   the routing part; the engine also needs a `DataSource` member, a sealed context class, a
+   configuration interface and base class, connection-string properties on `ConnectionStringSettings`,
+   `DataSourceEntrySettings` and `TenantDataSourceOverrideSettings`, a
+   `ConnectionStringSettingsValidator` case, and, for an engine that runs migrations, a
+   `DesignTimeDbContextHelper` `Create` method (`DesignTimeDbContextHelper.cs:64`, `:86`, `:107`;
+   none for Cosmos). That comment omits two host-side items, also named now: the relational
+   connection-string keys hard-coded in the Aspire database health checks
+   (`Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:243-245`) and an AppHost
+   `With{Engine}DataSource` helper (`Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:587`).
+3. Anchors re-verified against current source: `DataSourceEngines.cs:23-32` (the registry, declared
+   `internal` at `:23`, `Registered` at `:26-32`), `:9-12` (closed-enum rationale),
+   `IDataSourceEngine.cs:18`; `EntityTypeConfiguration.cs:43-46` and `:78`; `DataSourceResolver.cs:275`
+   and `:307-308`, `SqliteDataSourceEngine.cs:74` and `CosmosDataSourceEngine.cs:72` (top-level
+   migrations assembly); `CosmosDataSourceEngine.cs:43` (`IsRelational: false`);
+   `DomainEventSaveChangesInterceptor.cs:283` (outbox-write gate) and `:148-149` (synchronous save
+   path); `Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:598` (SQL Server, helper declared at
+   `:587`), `:629` (PostgreSQL, `:618`), `:659-660` (Cosmos connection string plus database name,
+   `:648`) and `:685` (SQLite, `:674`). The Status note dated 2026-09-09 still cites
+   `EntityTypeConfiguration.cs:77`, and the 2026-10-07 revision cites Cosmos `SubstitutionPriority` at
+   `CosmosDataSourceEngine.cs:28`; the current lines are `:78` and `:27`, left as written because
+   those dated notes are historical.

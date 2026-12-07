@@ -34,6 +34,8 @@ Identity aliases four framework administration capabilities, and both apps' gran
 `ManageFeatures` or `ViewAuditTrail`), and the role-level second-factor setting is recorded as a
 host-supplied role string that withholds a listed role, and the permission claims it alone carried,
 from a validated bearer principal without MFA.
+Revised 2026-12-06: anchors refreshed after source edits moved the token-issuance, claim-type,
+navigation-filter, grant-registration, role-change and device-controller lines.
 ## Context
 The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
 `[Authorize(Policy = "RequireOrganizer")]` against a named policy that calls `RequireRole(...)`, and a
@@ -88,7 +90,7 @@ one authorization model. Nothing is pre-registered per role name.
   `MMCA.Common.Shared/Notifications/NotificationPermissions.cs:10`), so which of a host's roles may
   broadcast is a grant that host makes rather than a role name the framework picked. ADC grants it to
   `Organizer` alone (`MMCA.ADC.Notification.Shared/Authorization/NotificationPermissionGrants.cs:38`,
-  applied from `MMCA.ADC.Notification.API/DependencyInjection.cs:46`).
+  applied from `MMCA.ADC.Notification.API/DependencyInjection.cs:45`).
 
 Adoption is asymmetric and that is intentional: a module declares as many capabilities as its own
 surface needs. ADC's Conference module defines twelve (`ConferencePermissions.cs:12-55`, enumerated in
@@ -97,12 +99,12 @@ the curation subset), including a curation subset (`ContentManagement` at `:79-8
 categories, sponsors, partners, activities, session assets) granted to the app's own `ContentEditor` role constant
 (`MMCA.ADC.Conference.Shared/Authorization/ConferencePermissionGrants.cs:54`), while `Organizer` holds
 the whole set plus the framework's `AdministrationPermissions.ManageFeatures` (`:53`, applied from
-`MMCA.ADC.Conference.API/DependencyInjection.cs:45`); its Engagement module defines four
+`MMCA.ADC.Conference.API/DependencyInjection.cs:43`); its Engagement module defines four
 (`engagement:live:manage` gating the conference-day live-poll management endpoints,
 `engagement:checkin:manage` gating QR badge check-in and the attendance rollup,
 `engagement:points:view-overview` gating the organizer points rollup, and
 `engagement:tickets:manage` for the ticket roster, at `EngagementPermissions.cs:17`, `:24`, `:31`,
-`:38`, all four in `All` at `:41-47`), granted to `Organizer` together with `ManageFeatures`
+`:39`, all four in `All` at `:42-48`), granted to `Organizer` together with `ManageFeatures`
 (`EngagementPermissionGrants.cs:42`); and its Identity module defines `identity:users:read`, the only
 member of its `IdentityPermissions.All`
 (`MMCA.ADC.Identity.Shared/Authorization/IdentityPermissions.cs:13`, `All` at `:73-76`). Four
@@ -111,7 +113,7 @@ framework administration capabilities are aliased there (`UsersManage` at `:26`,
 only the capabilities ADC itself defines; the module's grant map hands `Organizer` the module set
 plus those four by name and the framework's `AdministrationPermissions.ViewAuditTrail`
 (`IdentityPermissionGrants.cs:42-51`, applied from
-`MMCA.ADC.Identity.API/DependencyInjection.cs:49`). MMCA.Store defines eleven of its own across three
+`MMCA.ADC.Identity.API/DependencyInjection.cs:45`). MMCA.Store defines eleven of its own across three
 modules: six in Catalog (`CatalogPermissions.cs:12-36`), three in Sales
 (`SalesPermissions.cs:12-18`) and two in Identity (`IdentityPermissions.cs:14` and `:21`, `All` at
 `:38`; a third constant, `RolesManage` at `:35`, aliases the framework's `ManageRoles` and stays
@@ -119,7 +121,7 @@ out of `All`), each module granting its whole set plus the framework's
 `AdministrationPermissions.ViewAuditTrail` to its own `Admin` role constant from a grant map in its
 Shared project (`CatalogPermissionGrants.cs:31`, `SalesPermissionGrants.cs:31`,
 `IdentityPermissionGrants.cs:35-37`) that its API registration passes to `AddPermissions(...)`
-(`MMCA.Store.Catalog.API/DependencyInjection.cs:45`, `MMCA.Store.Sales.API/DependencyInjection.cs:52`,
+(`MMCA.Store.Catalog.API/DependencyInjection.cs:43`, `MMCA.Store.Sales.API/DependencyInjection.cs:50`,
 `MMCA.Store.Identity.API/DependencyInjection.cs:66`). Both Identity grant maps name the framework
 administration capabilities beside the module's own `All` explicitly, by value rather than always by
 the framework constant: ADC names its four through its aliases next to
@@ -136,12 +138,12 @@ role string reaches framework code only when a host supplies it, as the key it h
 `AddPermissions(...)` or as a role-valued setting on a framework gate. The framework's own
 navigation entries gate on `NavItem.RequiredPermission`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20`, matched against the
-`permission` claim at `.../UI/Layout/NavMenu.razor.cs:127`), the notification entry on
+`permission` claim at `.../UI/Layout/NavMenu.razor.cs:125`), the notification entry on
 `NotificationPermissions.Manage`
 (`.../UI/Notifications/NotificationUIModule.cs:20`). The role-valued settings are all host-supplied
 and empty by default: the signed-in-devices entry narrows to `LayoutSettings.SessionsNavRequiredRole`
 when one is configured (`.../UI/Common/Settings/LayoutSettings.cs:39`, checked with `IsInRole` at
-`.../UI/Layout/NavMenu.razor.cs:120-121`), a host's own `NavItem.RequiredRole` is honoured (`:125`),
+`.../UI/Layout/NavMenu.razor.cs:118-119`), a host's own `NavItem.RequiredRole` is honoured (`:123`),
 the roles that must present a second factor are a host-supplied list
 (`Authorization:MultiFactor:RequiredForRoles`,
 `.../API/Authorization/MultiFactor/MultiFactorAuthorizationSettings.cs:34`), the
@@ -156,11 +158,11 @@ those constants to that module's permissions.
 
 **Access tokens carry the capabilities, and both gates honour them.** `TokenService` resolves the
 host's `IPermissionRegistry`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:74`) and writes one
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:76`) and writes one
 `permission` claim (`AuthClaimTypes.Permission`,
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:24`) per permission granted to the
 token's role, ordinally ordered and never duplicating a claim the caller already supplied
-(`TokenService.cs:163-171`); stored grants ([ADR-116](116-identity-completions-opt-in.md)) ride along
+(`TokenService.cs:164-176`); stored grants ([ADR-116](116-identity-completions-opt-in.md)) ride along
 because the registry it resolves is the layered one. The HTTP policy handler and the CQRS `AuthorizationGate`
 evaluate one rule, `ClaimsPrincipalExtensions.HoldsPermission` (amended 2026-12-05): the principal is
 authenticated AND either carries the permission as a claim or holds, in its own role claims, a role
@@ -169,7 +171,7 @@ the gate at `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators
 One qualification: when a host lists a role under `Authorization:MultiFactor:RequiredForRoles` and
 the session carries no `mfa` claim, the API withholds that role, and the permission claims it alone
 carried, from the validated bearer principal, marking each with `MultiFactorWithheldRole` /
-`MultiFactorWithheldPermission` (`.../Shared/Auth/AuthClaimTypes.cs:78-96`); the token still carries
+`MultiFactorWithheldPermission` (`.../Shared/Auth/AuthClaimTypes.cs:79-97`); the token still carries
 them, but the request's principal goes without them until a second factor is presented.
 
 That claim is what makes the model work when the modules run as separate services. The host that mints
@@ -180,8 +182,8 @@ grants in its own Shared project and registers them twice: in its own host, and 
 A permission change is visible after the next sign-in. A role change is visible at the next refresh:
 `SetRolesAsync` saves the role and leaves the refresh sessions live, and the refresh path mints from the
 stored role
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:195-199`,
-`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:17-19`). An access
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:209-211`,
+`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:20-21`). An access
 token already issued keeps its claims until it expires.
 
 ## Rationale
@@ -206,7 +208,7 @@ token already issued keeps its claims until it expires.
 - **Opt-in per endpoint.** A route that should state a capability but carries a bare `[Authorize]` is
   authenticated-only, and nothing flags it: the same audit-the-inventory caveat as ADR-005
   (`IAnonymizable`) and ADR-017 (`[Idempotent]`). Some routes are deliberately in that category (a
-  signed-in user managing their own device installations, `DevicesController.cs:25`), which is what
+  signed-in user managing their own device installations, `DevicesController.cs:26`), which is what
   makes the inventory a judgement call rather than a rule a test could assert.
 - **Grants must be registered before the host is built.** The registry is built once on first
   resolve; an `AddPermissions(...)` call after it has been materialized is not seen. Permission
@@ -406,6 +408,29 @@ callers, and an app that gates in code calls it rather than re-spelling the two 
 The CQRS gate now evaluates it (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`),
 so an unauthenticated principal is denied there even with a permission claim or a granting role, and
 `ICurrentUserService.Roles` is no longer consulted. The Decision paragraph is corrected in place.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the grant model, every permission count, the
+fallback policy, the explicit-authorization-decision gate and the role-change refresh behaviour are
+unchanged; only live anchors moved. The earlier dated revisions keep their anchors as written.
+
+1. Anchors re-verified against current source: `TokenService.cs` takes `IPermissionRegistry` at
+   `:76` and writes the `permission` claims at `:164-176` (the already-claimed set at `:168-171`,
+   the ordinal `AddRange` at `:173-176`); in `AuthClaimTypes.cs` `Permission` stays at `:24` and the
+   withheld-marker block is `:79-97` (`MultiFactorWithheldRole` `:90`,
+   `MultiFactorWithheldPermission` `:97`); in `NavMenu.razor.cs` the `SessionsNavRequiredRole` read
+   and `IsInRole` check sit at `:118-119`, the `NavItem.RequiredRole` filter at `:123` and the
+   `RequiredPermission` filter over `HasPermissionClaim` at `:125`, with `HasPermissionClaim`
+   declared at `ClaimsPrincipalExtensions.cs:129`; `DevicesController.cs` carries its bare
+   `[Authorize]` at `:26`; ADC's Engagement `TicketsManage` is at `EngagementPermissions.cs:39` and
+   `All` at `:42-48`; the `AddPermissions(...)` registrations are ADC Conference
+   `MMCA.ADC.Conference.API/DependencyInjection.cs:43`, ADC Identity
+   `MMCA.ADC.Identity.API/DependencyInjection.cs:45`, ADC Notification
+   `MMCA.ADC.Notification.API/DependencyInjection.cs:45`, Store Catalog
+   `MMCA.Store.Catalog.API/DependencyInjection.cs:43` and Store Sales
+   `MMCA.Store.Sales.API/DependencyInjection.cs:50`; `SetRolesAsync` saves without revoking at
+   `UserAdministrationServiceBase.cs:209-211`, and `RefreshSessionRevocation.cs:20-21` states that a
+   role change needs no revocation because the refresh path mints from the stored role.
 
 ## Related
 ADR-004 (the authenticated principal and claims this keys on, including the optional `permission`

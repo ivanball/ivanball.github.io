@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -282,7 +282,10 @@
           Revised 2026-12-02: the two nullable converters (<code>NullableEnumerationValueConverter&lt;TEnumeration&gt;</code>,
           <code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>) are removed and an optional column takes the
           plain converter; the read leg throws on a non-empty unknown stored value instead of materializing
-          null (Context, Decision points 9, 10, 12 and 13, Trade-offs; see Revision (2026-12-02)).</p>
+          null (Context, Decision points 9, 10, 12 and 13, Trade-offs; see Revision (2026-12-02)).
+          Revised 2026-12-06: the nullable converter&#39;s removal is promoted out of the Infrastructure
+          baseline, so the shipped surface is eighteen declarations now rather than once the next release
+          lands (Decision points 12 and 13, Trade-offs), and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>A bounded set of named values shows up everywhere in this workspace: the state that triggered a
           domain event, an error category, a rate-limiting algorithm, a JWT signing algorithm. The framework answers that need with an ordinary CLR enum. <code>DomainEntityState</code>
@@ -366,8 +369,8 @@
           <code>[JsonConverter]</code> off the type being converted without walking base types, so the attribute on
           the base (<code>:72</code>) covers only a member typed as the base. <code>AddAPI</code> adds the factory to
           <code>JsonSerializerOptions.Converters</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:60</code>, rationale at
-          <code>:57-59</code>), beside the <code>StronglyTypedIdJsonConverterFactory</code> registration (<code>:66</code>), so a concrete
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:62</code>, rationale at
+          <code>:59-61</code>), beside the <code>StronglyTypedIdJsonConverterFactory</code> registration (<code>:68</code>), so a concrete
           enumeration serializes by name across every host that calls <code>AddAPI</code> with no per-type attribute.
           <code>Currency</code> takes the other route: it carries its converter as a type attribute
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:15</code>), so <code>AddAPI</code>
@@ -376,7 +379,7 @@
           <li><p><strong>XML rides the DataContract attributes already on the type.</strong> The base is <code>[DataContract]</code>
           (<code>Enumeration.cs:71</code>) with <code>[DataMember(Order = 1)] Name</code> (<code>:100</code>) and
           <code>[DataMember(Order = 2)] Value</code> (<code>:104</code>), and <code>AddAPI</code> registers
-          <code>AddXmlDataContractSerializerFormatters()</code> (<code>DependencyInjection.cs:68</code>).</p>
+          <code>AddXmlDataContractSerializerFormatters()</code> (<code>DependencyInjection.cs:70</code>).</p>
           </li>
           <li><p><strong>Persistence is a plain <code>int</code> column by default, or the member name where the column already
           holds names.</strong>
@@ -433,12 +436,12 @@
           </li>
           <li><p><strong>The surface is frozen public API.</strong> Every member of the base and the factory is in
           <code>MMCA.Common.Shared</code>&#39;s shipped baseline
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:986-991</code>, <code>:1351-1355</code>,
-          <code>:1663-1665</code>), and the two converters are in Infrastructure&#39;s
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:457-460</code>): the name
-          converter shipped with v1.289.0 (<code>:457-458</code>). The removed <code>NullableEnumerationValueConverter</code>
-          still sits in that baseline (<code>:463-464</code>), with its removal recorded as <code>*REMOVED*</code> entries in
-          <code>PublicAPI.Unshipped.txt</code> (<code>:22-23</code>) until the next release promotes it. Under
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985</code>, <code>:1338-1342</code>,
+          <code>:1652-1654</code>), and the two converters are in Infrastructure&#39;s
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:477-480</code>): the name
+          converter shipped with v1.289.0 (<code>:477-478</code>). The removed <code>NullableEnumerationValueConverter</code>
+          is gone from that baseline, and Infrastructure&#39;s <code>PublicAPI.Unshipped.txt</code> carries no
+          <code>*REMOVED*</code> entry, so the removal is promoted. Under
           ADR-015&#39;s RS0016/RS0017 gate, removing or reshaping any of it is a reviewable text diff and a
           breaking change to the package surface (the nullable converter&#39;s removal is one), which is
           precisely why leaving an unadopted capability in place is a decision rather than an oversight.</p>
@@ -463,13 +466,17 @@
           32-character limit
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Infrastructure/Persistence/EntityConfiguration/TicketConfiguration.cs:44-47</code>),
           the text it held when the property was the enum (<code>:42-43</code>), so the adoption needed no
-          migration: the newest migration in the Tickets migrations project
-          (<code>20261112163619_AddWebhookSubscriptions</code>) names no status column. Within MMCA.Common, the only
-          code that references it is the base file itself, the EF converters, the <code>AddAPI</code> registration
-          of its JSON converter factory (<code>DependencyInjection.cs:19</code>, <code>:60</code>) and the three test files.
+          migration: no migration in the Tickets migrations project from
+          <code>20261112163619_AddWebhookSubscriptions</code> through the newest,
+          <code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>, alters the status column in its Up or Down
+          (each target-model snapshot carries it unchanged, for example
+          <code>20261130191802_InboxConsumerAndOutboxDeadLetters.Designer.cs:499</code>). Within MMCA.Common,
+          the only code that references it is the base file itself, the EF converters, the <code>AddAPI</code>
+          registration of its JSON converter factory (<code>DependencyInjection.cs:19</code>, <code>:62</code>) and the three
+          test files.
           Everywhere else it appears only as text, in comments and in one <code>SuppressMessage</code>
           justification string, as the precedent the strongly typed identifiers and the entity base cite
-          (for example <code>IStronglyTypedId.cs:54</code>, <code>BaseEntity.cs:31</code>, <code>:50</code>). Besides Helpdesk&#39;s set, the only derivations are the five private
+          (for example <code>IStronglyTypedId.cs:53</code>, <code>BaseEntity.cs:31</code>, <code>:50</code>). Besides Helpdesk&#39;s set, the only derivations are the five private
           fixtures in those tests (<code>EnumerationTests.cs:122</code>, <code>:134</code>,
           <code>EnumerationSerializationTests.cs:111</code>, <code>:122</code>, <code>EnumerationValueConverterTests.cs:275</code>).</p>
           </li>
@@ -490,7 +497,7 @@
           (<code>EnumerationValueConverter.cs:9-11</code>).</li>
           <li><strong>A converter factory beats per-type attributes.</strong> Registering the factory once in <code>AddAPI</code> means
           a consumer&#39;s concrete enumeration is correct by default across every endpoint, instead of being
-          correct only where someone remembered the attribute (<code>DependencyInjection.cs:57-60</code>).</li>
+          correct only where someone remembered the attribute (<code>DependencyInjection.cs:59-62</code>).</li>
           <li><strong><code>Result</code> lookups match the rest of the framework.</strong> <code>FromValue</code>/<code>FromName</code> returning
           <code>Result&lt;TEnumeration&gt;</code> (<code>Enumeration.cs:121</code>, <code>:142</code>) keeps parsing a value rather than an
           exception, which is ADR-013&#39;s posture and what every <code>Create</code> factory on a value object already
@@ -512,10 +519,9 @@
           <code>Enumeration&lt;T&gt;</code>, and the rule in Decision point 11 is prose, not a fitness function. Nothing
           fails a build when a set that would benefit from behavior stays a <code>switch</code>, and nothing fails when
           a trivial set is declared as a smart enumeration.</li>
-          <li><strong>Public API surface with one consumer.</strong> Eighteen declarations across two packages once the next
-          release promotes the nullable converter&#39;s removal, fourteen in Shared
-          (<code>Shared/PublicAPI.Shipped.txt:986-991</code>, <code>:1351-1355</code>, <code>:1663-1665</code>) and four in Infrastructure
-          (<code>Infrastructure/PublicAPI.Shipped.txt:457-460</code>), are frozen under ADR-015 and can only be removed
+          <li><strong>Public API surface with one consumer.</strong> Eighteen declarations across two packages, fourteen in
+          Shared (<code>Shared/PublicAPI.Shipped.txt:980-985</code>, <code>:1338-1342</code>, <code>:1652-1654</code>) and four in
+          Infrastructure (<code>Infrastructure/PublicAPI.Shipped.txt:477-480</code>), are frozen under ADR-015 and can only be removed
           as a breaking change, the way the nullable converter was.</li>
           <li><strong>The JSON attribute does not inherit.</strong> A concrete enumeration serialized outside <code>AddAPI</code>&#39;s
           options (a hand-built <code>JsonSerializerOptions</code>, a <code>System.Text.Json</code> call in a test or a tool)
@@ -701,6 +707,33 @@
           gone, and the read-leg throw and the optional-column round-trip replace them. The fixture moved to
           <code>EnumerationValueConverterTests.cs:275</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision or rationale changed, adoption is still the one
+          Helpdesk set, and the behavior of the base, the JSON factory and the two converters is unchanged.
+          The nullable converter&#39;s removal recorded as pending in the 2026-12-02 revision is now promoted,
+          and the anchors that moved are re-pointed.</p>
+          <ol>
+          <li><strong>The removal is promoted.</strong> Infrastructure&#39;s shipped baseline holds only the two remaining
+          converters (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:477-480</code>,
+          name converter <code>:477-478</code>), with no <code>NullableEnumerationValueConverter</code> entry, and
+          Infrastructure&#39;s <code>PublicAPI.Unshipped.txt</code> carries no <code>*REMOVED*</code> line. The shipped surface is
+          eighteen declarations today, fourteen in Shared and four in Infrastructure. Decision point 12
+          and the Trade-offs now say so in the present tense.</li>
+          <li><strong>Decision point 13 names the current newest migration.</strong> The Tickets migrations project (the
+          SQL Server one, the only Tickets migrations project in MMCA.Helpdesk) has two newer migrations
+          than <code>20261112163619_AddWebhookSubscriptions</code>: <code>20261124001713_AddTraceFlags</code> and
+          <code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>. Neither one&#39;s Up or Down alters the status
+          column (their target-model snapshots carry it unchanged, <code>Designer.cs:483</code> and <code>:499</code>,
+          <code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations/</code>), so the
+          adoption still needed no migration.</li>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.cs:19</code> (alias, unchanged),
+          <code>:59-61</code> (rationale comment), <code>:62</code> (enumeration factory registration), <code>:68</code>
+          (<code>StronglyTypedIdJsonConverterFactory</code>), <code>:70</code> (<code>AddXmlDataContractSerializerFormatters()</code>),
+          all in <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs</code>; Shared
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985</code>, <code>:1338-1342</code>,
+          <code>:1652-1654</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:53</code>
+          (the line that names <code>Enumeration&lt;T&gt;</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="037-field-level-encryption-at-rest.html">ADR-037</a> (the precedent for recording a shipped, tested and
           unadopted framework capability as a decision rather than leaving it to read as unfinished adoption),
@@ -737,6 +770,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

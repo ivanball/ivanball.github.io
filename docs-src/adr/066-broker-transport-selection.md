@@ -41,11 +41,13 @@ Revised 2026-10-25: `PostgreSql` is a third built-in provider, MassTransit v8's 
 Revised 2026-10-26: anchors refreshed after later Common, AppHost, Bicep and deploy workflow edits moved them; the `CHANGELOG.md` citations now name their release heading. See Revision (2026-10-26) at the end.
 Revised 2026-10-28: anchors refreshed after later edits to both Bicep templates and `CHANGELOG.md` moved them; the Store per-app secret names are spelled out. See Revision (2026-10-28) at the end.
 Revised 2026-11-23: the Azure Service Bus transport can sign in to a namespace with a managed identity, and both Bicep templates carry that path behind default-off `useEntraServiceBus` and `disableServiceBusLocalAuth` flags; services attach the broker through `WithMmcaServiceInfrastructure`; anchors refreshed. See Revision (2026-11-23) at the end.
+Revised 2026-12-06: MassTransit is gone (v1.316.0), so the retry, PostgreSQL, emulator-fixture and Alternatives text now describes the framework's own transports and shared receive pipeline ([ADR-118](118-message-transport-library-policy.md) Amendment 2026-11-23); RabbitMQ redelivers through delay queues without a plugin; and both templates declare the Service Bus topology with `ProvisionTopology=false`, so the per-service rules carry `Send` + `Listen` without `Manage` and ADC grants Data Sender and Data Receiver. Which broker runs where is unchanged. See Revision (2026-12-06) at the end.
 ## Context
 ADR-003 decides that integration events leave an aggregate through the outbox and are published by
 `OutboxProcessor` via `IMessageBus`, and it settles the *dispatch* question ("in-process for the
-monolith, a broker once a module is extracted"). ADR-016 decides the MassTransit **version** (v8, with
-a fitness-function gate). Neither decides **which broker actually runs**: local development and
+monolith, a broker once a module is extracted").
+[ADR-118](118-message-transport-library-policy.md) decides the transport library (since v1.316.0
+none: the transports are framework code over the vendor SDKs). Neither decides **which broker actually runs**: local development and
 production run different products (RabbitMQ in a container versus a managed Azure Service Bus
 namespace), and that difference is exactly the kind of thing that leaks into code, into per-service
 appsettings, or into a class of failure that only appears after a deploy.
@@ -62,14 +64,16 @@ carry a dedicated test tier for the transport that only production uses.
 - **Named providers, one abstraction.** `MessageBusSettings.Provider` is a string: `InProcess`,
   `RabbitMq` and `PostgreSql` are built in
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs:16`,
-  `:19`, `:27`), and `AzureServiceBus` and `AmazonSqs` name the adapter transports MMCA.Common.Azure
-  and MMCA.Common.Aws register (see the Revision (2026-10-24) at the end). The value is bound from the `MessageBus` section
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:16`) and
-  defaults to `InProcess` (`:25`). `AddBrokerMessaging`
+  `:19`, `:28`), and `AzureServiceBus` and `AmazonSqs` name the adapter transports MMCA.Common.Azure
+  and MMCA.Common.Aws register (see the Revision (2026-10-24) at the end). All of them are framework
+  code over the vendor SDKs, with no messaging library referenced
+  (`MMCA.Common/Directory.Packages.props:164-167`). The value is bound from the `MessageBus` section
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:17`) and
+  defaults to `InProcess` (`:26`). `AddBrokerMessaging`
   returns the container untouched for `InProcess`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:57-59`); for any
-  broker value it replaces `IMessageBus` with `BrokerMessageBus` (`:114`) and `IEventBus` with
-  `BrokerEventBus` (`:120`), so the outbox becomes the only delivery channel. No application or
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:72-75`); for any
+  broker value it replaces `IMessageBus` with `BrokerMessageBus` (`:128`) and `IEventBus` with
+  `BrokerEventBus` (`:134`), so the outbox becomes the only delivery channel. No application or
   domain code names a transport.
 - **Local development defaults to RabbitMQ, wired by the AppHost.** `AddMessageBroker()` provisions
   the RabbitMQ container with the management plugin
@@ -88,22 +92,25 @@ carry a dedicated test tier for the transport that only production uses.
 - **The same local stack can run the production transport, per developer and opt-in.** A second
   `WithBroker` overload takes a `ServiceBusEmulatorResource` and sets
   `MessageBus__Provider=AzureServiceBus` plus the emulator's AMQP connection string and
-  `MessageBus__EmulatorAdminEndpoint` (`Extensions.cs:340-352`, the three variables at `:349-351`,
-  the setting it binds to at `MessageBusSettings.cs:56`). The resource is framework code too:
+  `MessageBus__EmulatorAdminEndpoint` (the three variables at `Extensions.cs:350-352`,
+  the setting it binds to at `MessageBusSettings.cs:55`). The resource is framework code too:
   `AddServiceBusEmulatorBroker` runs the pinned `azure-messaging/servicebus-emulator:2.0.1` container
-  against the AppHost's existing SQL Server rather than a second engine (`Extensions.cs:260-297`,
-  `WithImage` at `:273`, `ServiceBusEmulatorImageTag` at `:149`). The transport picks its host in a
-  fixed order (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:26`,
-  host selection at `:81-97`). A configured `MessageBus:AzureServiceBus:FullyQualifiedNamespace`
-  wins: the bus signs in with a Microsoft Entra token from `DefaultAzureCredential`, pinned to
-  `MessageBus:AzureServiceBus:ManagedIdentityClientId` when that is set (`:81-84`, doc at `:12-17`).
-  Otherwise the emulator keys off one marker and nothing else: when the connection string carries
-  `UseDevelopmentEmulator=true`, the transport delegates the host build to
-  `ServiceBusEmulatorSupport` (`IsEmulatorConnectionString`, then `ConfigureEmulatorHost`), which
-  attaches the administration client MassTransit v8 needs (`:85-92`); otherwise it takes the
-  production `cfg.Host(connectionString)` path (`:94-97`). With neither a namespace nor a connection
-  string, registration fails naming both (`:68-75`). The helper is
-  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/ServiceBusEmulatorSupport.cs:32`. Both
+  against the AppHost's existing SQL Server rather than a second engine (`Extensions.cs:261`,
+  `WithImage` at `:274`, `ServiceBusEmulatorImageTag` at `:150`). The transport, written on the
+  Azure.Messaging.ServiceBus SDK alone, picks its endpoint in a fixed order
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:37`,
+  `ResolveEndpoint` at `:115-161`, doc at `:27-34`). A configured
+  `MessageBus:AzureServiceBus:FullyQualifiedNamespace` wins: the transport signs in with a Microsoft
+  Entra token from `DefaultAzureCredential`, pinned to
+  `MessageBus:AzureServiceBus:ManagedIdentityClientId` when that is set (`:122-131`). With neither a
+  namespace nor a connection string, registration fails naming both (`:133-140`). Otherwise the
+  emulator keys off one marker and nothing else: when the connection string carries
+  `UseDevelopmentEmulator=true` (`ServiceBusEmulatorSupport.IsEmulatorConnectionString`), the
+  management-plane connection string is derived from `MessageBus:EmulatorAdminEndpoint` through
+  `BuildAdminConnectionString` (`:145-153`); otherwise the one connection string serves both planes
+  (`:155-160`). The helper is
+  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/ServiceBusEmulatorSupport.cs:26`
+  (`IsEmulatorConnectionString` at `:44`, `BuildAdminConnectionString` at `:59`). Both
   consumers are wired for it, through one framework selector rather than per-repo code:
   `BrokerSelection` in `MMCA.Common.Aspire.Hosting` (shipped in v1.231.0) reads a named environment
   variable (`IsServiceBusSelected`,
@@ -139,102 +146,126 @@ carry a dedicated test tier for the transport that only production uses.
   added.
 - **PostgreSQL is a built-in broker for any host whose database can carry one.**
   `MessageBus:Provider=PostgreSql` selects `PostgreSqlBrokerTransport`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs:40`,
-  name at `:43`), returned by `ResolveBrokerTransport` without an adapter call
-  (`DependencyInjection.Messaging.cs:195-197`). It is MassTransit v8's SQL transport, which keeps
-  queues, topics, subscriptions and scheduled messages in tables and functions of one PostgreSQL
-  database, so any PostgreSQL is the broker (`PostgreSqlBrokerTransport.cs:10-14`), and it is the
-  broker option for Google Cloud, which has no MassTransit v8 Pub/Sub transport
-  (`MMCA.Common/CHANGELOG.md:1066`, under `[1.257.0]`). It reads the shared broker connection string and fails at
-  registration without one (`PostgreSqlBrokerTransport.cs:113-119`). When an
-  `INpgsqlDataSourceConfigurator` is registered the bus runs on the shared `NpgsqlDataSource` for that
-  connection string, otherwise on the string itself (`:94-102`), so an IAM token provider reaches the
-  broker too ([ADR-113](113-postgresql-as-a-first-class-engine.md) decision 10). MassTransit's schema
-  migrator opens its own connections from the connection string and cannot take that data source
-  (`:33-37`), so `MessageBus:PostgreSql:MigrateOnStartup` (default `true`,
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlTransportSettings.cs:36`)
-  lets an IAM-only host create the schema from a separate deployment step. The optional
-  `MessageBus:PostgreSql:Schema` and `Role` keys (`:20`, `:26`, section at `:11`) both default to
-  `transport` (`:14`, `:39`, `:42`). When the migration runs, its hosted service is registered ahead of
-  the bus so the tables exist before any endpoint starts (`PostgreSqlBrokerTransport.cs:54-76`, called
-  from `AddBrokerMessaging` at `DependencyInjection.Messaging.cs:78-80`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:40`,
+  name at `:59`), returned by `ResolveBrokerTransport` without an adapter call
+  (`DependencyInjection.Messaging.cs:221-223`). It is framework code on Npgsql: subscriptions, queued
+  messages and dead letters are three tables of one PostgreSQL database, so any PostgreSQL is the
+  broker (`PostgreSqlBrokerTransport.cs:11-17`); a publish wakes receivers with `pg_notify`, a
+  receiver claims rows with `FOR UPDATE SKIP LOCKED`, and a delayed redelivery is a row hidden until
+  its `visible_after` (`:19-23`). It is the broker option for Google Cloud, for which MMCA.Common.Gcp
+  registers no transport of its own (introduced under `[1.257.0]`, `MMCA.Common/CHANGELOG.md:1678`,
+  heading `:1661`; rewritten on Npgsql under `[1.316.0]`, `:579`, heading `:577`). It reads the shared
+  broker connection string and fails at registration without one (`PostgreSqlBrokerTransport.cs:126-132`).
+  When an `INpgsqlDataSourceConfigurator` is registered the transport runs on the SAME shared
+  `NpgsqlDataSource` the PostgreSQL contexts use for that connection string, the startup migration
+  included, otherwise on a data source of its own (`:35-37`, `:118-124`), so an IAM token provider
+  reaches the broker and its schema migration alike
+  ([ADR-113](113-postgresql-as-a-first-class-engine.md) decision 10). The optional
+  `MessageBus:PostgreSql:Schema` and `Role` keys
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSettings.cs:21`,
+  `:28`) both default to `transport` (`:14`, effective values `:50`, `:53`), and
+  `MessageBus:PostgreSql:MigrateOnStartup` (default `true`, `:36`) creates them at startup; a host
+  whose deployment creates the schema separately turns it off. The transport registers the migrator
+  itself, ahead of its receiver, and hosted services start in registration order, so the tables exist
+  before any receiver starts (`PostgreSqlBrokerTransport.cs:79-83`, receiver `:92`); a consuming host
+  also runs a dead-letter cleanup service (`:102`).
 - **One resolution order for the connection string.** `ResolveBrokerConnectionString` prefers an
   explicit `MessageBus:ConnectionString`, then `ConnectionStrings:rabbitmq`, then
-  `ConnectionStrings:messaging` (`DependencyInjection.Messaging.cs:264`). Aspire's `WithReference` and
+  `ConnectionStrings:messaging` (`DependencyInjection.Messaging.cs:308`, fallbacks `:315-316`). Aspire's `WithReference` and
   Bicep's `secretRef` therefore both land on a path the host already reads, and the transport
   selector stays separate from the credential. The one credential that does not travel this path is
   the Azure Service Bus namespace sign-in: a configured
   `MessageBus:AzureServiceBus:FullyQualifiedNamespace` is read by the transport itself and wins over
-  any resolved connection string (`AzureServiceBusTransport.cs:67`, `:81-84`).
-- **Retry policy is identical on every transport.** Each transport calls the shared
-  `BrokerTransportPolicies.ApplyReceivePolicies`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:37`,
-  `:56`), which applies delayed redelivery when the interval list is non-empty (`:62`-`:66`), then the
-  exponential `UseMessageRetry` through `ApplyMessageRetry` (`:68`, defined at `:80`, retry at `:85`),
-  then `ApplyBackpressure` (`:69`, defined at `:103`). The values come from one settings object:
-  `RetryLimit` 5, `RetryMinIntervalSeconds` 1, `RetryMaxIntervalSeconds` 30
-  (`MessageBusSettings.cs:99,106,112`). Second-level redelivery is the one place the transports diverge
-  by design: Azure Service Bus schedules messages natively, so it always asks for delayed redelivery
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:99`), as does
-  the PostgreSQL transport, whose SQL broker delays a message natively
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs:104`,
-  rationale at `:24-27`), while RabbitMQ passes `EnableDelayedRedelivery`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMqBrokerTransport.cs:33`;
-  default `false`, `MessageBusSettings.cs:206`) because it needs the delayed-message-exchange plugin the
-  Aspire container does not ship.
-- **Service Bus Standard tier and `Manage` rights are forced by the topology MassTransit builds.**
-  Both namespaces are `Standard`/`Standard` (`MMCA.ADC/infra/main.bicep:1432-1435`,
-  `MMCA.Store/infra/main.bicep:1289-1292`) because `UsingAzureServiceBus` configures a topic per
-  message type plus a subscription per consumer, and Basic supports queues only
-  (`MMCA.ADC/infra/main.bicep:1423-1424`, `MMCA.Store/infra/main.bicep:1281-1283`). There is no shared
-  client rule: each container app owns a namespace authorization rule of its own, and every one of
-  them carries `Send` + `Listen` + **`Manage`**. ADC declares four (`identity-service`,
-  `conference-service`, `engagement-service`, `notification-service` at
-  `MMCA.ADC/infra/main.bicep:1487`, `:1499`, `:1511`, `:1523`, rights at `:1491-1495` and repeated
-  identically on the other three); Store declares three (`catalog-app`, `sales-app`, `identity-app`
-  at `MMCA.Store/infra/main.bicep:1333`, `:1345`, `:1357`, rights at `:1337-1341`). `Manage` is on
-  all seven so `ConfigureEndpoints` can provision that topology at startup; without it the first
-  publish fails with an Unauthorized topology error, which is why neither template drops it
-  (`MMCA.ADC/infra/main.bicep:1453-1465`, `MMCA.Store/infra/main.bicep:1323-1332`). Neither repo
-  sources a connection string from `RootManageSharedAccessKey`: each service reads its own
-  `listKeys().primaryConnectionString` variable, four of them under a six-line rationale comment in
-  ADC (`MMCA.ADC/infra/main.bicep:253-258`, variables at `:260-263`, which skip `listKeys` and read
-  `'unused'` once local auth is off, `:259`) and three under a five-line one in Store
-  (`MMCA.Store/infra/main.bicep:201-205`, variables at `:206-208`). The move to managed identity
-  ships behind flags in both templates: `useEntraServiceBus` signs the services in with their
-  identity, then `disableServiceBusLocalAuth` switches SAS off on the namespace (ADC params
-  `:51`, `:54`, the property written only under `useEntraServiceBus` at `:1445`, comment `:1436-1440`;
-  Store params `:41`, `:44`, property `:1298`, comment `:1295-1297`). ADC records that the operator
-  grants Azure Service Bus Data Owner per identity because MassTransit still provisions its own
-  topology, and that the SAS rules stay declared for rollback (`MMCA.ADC/infra/main.bicep:1480-1486`).
-  Both flags default to `false`.
+  any resolved connection string (`AzureServiceBusTransport.cs:122-131`).
+- **Retry and redelivery policy is identical on every transport.** One framework receive pipeline,
+  `BrokerReceivePipeline`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:27`),
+  owns origin restore, the inbox, in-process retry, second-level redelivery and the dead-letter
+  decision for every transport (`MMCA.Common/CHANGELOG.md:579`, under `[1.316.0]`), and
+  `AddBrokerMessaging` registers it once per host (`DependencyInjection.Messaging.cs:117-124`). The
+  policies are pure functions of one settings object in `BrokerTransportPolicies`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:18`):
+  `RetryDelay` doubles `RetryMinIntervalSeconds` per retry up to `RetryMaxIntervalSeconds` (`:38`),
+  and `BuildRedeliveryIntervals` maps the redelivery list, clamped to the transport's delay cap
+  (`:63`, `:76`); the backpressure knobs (`PrefetchCount`, `ConcurrentMessageLimit`) are read by each
+  transport directly (`:7-9`). The values: `RetryLimit` 5, `RetryMinIntervalSeconds` 1,
+  `RetryMaxIntervalSeconds` 30 (`MessageBusSettings.cs:95`, `:102`, `:108`). A transport contributes
+  only how it delays a message and how far, declared as `IBrokerTransport.MaxRedeliveryDelay` and
+  handed to the pipeline (`DependencyInjection.Messaging.cs:108`, `:121`). Azure Service Bus
+  schedules a copy on the queue with no cap
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:22-24`, `:62`);
+  RabbitMQ parks it in one delay queue per interval whose message time to live returns it to the
+  host queue, so it needs no plugin
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:13-16`,
+  `:31`); PostgreSQL pushes the row's `visible_after` out (`PostgreSqlBrokerTransport.cs:21-23`,
+  `:62`); Amazon SQS caps the delay at 15 minutes
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:65`). Second-level
+  redelivery therefore runs on every transport, the Aspire RabbitMQ container included.
+- **Service Bus Standard tier is forced by the topology; the topology is declared in Bicep, so the
+  rules carry only `Send` + `Listen`.** Both namespaces are `Standard`/`Standard`
+  (`MMCA.ADC/infra/main.bicep:1683-1686`, `MMCA.Store/infra/main.bicep:1541-1544`) because the
+  transport publishes each event on its own topic and binds each consuming host to it with a
+  subscription that forwards into the host's queue, and Basic supports queues only
+  (`MMCA.ADC/infra/main.bicep:1673-1675`, `MMCA.Store/infra/main.bicep:1532-1534`). The transport
+  can provision that topology itself: with `MessageBus:ProvisionTopology` on (the default,
+  `MessageBusSettings.cs:85`) it registers `AzureServiceBusTopologyProvisioner`
+  (`AzureServiceBusTransport.cs:83-89`) and creates the entities idempotently (`:17-21`). Neither
+  consumer uses that in production: both templates declare every queue, topic and subscription (ADC
+  from `MMCA.ADC/infra/main.bicep:1710`, Store from `MMCA.Store/infra/main.bicep:1568`) and set
+  `MessageBus__ProvisionTopology=false` on every service app (ADC `:2729`, `:2995`, `:3161`, `:3326`;
+  Store `:2424`, `:2632`, `:2778`). There is no shared client rule: each container app owns a
+  namespace authorization rule of its own carrying `Send` + `Listen` and no `Manage`. ADC declares
+  four (`identity-service`, `conference-service`, `engagement-service`, `notification-service` at
+  `MMCA.ADC/infra/main.bicep:1863`, `:1874`, `:1885`, `:1896`, rationale `:1842-1847`, which names
+  `BrokerTopologyBicepTests` as the gate that fails if any of them regains `Manage`); Store declares
+  three (`catalog-app`, `sales-app`, `identity-app` at `MMCA.Store/infra/main.bicep:1712`, `:1723`,
+  `:1734`, rationale `:1706-1709`). Neither repo sources a connection string from
+  `RootManageSharedAccessKey`: each service reads its own `listKeys().primaryConnectionString`
+  variable, four of them under a rationale comment in ADC (`MMCA.ADC/infra/main.bicep:273-278`,
+  variables at `:280-283`, which skip `listKeys` and read `'unused'` once local auth is off, `:279`)
+  and three in Store (`MMCA.Store/infra/main.bicep:215-219`, variables at `:220-222`). The move to
+  managed identity ships behind flags in both templates: `useEntraServiceBus` signs the services in
+  with their identity, then `disableServiceBusLocalAuth` switches SAS off on the namespace (ADC
+  params `:51`, `:54`, the property written only under `useEntraServiceBus` at `:1696`, comment from
+  `:1687`; Store params `:41`, `:44`, property `:1550`). ADC records that, with the topology
+  declared, the operator grants Azure Service Bus Data Sender and Data Receiver per identity, the
+  RBAC equivalent of `Send` and `Listen`, and that the SAS rules stay declared for rollback
+  (`MMCA.ADC/infra/main.bicep:1855-1860`). Both flags default to `false`.
 - **Tests use the transport the tier is testing.** A per-service integration host configures no
   provider, so `AddBrokerMessaging` short-circuits and the in-process bus stands
-  (`DependencyInjection.Messaging.cs:57-59`). The cross-service round-trip tier runs the real broker: the
+  (`DependencyInjection.Messaging.cs:72-75`). The cross-service round-trip tier runs the real broker: the
   shared fixture base sets `MessageBus__Provider=RabbitMq` plus
   `ConnectionStrings__rabbitmq` against a Testcontainers RabbitMQ for every host it boots
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs:255-256`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs:258-259`).
 - **A dedicated emulator tier exists to prove the production binding, and it gates the deploy.** The
   fixture is framework code, not a per-repo copy: `ServiceBusEmulatorFixtureBase`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:54`) ships in
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:57`) ships in
   `MMCA.Common.Testing.Azure` (it was in `MMCA.Common.Testing` from v1.178.0 until v1.255.0), and both consumers subclass it, supplying only their
-  `ReceiveQueueName`, their contract handlers through `ConfigureReceiveEndpoint`, the
+  `ReceiveQueueName` (`:144`), their contracts through `ConfigureConsumers` (`:304`, doc at `:51-54`), the
   `[CollectionDefinition]` class (per test assembly by construction) and the assertions. The base owns
   everything that was hand-copied on both sides before: the pinned image (`DefaultEmulatorImage`,
-  `mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1`, 2.x on purpose because the HTTP
-  management plane MassTransit provisions its topology through shipped in 2.0.0); the admin-plane
-  connection string built against the mapped port 5300 (`AdminPlanePort`,
-  `ComposeAdminConnectionString`, pure and static so it is unit-testable without a container); the
-  MassTransit v8 bus started through `Bus.Factory.CreateUsingAzureServiceBus` with the custom-clients
-  `Host` overload, the only v8 path onto the emulator; and a static constructor lowering MassTransit's
-  process-global TTL and auto-delete defaults under the emulator's one-hour quota, which is why the
-  tier runs in its own test process. Two shapes the base now enforces rather than suggests: the bus
-  lives on the FIXTURE and starts once for the whole tier (a test class implementing `IAsyncLifetime`
-  is re-instantiated per `[Fact]`, so a bus created there re-provisions the entire topology through an
-  admin plane that throttles at roughly one admin operation per second), and exactly ONE receive
-  endpoint is provisioned (`ReceiveQueueName`), so an added contract costs a topic plus a subscription
+  `mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1`, `:64`, 2.x on purpose because the HTTP
+  management plane the transport provisions its topology through shipped in 2.0.0, `:60-62`); the
+  admin-plane connection string built against the mapped port 5300 (`AdminPlanePort` `:67`,
+  `ComposeAdminConnectionString` `:158`, pure and static so it is unit-testable without a container);
+  and the framework's own Azure Service Bus transport, run in a generic host the fixture builds
+  through `AddBrokerMessaging` (`TransportHost` `:72`, built and started at `:350-353`), so the tier
+  exercises the same transport, publisher and receiver production runs. It does not exercise
+  production's entity path: the fixture leaves `MessageBus:ProvisionTopology` at its default (on,
+  `MessageBusSettings.cs:85`), so its receiver provisions the topology in the background
+  (`ServiceBusEmulatorFixtureBase.cs:335-337`) through `AzureServiceBusTopologyProvisioner`, while
+  every production app runs with provisioning off against the Bicep-declared topology and a
+  `Send` + `Listen` rule. The emulator's one-hour ceiling on entity time-to-live and
+  auto-delete is handled by the transport, which keeps every entity it provisions there beneath it
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/ServiceBusEmulatorSupport.cs:21-23`,
+  `EmulatorEntityQuota` at `:36`). Two shapes the base enforces rather than suggests: the transport
+  host lives on the FIXTURE and starts once for the whole tier (a test class implementing `IAsyncLifetime`
+  is re-instantiated per `[Fact]`, so a host created there re-provisions the entire topology through an
+  admin plane that throttles at roughly one admin operation per second), and exactly ONE queue is
+  provisioned (`ReceiveQueueName`), so an added contract costs a topic plus a subscription
   rather than another queue. Both startup phases are wall-clock bounded by overridable budgets
-  (`ContainerStartTimeout` 4 minutes, `BusStartTimeout` 3 minutes, `BusStopTimeout` 1 minute) that
+  (`ContainerStartTimeout` 4 minutes, `BusStartTimeout` 3 minutes, `BusStopTimeout` 1 minute, `:127`,
+  `:133`, `:136`) that
   throw a named PHASE 1 or PHASE 2 `TimeoutException`: the point is not only failing sooner but
   keeping the evidence, since a step killed by the JOB timeout has its log discarded, which is what
   left ADC's 7-of-7 hang (2026-07-21 to 07-24) unlocalized for a week. Both jobs are **authoritative**
@@ -257,7 +288,7 @@ Adoption differs by repo. ADC and Store select a broker on every extracted servi
 production alike. MMCA.Helpdesk stays on `InProcess`: its monolith host calls the same
 `AddBrokerMessaging(builder.Configuration)` with no `MessageBus:Provider` configured, as a
 `.Register(s => s.AddBrokerMessaging(builder.Configuration))` step of its application pipeline
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:156`), and its AppHost provisions no
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:146`), and its AppHost provisions no
 broker, so extraction later is an AppHost change rather than a code change.
 
 ## Rationale
@@ -270,15 +301,21 @@ broker, so extraction later is an AppHost change rather than a code change.
   management UI, it starts with the rest of the stack, and it needs no cloud subscription or
   credential to run the real outbox to broker to consumer path on a developer machine.
 - **Azure Service Bus in production is the managed one.** It removes broker operations (patching,
-  clustering, storage) from a two-app footprint that has no platform team, and the topic model is
-  what MassTransit already targets.
+  clustering, storage) from a two-app footprint that has no platform team, and its topic and
+  forwarding-subscription model is what the framework transport publishes on
+  (`AzureServiceBusTransport.cs:17-21`).
 - **Identical retry configuration is what makes the two brokers substitutable.** Retry semantics are
-  the behavior most likely to differ between transports, so both branches are configured from the
-  same settings object with the same call; a difference would have to be introduced deliberately.
-- **Tier and rights are recorded because they are not obvious and fail late.** Basic tier and a
-  `Send`+`Listen` rule both provision cleanly and then fail at the first publish, in production,
-  when MassTransit tries to create a topic. Writing the constraint next to the resource is what keeps
-  a cost-trimming pass from "downgrading" the namespace.
+  the behavior most likely to differ between transports, so no transport implements them: every
+  delivery goes through the same receive pipeline, configured from the same settings object, and a
+  transport supplies only its delay mechanism; a difference would have to be introduced deliberately.
+- **Tier and rights are recorded because they are not obvious and fail late.** A Basic namespace
+  deploys cleanly and then fails at the first publish, in production, because there is no topic to
+  publish on. The rights fail the other way round: `Send` + `Listen` is enough only because every
+  entity is declared in Bicep and provisioning is off, so a revision started with
+  `ProvisionTopology` on, or an event published without its topic in the template, fails at runtime
+  rather than at deploy (`MMCA.ADC/infra/main.bicep:1715-1716`, `:1849-1853`). Writing both
+  constraints next to the resources is what keeps a cost-trimming pass from "downgrading" the
+  namespace and a rights review from guessing.
 - **The emulator tier is the only automated pre-production evidence for the production transport.**
   Every other tier that exercises messaging runs on RabbitMQ or in-process, so without it the Azure
   Service Bus binding would first be executed by a deploy. The local `ADC_BROKER=servicebus` (or
@@ -289,8 +326,11 @@ broker, so extraction later is an AppHost change rather than a code change.
 
 ## Trade-offs
 - **Two brokers means two behaviors to keep aligned.** Configuration parity is enforced by one code
-  path, but the products still differ (Service Bus supports delayed redelivery natively, the Aspire
-  RabbitMQ container does not, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMqBrokerTransport.cs:33`), so a transport-specific behavior
+  path, but the products still differ (Service Bus schedules a redelivery on the broker and
+  dead-letters to its native sub-queue, RabbitMQ parks a redelivery in a per-interval delay queue and
+  dead-letters to `{queue}-error`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:13-16`,
+  `AzureServiceBusTransport.cs:22-24`), so a transport-specific behavior
   can still be adopted by accident. The local Service Bus emulator narrows that window but does not
   close it: it is opt-in and off by default, so the inner loop a developer actually runs is still the
   divergent one unless they set `ADC_BROKER=servicebus` or `STORE_BROKER=servicebus`.
@@ -306,24 +346,30 @@ broker, so extraction later is an AppHost change rather than a code change.
   escape hatch is `deploy.yml`'s break-glass `skip_freshness_gates` input (ADC `:13`,
   `MMCA.Store/.github/workflows/deploy.yml:32`), which forces a written
   justification into the run summary.
-- **The emulator is not Azure Service Bus.** It imposes its own quotas (the one-hour entity TTL the
-  shared fixture base works around in its static constructor,
-  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:70`, plus a throttled
+- **The emulator is not Azure Service Bus.** It imposes its own quotas (the one-hour ceiling on
+  entity time-to-live and auto-delete the transport keeps its entities beneath,
+  `MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/ServiceBusEmulatorSupport.cs:21-23`, `:36`, plus a throttled
   admin plane and a 10-connection namespace quota), so a green
-  smoke proves the binding and the topology provisioning, not production behavior at volume.
-- **`Manage` rights are broad, and splitting the credential did not narrow them.** Every per-service
-  rule can create and delete entities anywhere in the namespace, which is the price of letting
-  `ConfigureEndpoints` build the topology instead of declaring every topic in Bicep
-  (`MMCA.ADC/infra/main.bicep:1487-1533`, `MMCA.Store/infra/main.bicep:1333-1367`). Both templates
-  record the residual next to the rules: a compromised container still holds namespace-wide
-  `Send` + `Listen` + `Manage`, so per-service rules buy credential separation and revocability, not
-  privilege reduction (`MMCA.ADC/infra/main.bicep:1467-1470`, `MMCA.Store/infra/main.bicep:1323-1332`).
-  The managed identity path does not narrow it either: ADC records that each identity is granted
-  Azure Service Bus Data Owner, the same namespace-wide manage right bound to an identity instead of
-  a copyable key (`MMCA.ADC/infra/main.bicep:1483-1486`).
+  smoke proves the binding and the round-trip over the transport's naming, not production behavior
+  at volume, and not the declared topology or the reduced rights production runs with (the tier
+  provisions its own entities).
+- **The rules are namespace-wide, and the declared topology must move with the code.** Dropping
+  `Manage` means a compromised container can no longer rewrite the topology or the forwarding, but it
+  can still publish on any topic and receive from any queue of the namespace, because entity-scoped
+  rules on that many entities would multiply the secrets (`MMCA.ADC/infra/main.bicep:1842-1847`).
+  Store's three rules are namespace-level too (`MMCA.Store/infra/main.bicep:1710-1712`, parent the
+  namespace), so the same reach applies there. The managed identity path grants the same reach,
+  Data Sender and Data Receiver per identity (`MMCA.ADC/infra/main.bicep:1855-1860`). The price of
+  declaring the topology is that every published event needs its topic in the template, or the
+  publish fails with nothing to create it (`:1715-1716`), and every consumer its subscription, or
+  the topic accepts the message and the consumer silently never receives it
+  (`:1718-1719`; the emulator fixture's own note that a topic drops a message published before its
+  subscription exists, `ServiceBusEmulatorFixtureBase.cs:336-337`); and a
+  revision from before the declared topology can be rolled back onto these rules only with `Manage`
+  restored on its rule (`:1849-1853`).
 - **Provider selection is per host and silent when missing.** A service that never receives
   `MessageBus__Provider` keeps the in-process bus and publishes nothing to the broker, without an
-  error (`DependencyInjection.Messaging.cs:57-59`); correctness depends on auditing the AppHost and the Bicep
+  error (`DependencyInjection.Messaging.cs:72-75`); correctness depends on auditing the AppHost and the Bicep
   env lists, the same inventory caveat ADR-021 carries for the inbox.
 - **The choice lives in AppHost prose that has to be maintained alongside the calls.** The note above
   ADC's Notification registration describes the `WithMmcaServiceInfrastructure` chain every service
@@ -341,15 +387,16 @@ broker, so extraction later is an AppHost change rather than a code change.
 
 ## Alternatives rejected
 - **A hand-written Google Cloud Pub/Sub transport** (weighed 2026-10-25). An `IBrokerTransport` in
-  MMCA.Common.Gcp written directly against the Pub/Sub SDK, because MassTransit v8 ships no Pub/Sub
-  transport (`MMCA.Common/CHANGELOG.md:1066`, under `[1.257.0]`). Rejected because it would hand-write consumer dispatch,
-  retry, delayed redelivery and topology provisioning outside MassTransit for one cloud, the cost
-  [ADR-118](118-message-transport-library-policy.md) assigns its raw-SDK floor option, while the
-  built-in PostgreSQL transport already gives a Google Cloud host a broker on a PostgreSQL database
-  with the shared receive policies
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs:10-14`,
-  `:104`). Revisit if a MassTransit v8 Pub/Sub transport ships, or if a Google Cloud deployment needs
-  throughput or fan-out that a PostgreSQL broker cannot carry.
+  MMCA.Common.Gcp written directly against the Pub/Sub SDK; MMCA.Common.Gcp registers none. Rejected
+  because the built-in PostgreSQL transport already gives a Google Cloud host a broker on a
+  PostgreSQL database behind the shared receive pipeline
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:11-17`),
+  so a Pub/Sub transport would be a fifth hand-written transport, beside RabbitMQ, PostgreSQL, Azure
+  Service Bus and Amazon SQS (`MMCA.Common/CHANGELOG.md:579`, under `[1.316.0]`), maintained for one
+  cloud. Since [ADR-118](118-message-transport-library-policy.md)'s Amendment (2026-11-23) its cost is
+  the vendor-facing half only (publish, receive, delay, dead-letter, topology), because dispatch,
+  retry and the redelivery decision live in the shared pipeline. Revisit if a Google Cloud deployment
+  needs throughput or fan-out that a PostgreSQL broker cannot carry.
 
 ## Revision (2026-09-07)
 The transport selection is unchanged. The credential topology under it is (SEC-ADC-26 /
@@ -693,9 +740,74 @@ transport can sign in with a managed identity, and both templates carry that pat
    `AddBrokerMessaging` step `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:156` (pipeline
    `:138`). The anchors inside earlier revisions are left as recorded.
 
+## Revision (2026-12-06)
+Re-verified against current source. The decision is unchanged: one `IMessageBus` behind a named
+transport selector chosen at the deployment edge, in-process for monoliths, RabbitMQ locally (the
+Service Bus emulator by opt-in), Azure Service Bus in production through Bicep, an authoritative
+emulator tier gating the deploy, and Helpdesk on `InProcess`. The mechanism under it moved: MassTransit
+is removed (`MMCA.Common/CHANGELOG.md:579`, under `[1.316.0]`, heading `:577`;
+[ADR-118](118-message-transport-library-policy.md) Amendment 2026-11-23), the transports are framework
+code over the vendor SDKs (`MMCA.Common/Directory.Packages.props:164-167`), and both templates now
+declare the Service Bus topology.
+
+1. **Native transports.** The Context names ADR-118 instead of the MassTransit pin. The retry bullet
+   is rewritten around `BrokerReceivePipeline`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:27`)
+   and the pure `BrokerTransportPolicies` functions (`RetryDelay` `:38`, `BuildRedeliveryIntervals`
+   `:63`, `:76`); `ApplyReceivePolicies`, `ApplyMessageRetry`, `ApplyBackpressure` and
+   `UseMessageRetry` no longer exist, and a transport contributes only its `MaxRedeliveryDelay`
+   (`DependencyInjection.Messaging.cs:108`). The emulator bullet describes `ResolveEndpoint`
+   (`AzureServiceBusTransport.cs:115-161`) instead of `cfg.Host` and `ConfigureEmulatorHost`, which no
+   longer exist.
+2. **RabbitMQ redelivers without a plugin.** `EnableDelayedRedelivery` is gone: a redelivery waits in
+   a per-interval delay queue whose time to live returns it to the host queue
+   (`RabbitMq/RabbitMqBrokerTransport.cs:13-16`). The retry bullet and the two-brokers trade-off no
+   longer say the Aspire RabbitMQ container cannot redeliver with a delay.
+3. **PostgreSQL is Npgsql-native.** The transport is framework code over three tables
+   (`PostgreSql/PostgreSqlBrokerTransport.cs:11-17`) and runs on the shared `NpgsqlDataSource`, the
+   startup migration included (`:35-37`), so the rationale that the schema migrator cannot take that
+   data source is dropped. The migrator is registered inside the transport (`:82`), not from
+   `AddBrokerMessaging`.
+4. **The Service Bus topology is declared in Bicep.** Every service app sets
+   `MessageBus__ProvisionTopology=false` (ADC `MMCA.ADC/infra/main.bicep:2729`, Store
+   `MMCA.Store/infra/main.bicep:2424`, and the other apps), and the seven per-service rules carry
+   `Send` + `Listen` without `Manage` (`MMCA.ADC/infra/main.bicep:1842-1847`,
+   `MMCA.Store/infra/main.bicep:1706-1709`). ADC's managed identity note grants Data Sender and Data
+   Receiver, not Data Owner (`MMCA.ADC/infra/main.bicep:1855-1860`). The tier-and-rights bullet, the
+   Rationale's tier-and-rights entry and the `Manage` trade-off are rewritten accordingly; the
+   Standard tier still holds (`:1683-1686`, Basic rationale `:1673-1675`).
+5. **Emulator fixture.** `ServiceBusEmulatorFixtureBase` runs the framework transport in a host it
+   builds through `AddBrokerMessaging` (`ServiceBusEmulatorFixtureBase.cs:72`, `:350-353`); the
+   subclass hook is `ConfigureConsumers` (`:304`), and there is no static constructor and no
+   `Bus.Factory`. The emulator's one-hour entity quota is handled in the transport
+   (`ServiceBusEmulatorSupport.cs:36`), so the "own test process" remark and the dead `:70`
+   trade-off citation are dropped.
+6. **Pub/Sub alternative and Related.** The rejected Pub/Sub transport is restated without the
+   MassTransit premise, and Related names ADR-118 in place of the ADR-016 pin.
+7. Anchors re-verified against current source: `MessageBusProviders.cs` `:16`, `:19`, `:28`;
+   `MessageBusSettings.cs` `SectionName` `:17`, `Provider` `:26`, `EmulatorAdminEndpoint` `:55`,
+   `ProvisionTopology` `:85`, retry defaults `:95`, `:102`, `:108`; `DependencyInjection.Messaging.cs`
+   early return `:72-75`, `IMessageBus` `:128`, `IEventBus` `:134`, `AddBrokerTransport` `:189`,
+   `ResolveBrokerTransport` `:214` (PostgreSQL branch `:221-223`), `ResolveBrokerConnectionString`
+   `:308`; `AzureServiceBusTransport.cs` class `:37`, `Name` `:59`, `MaxRedeliveryDelay` `:62`,
+   provisioner `:83-89`; `ServiceBusEmulatorSupport.cs` class `:26`; `PostgreSqlBrokerTransport.cs`
+   class `:40`, `Name` `:59`, connection-string throw `:126-132`; `PostgreSqlTransportSettings.cs`
+   `:14`, `:21`, `:28`, `:36`; `Extensions.cs` `AddServiceBusEmulatorBroker` `:261`, `WithImage`
+   `:274`, `ServiceBusEmulatorImageTag` `:150`, emulator variables `:350-352`;
+   `CrossServiceFixtureBase.cs:258-259`; fixture class `:57`, image `:64`, `AdminPlanePort` `:67`,
+   budgets `:127`, `:133`, `:136`, `ReceiveQueueName` `:144`, `ComposeAdminConnectionString` `:158`;
+   ADC Bicep rules `:1863`, `:1874`, `:1885`, `:1896`, `listKeys` comment `:273-278` and variables
+   `:280-283`, `disableLocalAuth` `:1696`; Store Bicep Standard sku `:1541-1544`, Basic rationale
+   `:1532-1534`, rules `:1712`, `:1723`, `:1734`, `listKeys` comment `:215-219` and variables
+   `:220-222`, `disableLocalAuth` `:1550`; the `[1.257.0]` PostgreSQL bullet
+   `MMCA.Common/CHANGELOG.md:1678` (heading `:1661`); Helpdesk `AddBrokerMessaging` step
+   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:146` (pipeline `:138`). The anchors
+   inside earlier revisions are left as recorded.
+
 ## Related
-ADR-003 (the outbox that feeds `IMessageBus`; this ADR picks the transport underneath it), ADR-016
-(the MassTransit v8 pin the emulator tier must work within, which is why the custom-clients `Host`
-overload is used), ADR-008 (module extraction, the reason a broker exists at all), ADR-021 (the
+ADR-003 (the outbox that feeds `IMessageBus`; this ADR picks the transport underneath it),
+[ADR-118](118-message-transport-library-policy.md) (the transport library policy: since its
+Amendment (2026-11-23) the transports are framework code over the vendor SDKs, with no messaging
+library), ADR-008 (module extraction, the reason a broker exists at all), ADR-021 (the
 consumer-side inbox that deduplicates broker redeliveries), ADR-006 (database-per-service, the
 sibling boundary the broker crosses).

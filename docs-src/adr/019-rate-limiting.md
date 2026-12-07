@@ -53,6 +53,10 @@ anchors are refreshed.
 Revised 2026-12-03 (MMCA.Common v1.331.0): every per-IP partition keys on one shared client-address
 key that treats an IPv6 /64 as one client and unmaps an IPv4-mapped address; the idempotency filter's
 anonymous subject keeps the raw address. See the Revision (2026-12-03).
+Revised 2026-12-06: `auth-ip` joins the distributed windows (one Redis window per IP, counting
+locally on a Redis fault instead of failing open), a third named policy `wellknown` meters the
+JWKS and OIDC discovery documents per IP, the OAuth `exchange` POST carries `auth-ip` (thirteen framework
+actions), and anchors are refreshed. See the Revision (2026-12-06).
 ## Context
 Every service exposes read and write endpoints to the public internet through the gateway (ADR-008).
 Abusive or runaway clients (scrapers, credential stuffing, retry storms, a buggy SPA stuck in a loop)
@@ -77,7 +81,15 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    - **Exempts infrastructure traffic** outright (`NoLimiter`): `/health`, `/alive`, JWKS / OIDC
      discovery (`/.well-known/*`), and gRPC inter-service calls, recognized from the routed
      endpoint's gRPC metadata rather than from the caller-set `application/grpc` content type (see
-     the Revision (2026-09-07)). These are legitimately high-frequency.
+     the Revision (2026-09-07)). These are legitimately high-frequency. The JWKS and OIDC discovery
+     documents are still metered, by the `wellknown` named policy those endpoints carry themselves
+     (item 4), not by the global limiter. The app-association documents
+     (`/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`,
+     `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/AppAssociationEndpointExtensions.cs:18`,
+     `:24`) carry no named policy (`:42-48`). ADC and Store map them on their Blazor UI hosts, where
+     the UI host's per-IP edge limiter, which does not exempt `/.well-known`
+     (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58`),
+     is the only limiter that counts them.
    - **Exempts anonymous traffic** (`NoLimiter`) for the three reasons above, with one metered
      exception: an anonymous request to a configured hub path prefix is counted per client IP at
      `AnonymousHubPermitLimit` first, and only every other anonymous request falls through to the
@@ -90,7 +102,7 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    public-endpoint policy per public aggregate, among them `EventsCache` / `CategoriesCache` /
    `QuestionsCache` / `RoomsCache`, registered in the `ConfigureOutputCache` callback it hands to
    `AddMmcaServiceHost`,
-   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:136`, `:175-216`), and login/registration brute-force is handled by `LoginProtectionService`
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142`, `:173-214`), and login/registration brute-force is handled by `LoginProtectionService`
    (exponential-backoff account lockout after `MaxFailedAttempts` failed logins, plus per-IP
    registration throttling).
 3. **A per-IP cap on the anonymous authentication endpoints, on by default.** `AddCommonRateLimiting`
@@ -101,21 +113,21 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    `PasswordResetAuthControllerBase` decorates the `forgot-password` and `reset-password` actions,
    and `EmailConfirmationControllerBase` decorates the two anonymous email-confirmation actions,
    `send-email-confirmation` and `confirm-email`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:81`,
-   `:109`). Six more anonymous credential actions carry it the same way:
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:88`,
+   `:116`). Seven more anonymous credential actions carry it the same way:
    `MachineTokenControllerBase` on the machine-client token action
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineTokenControllerBase.cs:48`),
-   `OAuthControllerBase` on `discover` (`.../Controllers/OAuthControllerBase.cs:176`),
+   `OAuthControllerBase` on `discover` (`.../Controllers/OAuthControllerBase.cs:178`) and on the
+   `exchange` POST that redeems a single-use code for an access and refresh token pair (`:316`),
    `PasskeysControllerBase` on `signin/options` and `signin`
    (`.../Controllers/Passkeys/PasskeysControllerBase.cs:232`, `:257`), and `SignInLinkControllerBase`
    on `sign-in-link` and `sign-in-link/redeem`
-   (`.../Controllers/SignInLinks/SignInLinkControllerBase.cs:83`, `:111`). All twelve carry
+   (`.../Controllers/SignInLinks/SignInLinkControllerBase.cs:89`, `:117`). All thirteen carry
    `[EnableRateLimiting(WebApplicationBuilderExtensions.RateLimitPolicyAuthIp)]`,
    so any consumer that inherits one of those bases gets them without opting in. The list is not
-   every anonymous credential action: in `OAuthControllerBase` only `discover` carries it, so the
-   anonymous `exchange` POST that redeems a single-use code for an access and refresh token pair
-   (`.../Controllers/OAuthControllerBase.cs:289-293`), the `complete` callback (`:204-205`) and the
-   provider challenge actions (`:115-155`) carry none. An app may also
+   every anonymous OAuth action: the `complete` callback
+   (`.../Controllers/OAuthControllerBase.cs:206`) and the provider challenge actions (`:117-156`)
+   carry none. An app may also
    name the policy on its own anonymous actions: Store's guest-order controller does
    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs:58`,
    `:208`). Store's and ADC's
@@ -141,17 +153,27 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    rather than sharing one bucket with every other such request (a deliberate difference from the
    global limiter, which puts an unattributable authenticated request in one shared `"authenticated"`
    bucket and an unattributable anonymous hub request in one shared `"anonymous-hub"` bucket,
-   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:187`,
-   `:96`, while `auth-ip` returns `NoLimiter` at `:345-346`); and the default is 30 rather than a tighter 10 for the same shared-IP reason,
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:183`,
+   `:92`, while `auth-ip` returns `NoLimiter` at `:372-373`); and the default is 30 rather than a tighter 10 for the same shared-IP reason,
    since every Server-circuit user's login leaves from the UI host's address.
-4. **The only other named policy belongs to the MCP endpoint.** `AddCommonRateLimiting` also
-   registers `RateLimitPolicyMcp` (`"mcp"`,
-   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:57`,
-   registered at `:442`), one window per user id, then name, then client IP (`:209-225`) at
+4. **The two other named policies belong to endpoints the framework maps.** `AddCommonRateLimiting`
+   also registers `RateLimitPolicyMcp` (`"mcp"`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:38`,
+   registered at `:501`), one window per user id, then name, then client IP (`:205-213`) at
    `McpPermitLimit` requests per minute (default 60,
    `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:42-43`). It
    is inert until an endpoint names it, and `MapCommonMcp` is the one caller that does
-   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136`, ADR-138). The
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136`, ADR-138). It also
+   registers `RateLimitPolicyWellKnown` (`"wellknown"`, `:52`, registered at `:517-519`): one window
+   per client IP (`WellKnownRateLimitPartition`, `:390-404`, `NoLimiter` for an unattributable IP)
+   at `WellKnownPermitLimit` requests per minute (default 60, `RateLimitingSettings.cs:105-106`).
+   The JWKS and OIDC discovery endpoints name it themselves
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:55`,
+   `.../Endpoints/OidcDiscoveryEndpointExtensions.cs:79`), so it applies even though the global
+   limiter bypasses `/.well-known` (`WebApplicationBuilderExtensions.RateLimiting.cs:75`). Both
+   gateways declare an edge policy of the same name and attach it to their `/.well-known` routes
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:66`, attached at `:178` and `:184`;
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:44`, attached at `:142`). The
    framework registers no general-purpose tightening policy: an action that needs a tighter cap than
    the global default needs a policy its host registers. The two opt-in policies that once filled
    that role were removed because no consumer named them (see the Revision
@@ -184,8 +206,9 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    references no MMCA project (`ClientAddressKey.cs:25-28`,
    `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:23`). The callers are
    the `auth-ip` window
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:322`),
-   the anonymous-hub partition (`:76`), the global limiter's IP fallback (`:166`), the `mcp` fallback
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:370`),
+   the `wellknown` window (`:392`), the anonymous-hub partition (`:92`), the global limiter's IP
+   fallback (`:182`), the `mcp` fallback
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:35`), the Blazor
    host's edge limiter
    (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:135`),
@@ -194,7 +217,11 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
    `:258`; `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:276`), and the
    registration cap in `LoginProtectionService`, which normalizes inside the service rather than where
    the controller reads the address, so the session record behind sign-in history keeps the real
-   address (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:257-267`).
+   address; the stored key is a hex SHA-256 of the client-address key
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:284-287`).
+   A public wrapper exposes the same key to consumer limiters
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs:27`,
+   `:36`).
    The idempotency filter's anonymous subject is deliberately not this key: it keeps users' cached
    replays apart and is not a limiter, so masking it to /64 would let neighbours share each other's
    replays (`ClientAddressKey.cs:21-22`; the raw `anon:{address}` subject at
@@ -210,17 +237,20 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
   legitimate visitors at scale while barely protecting an already-cached backend.
 - **Right control per threat.** Brute-force is an auth concern answered by a per-email lockout plus a
   per-IP cap on the anonymous credential endpoints that carry it (login, register, password reset,
-  email confirmation, the machine-client token, OAuth discovery, passkey sign-in and sign-in links);
-  general overload is a per-user request cap;
+  email confirmation, the machine-client token, OAuth discovery and code exchange, passkey sign-in
+  and sign-in links); general overload is a per-user request cap;
   infrastructure endpoints must never be throttled. A single global IP bucket conflates all three.
 
 ## Trade-offs
 - **The global limiter only protects the authenticated surface.** The anonymous surface is covered
   endpoint by endpoint instead: the anonymous credential endpoints (login, register, password reset,
-  email confirmation, the machine-client token, OAuth discovery, passkey sign-in and sign-in links)
-  carry the `auth-ip` limiter, with the login-protection service on top of
+  email confirmation, the machine-client token, OAuth discovery and code exchange, passkey sign-in
+  and sign-in links) carry the `auth-ip` limiter, with the login-protection service on top of
   it for login and register; anonymous hub paths are metered per IP by the global limiter itself;
-  and public reads are served from the output cache. An
+  the JWKS and OIDC discovery documents carry the `wellknown` policy; and public reads are served
+  from the output cache. The app-association documents under `/.well-known` carry no named policy
+  (`AppAssociationEndpointExtensions.cs:42-48`), so on the UI hosts that map them only the UI
+  host's per-IP edge limiter counts them (`UiRateLimitingExtensions.cs:58`). An
   uncached anonymous endpoint added later inherits none of that: it has no global cap and must opt
   into a named policy or its own control.
 - **The per-IP cap keys on a header a caller can set.** Trusting forwarded headers from any proxy is
@@ -236,9 +266,9 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
   `KnownProxies` (the shared options only clear them,
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:49`). The first
   is declared in infrastructure instead: both Bicep templates give every service container app
-  internal-only ingress (`external: false`, `MMCA.ADC/infra/main.bicep:2146`, `:2417`, `:2571`,
-  `:2719`; `MMCA.Store/infra/main.bicep:1844`, `:2043`, `:2167`) and expose only the gateway and the
-  UI host (ADC `:2914`, `:3077`; Store `:2338`, `:2467`), so traffic from outside the environment
+  internal-only ingress (`external: false`, `MMCA.ADC/infra/main.bicep:2605`, `:2905`, `:3068`,
+  `:3230`; `MMCA.Store/infra/main.bicep:2335`, `:2562`, `:2696`) and expose only the gateway and the
+  UI host (ADC `:3430`, `:3593`; Store `:2871`, `:3000`), so traffic from outside the environment
   reaches a service only through the gateway. A caller already inside the container-apps
   environment can still reach a service directly.
 - **Per-user partitioning depends on the authenticated principal being populated** when the limiter
@@ -249,21 +279,32 @@ Rate limiting is **layered**, and the always-on global limiter is **authenticate
   policy its host registers, since the framework ships none for that purpose.
 - **In-process counters, where a limiter is not distributed.** A local limiter's state is
   per-instance, so across N replicas its effective ceiling is roughly N times the configured limit.
-  This holds for `auth-ip` (always in-memory, `allowDistributed: false` at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:354`),
-  for the gateway limiters, and for the global, hub and `mcp` windows (`allowDistributed: true` at
-  `:196`, `:101`, `:224`) in any host that leaves `Distributed` unset (see the Revision
-  (2026-08-18)). ADC production sets `RateLimiting__Distributed=true` on all four services
-  (`MMCA.ADC/infra/main.bicep:2226`, `:2482`, `:2622`, `:2788`). The AppHost does the same only in
+  This holds always for the gateway limiters and for the Blazor UI host's edge limiter (an
+  in-memory fixed window with no Redis path,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:143-146`),
+  and for every service window (global, hub, `mcp`,
+  `wellknown` and `auth-ip`) in any host that leaves `Distributed` unset or registers no Redis
+  multiplexer (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:293-313`;
+  the settings list at `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:60-69`).
+  On the shared counter a Redis fault fails the global, hub, `mcp` and `wellknown` windows open
+  (`countLocallyOnRedisFault: false`, `WebApplicationBuilderExtensions.RateLimiting.cs:192`, `:97`,
+  `:213`, `:403`), while `auth-ip` counts per instance until Redis recovers (`true`, `:381`;
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:226-246`,
+  `AcquireLocally` at `:259`). After a fault the connection's `RedisOutageCircuit` gives every
+  request that same answer without contacting Redis until it probes again (`:77`, `:146`,
+  `:205-210`). ADC production sets `RateLimiting__Distributed=true` on all four services
+  (`MMCA.ADC/infra/main.bicep:2692`, `:2971`, `:3125`, `:3300`). The AppHost does the same only in
   its opt-in multi-replica run: it reads `MmcaReplicas.FromEnvironment("ADC_REPLICAS")` and passes
   `distributedRateLimiting: true` for the four services and `false` for the gateway
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:446-451`), and the framework helper floors
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457`), and the framework helper floors
   the count at 1, changes nothing at 1 or less, and sets `Distributed` only when that flag is true
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs:43`, `:67-76`). So there
-  those three windows share one
-  Redis budget across replicas and only `auth-ip` and the gateway limiters scale with replica count
-  (`MMCA.ADC/infra/main.bicep:2220-2225`). Store sets no `Distributed` value, so every Store limiter
-  stays per-instance.
+  every service window shares one Redis budget across replicas, `auth-ip` included, and only the
+  gateway and UI host edge limiters scale with replica count (`MMCA.ADC/infra/main.bicep:2684-2691`;
+  the UI app scales to `conferenceScaledMaxReplicas`, `:3706-3707`); ADC raises its
+  conference-day `RateLimiting__AuthIpPermitLimit` to `'1200'` so that one shared window keeps the
+  capacity four per-replica windows of 300 had (`:2836`, rationale `:2825-2833`). Store sets no
+  `Distributed` value, so every Store limiter stays per-instance.
 
 ## Revision (2026-08-18)
 The layering above is unchanged: the global limiter is still authenticated-only, infrastructure and
@@ -780,12 +821,101 @@ the real address. The idempotency anonymous key keeps the raw address (ADR-017).
 `Retry-After` when the lease has a hint, linked the same way into the API, Aspire, UI.Web and Gateway
 packages (`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:7-18`).
 
+## Revision (2026-12-06)
+Re-verified against current source. The layering, the authenticated-only global limiter, every
+pre-existing default, the forwarded-header trust posture, the declared internal-only service ingress
+in both templates and both gateways' `auth-tight` scoping are unchanged. What moved is where
+`auth-ip` counts, one new named policy, one more `auth-ip` action, and the anchors.
+
+1. **`auth-ip` is a distributed window, and it does not fail open.** The `allowDistributed` switch
+   the earlier revisions cite is gone: every partition goes through `CreateLimitedPartition`, which
+   takes a `countLocallyOnRedisFault` flag instead
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:282-289`).
+   `AuthIpRateLimitPartition` passes scope `"auth-ip"` and `true` (`:374-381`), so with
+   `Distributed` and a multiplexer one IP shares one Redis window across replicas, and a Redis fault
+   counts per instance (`RedisFixedWindowRateLimiter.cs:231-238`, `:259-277`) rather than granting
+   the lease. The global, hub, `mcp` and `wellknown` windows pass `false` and still fail open
+   (`:246`). A `RedisOutageCircuit` now short-circuits requests after a fault (`:77`, `:146`,
+   `:205-210`). This reverses the 2026-08-18 and 2026-11-17 statements that `auth-ip` stays in
+   memory, and the ADR-029 "keep it local" reasoning in Related is dropped. ADC's conference-day
+   `RateLimiting__AuthIpPermitLimit` is `'1200'` for that reason (`MMCA.ADC/infra/main.bicep:2836`,
+   rationale `:2825-2833`). The Trade-offs now say so.
+2. **A third named policy, `wellknown`.** `RateLimitPolicyWellKnown` (`:52`, `AddPolicy` at
+   `:517-519`) meters the JWKS and OIDC discovery documents per client IP at `WellKnownPermitLimit`
+   60 (`RateLimitingSettings.cs:105-106`), named by the endpoints themselves
+   (`JwksEndpointExtensions.cs:55`, `OidcDiscoveryEndpointExtensions.cs:79`); both gateways carry a
+   policy of the same name on their `/.well-known` routes. So `auth-ip` and `mcp` are no longer the
+   only named policies (Revision 2026-11-17). Store's gateway pin now expects the `auth-tight` pair
+   plus the `wellknown` route as the exact set of routes carrying a policy
+   (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:142`, `:161-166`,
+   `WellKnownRoutePolicy` `:38`); the `auth-tight` set is still two routes. Decision items 1 and 4
+   and the Trade-offs record it.
+3. **The OAuth `exchange` POST carries `auth-ip`.** `ExchangeAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:313`) is
+   decorated at `:316`, so the framework surface is thirteen actions. `complete` (`:206`) and the
+   provider challenges (`:117-156`) still carry none. Decision item 3, the Rationale and the
+   Trade-offs list it.
+4. **Store's Sales service declares a `RateLimiting` section.** It sets `HubPathPrefixes` to
+   `["/hubs", "/Payments"]`, so anonymous Stripe webhook traffic is metered per IP by the hub
+   partition, and leaves `Distributed` off
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:100-102`, rationale `:93-99`). The Revision
+   (2026-10-19) statement that Store declares no such section is history.
+5. **The registration cap stores a hashed key.** `LoginProtectionService` keys the registration
+   counter on a hex SHA-256 of the client-address key
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:284-287`),
+   still normalized inside the service; Decision item 6 cites it, the new `wellknown` caller
+   (`WebApplicationBuilderExtensions.RateLimiting.cs:392`) and the public `ClientAddressPartitionKey`
+   wrapper (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs:27`, `:36`).
+6. Anchors re-verified against current source. In
+   `WebApplicationBuilderExtensions.RateLimiting.cs`: `RateLimitPolicyAuthIp` `:29`,
+   `RateLimitPolicyMcp` `:38`, `IsRateLimitBypassed` `:72-76`, the `"anonymous-hub"` key `:92`,
+   `IsAnonymousHubRequest` `:108`, the global partition `:168-193` (`"authenticated"` `:183`),
+   `McpRateLimitPartition` `:205-213`, `RateLimitKeyNamespace` `:221-227`, the Redis key
+   `{namespace}:{scope}:{partition}` `:309`, the `auth-ip` int overload `:355` and settings overload
+   `:367` (`__unknown-ip` `NoLimiter` `:372-373`), `AddCommonRateLimiting` int `:440`, configuration
+   `:455` and settings `:478` overloads, `GlobalLimiter` `:496`, the `mcp` `AddPolicy` `:501` and the
+   `auth-ip` `AddPolicy` `:511-513`. The atomic `INCRBY` then `EXPIRE` script moved to the shared
+   `RedisCounterScript.Increment` (`MMCA.Common/Source/Build/Redis/RedisCounterScript.cs:24-27`); in
+   `RedisFixedWindowRateLimiter.cs` `KeyTtlSeconds` 65 is at `:62`, `_lastLoggedFailureWindow` `:69`,
+   the `rl:` key `:203`, `ScriptEvaluateAsync` `:215-218`, the `catch` `:226` and its
+   `Interlocked.Exchange` `:229`. Controller attributes: `AuthControllerBase.cs:79`, `:104`;
+   `PasswordResetAuthControllerBase.cs:83`, `:107`; `EmailConfirmationControllerBase.cs:88`, `:116`;
+   `OAuthControllerBase.cs:178`, `:316`; `SignInLinks/SignInLinkControllerBase.cs:89`, `:117`
+   (`MachineTokenControllerBase.cs:48` and `PasskeysControllerBase.cs:232`, `:257` unchanged).
+   `AddMmcaServiceHost` is at
+   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65` and calls
+   the configuration overload at `:110`; its callers are ADC Conference
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, Engagement `:59`, Identity
+   `:76`, Notification `:58` and Store Catalog
+   `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`, Identity `:38`, Sales
+   `:52`; `AddMmcaBlazorWebHost` is called at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`
+   and `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`; Helpdesk calls the int overload
+   at `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:42`. The Conference
+   `ConfigureOutputCache` callback is at `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142`,
+   with the events policy `:173`, the sessions `AddPolicy` `:184`, rooms `:192`, categories `:193`,
+   questions `:194` and bookmark counts `:214`; Decision item 2 cites `:142`, `:173-214`. In
+   `MiddlewarePipelineBuilder.cs`: `UseForwardedHeaders` `:54`, `IsCleartextHttp2` used `:71` and
+   defined `:364`, `UseAuthentication` `:96`, `UseRateLimiter` `:112` (order unchanged). The AppHost
+   replica calls are at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457`. In
+   `GatewayRateLimitingExtensions.cs`: `IsTrustedInternalCaller` `:161`, `PresentsSecret` `:176`,
+   `FixedTimeEquals` `:192`, `IsExemptFromLimiters` `:204`, called at `:252` and `:333`. ADC's
+   gateway: `auth-tight` `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:56`, login
+   `:92` (policy `:97`), register `:99` (`:104`), token `:108` (`:113`), the `identity-auth`
+   catch-all `:117`; Store's gateway: `RateLimiterPolicies` `:32`, `auth-tight` `:33`, login `:92`,
+   register `:99`, catch-all `:108`. In `MMCA.ADC/infra/main.bicep` `RateLimiting__Distributed` is
+   set at `:2692`, `:2971`, `:3125` and `:3300` (rationale `:2684-2691`), service ingress is
+   internal at `:2605`, `:2905`, `:3068` and `:3230` (`:3241` is Notification's gRPC port mapping),
+   the gateway and UI host are external at `:3430` and `:3593`, and the trusted-caller secret is
+   injected at `:3506` and `:3665`. In `MMCA.Store/infra/main.bicep` service ingress is internal at
+   `:2335`, `:2562` and `:2696` (`:2709` is Sales' gRPC port mapping), the gateway and UI host are
+   external at `:2871` and `:3000`, the trusted-caller secret is injected at `:2943` and `:3066`, and
+   no service-side `RateLimiting__` key is set. The Trade-offs anchors now cite these lines.
+
 ## Related
 ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),
 ADR-008 (the gateway edge this protects), ADR-017 (request idempotency, the other inbound-edge
 safeguard against client retries), ADR-029 (the per-email lockout and registration throttle that sit
-on the login and register endpoints the `auth-ip` cap also covers, and the reason `auth-ip` stays
-local), ADR-026 (the
+on the login and register endpoints the `auth-ip` cap also covers), ADR-026 (the
 Redis the distributed limiter reuses, and the `IncrementAsync` storage-format lesson the `INCRBY`
 Lua script here avoids by owning its own `rl:` keyspace, qualified per application), ADR-070 (the fail-fast configuration contract
 `RateLimitingSettings` binds into, and the `Distributed` degradation that sits outside it), ADR-079

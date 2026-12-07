@@ -14,7 +14,10 @@ behavior unchanged. Revised 2026-10-28: anchors refreshed for `QrErrorCorrection
 `IBarcodeScannerService` and `NullBarcodeScannerService`; behavior unchanged. Revised 2026-11-23:
 the framework now requests the camera permission itself through a third contract member,
 `EnsureCameraAccessAsync`, reversing the head-owned permission sub-decision; the QRCoder pin is
-1.9.0, and the scanner and package anchors are refreshed.
+1.9.0, and the scanner and package anchors are refreshed. Revised 2026-12-06: the scanner contract
+gained the `ScanContinuouslyAsync` session (one modal page per session, outcome text over the camera,
+adopted by ADC's check-in page), the never-throws contract now rethrows the caller's own callback
+exception, and the scanner, package and check-in anchors are refreshed.
 
 ## Context
 ADC's badge check-in feature ([ADR-072](072-qr-badge-check-in-and-points.md)) needs two things that
@@ -51,7 +54,7 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
   shipping without an accessible name; `PixelsPerModule` (default 10, clamped to at least 1 at `:77`),
   `ErrorCorrection` and `Class` cover sizing and styling. A blank payload renders nothing rather than a
   broken image (`:69-72`), and the bitmap is memoized against the three inputs that affect it
-  (`:45-59`), so a parent re-render does not re-encode. `QrCodeButton`
+  (`:45-65`), so a parent re-render does not re-encode. `QrCodeButton`
   (`Components/Sharing/QrCodeButton.razor`) sits beside it: an icon button (`:10-14`) that opens a dialog
   (`:16-40`) showing a public page URL as a code by rendering `QrCodeImage` (`:28-31`), forwarding `PixelsPerModule` and `ErrorCorrection`
   (`:55-65`, default `Quartile`).
@@ -60,55 +63,77 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
   `Quartile`, `High`) is mapped onto QRCoder's `ECCLevel` inside the component (`QrCodeImage.razor:80-86`),
   so the package's public surface does not pin consumers to the generator that happens to back it today.
 - **Scanning is one contract on the ADR-042 pattern.** `IBarcodeScannerService`
-  (`Services/Capabilities/Media/IBarcodeScannerService.cs:12-29`) is three members: `bool IsSupported`
-  (`:15`), `Task<bool> EnsureCameraAccessAsync(CancellationToken cancellationToken = default)` (`:22`)
-  and `Task<string?> ScanAsync(CancellationToken cancellationToken = default)` (`:28`). The contract is
-  that an implementation **never throws**: an unsupported head, a denied permission, a user-cancelled
-  scan and a cancelled token all return `null` from `ScanAsync` (`:3-11`), and the decoded payload is
-  documented as untrusted input (`:10`). `EnsureCameraAccessAsync` returns `false` when access is denied
-  or unavailable, so a caller can explain why scanning did not start, which a `null` cannot (`:17-21`).
+  (`Services/Capabilities/Media/IBarcodeScannerService.cs:16-86`) is four members: `bool IsSupported`
+  (`:19`), `Task<bool> EnsureCameraAccessAsync(CancellationToken cancellationToken = default)` (`:26`),
+  `Task<string?> ScanAsync(CancellationToken cancellationToken = default)` (`:32`), and the
+  default-interface method `ScanContinuouslyAsync(Func<string, CancellationToken, Task<string?>>
+  onScanned, CancellationToken)` (`:57-85`). The continuous session hands each decoded payload to
+  `onScanned` and waits for it before the next scan; a payload equal to the one just handed over and
+  seen again within a few seconds is filtered out by `RepeatScanFilter` (`:37-39`, `:64`, `:75`), and
+  the default body loops `ScanAsync` until it returns `null` (`:52-53`, `:67-79`), so an
+  implementation without a continuous surface needs no change. The contract is that an implementation
+  **never throws** for its own failures: an unsupported head, a denied permission, a user-cancelled
+  scan and a cancelled token all return `null` from `ScanAsync`, or simply end a continuous session
+  (`:3-8`), and the decoded payload is documented as untrusted input (`:14`). The one exception is the
+  caller's own: an exception thrown by `onScanned` ends the session and is rethrown from
+  `ScanContinuouslyAsync` after the camera surface closes, unless it is an
+  `OperationCanceledException` once the token is cancelled (`:8-11`, `:45-47`, `:81-84`).
+  `EnsureCameraAccessAsync` returns `false` when access is denied or unavailable, so a caller can
+  explain why scanning did not start, which a `null` cannot (`:21-25`).
   `NullBarcodeScannerService` (`Services/Capabilities/Media/NullBarcodeScannerService.cs:9-21`) reports
   `IsSupported == false` (`:12`), returns `false` from `EnsureCameraAccessAsync` (`:15-16`) and `null`
-  from `ScanAsync` (`:19-20`), TryAdd-registered by `AddDeviceCapabilityDefaults`
-  (`Services/Capabilities/DependencyInjection.cs:38`, `TryAddSingleton` at `:79`).
+  from `ScanAsync` (`:19-20`), and keeps the default `ScanContinuouslyAsync`, which therefore ends at
+  once; it is TryAdd-registered by `AddDeviceCapabilityDefaults`
+  (`Services/Capabilities/DependencyInjection.cs:39`, `TryAddSingleton` at `:80`).
 - **The native implementation is opt-in and deliberately NOT folded into `UseMauiDeviceCapabilities`.**
   A head asks for the camera by name:
   `UseCommonBarcodeScanner(Func<string> cancelText, Func<string> cameraDescription)` on
-  `MauiAppBuilder` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:104-115`) is the one
-  registration path; it is where ZXing's `UseBarcodeReader()` (`:111`) runs and where
-  `MauiBarcodeScannerService` is plain-`AddSingleton`ed over the TryAdd default (`:112-113`). Both
-  delegates are resolved per scan rather than captured at composition, so the scan surface follows
-  the in-app language (`:88-95`). `UseMauiDeviceCapabilities` (`:30-43`) does not call it, and the
-  reason sits on the opt-in method's own doc comment (`:86-87`): a head that never scans should ship
+  `MauiAppBuilder` (`MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114-125`) is the one
+  registration path; it is where ZXing's `UseBarcodeReader()` (`:121`) runs and where
+  `MauiBarcodeScannerService` is plain-`AddSingleton`ed over the TryAdd default (`:122-123`). Both
+  delegates are resolved per scan (once per continuous session) rather than captured at composition, so the scan surface follows
+  the in-app language (`:98-105`). `UseMauiDeviceCapabilities` (`:40-53`) does not call it, and the
+  reason sits on the opt-in method's own doc comment (`:95-97`): a head that never scans should ship
   neither the camera handler nor a camera permission declaration.
-- **The scan is a modal page with exactly one resolution.** `MauiBarcodeScannerService`
-  (`Capabilities/Media/MauiBarcodeScannerService.cs:24`) marshals to the main thread (`:87-89`), then inside
-  `ScanOnMainThreadAsync` (`:111-136`) pushes a `BarcodeScanPage` modally (`:126`) and pops it in a
-  `finally` (`:132-135`). The page holds a
-  `TaskCompletionSource<string?>` (`Capabilities/Media/BarcodeScanPage.cs:23-24`) that four paths can complete
-  and only the first wins: a decode, the cancel button, the hardware back gesture, and
-  `OnDisappearing`; the caller's `CancellationToken` is bridged to the same `Cancel()`
-  (`MauiBarcodeScannerService.cs:129`). Only 2D formats are read (`BarcodeScanPage.cs:36`), because the
-  affordance is a QR/DataMatrix scan and admitting the 1D formats multiplies false positives on a
-  shaky handheld frame (`:34-35`).
+- **The scan is a modal page whose session ends exactly once.** `MauiBarcodeScannerService`
+  (`Capabilities/Media/MauiBarcodeScannerService.cs:26`) marshals to the main thread (`:89-90`), then inside
+  `ScanOnMainThreadAsync` (`:165-191`) pushes a `BarcodeScanPage` modally (`:180`), awaits the next
+  decode, and in a `finally` ends the session and pops the page (`:186-190`). The page holds one
+  `_ended` `TaskCompletionSource<string?>` (`Capabilities/Media/BarcodeScanPage.cs:28-29`) that every exit
+  path completes through `Cancel()`, and `TrySetResult` makes only the first call count (`:142-151`):
+  the cancel button (`:176`), the hardware back gesture (`:154-160`), `OnDisappearing` (`:163-167`),
+  the caller's `CancellationToken`, bridged to the same `Cancel()` (`MauiBarcodeScannerService.cs:183`),
+  and the service closing the page. Each decode wait gets its own `TaskCompletionSource`
+  (`BarcodeScanPage.cs:38`, `:117`) and yields one payload, or `null` once the session has ended
+  (`:110-122`, `:169-174`). A continuous session (`MauiBarcodeScannerService.cs:117-143`) keeps one modal
+  page open for the whole session rather than one per code (`RunSessionOnMainThreadAsync`,
+  `:198-242`, push at `:215`, `Cancel` and the single pop at `:239-240`): each new payload goes to
+  `onScanned` on the main thread, the text it returns is shown and announced over the camera view
+  (`BarcodeScanPage.cs:129-139`), and detection holds for `OutcomeDwell`, 1500 ms
+  (`MauiBarcodeScannerService.cs:151`, `:230`), so the operator reads the outcome before the camera
+  looks again. A callback exception is captured and rethrown only after the page is popped (`:142`).
+  Only 2D formats are read (`BarcodeScanPage.cs:54`), because the affordance is a QR/DataMatrix scan
+  and admitting the 1D formats multiplies false positives on a shaky handheld frame (`:52-53`).
 - **The head declares the permission; the framework requests it.** The head still declares the
   platform permission (Android `CAMERA`, iOS `NSCameraUsageDescription`;
-  `HostingDependencyInjection.cs:97-98`). `MauiBarcodeScannerService.ScanAsync` first calls
-  `EnsureCameraAccessAsync` and returns `null` when it is `false` (`MauiBarcodeScannerService.cs:78-81`),
-  so no page opens on a camera view that would stay black (`:8-11`). `EnsureCameraAccessAsync`
-  (`:56-73`) marshals the request to the main thread (`:65`) and treats the throw from a head that never
-  declared the permission as `false` (`:67-72`); the request itself is
+  `HostingDependencyInjection.cs:107-108`). `MauiBarcodeScannerService.ScanAsync` first calls
+  `EnsureCameraAccessAsync` and returns `null` when it is `false` (`MauiBarcodeScannerService.cs:78-83`),
+  and `ScanContinuouslyAsync` returns at once in the same case (`:123-126`), so no page opens on a
+  camera view that would stay black (`:10-13`). `EnsureCameraAccessAsync`
+  (`:58-75`) marshals the request to the main thread (`:67`) and treats the throw from a head that never
+  declared the permission as `false` (`:70-74`); the request itself, `RequestCameraAsync`, is
   `Permissions.CheckStatusAsync<Permissions.Camera>` followed, when not granted, by
-  `Permissions.RequestAsync<Permissions.Camera>` (`:99-109`). A denial and an undeclared permission
+  `Permissions.RequestAsync<Permissions.Camera>` (`:153-163`). A denial and an undeclared permission
   therefore both read as `null` with no page shown, while a caller that wants to say why scanning did
   not start calls `EnsureCameraAccessAsync` first, as ADC's check-in page does
-  (`CheckInScan.razor.cs:210`).
-- **Supported means Android or iOS.** `IsSupported` gates on `DeviceInfo.Current.Platform` (`:51-53`);
+  (`CheckInScan.razor.cs:214`) before it opens a continuous session with `ScanContinuouslyAsync`
+  (`:220`).
+- **Supported means Android or iOS.** `IsSupported` gates on `DeviceInfo.Current.Platform` (`:53-55`);
   Windows and Mac Catalyst heads keep the null behavior even after opting in.
 
 Packaging follows ADR-042 exactly: `QRCoder` 1.9.0 is a `MMCA.Common.UI` dependency and
 `ZXing.Net.Maui.Controls` 0.10.4 (MIT) a `MMCA.Common.UI.Maui` one, both pinned in
-`MMCA.Common/Directory.Packages.props` (`:324`, `:361`), and the MAUI package keeps its
+`MMCA.Common/Directory.Packages.props` (`:278`, `:315`), and the MAUI package keeps its
 windows-job build and pack.
 
 ## Rationale
@@ -140,11 +165,12 @@ windows-job build and pack.
 
 ## Trade-offs
 - **The scan page's text is the caller's delegate, not a string (resolved in v1.147.0).**
-  `cancelText` and `cameraDescription` arrive as `Func<string>` and are invoked once per scan, when
-  the modal page is built (`Capabilities/Media/MauiBarcodeScannerService.cs:85-88`), so a head that
-  switches culture at runtime under [ADR-027](027-multi-locale-i18n.md) gets the cancel button, page
-  title and semantic description in the language that is current at the scan rather than the one
-  that was current at startup. The price is on the caller: a head passes the resource lookups
+  `cancelText` and `cameraDescription` arrive as `Func<string>` and are invoked once per scan, or once per
+  continuous session, when the modal page is built (`Capabilities/Media/MauiBarcodeScannerService.cs:87-90`,
+  `:132`, the single session page at `:213`), so a head that switches culture at runtime under
+  [ADR-027](027-multi-locale-i18n.md) gets the cancel button, page title and semantic description in
+  the language that is current when the scan or session starts rather than the one that was current
+  at startup; a language switch during a continuous session does not reach the open page. The price is on the caller: a head passes the resource lookups
   themselves (`() => localizer["Cancel"]`) and has to keep them cheap and side-effect free, because
   they run on the main thread inside the scan path.
 - **`QrCodeImage` has no error surface.** There is no `try`/`catch` around the encode, so a payload too
@@ -154,9 +180,9 @@ windows-job build and pack.
 - **A null fallback still masks a missing registration.** This is ADR-042's recorded trade-off, and here
   it is functional rather than decorative: a MAUI head that forgets `UseCommonBarcodeScanner` gets the
   same behavior as a browser head. The mitigation is on the consumer, which is why ADC's check-in page
-  shows its scan card only when `IsSupported` is true (`CheckInScan.razor:78-102`, `ScannerAvailable`
+  shows its scan card only when `IsSupported` is true (`CheckInScan.razor:79-103`, `ScannerAvailable`
   at `CheckInScan.razor.cs:46`) and always renders a manual attendee search beside it on every head
-  (`CheckInScan.razor:122-127`, ADR-072), so the task stays completable when the scanner is absent.
+  (`CheckInScan.razor:123-128`, ADR-072), so the task stays completable when the scanner is absent.
 - **Opt-in means the platform matrix is not uniform.** A Windows or Mac Catalyst MAUI head that calls
   `UseCommonBarcodeScanner` still reports `IsSupported == false`, so "registered" and "usable" are two
   different questions a caller has to ask separately.
@@ -246,6 +272,44 @@ unchanged; the permission sub-decision is reversed and the scanner contract grew
    marshal), `:111-136` (`ScanOnMainThreadAsync`), `:126` (`PushModalAsync`), `:129` (token bridged to
    `Cancel`), `:132-135` (`PopModalAsync` in `finally`); `Directory.Packages.props:361`
    (ZXing.Net.Maui.Controls 0.10.4, version unchanged).
+
+## Revision (2026-12-06)
+Re-verified against current source. The headline split (QR display as a shared component, scanning as
+an opt-in ADR-042 capability), the framework-requested permission, the 2D-only formats and both
+package versions (QRCoder 1.9.0, ZXing.Net.Maui.Controls 0.10.4) are unchanged; the scanner contract
+grew a continuous session, the never-throws contract gained one carve-out, and most anchors moved.
+1. `IBarcodeScannerService` is four members, not three: the default-interface method
+   `ScanContinuouslyAsync` (`IBarcodeScannerService.cs:57-85`) joins `IsSupported` (`:19`),
+   `EnsureCameraAccessAsync` (`:26`) and `ScanAsync` (`:32`). Its default loops `ScanAsync` until
+   `null` and skips a payload repeated within a few seconds through `RepeatScanFilter` (`:64`, `:75`).
+2. The never-throws statement is qualified: an exception thrown by the caller's own `onScanned`
+   callback ends the session and is rethrown after the camera surface closes, except an
+   `OperationCanceledException` once the token is cancelled (`IBarcodeScannerService.cs:8-11`,
+   `:45-47`; `MauiBarcodeScannerService.cs:113-114`, `:142`).
+3. The modal-page bullet is rewritten. `BarcodeScanPage` now holds one `_ended`
+   `TaskCompletionSource` that every exit path completes through `Cancel()`, first call only
+   (`BarcodeScanPage.cs:28-29`, `:142-151`), plus a per-decode `TaskCompletionSource` (`:38`, `:117`).
+   `MauiBarcodeScannerService.ScanContinuouslyAsync` (`MauiBarcodeScannerService.cs:117-143`) keeps one
+   page open for a whole session (`RunSessionOnMainThreadAsync`, `:198-242`), shows the callback's
+   outcome text over the camera (`BarcodeScanPage.cs:129-139`) and holds detection for `OutcomeDwell`,
+   1500 ms (`MauiBarcodeScannerService.cs:151`).
+4. ADC's check-in page now opens a continuous session (`CheckInScan.razor.cs:220`) after
+   `EnsureCameraAccessAsync` (`:214`), rather than calling `ScanAsync` per code.
+5. Anchors re-verified against current source: `QrCodeImage.razor:45-65` (memoization fields and
+   `OnParametersSet`); `IBarcodeScannerService.cs:16-86` (doc comment `:3-15`, untrusted-payload note
+   `:14`); `Services/Capabilities/DependencyInjection.cs:80` (`TryAddSingleton`, inside
+   `AddDeviceCapabilityDefaults` at `:39`); `HostingDependencyInjection.cs:114-125`
+   (`UseCommonBarcodeScanner`), `:121` (`UseBarcodeReader`), `:122-123` (`AddSingleton`), `:98-105`
+   (per-scan delegates), `:95-97` (not-folded reason), `:40-53` (`UseMauiDeviceCapabilities`);
+   `MauiBarcodeScannerService.cs:26` (class), `:53-55` (`IsSupported`), `:58-75`
+   (`EnsureCameraAccessAsync`, main thread `:67`), `:78-83` (`ScanAsync` permission check), `:87-90`
+   (per-scan delegate invocation and main-thread marshal), `:153-163` (`RequestCameraAsync`),
+   `:165-191` (`ScanOnMainThreadAsync`), `:180` (`PushModalAsync`), `:183` (token bridged to
+   `Cancel`), `:186-190` (`Cancel` and `PopModalAsync` in `finally`); `BarcodeScanPage.cs:54`
+   (2D-only, reason `:52-53`); `MMCA.Common/Directory.Packages.props:278` (QRCoder 1.9.0) and `:315`
+   (ZXing.Net.Maui.Controls 0.10.4); `CheckInScan.razor:79-103` (the `@if (ScannerAvailable)` scan
+   card) and `:123-128` (the always-rendered manual fallback ending in `AttendeeSearchPanel` at
+   `:128`); `CheckInScan.razor.cs:46` (`ScannerAvailable`, unmoved).
 
 ## Related
 [ADR-042](042-device-capability-abstraction.md) (the capability pattern this extends: contract in

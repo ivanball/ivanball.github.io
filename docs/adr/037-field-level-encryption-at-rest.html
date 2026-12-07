@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -266,7 +266,9 @@
           Revised 2026-10-26: anchors refreshed after the v1.261.0 release.
           Revised 2026-10-28: anchors refreshed after MMCA.Common #615 and the 2026-10-28 ADR-005 revision.
           Revised 2026-11-23: anchors refreshed after the audit-trail interceptor, <code>PublicAPI.Shipped.txt</code> and
-          the changelog moved in later releases.</p>
+          the changelog moved in later releases.
+          Revised 2026-12-06: anchors refreshed after the audit-trail interceptor, its test harness and tests,
+          and ADR-005 moved in later revisions.</p>
           <h2 id="context">Context</h2>
           <p>Transparent database encryption (TDE) protects the data files as a whole, but it decrypts
           transparently for anyone who can query the database, so a leaked backup restored on a compromised
@@ -280,7 +282,7 @@
           Neither covers the case of a field that must stay <strong>retrievable in plaintext to the application</strong> yet
           be <strong>unreadable in the database itself</strong>: an at-rest, reversible, column-level confidentiality control.
           ADR-005 already names this converter as the mechanism for erasure fields &quot;that must remain retrievable&quot;
-          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:29</code>), and <code>SECURITY.md:40</code> lists it in the security model, so the
+          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), and <code>SECURITY.md:40</code> lists it in the security model, so the
           capability is referenced across the docs but was never recorded as a decision.</p>
           <p>The framework ships the plumbing for this, an EF Core value converter that encrypts and decrypts string
           columns transparently, and it is covered by unit tests. It is <strong>not yet adopted</strong>: no production entity
@@ -369,8 +371,8 @@
           environment variables, never hardcoded (<code>EncryptedStringConverter.cs:35</code>, <code>:36</code>). One other
           Infrastructure type does recognize the converter: the audit-trail interceptor records its redaction
           token, never the value, for any property whose value converter is an <code>EncryptedStringConverter</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:659</code>
-          through <code>:662</code>, documented at <code>:58</code> through <code>:60</code>), because the change tracker hands it the decrypted
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:776</code>
+          through <code>:779</code>, documented at <code>:60</code> through <code>:62</code>), because the change tracker hands it the decrypted
           plaintext and recording that would put in clear text exactly what the column encrypts. That needs no
           marker on the property.</p>
           </li>
@@ -404,10 +406,10 @@
           test method at <code>:26</code>) saves a row under version 1 against an SQLite table, then rewrites it under version 2 through
           <code>MarkForReEncryption</code> (<code>HasConversion</code> at <code>:84</code>, converters at <code>:90</code> and <code>:96</code>), and the audit-trail
           test harness maps an encrypted property
-          (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:264</code>) that
+          (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291</code>) that
           <code>AuditTrailSaveChangesInterceptorTests</code> uses to prove the redaction
-          (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs:383</code>,
-          asserting the redaction token at <code>:394</code>, <code>:395</code>).
+          (<code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs:416</code>,
+          asserting the redaction token at <code>:427</code>, <code>:428</code>).
           Production adoption, however, is still zero: across all four repositories (<code>MMCA.Common</code>, <code>MMCA.Store</code>,
           <code>MMCA.ADC</code>, <code>MMCA.Helpdesk</code>), <code>new EncryptedStringConverter(</code> appears only in the converter&#39;s own XML-doc
           example (<code>EncryptedStringConverter.cs:17</code>) and in those three test files. No <code>*Configuration.cs</code> in any
@@ -460,9 +462,9 @@
           no production entity configuration wires it, so the encrypt/decrypt round-trip, the tag-validated integrity path, and
           the key-length guard are exercised only by tests (<code>EncryptedStringConverterTests</code>, plus the SQLite-backed
           <code>EncryptedStringConverterReEncryptionTests.cs:14</code> and the audit-trail harness at
-          <code>AuditTrailTestHarness.cs:264</code>) and not by any deployed column.
+          <code>AuditTrailTestHarness.cs:291</code>) and not by any deployed column.
           ADR-005 names this converter as the mechanism for erasure fields that must remain retrievable
-          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:29</code>), but that pairing is available, not yet applied. This is the same
+          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), but that pairing is available, not yet applied. This is the same
           shipped-but-unadopted posture ADR-018 records for polyglot persistence.</li>
           <li><strong>Encrypted columns are not queryable.</strong> The random nonce (<code>EncryptedStringConverter.cs:223</code>) makes
           ciphertext non-deterministic, so there is no equality filter, index seek, sort, or join on an encrypted
@@ -505,7 +507,7 @@
           </ul>
           <h2 id="related">Related</h2>
           <p>ADR-005 (soft-delete vs erasure: the other sensitive-data control, which names this converter as the
-          mechanism for erasure fields that must stay retrievable, <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:29</code>), ADR-032
+          mechanism for erasure fields that must stay retrievable, <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), ADR-032
           (password hashing: the one-way credential counterpart in the same Infrastructure layer, which already calls
           this converter &quot;the at-rest counterpart to hashing credentials&quot;), ADR-018 (polyglot persistence: the
           shipped, tested, but unadopted precedent this record mirrors). This ADR backs the one-line &quot;Field encryption&quot;
@@ -691,6 +693,28 @@
           heading sits at <code>MMCA.Common/CHANGELOG.md:4858</code>, running to <code>[1.152.0]</code> at <code>:4940</code>.
           <code>EncryptedStringConverter.cs:76</code>, <code>:143</code>, <code>:176</code>, <code>:211</code>, <code>:233</code>, <code>:251</code> and <code>:255</code> still hold.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. Anchor-only refresh; no decision, rationale, trade-off or adoption
+          fact changed. The audit trail still records its redaction token for any property mapped through the
+          converter, the audit-trail harness still maps an encrypted property, ADR-005 still names the converter
+          for fields that must remain retrievable, and production adoption is still zero. Every anchor inside a
+          dated revision above (including the <code>AuditTrailSaveChangesInterceptor.cs</code>, <code>AuditTrailTestHarness.cs</code>,
+          <code>AuditTrailSaveChangesInterceptorTests.cs</code> and ADR-005 anchors in the 2026-10-21 through 2026-11-23
+          revisions) is a point-in-time record and is left as recorded.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the audit-trail redaction check <code>IsRedacted</code> now runs
+          <code>Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:776</code>
+          through <code>:779</code> (the <code>EncryptedStringConverter</code> clause at <code>:779</code>, its XML summary at <code>:769</code> through
+          <code>:775</code>), with the class-level remark at <code>:60</code> through <code>:62</code>, and Decision item 8 now cites those
+          lines; the audit-trail harness maps the encrypted property at
+          <code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291</code>
+          (inside the <code>EncryptedThing</code> block at <code>:286</code>), cited in Decision item 10 and the &quot;Latent today&quot;
+          trade-off; the redaction test <code>SaveChanges_EncryptedProperty_RecordsTheRedactionToken</code> sits at
+          <code>AuditTrailSaveChangesInterceptorTests.cs:416</code>, asserting the token at <code>:427</code> and <code>:428</code>; the three
+          live ADR-005 citations (Context, Trade-offs, Related) now point at
+          <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>, where Decision item 2 still names
+          <code>EncryptedStringConverter</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -717,6 +741,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

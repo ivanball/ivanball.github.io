@@ -69,6 +69,8 @@ Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): `MMCA.
 
 Revised 2026-12-03 (MMCA.Common v1.331.0): `AddAzureMonitorExporter()` hands `Telemetry:TracesSampleRatio` to the Azure Monitor distro, whose own sampler otherwise replaces the host's, and the framework trace sources are one exported list, `Extensions.FrameworkActivitySourceNames`, held equal to the sources Common creates by a fitness test. The Decision's sampling and exporter bullets are corrected in place and a trace-sources bullet is added. See Revision (2026-12-03) at the end.
 
+Revised 2026-12-06: the CQRS `outcome` tag gains a fourth value, `cancelled`, the `MMCA.Common.Cqrs` and `MMCA.Common.Outbox` meters' further instruments are recorded, the framework meters are one exported list (`FrameworkMeterNames`) pinned by a fitness test so a drift in an `MMCA.Common.*` meter name fails a test rather than silently stopping export, `AddAzureMonitorExporter()` makes one `UseAzureMonitor()` call and switches off the distro's trace-based log sampler, the always-on SignalR access-token redaction processor is recorded, the outbox has a third `OutboxPoll` span and its `OutboxProcess` parent carries the stored trace flags and is marked remote, the runtime knob subscribes the `System.Runtime` meter, and the live-section anchors are refreshed. See Revision (2026-12-06) at the end.
+
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
 the same telemetry has to make sense whether a request stays in one process or crosses a gateway and
@@ -80,16 +82,16 @@ dead-lettering" are not questions auto-instrumentation can answer.
 
 Two cost forces pull the other way. A deployed fleet polls every relational outbox around the clock,
 so idle poll spans would dominate Application Insights ingestion if exported, and full-fidelity
-tracing is the largest observability line item (`MMCA.ADC/infra/main.bicep:305`-`:308`,
-`MMCA.Store/infra/main.bicep:250`-`:253`), which is why both deployments sample traces at 25%
-(`MMCA.ADC/infra/main.bicep:310`-`:311`). With sampling on, metrics are the line every recorded
-measurement puts on top: the `http.client.*` gauges plus the runtime instruments were about 65% of
-AppMetrics over 2026-08-03..09 (`MMCA.ADC/infra/main.bicep:335`-`:341`, behind the HttpClient and
-runtime knobs), AppMetrics stayed about 63% of workspace ingestion in ADC (67% in Store) over
-2026-08-01..22 after those two groups were dropped (`MMCA.ADC/infra/main.bicep:370`-`:373`,
-`MMCA.Store/infra/main.bicep:315`-`:318`, behind the 300s export interval), and the ASP.NET Core meter
-family alone was 73% over 2026-09-22..28 (`MMCA.ADC/infra/main.bicep:351`-`:354`, behind the
-ASP.NET Core knob). The framework needs custom instrumentation
+tracing is the largest observability line item (`MMCA.ADC/infra/main.bicep:325`-`:328`,
+`MMCA.Store/infra/main.bicep:264`-`:267`), which is why both deployments sample traces at 25%
+(`MMCA.ADC/infra/main.bicep:330`-`:331`, `MMCA.Store/infra/main.bicep:269`-`:270`). With sampling
+on, metrics are the line every recorded measurement puts on top: the `http.client.*` gauges plus the
+runtime instruments were about 65% of AppMetrics over 2026-08-03..09
+(`MMCA.ADC/infra/main.bicep:356`-`:362`, behind the HttpClient and runtime knobs), AppMetrics stayed
+about 63% of workspace ingestion in ADC (67% in Store) over 2026-08-01..22 after those two groups
+were dropped (`MMCA.ADC/infra/main.bicep:391`-`:396`, `MMCA.Store/infra/main.bicep:329`-`:334`,
+behind the 300s export interval), and the ASP.NET Core meter family alone was 73% over
+2026-09-22..28 (`MMCA.ADC/infra/main.bicep:372`-`:375`, behind the ASP.NET Core knob). The framework needs custom instrumentation
 where auto-instrumentation is blind, plus knobs that cut telemetry cost without going dark. This
 cross-cutting observability decision was implemented but named by no existing ADR; this record
 captures it.
@@ -99,48 +101,74 @@ Standardize telemetry in the shared Aspire service defaults, add framework-speci
 for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 
 - **One shared telemetry baseline on every host.** `ConfigureOpenTelemetry`
-  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:70`) wires OpenTelemetry logging with
-  formatted messages and scopes (`Extensions.Telemetry.cs:72`, the two flags at `:74`-`:75`), metrics
-  from ASP.NET Core, `HttpClient` and the runtime (each gated behind a cost knob, see below), and
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:120`) wires OpenTelemetry logging with
+  formatted messages and scopes (`Extensions.Telemetry.cs:122`, the two flags at `:124`-`:125`),
+  metrics through `ConfigureMetrics` (called at `:129`, declared at `:293`) from ASP.NET Core,
+  `HttpClient` and the runtime (each gated behind a cost knob, see below), and
   tracing from ASP.NET Core and `HttpClient`, added either with the probe-telemetry filters attached
-  (`Extensions.Telemetry.cs:105`-`:108`) or plain (`Extensions.Telemetry.cs:112`-`:113`) depending on
+  (`Extensions.Telemetry.cs:153`-`:156`) or plain (`Extensions.Telemetry.cs:160`-`:161`) depending on
   the knob the Amended (2026-09-03) section records. It is called from `AddServiceDefaults`
-  (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:37`, declared at `:35`), so a host opts in once and
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:38`, declared at `:36`), so a host opts in once and
   every project in the Aspire model inherits the same pipeline.
 
 - **Custom RED metrics from the CQRS pipeline.** A single meter `MMCA.Common.Cqrs`
-  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/CqrsMetrics.cs:24`) publishes two duration
-  histograms: `cqrs.command.duration` (`CqrsMetrics.cs:30`) and `cqrs.query.duration`
-  (`CqrsMetrics.cs:36`), both in milliseconds. Every path is measured without a `finally`: each
-  logging decorator routes all three of its exits through a private `RecordDuration` helper, so the
-  measurement cannot be skipped. The command helper calls `CqrsMetrics.CommandDuration.Record(...)`
-  tagged by `command` and `outcome`
-  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:99`, in the
-  `RecordDuration` helper declared at `:98`) and the query helper does the same for `QueryDuration`
-  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingQueryDecorator.cs:92`, helper at
-  `:91`).
-  The `outcome` tag takes `completed`, `failed` (a `Result` failure), or `exception`, one call site per
-  path (`LoggingCommandDecorator.cs:55`, `:50`, `:77`; the query equivalents at
-  `LoggingQueryDecorator.cs:51`, `:46`, `:69`), so count gives rate, the tag gives errors, and the
-  histogram gives duration. The Aspire host subscribes the meter by literal name
-  (`Extensions.Telemetry.cs:308`).
+  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/CqrsMetrics.cs:29`, created at `:31`)
+  publishes two duration histograms: `cqrs.command.duration` (`CqrsMetrics.cs:34`-`:35`) and
+  `cqrs.query.duration` (`CqrsMetrics.cs:40`-`:41`), both in milliseconds. Every path is measured
+  without a `finally`: each logging decorator routes all four of its exits through a private
+  `RecordDuration` helper, so the measurement cannot be skipped. The command helper calls
+  `CqrsMetrics.CommandDuration.Record(...)` tagged by `command` and `outcome`
+  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:110`, in the
+  `RecordDuration` helper declared at `:109`) and the query helper does the same for `QueryDuration`
+  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingQueryDecorator.cs:103`, helper at
+  `:102`).
+  The `outcome` tag takes `completed`, `failed` (a `Result` failure), `cancelled` (the caller's own
+  token was cancelled, caught as an `OperationCanceledException` while that token reports
+  cancellation, so a client disconnect or host shutdown is not counted as an exception) or
+  `exception`, one call site per path (`LoggingCommandDecorator.cs:55`, `:50`, `:68`, `:88`, the
+  cancellation catch at `:60`; the query equivalents at `LoggingQueryDecorator.cs:51`, `:46`, `:64`,
+  `:80`, catch at `:56`; the four values documented at `CqrsMetrics.cs:12`-`:14`), so count gives
+  rate, the tag gives errors, and the histogram gives duration. The same meter also carries four
+  counters the other CQRS decorators increment: `cqrs.query.cache.hit` and `cqrs.query.cache.miss`
+  (`CqrsMetrics.cs:46`-`:47`, `:52`-`:53`), `cqrs.authorization.denied.count` (`:58`-`:59`) and
+  `cqrs.timeout.count` (`:64`-`:65`). The Aspire host subscribes the meter by name through the
+  `FrameworkMeterNames` list (`Extensions.Telemetry.cs:64`, see the meter-list bullet below).
 
-- **An outbox dead-letter counter.** The outbox instruments live in their own static type
+- **Outbox metrics, led by a dead-letter counter.** The outbox instruments live in their own static type
   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:16`), which
   owns the meter `MMCA.Common.Outbox` (`OutboxMetrics.cs:19`) and the counter `outbox.dead_letter.count`
   (`OutboxMetrics.cs:41`-`OutboxMetrics.cs:42`). `OutboxProcessor`
   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs`) increments
   it on both dead-letter paths, tagged by `event_type` and by a `reason` that tells them apart:
   `type_unresolvable` when a message's event type cannot be resolved and the row has been attempted before
-  (`OutboxProcessor.cs:1094`-`OutboxProcessor.cs:1097`, in `HandleUnresolvableType` at `:1074`; on the
+  (`OutboxProcessor.cs:1215`-`OutboxProcessor.cs:1218`, in `HandleUnresolvableType` at `:1196`; on the
   row's first attempt, `RetryCount` 0, it is retried once as transient at
-  `OutboxProcessor.cs:1080`-`OutboxProcessor.cs:1087`, unless `MaxRetries` is 1 or less), and
+  `OutboxProcessor.cs:1202`-`OutboxProcessor.cs:1209`, unless `MaxRetries` is 1 or less), and
   `retries_exhausted` when a failing message reaches `MaxRetries` and drops out of the poll
-  (guard at `OutboxProcessor.cs:681`, increment at `OutboxProcessor.cs:686`-`OutboxProcessor.cs:689`).
+  (guard at `OutboxProcessor.cs:795`, increment at `OutboxProcessor.cs:802`-`OutboxProcessor.cs:805`;
+  the two reason constants at `:99` and `:105`). The same meter also carries
+  `outbox.processed.count` (`OutboxMetrics.cs:47`), the `outbox.dispatch.lag` histogram (`:57`) and
+  two observable gauges, `outbox.pending.depth` (`:75`) and `outbox.oldest_pending.age` (`:98`).
   The processor's activity source publishes outbox spans under the same name
-  (`OutboxProcessor.cs:104`); both the meter and the trace source are
-  registered by literal name in the Aspire defaults (`Extensions.Telemetry.cs:307`,
-  `Extensions.Telemetry.cs:83`).
+  (`OutboxProcessor.cs:116`); both the meter and the trace source are registered by name in the
+  Aspire defaults (`Extensions.Telemetry.cs:63` in `FrameworkMeterNames`, `Extensions.Telemetry.cs:89`
+  in `FrameworkActivitySourceNames`).
+
+- **Framework meters are one exported list.** `Extensions.FrameworkMeterNames`
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:61`-`:74`) names the eleven
+  `MMCA.Common.*` meters (the AI one through its shared name constant at `:73`), and
+  `ConfigureMetrics` subscribes it (`Extensions.Telemetry.cs:353`) beside Polly's meter (`:360`),
+  twelve framework and Polly subscriptions (the runtime's `System.Runtime` meter at `:346` and the
+  ASP.NET Core and `HttpClient` instrumentation at `:404` and `:325` are added separately, each
+  behind its cost knob). The names are literals because the Aspire package references none of
+  the defining assemblies, so `FrameworkMeterExportTests`
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18`,
+  `:29`) holds the list equal to the meters it finds in the `MMCA.Common.*` assemblies beside the
+  test assembly (`FrameworkMeterExportTests.cs:66`-`:70`). Those are the packages the Architecture
+  test project references (`MMCA.Common.Architecture.Tests.csproj:97`-`:120`) and their
+  dependencies, which today hold every meter Common creates; a new meter in a package outside that
+  set (the cloud adapters, `Passkeys`, `UI.Web`, `Gateway`, the AI provider packages) would not fail
+  the test.
 
 - **Correlation-ID middleware ties the request together.** `CorrelationIdMiddleware`
   (`Source/Presentation/MMCA.Common.API/Middleware/CorrelationIdMiddleware.cs:20`) uses the
@@ -159,41 +187,51 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 - **Three high-volume metric families gated behind cost knobs, on by default.** ASP.NET Core metrics
   (`http.server.*`, `kestrel.*`, `aspnetcore.*`, `signalr.server.*`) are added only when
   `Telemetry:DisableAspNetCoreMetrics` is unset or false (`ConfigureAspNetCoreMetrics`,
-  `Extensions.Telemetry.cs:354`, knob read at `:356`, adding instrumentation at `:368`), `HttpClient`
+  `Extensions.Telemetry.cs:390`, knob read at `:392`, adding instrumentation at `:404`), `HttpClient`
   connection and request metrics only when `Telemetry:DisableHttpClientMetrics` is unset or false
-  (`Extensions.Telemetry.cs:250`, adding instrumentation at `:271`), and .NET runtime metrics
+  (`Extensions.Telemetry.cs:304`, adding instrumentation at `:325`), and .NET runtime metrics
   (`dotnet.gc.*`, `jit.*`, `thread_pool.*`) only when `Telemetry:DisableRuntimeMetrics` is unset or
-  false (`Extensions.Telemetry.cs:278`, adding at `:290`). Skipping the instrumentation is not enough
-  on its own, so each disabled branch also drops the whole meter family with a `View`
-  (`Extensions.Telemetry.cs:361`-`:364` for every meter under the `Microsoft.AspNetCore.` prefix,
-  `:263`-`:267` for `System.Net.Http` plus `System.Net.NameResolution`, `:283`-`:286` for
+  false (`Extensions.Telemetry.cs:332`; the enabled branch subscribes the runtime's own
+  `System.Runtime` meter at `:346` rather than adding an instrumentation package). Skipping the
+  instrumentation is not enough on its own, so each disabled branch also drops the whole meter
+  family with a `View`
+  (`Extensions.Telemetry.cs:397`-`:400` for every meter under the `Microsoft.AspNetCore.` prefix,
+  `:317`-`:321` for `System.Net.Http` plus `System.Net.NameResolution`, `:337`-`:340` for
   `System.Runtime`): the Azure Monitor distro adds those meters itself, and a `View` applies to the
   whole `MeterProvider` regardless of which component added them, which is what makes each knob
   authoritative rather than advisory. All three keys are read by `IsInstrumentationDisabled`
-  (`Extensions.Telemetry.cs:204`-`:205`), which drops the family only when the value parses as boolean `true`; absent,
+  (`Extensions.Telemetry.cs:258`-`:259`), which drops the family only when the value parses as boolean `true`; absent,
   blank, or unparseable falls back to keeping the instrumentation, so a typo cannot silently blind a
   whole metric family. A deployed host sets any of them to `true` to cut ingestion cost; outbound
   dependency latency is still captured as traces when `HttpClient` metrics are dropped, and request
   latency and failures still come from the request traces when ASP.NET Core metrics are dropped. Both
   production deployments set `Telemetry__DisableAspNetCoreMetrics` to `true`
-  (`MMCA.ADC/infra/main.bicep:356`-`:357`, `MMCA.Store/infra/main.bicep:301`-`:302`), so neither
-  exports the ASP.NET Core meter family.
+  (`MMCA.ADC/infra/main.bicep:377`-`:378`, `MMCA.Store/infra/main.bicep:315`-`:316`), so neither
+  exports the ASP.NET Core meter family, and both set the `HttpClient` and runtime knobs to `true`
+  as well (`MMCA.ADC/infra/main.bicep:364`-`:365`, `:368`-`:369`;
+  `MMCA.Store/infra/main.bicep:302`-`:303`, `:306`-`:307`).
 
 - **Head-based sampling as a cost knob, off by default.** `Telemetry:TracesSampleRatio`
-  (`Extensions.Telemetry.cs:187`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs:229`,
-  which reads the key at `Extensions.Telemetry.cs:232`) is unset by default, so a host samples everything and behavior does not
+  (`Extensions.Telemetry.cs:193`, parsed by `TryGetTraceSampleRatio` at `Extensions.Telemetry.cs:235`,
+  which reads the key at `Extensions.Telemetry.cs:238`) is unset by default, so a host samples everything and behavior does not
   change. A deployed host sets a ratio in
   the open interval (0,1) to keep that fraction of traces; the value wraps a `TraceIdRatioBasedSampler`
-  in a `ParentBasedSampler` (`Extensions.Telemetry.cs:188`) so a sampled-in request keeps its whole
+  in a `ParentBasedSampler` (`Extensions.Telemetry.cs:194`) so a sampled-in request keeps its whole
   trace across service boundaries. A key that is absent, unparseable, or outside (0,1) falls back to
-  sample-all (`Extensions.Telemetry.cs:233`-`:239`), so a typo can never silently drop all telemetry.
+  sample-all (`Extensions.Telemetry.cs:239`-`:244`), so a typo can never silently drop all telemetry.
   Under Azure Monitor the same ratio governs: the distro installs its own trace sampler, which
-  replaces the host's, so `AddAzureMonitorExporter()` passes the parsed ratio to the distro as
-  `AzureMonitorOptions.SamplingRatio` with `TracesPerSecond` cleared, a fixed-percentage sampler in
-  place of the distro's rate-limited default; with no ratio configured the distro's default stands
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:71`-`:86`,
-  documented at `:36`-`:39`, pinned by
+  replaces the host's, so `AddAzureMonitorExporter()` makes one parameterless `UseAzureMonitor()`
+  call (the overload that binds the distro's own `AzureMonitor` configuration section,
+  `MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:82`-`:86`)
+  and applies its own settings afterwards with `PostConfigure<AzureMonitorOptions>` (`:87`-`:97`):
+  when a ratio parsed (`:85`) it sets `SamplingRatio` and clears `TracesPerSecond` (`:94`-`:95`), a
+  fixed-percentage sampler in place of the distro's rate-limited default; with no ratio configured
+  the distro's default stands (documented at `:36`-`:39`, pinned by
   `MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Startup.Tests/Telemetry/AzureMonitorSamplerPrecedenceTests.cs`).
+  The same `PostConfigure` switches off the distro's trace-based log sampler
+  (`EnableTraceBasedLogsSampler = false`, `:91`, documented at `:41`-`:47`), so a log record is
+  exported whether or not the trace it was written in was sampled: sampling stays trace-only and
+  log volume is governed by the log-level floor.
 
 - **Framework trace sources are one exported list.** `Extensions.FrameworkActivitySourceNames`
   (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:87`-`:93`) names every trace source the
@@ -209,32 +247,40 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 
 - **Outbox poll spans are filtered out of export.** `OutboxPollFilterProcessor`
   (`Source/Hosting/MMCA.Common.Aspire/Telemetry/OutboxPollFilterProcessor.cs:17`), registered before
-  the exporters (`Extensions.Telemetry.cs:123`), clears the `Recorded` flag on the recurring `OutboxPoll` span
-  and its children (`OutboxPollFilterProcessor.cs:49`), and on the internal-command queue's
-  `InternalCommandPoll` span the same way (`OutboxPollFilterProcessor.cs:60`-`:64`). The poll query runs inside that span, opened at
-  the top of `FetchCandidatesAsync` (`OutboxProcessor.cs:305`, span started at `OutboxProcessor.cs:311`,
-  named at `OutboxProcessor.cs:78`), and the backlog count in `CountPendingAsync` runs inside a second
-  span of the same name (`OutboxProcessor.cs:273`, started at `OutboxProcessor.cs:285`), so
+  the exporters (`Extensions.Telemetry.cs:171`), clears the `Recorded` flag on the recurring `OutboxPoll` span
+  and its children (`OutboxPollFilterProcessor.cs:51`), and on the internal-command queue's
+  `InternalCommandPoll` span the same way (`OutboxPollFilterProcessor.cs:65`-`:66`). Each poll
+  query runs inside a span of that name (named at `OutboxProcessor.cs:78`): `FetchCandidatesAsync`
+  (`OutboxProcessor.cs:331`, span started at `:337`), `FetchUnblockedCandidatesAsync` (`:351`, span
+  at `:357`) and the backlog count in `CountPendingAsync` (`:299`, span at `:311`), so
   steady-state polling does not flood Application Insights. Real
   outbox work is untouched: each per-message `OutboxProcess` span is started by `StartOutboxActivity`
-  (called once per dispatched message at `OutboxProcessor.cs:553`, declared at
-  `OutboxProcessor.cs:1136`; a message a lease renewal found re-claimed (lost) is skipped before that call,
-  `OutboxProcessor.cs:547`-`:551`) under an
-  explicit parent context restored from the message's stored trace and span ids
-  (`OutboxProcessor.cs:1143`-`OutboxProcessor.cs:1146`), span started at
-  `OutboxProcessor.cs:1148`-`OutboxProcessor.cs:1151`, so it is never a child of the poll span. A
+  (called once per dispatched message at `OutboxProcessor.cs:667`, declared at
+  `OutboxProcessor.cs:1279`; a message a lease renewal found re-claimed (lost) is skipped before that call,
+  `OutboxProcessor.cs:661`-`:665`) under an
+  explicit parent context restored from the message's stored trace id, span id and trace flags and
+  marked remote (`OutboxProcessor.cs:1286`-`OutboxProcessor.cs:1290`), so the parent-based sampler
+  follows the producer's sampling decision; span started at
+  `OutboxProcessor.cs:1292`-`OutboxProcessor.cs:1295`, so it is never a child of the poll span. A
   message that stored no trace or span id gets no `OutboxProcess` span at all
-  (`OutboxProcessor.cs:1138`-`:1141`).
+  (`OutboxProcessor.cs:1281`-`:1284`).
 
-- **OTLP built in, vendor exporters by adapter.** `AddOpenTelemetryExporters` (`Extensions.Telemetry.cs:163`)
-  enables OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is present (read at `:165`-`:166`, the Aspire dashboard
-  sets it, exporter wired at `:170`), and OTLP is the only exporter the framework wires. A vendor
+- **SignalR access tokens are redacted from trace URLs.** `AccessTokenQueryRedactionProcessor`,
+  registered after the poll filter and ahead of the exporters (`Extensions.Telemetry.cs:177`), always
+  on, rewrites the `?access_token=` query value a SignalR WebSocket client sends out of the URL tags
+  the ASP.NET Core and `HttpClient` instrumentation record (reason at `Extensions.Telemetry.cs:173`-`:176`);
+  the hub's query-string authentication is unaffected. The probe filter processor follows it when
+  its knob is on (`Extensions.Telemetry.cs:184`).
+
+- **OTLP built in, vendor exporters by adapter.** `AddOpenTelemetryExporters` (`Extensions.Telemetry.cs:217`)
+  enables OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is present (read at `:219`-`:220`, the Aspire dashboard
+  sets it, exporter wired at `:224`), and OTLP is the only exporter the framework wires. A vendor
   backend is one adapter call made after `AddServiceDefaults()`, and each adapter refuses to run before
   it, because the poll-span and probe filter processors must sit ahead of the vendor exporter (the core
-  leaves its `ServiceDefaultsTelemetry` marker at `Extensions.Telemetry.cs:147`). Three adapters exist.
+  leaves its `ServiceDefaultsTelemetry` marker at `Extensions.Telemetry.cs:201`). Three adapters exist.
   Azure Monitor is `AddAzureMonitorExporter()`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:48`,
-  `UseAzureMonitor` at `:77` with a configured sample ratio and `:85` without), in the `MMCA.Common.Azure.Startup` package that `MMCA.Common.Azure`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:55`,
+  one `UseAzureMonitor()` call at `:86`, see the sampling bullet above), in the `MMCA.Common.Azure.Startup` package that `MMCA.Common.Azure`
   references (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), for a
   host whose cloud deployment sets `APPLICATIONINSIGHTS_CONNECTION_STRING`. AWS is
   `AddAwsTelemetryExporter()`
@@ -291,13 +337,20 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 ## Trade-offs
 - **Custom instrumentation carries a maintenance cost.** The Aspire package has no reference to
   Application or Infrastructure by design, so the meter and activity-source names are duplicated as
-  literals (the twelve meter subscriptions, eleven `MMCA.Common.*` at `Extensions.Telemetry.cs:307`-`:317`
-  plus Polly at `Extensions.Telemetry.cs:324`, the trace sources at `Extensions.Telemetry.cs:83`-`:85`,
-  and the sync notes at `CqrsMetrics.cs:9`,
-  `OutboxMetrics.cs:9`, `ConcurrencyConflictMetrics.cs:9`-`:10`,
-  `AuthenticationServiceBase.cs:1092`-`:1093` and
-  `OutboxPollFilterProcessor.cs:19`-`:25`). A rename on one side silently
-  stops export until the literal is updated. That is the price of the decoupled package graph.
+  literals (the twelve meter subscriptions, eleven `MMCA.Common.*` in `FrameworkMeterNames` at
+  `Extensions.Telemetry.cs:61`-`:74` plus Polly at `Extensions.Telemetry.cs:360`, the trace sources
+  in `FrameworkActivitySourceNames` at `Extensions.Telemetry.cs:87`-`:93`,
+  and the sync notes at `CqrsMetrics.cs:9`-`:10`,
+  `OutboxMetrics.cs:9`-`:10`, `ConcurrencyConflictMetrics.cs:9`-`:10`,
+  `AuthenticationServiceBase.cs:1099`-`:1101` and
+  `OutboxPollFilterProcessor.cs:19`-`:27`). For the eleven `MMCA.Common.*` meter names, the trace
+  sources and the poll filter's constants (`OutboxPollFilterProcessor.cs:28`-`:31`), a rename on
+  one side does not silently stop export: `FrameworkMeterExportTests` and
+  `FrameworkActivitySourceExportTests` hold them equal to what Common creates, so the drift fails a
+  test. The Polly literal has no such check: its test creates its own meter from the constant
+  (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Telemetry/PollyResilienceMetricsTests.cs:128`),
+  so a rename of Polly's meter would still go unnoticed. Keeping the
+  literals in step is the price of the decoupled package graph.
 - **Sampling trades trace completeness for cost.** A sampled-out trace is simply gone; deep debugging
   of a specific request can miss it. Metrics and logs are unaffected (sampling is trace-only), so RED
   rates and error counts stay whole even at a low ratio.
@@ -1121,3 +1174,67 @@ exporters are unchanged. Two points are corrected in the Decision.
    (`Extensions.Telemetry.cs:87`-`:93`, subscribed at `:132`-`:133`) and
    `FrameworkActivitySourceExportTests` keep the subscribed sources and the Common-created sources
    equal.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision is unchanged: a shared telemetry baseline, CQRS
+and outbox instrumentation, fail-safe cost knobs, poll-span filtering and OTLP with vendor
+adapters. Six points moved (items 1 to 6) and are corrected in place in the Decision and
+Trade-offs; item 7 lists the re-verified anchors.
+
+1. **A fourth CQRS outcome, `cancelled`.** Each logging decorator catches an
+   `OperationCanceledException` while the caller's own token reports cancellation and records it as
+   `cancelled`, so a client disconnect or host shutdown is not counted as an exception
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:60`,
+   `:68`; `LoggingQueryDecorator.cs:56`, `:64`; the four values documented at `CqrsMetrics.cs:12`-`:14`).
+2. **More instruments on the two framework meters.** `MMCA.Common.Cqrs` also carries
+   `cqrs.query.cache.hit`, `cqrs.query.cache.miss`, `cqrs.authorization.denied.count` and
+   `cqrs.timeout.count` (`CqrsMetrics.cs:46`, `:52`, `:58`, `:64`), and `MMCA.Common.Outbox` carries
+   `outbox.processed.count`, `outbox.dispatch.lag`, `outbox.pending.depth` and
+   `outbox.oldest_pending.age`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:47`,
+   `:57`, `:75`, `:98`) beside the dead-letter counter.
+3. **The framework meters are one exported list.** `Extensions.FrameworkMeterNames`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:61`-`:74`, subscribed at
+   `:353`, Polly at `:360`) replaces the per-meter literal subscriptions, and
+   `FrameworkMeterExportTests`
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18`,
+   `:29`) holds it equal to the meters found in the `MMCA.Common.*` assemblies the Architecture test
+   project loads (`FrameworkMeterExportTests.cs:66`-`:70`), which today hold every meter Common
+   creates. With `FrameworkActivitySourceExportTests` already pinning the sources and the poll
+   filter's constants (`OutboxPollFilterProcessor.cs:28`-`:31`), the Trade-off that a rename
+   silently stops export no longer holds for the `MMCA.Common.*` names: the literals are still
+   duplicated, but drift fails a test. The Polly literal is not covered.
+4. **One `UseAzureMonitor()` call, and logs are not trace-sampled.** `AddAzureMonitorExporter()`
+   calls the parameterless `UseAzureMonitor()` once, because only that overload binds the distro's
+   `AzureMonitor` configuration section, and applies its settings with
+   `PostConfigure<AzureMonitorOptions>`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:82`-`:97`):
+   the sample ratio as before (`:94`-`:95`), and `EnableTraceBasedLogsSampler = false` (`:91`,
+   documented at `:41`-`:47`), so a log record written inside a sampled-out trace is still exported.
+5. **SignalR access-token redaction.** `AccessTokenQueryRedactionProcessor`, always on and registered
+   ahead of the exporters (`Extensions.Telemetry.cs:177`), rewrites a SignalR client's
+   `?access_token=` value out of the recorded URL tags.
+6. **Outbox spans, and the runtime meter.** There are three `OutboxPoll` spans now, `FetchUnblockedCandidatesAsync` joining
+   `FetchCandidatesAsync` and `CountPendingAsync` (`OutboxProcessor.cs:357`, `:337`, `:311`), and the
+   `OutboxProcess` parent context carries the stored trace flags and is marked remote
+   (`OutboxProcessor.cs:1286`-`:1290`), so the parent-based sampler follows the producer's decision.
+   The runtime-metrics enabled branch subscribes the runtime's `System.Runtime` meter
+   (`Extensions.Telemetry.cs:346`) rather than adding an instrumentation package.
+7. **Anchors re-verified against current source:** in `Extensions.Telemetry.cs`,
+   `ConfigureOpenTelemetry` `:120`, logging `:122`, `:124`-`:125`, `ConfigureMetrics` `:129`/`:293`,
+   filtered tracing `:153`-`:156`, plain `:160`-`:161`, poll filter `:171`, probe processor `:184`,
+   sampler `:193`-`:194`, marker `:201`, `AddOpenTelemetryExporters` `:217` (read `:219`-`:220`,
+   wired `:224`), `TryGetTraceSampleRatio` `:235` (key `:238`, fallback `:239`-`:244`),
+   `IsInstrumentationDisabled` `:258`-`:259`, `HttpClient` knob `:304` (View `:317`-`:321`, add
+   `:325`), runtime knob `:332` (View `:337`-`:340`), `ConfigureAspNetCoreMetrics` `:390` (knob
+   `:392`, View `:397`-`:400`, add `:404`); `Extensions.cs:38` (declared `:36`); `CqrsMetrics.cs:29`,
+   `:31`, `:34`-`:35`, `:40`-`:41`; `LoggingCommandDecorator.cs:50`, `:55`, `:88`, `:109`-`:110`;
+   `LoggingQueryDecorator.cs:46`, `:51`, `:80`, `:102`-`:103`; `AzureMonitorExporterExtensions.cs:55`;
+   `OutboxPollFilterProcessor.cs:51`, `:65`-`:66`; `OutboxProcessor.cs:116`, `:795`, `:802`-`:805`,
+   `:1196`, `:1202`-`:1209`, `:1215`-`:1218`, `:661`-`:665`, `:667`, `:1279`, `:1281`-`:1284`,
+   `:1292`-`:1295`; `AuthenticationServiceBase.cs:1099`-`:1100`; in `MMCA.ADC/infra/main.bicep` the
+   sampling comment `:325`-`:328` and setting `:330`-`:331`, the 65% comment `:356`-`:362`, the
+   knobs `:364`-`:365`, `:368`-`:369`, `:377`-`:378`, the 73% comment `:372`-`:375` and the 63%
+   comment `:391`-`:396`; in `MMCA.Store/infra/main.bicep` the sampling comment `:264`-`:267` and
+   setting `:269`-`:270`, the knobs `:302`-`:303`, `:306`-`:307`, `:315`-`:316` and the 67% comment
+   `:329`-`:334`. The anchors the dated sections keep are left as recorded.

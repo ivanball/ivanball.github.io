@@ -41,6 +41,11 @@ Revised 2026-12-02: the registration throttle answers 429 `Auth.RegistrationRate
 request throttles answer the same way; a user lock answers 503 `UserAdministration.LockMarkerNotWritten`
 when the deleted-or-locked marker cannot be confirmed in the shared store; both passkey ceremonies
 require user verification; see Revision (2026-12-02).
+Revised 2026-12-06: the counters are atomic in a fixed window on `ICounterStore` since Common v1.325.0,
+reversing the non-atomic read-modify-write decision and its Alternatives rejected entry, while the
+lockout flag stays in `ICacheService`; a Redis fault drops the counters to per-replica counting rather
+than failing open; the timing burn derives at the current 210,000 iterations again; an account claim
+is a sixth framework call site; `auth-ip` covers two OAuth endpoints; see Revision (2026-12-06).
 
 ## Context
 ADR-019's global rate limiter is **principal-keyed**: it caps requests per authenticated principal,
@@ -65,31 +70,41 @@ that the Identity flow calls to throttle these pre-authentication paths.
 Provide a framework `ILoginProtectionService` (`MMCA.Common.Application.Auth`) with a single
 implementation `LoginProtectionService` (`MMCA.Common.Infrastructure.Auth`), registered unconditionally
 by `AddInfrastructure` (`services.TryAddScoped<ILoginProtectionService, LoginProtectionService>()`), so
-every host that wires infrastructure has it. Its state lives in `ICacheService` (ADR-026), never in a
-table.
+every host that wires infrastructure has it. Its state lives in two stores, never in a table: the
+failed-attempt and registration counters in `ICounterStore`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:23`), and the lockout
+flag and its expiry in `ICacheService` (ADR-026;
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:16-17`, constructor
+`:42-47`).
 
-- **Login lockout (email-keyed).** `IncrementFailedAttemptsAsync(email)` counts consecutive failures in
-  a window (`FailedAttemptWindowMinutes`, default 30). Once `MaxFailedAttempts` (default 5) is reached it
+- **Login lockout (email-keyed).** `IncrementFailedAttemptsAsync(email)` counts failures in a fixed
+  window anchored to the first one (`FailedAttemptWindowMinutes`, default 30;
+  `LoginProtectionService.cs:155-158`). Once `MaxFailedAttempts` (default 5) is reached it
   writes a lockout key with **exponential backoff**
-  `Math.Min(1 << Math.Min(excessAttempts, 30), MaxLockoutSeconds)` (cap default 300s). The inner clamp
+  `Math.Min(1 << Math.Min(excessAttempts, 30), MaxLockoutSeconds)` (cap default 300s, `:174`). The inner clamp
   on the exponent is load-bearing: C# masks int shift counts to 5 bits, so an unclamped `1 << 31` is
   negative and `1 << 32` wraps back to 1, silently shrinking (or negating) the lockout TTL for a
   sufficiently persistent attacker. `1 << 30` already exceeds any permitted `MaxLockoutSeconds`, so deep
   excess always lands on the cap. `CheckLockoutAsync(email)` returns `Result.Failure(Error.TooManyRequests(
   "Auth.TooManyAttempts", ...))` while locked
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:106`), which the
-  edge answers as `429`. The error carries a `RetryAfter` (`:110`) computed from a separate
-  lockout-until key (`:69`) that the trip writes beside the lockout flag with the same TTL
-  (`:162-166`). `ResetFailedAttemptsAsync(email)` clears all three keys (attempts, lockout flag and
-  lockout-until, `:187-189`) on a successful login.
+  (`LoginProtectionService.cs:125-128`), which the
+  edge answers as `429`. The error carries a `RetryAfter` (`:129`) computed from a separate
+  lockout-until key (`:91`) that the trip writes beside the lockout flag with the same TTL
+  (`:176-181`). The attempt that first reaches the threshold also adds one to the untagged
+  `mmca.auth.lockout` meter counter (`:64-67`, added at `:190`). `ResetFailedAttemptsAsync(email)`
+  clears all three keys on a successful login: the attempts counter through
+  `ICounterStore.ResetAsync` (`:205`), and the lockout flag and lockout-until through
+  `ICacheService.RemoveAsync` (`:206-207`).
 - **Registration throttle (IP-keyed).** `CheckRegistrationRateLimitAsync(ip)` fails with
-  `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)` (`LoginProtectionService.cs:218-219`,
+  `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)` (`LoginProtectionService.cs:239-242`,
   so `429`) once `MaxRegistrationsPerIpPerHour`
   (default 10) registrations from one IP land inside `RegistrationRateLimitWindowMinutes` (default 60).
-  The error carries that whole window as its `RetryAfter` (`:223`), not the time left in it, so the
+  The error carries that whole window as its `RetryAfter` (`:244`), not the time left in it, so the
   `Retry-After` header never tells a client to come back too early.
-  `IncrementRegistrationCountAsync(ip)` bumps the per-IP counter. A missing/empty IP is a deliberate
-  **no-op (fail-open)**.
+  `IncrementRegistrationCountAsync(ip)` bumps the per-IP counter in a fixed window anchored to the
+  first registration (`:257-263`). The key carries a SHA-256 of the client's partition key, never the
+  address, and that partition key counts an IPv6 address as its /64 (`:271-287`). A missing/empty IP
+  is a deliberate **no-op (fail-open)** in both the check and the increment (`:218-221`, `:252-255`).
 - **Keyed by submitted email / client IP, not by principal**, so it works before authentication: the
   gap a per-principal limiter cannot fill. The principal-keyed uses are the authenticated flows. The
   change-password flow keys its counter on `password-change:{userId}`
@@ -105,57 +120,65 @@ table.
   variant targeted the same account but got three independent counters. A malformed address, which
   never matches a user but still increments a counter, falls back to the same trim-and-lowercase shape
   so its variants collapse too.
-- **Counter increments are a read-modify-write, not atomic, by decision.**
-  `ICacheService.IncrementAsync` is a default interface member shaped as get, add one, set
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:133`). The shared-store
-  implementation keeps that same shape instead of issuing Redis `INCR` (the remarks at `:126-132`):
-  `INCR` writes a Redis *string* while `StackExchangeRedisCache` stores every entry as a Redis *hash*,
-  so mixing the two formats at one key makes the next read of that counter fail with `WRONGTYPE`, which
-  surfaces as a 500 on the login and registration endpoints that own it. A readable counter was worth
-  more than an atomic one. `MemoryCacheService` does not override the member either, so memory mode runs
-  the same default. `HybridCacheService`, the two-level implementation and, since Common v1.277.0 removed
-  `DistributedCacheService`, the only shared-store one, which a host selects by calling
-  `AddCommonHybridCache` (which replaces whatever `ICacheService` was registered) or its guarded form
-  `AddCommonHybridCacheWhenRedisConfigured`, which registers it only when the Redis connection string
-  is set (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:226-235`),
-  overrides it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:362`) with the
-  same read-modify-write shape and additionally forces both legs past the in-process L1: an L1 hit would
-  let a replica read a stale counter and write it back near its starting value, which is a security
-  control quietly weakened by a cache optimization. The checks read the same way: the lockout flag and
-  the registration count are read through `GetFromSharedStoreAsync`
-  (`LoginProtectionService.cs:82`, `:212`; the lockout-until read at `:88` goes the same way), which
-  never answers from L1 (`HybridCacheService.cs:266`). The accepted cost, in the code's own words: parallel attempts can overwrite each
-  other's increments, so a burst of genuinely concurrent guesses can undercount and stay below
-  `MaxFailedAttempts`. Sequential guessing, which is what a credential-stuffing run against one account
-  looks like, still trips the lockout. Because every shipped implementation writes the value back with
-  its TTL, the TTL is refreshed on every write: the attempt and registration windows slide rather than
-  staying anchored to the first attempt, which only ever tightens the limit.
-- **Counters are cache-scoped and TTL-bounded.** They live in the same swappable `ICacheService`
-  substrate as ADR-026 (in-process memory in the monolith, distributed/Redis when wired) and self-expire
-  via cache TTL: a lockout is inherently ephemeral, so expiry *is* the reset.
+- **Counter increments are atomic, in a fixed window.** Since Common v1.325.0
+  (`MMCA.Common/CHANGELOG.md:401`, heading `:395`) the counters run on `ICounterStore`, whose
+  `IncrementAsync(key, window)` (`ICounterStore.cs:34`) returns the new count and lets only the
+  increment that creates a counter set its lifetime, so later increments never extend the window
+  (`:11-13`). This reverses the earlier decision to keep the counters a non-atomic read-modify-write
+  through `ICacheService.IncrementAsync`, a member that no longer exists (see Alternatives rejected).
+  `AddCaching` registers the store the way it registers the distributed lock: `RedisCounterStore` when
+  an `IConnectionMultiplexer` is registered, `InMemoryCounterStore` otherwise
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:137-149`).
+  `RedisCounterStore`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:36`) keeps one
+  plain Redis string per counter under its own `ctr:` keyspace, never an `IDistributedCache` hash
+  (`:17-21`), and increments it with one Lua script shared with the distributed rate limiter
+  (`:90-91`): `INCRBY`, plus `EXPIRE` only on the creating increment
+  (`MMCA.Common/Source/Build/Redis/RedisCounterScript.cs:24-27`). A burst of genuinely concurrent
+  guesses therefore counts every guess, and a caller who keeps hitting a counter cannot hold its
+  window open. `HybridCacheService` keeps no counters at all
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:43-44`). The
+  checks read the shared state: the lockout flag and lockout-until through
+  `GetFromSharedStoreAsync` (`LoginProtectionService.cs:104`, `:110`), which never answers from L1
+  (`HybridCacheService.cs:265`), and the registration count through `ICounterStore.GetAsync`
+  (`LoginProtectionService.cs:227`).
+- **State is TTL-bounded.** The counters expire when their window ends and the lockout flag and
+  lockout-until expire with the lockout's TTL, so a lockout is inherently ephemeral and expiry *is*
+  the reset. The counters are shared across replicas when Redis is registered and process-local
+  otherwise; the lockout flag rides the swappable `ICacheService` substrate of ADR-026 (in-process
+  memory in the monolith, the two-level cache when Redis is wired).
 - **Returns `Result` (ADR-013)**, so the HTTP edge maps each failure by its error type without the
   endpoint special-casing it: `AuthenticationServiceBase` passes the lockout error through unchanged
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:180-186`) and
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:174`, returned
+  through `SignInFailed` at `:177`) and
   `ApiControllerBase.HandleFailure`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:49`) resolves the
-  status through `ErrorHttpMapping` (`:62`, which ranks the most severe error type,
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50`) resolves the
+  status through `ErrorHttpMapping` (`:63`, which ranks the most severe error type,
   `ErrorHttpMapping.cs:54-55`), so a login or change-password lockout and the registration throttle
   both answer `429`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33`). A `429` whose
   `TooManyRequests` error carries a `RetryAfter` also gets a `Retry-After` header
-  (`ApiControllerBase.cs:74`, `:87-99`), so a locked-out client learns when the lockout ends.
+  (`ApiControllerBase.cs:75`, `:89-112`), so a locked-out client learns when the lockout ends; the
+  same method sends the header on a `503` whose `Unavailable` error carries one (`:96-98`).
 - **Centralized in framework code, not in consumer code.** The login and registration call sequence
   lives in `AuthenticationServiceBase<TUser>` (`MMCA.Common.Application.Auth`): `CheckLockoutAsync`
   before credential validation, `IncrementFailedAttemptsAsync` on each failed attempt (a wrong
   password, and also a wrong second-factor code, `TwoFactorInvalidCode`, which bumps the same
-  email-keyed counter: `AuthenticationServiceBase.cs:873`, increment `:880-882`),
-  `ResetFailedAttemptsAsync` on a successful login (`:274`), and `CheckRegistrationRateLimitAsync` /
-  `IncrementRegistrationCountAsync` around sign-up (`:322`, `:385`). The password branch treats a
+  email-keyed counter: `AuthenticationServiceBase.cs:881`, check `:888`, increment `:890`),
+  `ResetFailedAttemptsAsync` on a successful login (`:272`), and `CheckRegistrationRateLimitAsync` /
+  `IncrementRegistrationCountAsync` around sign-up (`:320`, `:383`). The password branch treats a
   machine client's service account (ADR-140) like an account with no stored credential: burn, count,
-  generic `401` (`:197-210`, `CanSignInWithPassword` `:938-939`). Five further framework call sites
+  generic `401` (`:198`, burn `:200`, increment `:201`, `CanSignInWithPassword` `:946`); a wrong
+  password increments at `:211`. Six further framework call sites
   sit outside that base. `ResetPasswordHandlerBase` takes `ILoginProtectionService` as a constructor
-  dependency and calls `ResetFailedAttemptsAsync(request.Email)` once the new credential is persisted,
+  dependency (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46`)
+  and calls `ResetFailedAttemptsAsync(request.Email)` once the new credential is persisted (`:120`),
   so a user who reset the password *because* of a lockout is not left locked out by it.
+  `AccountClaimService` takes it too
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:22`):
+  its current-password proof runs an email-keyed `CheckLockoutAsync` (`:36`) and
+  `IncrementFailedAttemptsAsync` on a wrong password (`:47`), and its `ClearFailedAttemptsAsync`
+  calls `ResetFailedAttemptsAsync` (`:85-86`).
   `ChangePasswordHandlerBase` takes it as well (`ChangePasswordHandlerBase.cs:60`) and runs the full
   sequence on its own key: `CheckLockoutAsync` before the current-password verify (`:102`),
   `IncrementFailedAttemptsAsync` on a wrong current password (`:110`) and `ResetFailedAttemptsAsync`
@@ -184,23 +207,35 @@ table.
   checks return a `Result` failure carrying an auth error code (`Auth.TooManyAttempts` and
   `Auth.RegistrationRateLimitExceeded`, both answered `429` with a `Retry-After` header). Three
   mechanisms by design, not one.
-- **Cache-backed, no new table.** Reusing ADR-026's substrate means the protection scales from monolith
-  to distributed with no schema and no per-handler branching, and a lockout's natural lifetime is a TTL,
-  not a row to clean up.
+- **Counter store and cache, no new table.** The counters ride `ICounterStore` and the lockout flag
+  ADR-026's substrate, both chosen by registration (Redis when wired, in-process otherwise), so the
+  protection scales from monolith to distributed with no schema and no per-handler branching, and a
+  lockout's natural lifetime is a TTL, not a row to clean up.
 - **Exponential backoff** frustrates automated guessing (each excess attempt doubles the wait) while a
   legitimate user's brief lockout self-heals within the cap.
 
 ## Trade-offs
-- **Cache-scoped state weakens under scale-out without Redis.** In memory mode the counters are
-  per-replica and evaporate on restart, so a multi-replica deployment that did not wire a distributed
-  cache does not aggregate an attacker hitting different replicas. The answer is the same as ADR-026:
-  register a distributed cache once scaled out. Both apps do: every ADC and Store service host calls
-  `AddMmcaServiceHost` (for example
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:82`,
-  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:37`), which calls
-  `AddCommonHybridCacheWhenRedisConfigured`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:95`), so with
-  Redis configured the counters run through `HybridCacheService.IncrementAsync`.
+- **State weakens under scale-out without Redis.** Without Redis the counters and the lockout flag
+  are per-replica and evaporate on restart, so a multi-replica deployment that did not wire Redis does
+  not aggregate an attacker hitting different replicas. The answer is the same as ADR-026: wire Redis
+  once scaled out. Both apps do: every ADC and Store service host calls `AddMmcaServiceHost` (for
+  example `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76`,
+  `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:38`), which calls
+  `AddRedisCaching`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91`), registering
+  the `IConnectionMultiplexer` that selects `RedisCounterStore` for the counters
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:78`), and then
+  `AddCommonHybridCacheWhenRedisConfigured` (`ServiceHostBuilderExtensions.cs:97`; helper
+  `DependencyInjection.Caching.cs:264`, guard `:270`, call `:272`), which puts the lockout flag in the
+  two-level cache. A host that registers a distributed cache without that cache service fails when
+  `ICacheService` resolves (`DependencyInjection.Caching.cs:94-97`).
+- **A Redis fault degrades the counters to per-replica counting, and the lockout flag fails open.**
+  `RedisCounterStore` never fails the caller: it counts in an in-process `InMemoryCounterStore` until
+  Redis answers again (`RedisCounterStore.cs:24-28`, `:96-100`), so the limits keep applying per
+  replica through an outage (`LoginProtectionService.cs:29-31`). The lockout flag has no such
+  fallback: a cache failure on its read answers success and on its write is logged and skipped
+  (`LoginProtectionService.cs:114-118`, `:194-197`), so a lockout already in force is not enforced
+  while the cache is down.
 - **Normalization widens the DoS lever slightly.** Collapsing every spelling onto one counter is what
   makes the lockout enforceable, and it also means an attacker no longer needs to guess the exact
   spelling the victim uses to lock them out. That is the same targeted-DoS trade below, not a new one:
@@ -602,28 +637,108 @@ those passes record the code as it stood then.
    authenticator response that proves presence without verification (no PIN or biometric) is refused
    at both. The two passkey endpoints stay under `auth-ip` as the 2026-11-23 Revision (item 5) records.
 
+## Revision (2026-12-06)
+Re-verified against current source. **This revision reverses the earlier decision that the counters
+stay a non-atomic read-modify-write**, recorded in the Decision, in the Alternatives rejected entry
+and as "unchanged" in every revision from 2026-10-07 to 2026-12-02: Common v1.325.0 removed
+`ICacheService.IncrementAsync` and moved the counters to an atomic, fixed-window `ICounterStore`
+(`MMCA.Common/CHANGELOG.md:401`, heading `:395`). The email-keyed lockout, the backoff formula, the
+thresholds, the per-IP registration throttle, the `429` answers with `Retry-After` and the login
+step order are unchanged. The live Status, Decision, Rationale, Trade-offs, Alternatives rejected and
+Related text was corrected; the dated revisions above record the code as it stood then.
+
+1. **The counters are atomic and their windows are fixed.** `ICounterStore.IncrementAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:34`) sets a
+   counter's lifetime only on the increment that creates it (`:11-13`). `RedisCounterStore`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:36`) runs
+   `INCRBY` plus a first-increment `EXPIRE` as one Lua script (`:90-91`;
+   `MMCA.Common/Source/Build/Redis/RedisCounterScript.cs:24-27`) on plain strings under `ctr:`
+   (`:17-21`), and `InMemoryCounterStore`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/InMemoryCounterStore.cs:24`) serves a
+   host without Redis (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:137-149`).
+   `LoginProtectionService` takes the store (`LoginProtectionService.cs:44`) and increments at `:155`
+   and `:260`. A parallel burst of guesses no longer undercounts, and the attempt and registration
+   windows no longer slide on every write. Both remedies the 2026-07-25 pass declined (a Lua script,
+   and moving the counters off `IDistributedCache`) are what shipped.
+2. **The state is split across two stores.** The counters live in `ICounterStore`; the lockout flag
+   and lockout-until stay in `ICacheService` (`LoginProtectionService.cs:16-17`) and are still read
+   through `GetFromSharedStoreAsync` (`:104`, `:110`). The registration count is read through
+   `ICounterStore.GetAsync` (`:227`), not through the cache, and the reset clears the attempts counter
+   through `ICounterStore.ResetAsync` (`:205`) and the two cache keys through `RemoveAsync`
+   (`:206-207`). `HybridCacheService` keeps no counters (`HybridCacheService.cs:43-44`).
+3. **A Redis fault no longer fails the counters open.** `RedisCounterStore` falls back to its
+   in-process store (`RedisCounterStore.cs:24-28`, `:96-100`), so counting continues per replica
+   through an outage (`LoginProtectionService.cs:29-31`). The fail-open posture the 2026-10-03
+   Revision records now applies to the lockout-flag read and write only (`:114-118`, `:194-197`).
+   Hosts select `RedisCounterStore` through the multiplexer that `AddRedisCaching` registers
+   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91`;
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:78`), not through
+   `HybridCacheService`.
+4. **The timing burn derives at the current work factor again.** `PasswordHasher.BurnIterations` is
+   `Iterations`, 210,000
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:34`, `:61-67`), and
+   `BurnVerificationCost` derives at it (`:117-122`). An unknown or credential-less address now costs
+   what a current-format account costs, and a legacy record (`LegacyIterations` 600,000, `:37`)
+   answers slower until its first sign-in re-derives it, which is the state the 2026-10-26 Revision
+   records and ADR-133 accepts. The roughly 2.9 times gap of the 2026-11-23 Revision (item 1) is gone.
+5. **An account claim is a sixth framework call site.** `AccountClaimService`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:22`)
+   runs an email-keyed `CheckLockoutAsync` (`:36`) and `IncrementFailedAttemptsAsync` (`:47`) around
+   its current-password proof and resets the counter from `ClearFailedAttemptsAsync` (`:85-86`).
+6. **Two behaviors the earlier revisions did not record.** A lockout trip adds one to the untagged
+   `mmca.auth.lockout` meter counter (`LoginProtectionService.cs:64-67`, added at `:190`), and the
+   registration key hashes the client's partition key, which counts an IPv6 address as its /64
+   (`:271-287`).
+7. **`auth-ip` covers two OAuth endpoints, not one.** The policy sits on
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:178` and
+   `:316`, which makes 13 endpoints in all. The Related entry was corrected.
+8. **The `Retry-After` header also answers a `503`.** `ApiControllerBase` sends it for a `503` whose
+   `Unavailable` error carries a `RetryAfter`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:96-98`), as well
+   as for the `429` the Decision describes.
+9. Anchors re-verified against current source: `LoginProtectionService.cs` `TooManyRequests`
+   `:125-128`, `RetryAfter` `:129`, `LockoutUntilKey` `:91`, backoff `:174`, trip writes `:176-181`,
+   registration failure `:239-242` with `RetryAfter` `:244`, missing-IP no-ops `:218-221` and
+   `:252-255`, `LogKeyHashLength` `:50`, `LogKeyHash` `:302`, Information message `:309-310` (written
+   at `:160-164`), lockout Warning `:313-314` (written at `:187-191`); `AuthenticationServiceBase.cs`
+   lockout check `:174` (returned at `:177`), credential-less branch `:198` (burn `:200`, increment
+   `:201`), wrong-password increment `:211`, app gate `:223` (hook `:914`), `CheckEmailConfirmed`
+   `:236`, second factor `:245` (method `:881`, check `:888`, increment `:890`), reset `:272`, rehash
+   `:293` (defined `:1009`), registration check `:320` and increment `:383`, `CanSignInWithPassword`
+   `:946`, `BurnPasswordVerificationCost` `:963`, `SignInFailed` `:981`, failed-sign-in Warning
+   message `:1067`; `ResetPasswordHandlerBase.cs:46`, `:120`; `ApiControllerBase.cs` `HandleFailure`
+   `:50`, status `:63`, `SetRetryAfter` call `:75`, method `:89-112`; `ErrorHttpMapping.cs` `429`
+   `:33`, most-severe ranking `:54-55`; `DependencyInjection.Caching.cs` `ICacheService` factory
+   `:84-105` (throw `:94-97`), `AddCommonHybridCache` `:198`, guarded helper `:264` (guard `:270`,
+   call `:272`); `HybridCacheService.cs` `GetFromSharedStoreAsync` `:265`;
+   `ServiceHostBuilderExtensions.cs` `AddCommonHybridCacheWhenRedisConfigured` `:97`;
+   `AddMmcaServiceHost` in every service host, four in ADC (Conference `Program.cs:88`, Engagement
+   `:59`, Identity `:76`, Notification `:58`) and three in Store (Catalog `:33`, Identity `:38`, Sales
+   `:52`); `EmailIdentity.cs` `KeySegment` `:25-26`, trim-and-lowercase fallback `:43`.
+   `ChangePasswordHandlerBase.cs` (`:60`, `:95-99`, `:102`, `:110`, `:115`, `:144-145`), the three
+   two-factor bases and `TwoFactorAttemptKey.cs:20-21` are unchanged.
+
 ## Alternatives rejected
-- **Making the failed-attempt and registration counters atomic.** The increment in
-  `HybridCacheService.IncrementAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:362`) is a
-  read-modify-write against the `IDistributedCache` L2 only (both legs bypass L1) and is knowingly not
-  atomic (decided in Common v1.125.2, PR #119, on the since-removed `DistributedCacheService`). It once used Redis `INCR`, which is atomic but
-  writes a Redis **string**, while `StackExchangeRedisCache` stores every entry as a Redis **hash**,
-  so the next read of that key returned `WRONGTYPE` and answered 500 from both registration and
-  login. Two remedies were weighed on 2026-07-25 and both declined: a Lua script written against the
-  hash layout, and moving these counters off `IDistributedCache` so both sides speak Redis strings.
-  The residual weakness is narrow. Concurrent guesses can overwrite each other's increments, so a
-  parallel burst can stay under `MaxFailedAttempts`, but sequential guessing (what credential
-  stuffing against one account actually looks like) still trips the lockout. The comments in
-  `LoginProtectionService.IncrementFailedAttemptsAsync` and the v1.126.0 CHANGELOG entry record the
-  accepted final state, not a TODO: cite this section rather than re-opening the finding.
+- **Keeping the counters a non-atomic read-modify-write on `ICacheService`.** The counters were a get,
+  add one, set through `ICacheService.IncrementAsync` (decided in Common v1.125.2, PR #119, and
+  re-affirmed on 2026-07-25), because an earlier Redis `INCR` wrote a Redis **string** into a keyspace
+  where `StackExchangeRedisCache` stores every entry as a Redis **hash**, so the next read returned
+  `WRONGTYPE` and answered 500. That shape let a burst of concurrent guesses overwrite each other's
+  increments and stay under `MaxFailedAttempts`, and it slid every window forward on each write.
+  Common v1.325.0 rejected it in favor of both remedies the 2026-07-25 pass had declined: the
+  counters left `IDistributedCache` for their own `ctr:` keyspace of plain Redis strings, and the
+  increment became a Lua script (`MMCA.Common/CHANGELOG.md:401`;
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:4-8`;
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:10-13`). Because
+  the counter keys never meet a cache entry, the `WRONGTYPE` failure that motivated the
+  read-modify-write cannot recur.
 
 ## Related
 ADR-019 (the layered limiter: a principal-keyed global cap that exempts this anonymous surface, its
 one metered anonymous exception being the real-time hub paths, plus the per-IP `auth-ip` window that
 now sits on these two endpoints, on the password-reset pair, the two email-confirmation endpoints,
-the machine-token endpoint, one OAuth endpoint, two passkey endpoints and the two sign-in-link
+the machine-token endpoint, two OAuth endpoints, two passkey endpoints and the two sign-in-link
 endpoints),
-ADR-026 (the `ICacheService` substrate these counters live in),
+ADR-026 (the `ICacheService` substrate the lockout flag lives in; the counters live in `ICounterStore`),
 ADR-013 (the `Result` / `Error` the checks return),
 ADR-022 (the browser session-cookie auth flow these endpoints sit behind).

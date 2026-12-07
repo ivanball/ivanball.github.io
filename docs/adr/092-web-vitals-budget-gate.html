@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -280,7 +280,10 @@
           Revised 2026-11-23: the green-run Trade-offs bullet now records that both apps upload their TRX
           results on every run while the Web Vitals JSON uploads only on failure, and anchors refreshed after
           later edits to both apps&#39; test classes and workflows, MMCA.Common&#39;s <code>ci.yml</code>, <code>FACTS.md</code> and the
-          Helpdesk package pins.</p>
+          Helpdesk package pins.
+          Revised 2026-12-06: the Trade-offs now record both apps&#39; 40 percent retry cap and their every-run
+          E2E route log upload beside the TRX folder, and anchors refreshed after later edits to both apps&#39;
+          workflows, MMCA.Common&#39;s <code>ci.yml</code> and the Helpdesk package pins.</p>
           <h2 id="context">Context</h2>
           <p>Rubric section 23 asks for client-side performance that is measured rather than assumed, naming Core
           Web Vitals (LCP, INP, CLS) or an equivalent as the evidence
@@ -373,15 +376,15 @@
           INP 24 on run 29146556386, roughly 10x to 30x
           (<code>MMCA.Store/.../WebVitalsTests.cs:17-19</code>). Both were calibrated 2026-07-11.</li>
           <li><strong>The assertions ride the deploy gate because the workflow runs the whole project.</strong> <code>e2e.yml</code> runs
-          <code>dotnet test --project ...E2E.Tests.csproj</code> with no filter (ADC <code>.github/workflows/e2e.yml:424-427</code>,
-          Store <code>:464-468</code>) and points <code>WEB_VITALS_OUTPUT_DIR</code> at the uploaded diagnostics directory (ADC
-          <code>:382</code>, Store <code>:450</code>). <code>deploy.yml</code> calls that workflow chromium-only as <code>e2e-gate</code> (ADC
-          <code>deploy.yml:1201</code>, chromium at <code>:1215</code>; Store <code>:965</code>, chromium at <code>:978</code>), and the <code>deploy</code>
-          job both lists it in <code>needs</code> (ADC <code>:1571</code>, Store <code>:1318</code>) and requires it to be <code>success</code> or
-          <code>skipped</code> (ADC <code>:1608</code>, Store <code>:1351</code>). A
+          <code>dotnet test --project ...E2E.Tests.csproj</code> with no filter (ADC <code>.github/workflows/e2e.yml:485-490</code>,
+          Store <code>:517-522</code>) and points <code>WEB_VITALS_OUTPUT_DIR</code> at the uploaded diagnostics directory (ADC
+          <code>:430</code>, Store <code>:492</code>). <code>deploy.yml</code> calls that workflow chromium-only as <code>e2e-gate</code> (ADC
+          <code>deploy.yml:1289</code>, chromium at <code>:1303</code>; Store <code>:1076</code>, chromium at <code>:1089</code>), and the <code>deploy</code>
+          job both lists it in <code>needs</code> (ADC <code>:1712</code>, Store <code>:1483</code>) and requires it to be <code>success</code> or
+          <code>skipped</code> (ADC <code>:1750</code>, Store <code>:1517</code>). A
           front-end performance budget is therefore a production precondition on the same footing as the SBOM,
           the cost guard and the freshness gates, and <code>deploy.yml</code> says so where the k6 gate is defined (ADC
-          <code>:1259-1260</code>, Store <code>:1021-1022</code>).</li>
+          <code>:1351-1352</code>, Store <code>:1137-1138</code>).</li>
           <li><strong>The framework measures its own UI, under the good band and a tighter INP ceiling.</strong>
           <code>WebVitalsE2ETests</code>
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/WebVitals/WebVitalsE2ETests.cs:17</code>) measures the
@@ -409,7 +412,7 @@
           (<code>:66-73</code>), and the exact text of the sample line (<code>:32-43</code>).</li>
           </ul>
           <p>Adoption is the two deployed apps plus the framework gallery. <strong>MMCA.Helpdesk has neither</strong>: it pins
-          the package (<code>MMCA.Helpdesk/Directory.Packages.props:95</code>) but has no E2E test project at all, so the
+          the package (<code>MMCA.Helpdesk/Directory.Packages.props:94</code>) but has no E2E test project at all, so the
           seed carries no worked example of a client-side budget, the same gap ADR-063 records for
           accessibility.</p>
           <h2 id="rationale">Rationale</h2>
@@ -445,26 +448,27 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The gate is ui-scoped and may legitimately skip.</strong> Both apps gate <code>e2e-gate</code> on a <code>ui</code> change
-          filter (ADC <code>deploy.yml:1212</code>, Store <code>:975</code>) and <code>deploy</code> accepts <code>skipped</code> for it (ADC <code>:1608</code>,
-          Store <code>:1351</code>), so a backend-only or infra-only deploy ships with no Web Vitals measurement of that
-          commit. The test gate on such a deploy is the pull request&#39;s required checks (ADC <code>:1207-1211</code>,
-          Store <code>:971-974</code>), which run no browser, so they leave this budget unmeasured on those deploys.
+          filter (ADC <code>deploy.yml:1300</code>, Store <code>:1086</code>) and <code>deploy</code> accepts <code>skipped</code> for it (ADC <code>:1750</code>,
+          Store <code>:1517</code>), so a backend-only or infra-only deploy ships with no Web Vitals measurement of that
+          commit. The test gate on such a deploy is the pull request&#39;s required checks (ADC <code>:1295-1299</code>,
+          Store <code>:1082-1085</code>), which run no browser, so they leave this budget unmeasured on those deploys.
           Same intended cost trade as the accessibility gate, and the same caveat: &quot;deployed&quot;
           does not always mean &quot;the budget ran on this commit&quot;.</li>
           <li><strong>It never runs on a pull request.</strong> The E2E project is in neither solution filter and the gate is
-          push/dispatch only (ADC <code>deploy.yml:1212</code>, Store <code>:975</code>), so a regression is caught between merge and
+          push/dispatch only (ADC <code>deploy.yml:1300</code>, Store <code>:1086</code>), so a regression is caught between merge and
           rollout, not before merge.</li>
           <li><strong>The measured configuration is not the production one.</strong> CI pins the UI to <code>InteractiveServer</code>
-          (ADC <code>e2e.yml:282</code>, Store <code>:290</code>), so the numbers describe Server-mode prerender-then-hydrate under
+          (ADC <code>e2e.yml:282</code>, Store <code>:298</code>), so the numbers describe Server-mode prerender-then-hydrate under
           runner contention, not production&#39;s <code>InteractiveAuto</code> on real hardware (ADC
           <code>WebVitalsTests.cs:18-21</code>, the caveat ADR-056 also records).</li>
           <li><strong>A marginal breach can be retried away.</strong> The suite runs with <code>--retry-failed-tests 2</code> (ADC
-          <code>e2e.yml:426</code>, Store <code>:466</code>), which is what absorbs a contention spike but also means a budget that
-          fails once and passes twice reports green.</li>
+          <code>e2e.yml:487</code>, Store <code>:520</code>), which is what absorbs a contention spike but also means a budget that
+          fails once and passes on a retry reports green. The same line caps retries with
+          <code>--retry-failed-tests-max-percentage 40</code>, which bounds a broad failure, not one budget breach.</li>
           <li><strong>LCP and CLS are Chromium-only.</strong> On Firefox and WebKit those observers fail silently and the
           fields stay 0, so the assertions pass vacuously (<code>WebVitalsCollector.cs:14-16</code>). The deploy gate is
           chromium-only, so this is real only for MMCA.Common&#39;s three-engine <code>ui-e2e</code> matrix
-          (<code>MMCA.Common/.github/workflows/ci.yml:331</code>, matrix at <code>:340</code>), where two of the three legs assert LCP and CLS against
+          (<code>MMCA.Common/.github/workflows/ci.yml:356</code>, matrix at <code>:365</code>), where two of the three legs assert LCP and CLS against
           nothing. The gallery&#39;s <code>AssertSomethingWasMeasured</code> guard catches only the total-vacuity case
           (nothing measured at all), not this per-metric one.</li>
           <li><strong>Coverage is a hand-picked page list.</strong> Four pages in ADC and four in Store, against far larger
@@ -477,18 +481,19 @@
           The gallery is the only other place in the adoption set that drives one, on each of its three
           pages (<code>WebVitalsE2ETests.cs:88-116</code>).</li>
           <li><strong>The green-run JSON is written but not kept.</strong> Both apps write the JSON into the
-          <code>artifacts/</code> directory that only the failure-only diagnostics bundle uploads (ADC <code>e2e.yml:473-483</code>,
-          <code>if: failure()</code> at <code>:477</code>; Store <code>:547-557</code>, <code>:551</code>), so a green run&#39;s <code>web-vitals-*.json</code> is
+          <code>artifacts/</code> directory that only the failure-only diagnostics bundle uploads (ADC <code>e2e.yml:575-585</code>,
+          <code>if: failure()</code> at <code>:579</code>; Store <code>:601-611</code>, <code>:605</code>), so a green run&#39;s <code>web-vitals-*.json</code> is
           discarded with the runner. MMCA.Common&#39;s <code>ui-e2e</code> job sets no <code>WEB_VITALS_OUTPUT_DIR</code> at all (its
-          test step sets only <code>E2E_HEADLESS</code> and <code>E2E_BROWSER</code>, <code>ci.yml:486-488</code>) and uploads no Web Vitals
-          artifact of its own (its one upload is Playwright traces, on failure only, <code>ci.yml:491-497</code>), so
+          test step sets only <code>E2E_HEADLESS</code> and <code>E2E_BROWSER</code>, <code>ci.yml:513-515</code>) and uploads no Web Vitals
+          artifact of its own (its one upload is Playwright traces, on failure only, <code>ci.yml:521-527</code>), so
           there the JSON lands in <code>artifacts/</code> under the test run&#39;s working directory
-          (<code>WebVitalsCollector.cs:65-66</code>), which no step uploads. What both apps do keep from every run,
-          pass or fail, is the TRX results folder (ADC <code>e2e.yml:444-453</code>, Store <code>:519-528</code>, 14-day
-          retention), uploaded for its per-test durations (ADC <code>:445-446</code>, Store <code>:520-521</code>); whether each
-          TRX result also carries the test&#39;s output, and so the sample line, is not stated by either
-          workflow. That folder is the only place a green run&#39;s numbers can survive, and it expires, so
-          there is no time series.</li>
+          (<code>WebVitalsCollector.cs:65-66</code>), which no step uploads. Both apps keep two uploads from every run,
+          pass or fail, each with 14-day retention: the E2E route log (ADC <code>e2e.yml:535-544</code>, Store
+          <code>:562-571</code>), which records the routes the tests reached rather than any vitals, and the TRX
+          results folder (ADC <code>:546-555</code>, Store <code>:573-582</code>), uploaded for its per-test durations (ADC
+          <code>:547-548</code>, Store <code>:574-575</code>); whether each TRX result also carries the test&#39;s output, and so the
+          sample line, is not stated by either workflow. The TRX folder is the only place a green run&#39;s
+          numbers can survive, and it expires, so there is no time series.</li>
           <li><strong>Nothing stops a ceiling being raised to silence a red gate.</strong> As with ADR-060&#39;s baseline, the
           defaults are a value in source and widening them is a reviewable diff, not a tool-enforced one.</li>
           </ul>
@@ -636,6 +641,37 @@
           <code>:486-488</code>, failure-only trace upload <code>:491-497</code> (<code>if: failure()</code> <code>:492</code>);
           <code>MMCA.Helpdesk/Directory.Packages.props:95</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the budget, the measurement flow, the
+          chromium-only ui-scoped <code>e2e-gate</code>, ADC&#39;s two conditional gates (<code>e2e-gate</code>, <code>ai-eval-gate</code>) and
+          Store&#39;s one, the failure-only diagnostics upload, MMCA.Common&#39;s three-engine <code>ui-e2e</code> matrix with no
+          <code>WEB_VITALS_OUTPUT_DIR</code>, and Helpdesk&#39;s lack of any E2E test project are unchanged. Two Trade-offs
+          bullets gain a detail the workflows already carried and the bullets omitted, and the rest are anchor moves; the dated revisions
+          above keep the anchors they were written with.</p>
+          <ol>
+          <li>The retry bullet now records that both apps&#39; test step caps retries with
+          <code>--retry-failed-tests-max-percentage 40</code> on the same line as <code>--retry-failed-tests 2</code> (ADC
+          <code>e2e.yml:487</code>, Store <code>:520</code>); the step also carries a <code>--minimum-expected-tests</code> floor (ADC 223 at
+          <code>:488</code>, Store 165 at <code>:519</code>). A single budget breach is still retried, so the bullet&#39;s point holds.</li>
+          <li>The green-run bullet said the TRX folder is what both apps keep from every run. Both also upload
+          the E2E route log on every run with 14-day retention (ADC <code>e2e.yml:535-544</code>, Store <code>:562-571</code>); it
+          records routes, not vitals, so the TRX folder remains the only place a green run&#39;s numbers can
+          survive. The bullet now names both uploads.</li>
+          <li>Anchors re-verified against current source: ADC <code>deploy.yml</code> <code>e2e-gate</code> <code>:1289</code> (ui-scoped <code>if</code>
+          <code>:1300</code>, chromium <code>:1303</code>, PR-checks comment <code>:1295-1299</code>), Web Vitals comment <code>:1351-1352</code>,
+          <code>needs</code> <code>:1712</code>, two-conditional-gates comment <code>:1737</code>, success-or-skipped <code>:1750-1751</code>,
+          <code>ai-eval-gate</code> defined at <code>:757</code>; Store <code>deploy.yml</code> <code>e2e-gate</code> <code>:1076</code> (ui-scoped <code>if</code> <code>:1086</code>,
+          chromium <code>:1089</code>, PR-checks comment <code>:1082-1085</code>), Web Vitals comment <code>:1137-1138</code>, <code>needs</code>
+          <code>:1483</code>, one-conditional-gate comment <code>:1505-1506</code>, success-or-skipped <code>:1517</code>; ADC <code>e2e.yml</code>
+          <code>dotnet test</code> <code>:485-490</code> (retry <code>:487</code>), <code>WEB_VITALS_OUTPUT_DIR</code> <code>:430</code>, <code>E2E_FORCE_SERVER</code>
+          <code>:282</code>, TRX upload <code>:546-555</code> (durations comment <code>:547-548</code>), failure-only diagnostics <code>:575-585</code>
+          (<code>if: failure()</code> <code>:579</code>); Store <code>e2e.yml</code> <code>dotnet test</code> <code>:517-522</code> (retry <code>:520</code>),
+          <code>WEB_VITALS_OUTPUT_DIR</code> <code>:492</code>, <code>E2E_FORCE_SERVER</code> <code>:298</code>, TRX upload <code>:573-582</code> (durations
+          comment <code>:574-575</code>), failure-only diagnostics <code>:601-611</code> (<code>if: failure()</code> <code>:605</code>); MMCA.Common
+          <code>ci.yml</code> <code>ui-e2e</code> <code>:356</code>, matrix <code>:365</code>, test-step env <code>:513-515</code> (<code>E2E_HEADLESS</code> <code>:514</code>,
+          <code>E2E_BROWSER</code> <code>:515</code>), failure-only trace upload <code>:521-527</code> (<code>if: failure()</code> <code>:522</code>);
+          <code>MMCA.Helpdesk/Directory.Packages.props:94</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="063-accessibility-conformance-gate.html">ADR-063</a> (the structural sibling: the same package, the same
           Playwright suite and the same deploy gate, applied to WCAG 2.1 AA instead of load performance),
@@ -670,6 +706,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
