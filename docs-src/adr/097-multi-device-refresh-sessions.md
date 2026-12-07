@@ -49,6 +49,11 @@ carries three indexes, the Cosmos mapping citation names `CosmosDbContext`, and 
 refreshed after 1.298.0.
 Revised 2026-12-03 (MMCA.Common v1.331.0): client renewal belongs to the token storages and
 `AuthDelegatingHandler`; `AuthUIService` no longer refreshes. See the Revision (2026-12-03).
+Revised 2026-12-06: the table carries five indexes (two serve the retention sweep, which now deletes
+in batches, on one replica per interval where the lock is Redis-backed), the mapping arrives through a model contributor rather than
+code on `ApplicationDbContext`, the store's rotation claim and re-read have no default body, an
+anonymous `POST auth/session/end` ends only the session a refresh token names, and anchors are
+refreshed after 1.331.0.
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
 `RefreshTokenExpiry` on the app's `User` aggregate. That model settles rotation and reuse detection
@@ -76,96 +81,99 @@ Refresh tokens become rows in their own table: one row per signed-in device, has
 chained on rotation.
 
 - **`RefreshSession` is a flat framework record, not an aggregate.**
-  `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:46` (a `sealed class`
+  `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:48` (a `sealed class`
   implementing `IAnonymizable`) carries `Id`, `UserId`, `TokenHash`, `CreatedAt`, `ExpiresAt`,
   `RevokedAt`, `ReplacedByTokenHash`, `ReasonRevoked`, the optional `IpAddress` / `UserAgent`, and
-  seven optional `Device*` members a native client reports for its session (`:137-162`, each capped
-  at `DeviceFieldMaxLength` = 256, `:64`). Like `OutboxMessage` and `AuditTrailEntry` it has no audit
+  seven optional `Device*` members a native client reports for its session (from `:139`, each capped
+  at `DeviceFieldMaxLength` = 256, `:66`). Like `OutboxMessage` and `AuditTrailEntry` it has no audit
   stamps, no soft-delete flag and no concurrency token, and a global query filter hiding a revoked
-  row would break the reuse check that depends on finding it (`:28-36`). Rows change in exactly three
-  ways (`:30-32`): `RecordDevice`, which stores the reported device metadata (`:273`); `Revoke`; and
-  `Anonymize`, which nulls the `[Pii]`-marked `IpAddress` and `UserAgent` (`:122`, `:129`) and the
-  seven `[Pii]` `Device*` members (`:137-162`) for an erasure request (`:339-349`; account erasure
-  calls it on every row the account holds, `.../Application/Auth/RefreshSessionRevocation.cs:89`)
+  row would break the reuse check that depends on finding it (`:28-34`). Rows change in exactly three
+  ways (`:30-32`): `RecordDevice`, which stores the reported device metadata (`:275`); `Revoke`; and
+  `Anonymize`, which nulls the `[Pii]`-marked `IpAddress` and `UserAgent` (`:124`, `:131`) and the
+  seven `[Pii]` `Device*` members (from `:139`) for an erasure request (`:341`; account erasure
+  calls it on every row the account holds, `.../Application/Auth/RefreshSessionRevocation.cs:92`)
   while keeping the hashes, timestamps and revocation chain, so reuse detection still works on an
-  anonymized row (`:39-43`). A rotation successor copies the device metadata, so a native client
-  reports it once per sign-in (`:252-258`).
+  anonymized row (`:41-45`). A rotation successor copies the device metadata, so a native client
+  reports it once per sign-in (`CreateSuccessor`, `:235`).
 - **The store holds a hash, never a token.** `RefreshSession.HashToken` is SHA-256 over the token's
-  UTF-8 bytes, hex encoded in upper case (`:301-305`), and `Create` hashes on the way in so the
-  plaintext never reaches a property (`:211`, factory at `:184`). The digest is deliberately
+  UTF-8 bytes, hex encoded in upper case (`:303`), and `Create` hashes on the way in so the
+  plaintext never reaches a property (`:213`, factory at `:186`). The digest is deliberately
   unsalted and deterministic, because every lookup is *by hash*: a salted digest could not be found
-  (`:14-16`). The encoding is part of the contract rather than an implementation detail, and the
+  (`:16-18`). The encoding is part of the contract rather than an implementation detail, and the
   method's remarks give the byte-for-byte SQL Server equivalent,
   `CONVERT(char(64), HASHBYTES('SHA2_256', CONVERT(varchar(max), Token)), 2)`, so a consumer's data
-  migration can reproduce it (`:295`); the digest width is a constant the mapping reads (`:49`).
+  migration can reproduce it (`:297`); the digest width is a constant the mapping reads (`:51`).
 - **Rotation leaves a walkable chain.** `Revoke(revokedAt, reason, replacedByTokenHash)` records the
-  successor's hash (`:315`, the link at `:327`), and refuses to revoke an already-revoked session
-  rather than overwriting the first reason and instant recorded (`:317-323`). The five reasons are
+  successor's hash (`:317`, the link at `:329`), and refuses to revoke an already-revoked session
+  rather than overwriting the first reason and instant recorded (`:319-325`). The five reasons are
   constants on the entity: `Rotated`, `SignedOut`, `ReuseDetected`, `SessionCapExceeded` and
-  `AccountDeleted` (`:67-79`), the last written only by account erasure.
+  `AccountDeleted` (`:69-81`), the last written only by account erasure.
 - **The rotation write is a claim the store arbitrates, not a mutation.**
   `IRefreshSessionStore.TryRotateAsync` is the one write in the contract that is not a revoke on a
   tracked instance: two requests presenting the same live token both read an un-revoked row, so a
   check-then-act rotation would mint two successors from one token and the presented row could never
-  fire reuse detection again (`.../Application/Auth/IRefreshSessionStore.cs:13-14`, the return value
-  argued at `:154-160`). The shipped EF store claims the row with a conditional
+  fire reuse detection again (`.../Application/Auth/IRefreshSessionStore.cs:14-15`, the return value
+  argued at `:173-180`). The shipped EF store claims the row with a conditional
   `UPDATE ... WHERE Id = @id AND RevokedAt IS NULL`, so the database arbitrates: the winner affects
   one row, the loser affects none and writes nothing
-  (`.../Persistence/Auth/EFRefreshSessionStore.cs:321-322`, argued at `:289`). The update and the
+  (`.../Persistence/Auth/EFRefreshSessionStore.cs:349-357`, argued at `:316-331`). The update and the
   successor insert share one transaction, so a loser cannot observe a half-finished rotation
-  (`TryRotateAsync` at `:304`). The interface's default implementation keeps the
-  revoke-add-save shape, which is atomic only per instance and is all an in-memory or test store can
-  offer (`IRefreshSessionStore.cs:177`). The caller that loses the claim
+  (`TryRotateAsync` at `:333`, the transaction at `:346`). The member has no default body: every
+  store implements the claim, and the contract states that a revoke on a tracked copy followed by a
+  save is not a claim, since two requests holding two copies both succeed at it, while an in-memory
+  store revokes the one instance every reader shares (`IRefreshSessionStore.cs:183-186`, member at
+  `:198-202`). The caller that loses the claim
   re-reads the row as the database now holds it, through `IRefreshSessionStore.FindByIdUntrackedAsync`
-  (`IRefreshSessionStore.cs:141`; the EF store's `AsNoTracking` override at
-  `EFRefreshSessionStore.cs:277-279`), and is answered by what that row says
-  (`RotateSessionAsync`, `.../Application/Auth/Sessions/AuthSessionIssuer.cs:510`, the losing branch
-  at `:537-565`): a sign-out, a cap eviction or an earlier reuse sweep of the same row fails that
-  request alone (`:546-552`), a rotation less than `ReuseGraceSeconds` ago answers
-  `409 Auth.RefreshSuperseded` with nothing revoked (`:554-557`), and anything else gets the replay
+  (`IRefreshSessionStore.cs:161`; the EF store's `AsNoTracking` implementation at
+  `EFRefreshSessionStore.cs:306-309`), and is answered by what that row says
+  (`RotateSessionAsync`, `.../Application/Auth/Sessions/AuthSessionIssuer.cs:535`, the losing branch
+  at `:562-590`): a sign-out, a cap eviction or an earlier reuse sweep of the same row fails that
+  request alone (`:571-577`), a rotation less than `ReuseGraceSeconds` ago answers
+  `409 Auth.RefreshSuperseded` with nothing revoked (`:579-582`), and anything else gets the replay
   answer, every live session of that user going and `Auth.InvalidRefreshToken` coming back
-  (`:559-564`). The interface default of the re-read returns null (`IRefreshSessionStore.cs:141`),
-  which lands on that last branch, so a store that does not override it keeps the conservative
-  family revoke.
+  (`:584-589`). The re-read has no default body either (`IRefreshSessionStore.cs:161`); a store that
+  answers null ("cannot tell") lands on that last branch and keeps the conservative family revoke
+  (`:154-155`).
 - **Reuse detection revokes the live family, and only on the right signal.** The session workflow
   lives in the sealed `AuthSessionIssuer`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:54`), which
-  `AuthenticationServiceBase<TUser>` (`.../Application/Auth/AuthenticationServiceBase.cs:74`) takes
-  as a required `IAuthSessionIssuer` constructor parameter (`:79`): the base decides who is signed
+  `AuthenticationServiceBase<TUser>` (`.../Application/Auth/AuthenticationServiceBase.cs:78`) takes
+  as a required `IAuthSessionIssuer` constructor parameter (`:83`): the base decides who is signed
   in, the issuer decides what they are handed (`:50`). The issuer resolves a presented token to its
-  session (`ResolveRotatableSessionAsync`, `AuthSessionIssuer.cs:398-462`) and separates the
+  session (`ResolveRotatableSessionAsync`, `AuthSessionIssuer.cs:423-487`) and separates the
   rejections, which answer the caller with the same `Auth.InvalidRefreshToken` failure except for the
   rotation race below. An unknown hash (or one belonging to another account) fails alone
-  (`:413-416`), because revoking the family on it would let anyone holding one of a user's expired
+  (`:438-441`), because revoking the family on it would let anyone holding one of a user's expired
   access tokens sign them out everywhere by posting a random string. A **revoked** row splits by why
-  it was revoked (`:418-457`): one already rotated away (it carries a successor hash or the `Rotated`
+  it was revoked (`:443-482`): one already rotated away (it carries a successor hash or the `Rotated`
   reason) has come back, which is the reuse signal that revokes every live session the user holds
-  (`IsReuseSignal` at `:579`, the family sweep `RevokeFamilyOnReuseAsync` at `:666`, called at
-  `:454`), while one that was signed out, evicted by the session cap or already swept by an earlier
+  (`IsReuseSignal` at `:604`, the family sweep `RevokeFamilyOnReuseAsync` at `:692`, called at
+  `:479`, which also counts the event once on the `mmca.auth.refresh_reuse` metric, `:699`), while
+  one that was signed out, evicted by the session cap or already swept by an earlier
   reuse event only lost its session, so that request fails alone and the user's other devices keep
-  working (`:420-427`). A row flagged `ReuseDetected` is dead by construction: re-revoking on it
+  working (`:445-452`). A row flagged `ReuseDetected` is dead by construction: re-revoking on it
   would only sign the user out of the sessions they re-established, on demand of anyone holding a
-  swept token, and a genuine replay lands on a rotated row instead (`IsReuseSignal`, `:579`). Any
+  swept token, and a genuine replay lands on a rotated row instead (`IsReuseSignal`, `:604`). Any
   other or missing reason, `AccountDeleted` included, counts as the reuse signal, the conservative
   answer for a row the code does not recognize. An **expired** row is an ordinary end of life: that
-  device re-authenticates and the user's other devices keep working (`:459-461`). The cases are
+  device re-authenticates and the user's other devices keep working (`:484-486`). The cases are
   argued together in the summary above the method.
 - **A rotation race inside the reuse grace revokes nothing (since 1.233.0).** A row revoked as
   `Rotated` less than `RefreshSessions:ReuseGraceSeconds` ago (default 10, `[Range(0, 300)]`,
-  `.../Application/Auth/RefreshSessionSettings.cs:97-98`, the trade-off argued at `:82-96`) is a
+  `.../Application/Auth/RefreshSessionSettings.cs:98-99`, the trade-off argued at `:82-96`) is a
   sibling request (another tab, or the same browser served by another replica) that rotated the token
   a moment ago, so instead of the family revoke it answers `409 Conflict` with
-  `Auth.RefreshSuperseded` (`RefreshSupersededError`, `AuthSessionIssuer.cs:376`) and nothing is
-  revoked, on the lookup path (`:429-434`) as on the lost rotation claim above. The predicate
+  `Auth.RefreshSuperseded` (`RefreshSupersededError`, `AuthSessionIssuer.cs:401`) and nothing is
+  revoked, on the lookup path (`:454-459`) as on the lost rotation claim above. The predicate
   (`IsWithinRotationGrace`) admits only the `Rotated` reason, and a row already flagged as reuse never
   reaches it: `IsReuseSignal` fails that request alone first, however recent. A grace of `0` restores
   the original answer for every rotated row; it does not restore the family revoke for a lost claim
   whose row was signed out, cap-evicted or already swept by reuse detection, which fails alone at any
-  grace (`:546-552`, pinned by `AuthSessionIssuerReuseGraceTests.cs:98`). `AuthControllerBase`'s
-  refresh action documents and declares the 409 (`AuthControllerBase.cs:158-161`, `:169`), and the
+  grace (`:571-577`, pinned by `AuthSessionIssuerReuseGraceTests.cs:98`). `AuthControllerBase`'s
+  refresh action documents and declares the 409 (`AuthControllerBase.cs:158-163`, `:170`), and the
   clients treat it as transient: `CookieSessionRefresher` keeps the cookie
-  (`.../MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:129-132`, only 400, 401 and 403
-  classified as rejected by `ClassifyFailure`, the 409 reasoning at `:124-127`), and
+  (`.../MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:131-134`, only 400, 401 and 403
+  classified as rejected by `ClassifyFailure`, the 409 reasoning at `:126-129`), and
   `DirectApiTokenRefresher` never reports it as signed out: it returns the newer stored pair when
   another refresh in the same process already stored one, and reports unavailable with the stored pair
   untouched otherwise (`.../MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:26`, the
@@ -182,119 +190,149 @@ chained on rotation.
   past the grace. With `RefreshSessions:LostResponseRecoveryMinutes` set
   (`.../Application/Auth/RefreshSessionSettings.cs:122-123`, `[Range(0, 1440)]`, default `0` = off,
   the trade-off argued at `:101-121`), that presentation is recovered instead of revoking the family.
-  The conditions are checked in `FindRecoverableSuccessorAsync` (`AuthSessionIssuer.cs:619`): the
+  The conditions are checked in `FindRecoverableSuccessorAsync` (`AuthSessionIssuer.cs:644`): the
   presented row was revoked as `Rotated` no more than that many minutes ago, and its successor (found
   by `ReplacedByTokenHash`) belongs to the same user and is still live. A live successor means nobody
-  ever presented it. The issuer then returns the successor (`:436-445`), the caller's normal rotation
-  claim rotates it, and a Warning records each recovery (`:443`). A successor that is used or
-  expired, or a presentation past the window, keeps the family revoke (`:454`). A sibling that has
-  just recovered the same stale token answers 409 (`:447-452`), so only one pair is issued. The cost is that detection is delayed by one
+  ever presented it. The issuer then returns the successor (`:461-470`), the caller's normal rotation
+  claim rotates it, and a Warning records each recovery (`:468`). A successor that is used or
+  expired, or a presentation past the window, keeps the family revoke (`:479`). A sibling that has
+  just recovered the same stale token answers 409 (`:472-477`), so only one pair is issued. The cost is that detection is delayed by one
   refresh, never lost: a thief replaying inside the window while the owner is idle gets a session,
   and the owner's next refresh then presents a rotated-away successor, which revokes the whole
   family, the thief included.
 - **Sign-out has both scopes.** `RevokeTokenAsync(userId, refreshToken)`
-  (`AuthenticationServiceBase.cs:476`) delegates to `IAuthSessionIssuer.SignOutAsync`
-  (`:487`; `AuthSessionIssuer.cs:193`), which signs out one device when the token resolves to a live
+  (`AuthenticationServiceBase.cs:474`) delegates to `IAuthSessionIssuer.SignOutAsync`
+  (`:485`; `AuthSessionIssuer.cs:193`), which signs out one device when the token resolves to a live
   session of that user; an unknown token, another account's token or an already-revoked row leaves
   the caller unidentifiable, so the request degrades to signing every device out rather than
   reporting success for a revocation that reached nothing. `RevokeAllSessionsAsync(userId)` is the
   explicit everywhere case, for a password change, an admin lockout or a "sign out everywhere"
-  action (`AuthenticationServiceBase.cs:493`, delegating to `IAuthSessionIssuer.SignOutEverywhereAsync`
-  at `:503`; `AuthSessionIssuer.cs:222`; the contract states both scopes at
-  `.../Application/Auth/IAuthenticationService.cs:60-63`, `:69` and `:74-77`, `:81`).
+  action (`AuthenticationServiceBase.cs:491`, delegating to `IAuthSessionIssuer.SignOutEverywhereAsync`
+  at `:501`; `AuthSessionIssuer.cs:247`; the contract states both scopes at
+  `.../Application/Auth/IAuthenticationService.cs:71` and `:84`).
   `AuthControllerBase`'s `POST auth/revoke` carries no body and signs out everywhere
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:189-207`, call
-  at `:201`); its own summary names it the explicit "sign out of all devices" action (`:183-188`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:224-242`, call
+  at `:235-237`); its own summary names it the explicit "sign out of all devices" action (`:218-223`).
   The everyday sign-out is **`POST auth/revoke/current`** (since 1.295.0,
-  `MMCA.Common/CHANGELOG.md:404`; `AuthControllerBase.cs:219-237`), which names the device through
+  `MMCA.Common/CHANGELOG.md:404`; `AuthControllerBase.cs:254-272`), which names the device through
   the access token's own `sid` claim rather than a body: it revokes that session through
-  `RevokeSessionByIdAsync` (`:230-231`), falls back to every session for a token minted before `sid`
-  shipped (`:232`), and answers 204 when the session is already revoked or gone (`:234`, reasoning
-  at `:214-217`), because a sign-out is never a failure to show the user. It is `[NonIdempotent]` and
-  `[Authorize]` (`:220-221`), and the shared UI client's sign-out posts it
-  (`.../MMCA.Common.UI/Services/Auth/AuthUIService.cs:120-132`). Since 2026-08-27 a further scope
+  `RevokeSessionByIdAsync` (`:265-266`), falls back to every session for a token minted before `sid`
+  shipped (`:267`), and answers 204 when the session is already revoked or gone (`:269-271`, reasoning
+  at `:249-252`), because a sign-out is never a failure to show the user. It is `[NonIdempotent]` and
+  `[Authorize]` (`:255-256`), and the shared UI client's sign-out posts it
+  (`LogoutAsync`, `.../MMCA.Common.UI/Services/Auth/AuthUIService.cs:98-133`, through `TryRevokeAsync`
+  at `:161-162`, path at `:63`), except that a view-as token posts `auth/view-as/end` instead
+  (`:115-122`, path at `:64`). Since 2026-08-27 a further scope
   ships beside those, revoke-by-session-id, so a consumer no longer has to write its own action for
-  per-device sign-out from a device list.
+  per-device sign-out from a device list. Since 1.331.0 a token-only scope ships too
+  (`MMCA.Common/CHANGELOG.md:175`): the anonymous **`POST auth/session/end`**
+  (`AuthControllerBase.cs:202-216`, `[AllowAnonymous]` at `:204`) takes the refresh token as its
+  only proof and calls `IAuthSessionIssuer.SignOutByRefreshTokenAsync` (`:214`;
+  `AuthSessionIssuer.cs:222-244`), which revokes only the live session that token names and never
+  falls back to the user's other sessions, a miss or a revoked row being a no-op so the path is never
+  a reuse signal (`:234-243`). It always answers 204, so the answer reveals nothing about the token,
+  and the Blazor web head calls it server-to-server when the browser deletes its session cookies
+  (`AuthControllerBase.cs:184-197`).
 - **A configurable cap bounds the table without ever failing a login.**
   `RefreshSessions:MaxActiveSessionsPerUser`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:35`, default 10,
   `[Range(1, 1000)]` at `:34`, reasoning at `:27-33`; `AuthSessionIssuer` requires
   `IOptions<RefreshSessionSettings>` (`AuthSessionIssuer.cs:57`) and reads the cap straight from the
-  bound settings (`:707`), and because the issuer is sealed (`:54`) the bound value is the only source)
-  is enforced before a new session is staged (`:490`): while the user is at or over the cap, the
-  oldest live session is revoked with reason `SessionCapExceeded` (`EnforceSessionCapAsync`, `:705`). Ordering is `CreatedAt` then `Id` (`:710-711`, matched by the store's own ordering,
-  `.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:70-71`), so two sessions opened in the
+  bound settings (`:734`), and because the issuer is sealed (`:54`) the bound value is the only source)
+  is enforced before a new session is staged (`:515`): while the user is at or over the cap, the
+  oldest live session is revoked with reason `SessionCapExceeded` (`EnforceSessionCapAsync`, `:732`). Ordering is `CreatedAt` then `Id` (`:737-738`, matched by the store's own ordering,
+  `.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:71-72`), so two sessions opened in the
   same clock tick still evict deterministically. Expired-but-unrevoked rows do not count against the
-  cap: they authenticate nobody (`EnforceSessionCapAsync`, `AuthSessionIssuer.cs:705`).
+  cap: they authenticate nobody (`EnforceSessionCapAsync`, `AuthSessionIssuer.cs:723-731`).
 - **IP and user-agent capture is optional and informational.** `AuthControllerBase` reads them from
-  the connection and the request headers (`AuthControllerBase.cs:64`, `:70`) and passes them into
-  login, registration and refresh (`:87`, `:114`, `:175`), and the entity truncates them to their
-  column widths of 45 and 512 (`RefreshSession.cs:214-215`, widths at `:52`, `:55`). Neither value is
+  the connection and the request headers (`AuthControllerBase.cs:65`, `:71`) and passes them into
+  login, registration and refresh (`:88`, `:115`, `:176`), and the entity truncates them to their
+  column widths of 45 and 512 (`RefreshSession.cs:216-217`, widths at `:54`, `:57`). Neither value is
   ever part of a validation decision, so a mobile client changing networks is not signed out
-  (`:118-120`).
+  (`:120-122`).
 - **Mapping is opt-in per data source.** `RefreshSessionSettings.Enabled` defaults to `false`
   (`RefreshSessionSettings.cs:25`, reasoning at `:14-24`), so a host that has not opted in keeps the
-  model it had and its migrations never see the table. `ApplicationDbContext` maps it only when
-  `Enabled` is true **and** the context instance's physical source name equals
+  model it had and its migrations never see the table. `ApplicationDbContext` carries no
+  session-specific code: the table arrives through a model contributor
+  ([ADR-148](148-model-contributors-for-optional-framework-tables.md)),
+  `RefreshSessionModelContributor`, whose `AppliesTo` is true only when `Enabled` is true **and** the
+  context instance's physical source name equals
   `RefreshSessions:DataSourceName` (default `Default`, `RefreshSessionSettings.cs:52`, reasoning at
-  `:41-49`), the same two-part gate the scheduler table uses
-  (`.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:424-427`, rationale at
-  `:104-113`, applied at `:575` and `:1048-1056`). That keeps the table in exactly one database in a
+  `:41-49`), a two-part gate like the scheduler table's, whose source part is fixed to `Default`
+  rather than configurable (`.../Scheduling/ScheduledJobModelContributor.cs:25-27`)
+  (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:140-152`, gate at `:146-148`). It is
+  registered by `AddInfrastructure` (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:196-197`)
+  and run by `ApplicationDbContext.ApplyModelContributors`
+  (`.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:669`, method at `:678-685`,
+  rationale at `:67-83`). That keeps the table in exactly one database in a
   host that splits its modules across sources, instead of putting an empty `RefreshSessions` table in
   every module's migrations. A host with its own context class calls the public
   `ApplyRefreshSessionConfiguration` directly
-  (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:39`, the opt-in-unlike-the-outbox
-  argument at `:8-14`); Cosmos never reaches either path, because its context overrides
+  (`RefreshSessionModelBuilderExtensions.cs:50`, the opt-in-unlike-the-outbox
+  argument at `:13-21`); Cosmos never reaches either path, because its context overrides
   `OnModelCreating` (`.../Persistence/DbContexts/CosmosDbContext.cs:119`).
 - **The shipped store routes to that same database.** `EFRefreshSessionStore`
-  (`.../Persistence/Auth/EFRefreshSessionStore.cs:34`) resolves the physical source through the
+  (`.../Persistence/Auth/EFRefreshSessionStore.cs:35`) resolves the physical source through the
   entity registry first (a consumer that ships a real entity configuration for the session entity is
-  routed like any other entity), falling back to the source named by `DataSourceName` (`ResolveDataSourceKey`, `:352-357`,
-  reasoning at `:15-22`), and is registered scoped beside its bound options
-  (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:169-173`), with the `AuthSessionIssuer`
-  over it registered scoped for the same reason (`:182`); the same block registers `RefreshSessionUserDataExportSection`, a user-data export section over that store (`:178`). Every read the caller can revoke through is
+  routed like any other entity), falling back to the source named by `DataSourceName`
+  (`ResolveDataSourceKey`, `:379-380`, one call to `FrameworkTableTargets.ResolveHome`, the same
+  resolution the retention sweep uses; reasoning at `:15-22`), and is registered scoped beside its
+  bound options (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:187-191`), with the
+  `AuthSessionIssuer` over it registered scoped for the same reason (`:206`); the same block registers
+  `RefreshSessionUserDataExportSection`, a user-data export section over that store (`:202`). Every
+  read the caller can revoke through is
   tracked on purpose: `IRefreshSessionStore` returns instances the caller revokes by mutating, and a
   no-tracking read would drop those revocations at save time
-  (`.../Application/Auth/IRefreshSessionStore.cs:16-20`, restated at `EFRefreshSessionStore.cs:25-29`).
-  The one exception is `FindByIdUntrackedAsync`, a read-only `AsNoTracking` re-read for the rotation
-  loser that nothing revokes through (`EFRefreshSessionStore.cs:277-279`, declared at
-  `IRefreshSessionStore.cs:141`). The two scalar projections behind an administrator's sessions
-  view, `GetUserIdsWithLiveSessionsAsync` and `CountLiveSessionsByUserAsync`
-  (`IRefreshSessionStore.cs:93`, `:106`; `EFRefreshSessionStore.cs:221`, `:236`), return ids and
-  counts rather than sessions, so there is nothing to track. The read-only
-  `IUserSessionsAdministrationService`, which uses those two projections and lists sessions through
-  the tracked `GetUnrevokedByUserAsync` (`UserSessionsAdministrationService.cs:28`), is registered
-  scoped beside the issuer (`DependencyInjection.cs:186`) and never revokes.
-- **The table carries three indexes**, one per question it answers: a unique index on `TokenHash`
-  (`IX_RefreshSessions_TokenHash`, `RefreshSessionModelBuilderExtensions.cs:80-82`, name at `:24`),
+  (`.../Application/Auth/IRefreshSessionStore.cs:18-20`, restated at `EFRefreshSessionStore.cs:25-32`).
+  The two entity exceptions are read-only and nothing revokes through them:
+  `FindByIdUntrackedAsync`, an `AsNoTracking` re-read for the rotation loser
+  (`EFRefreshSessionStore.cs:306-309`, declared at `IRefreshSessionStore.cs:161`), and
+  `GetRecentSignInsAsync`, the sign-in history page (`EFRefreshSessionStore.cs:97`, untracked at
+  `:104`). The scalar projections behind an administrator's sessions
+  view, `GetUserIdsWithLiveSessionsAsync`, `QueryUserIdsWithLiveSessions` and
+  `CountLiveSessionsByUserAsync` (`IRefreshSessionStore.cs:98`, `:116`, `:127`;
+  `EFRefreshSessionStore.cs:223`, `:244`, `:265`), return ids, an unexecuted id query and counts
+  rather than sessions, so there is nothing to track. The read-only
+  `IUserSessionsAdministrationService`, which uses those projections and lists sessions through
+  the tracked `GetUnrevokedByUserAsync` (`UserSessionsAdministrationService.cs:46`), is registered
+  scoped beside the issuer (`DependencyInjection.cs:210`) and never revokes.
+- **The table carries five indexes**, one per question it answers: a unique index on `TokenHash`
+  (`IX_RefreshSessions_TokenHash`, `RefreshSessionModelBuilderExtensions.cs:91-93`, name at `:29`),
   the validation path, unique so a hash collision across users cannot validate one account's token
-  against another's session; `(UserId, RevokedAt)` (`IX_RefreshSessions_UserId`, `:86-87`, name at
-  `:27`), the family path used by the cap, by reuse detection and by sign-out-everywhere; and
-  `(UserId, SignInId, CreatedAt)` (`IX_RefreshSessions_UserId_SignInId`, `:97-98`, name at `:30`),
-  the sign-in history path the 2026-11-07 amendment adds. `TokenHash` is fixed-length non-unicode,
-  because the value is always a 64-character hex digest (`:52`). The seven `Device*` columns are
-  nullable and capped at `DeviceFieldMaxLength` (`:68-74`).
+  against another's session; `(UserId, RevokedAt)` (`IX_RefreshSessions_UserId`, `:97-98`, name at
+  `:32`), the family path used by the cap, by reuse detection and by sign-out-everywhere;
+  `(UserId, SignInId, CreatedAt)` (`IX_RefreshSessions_UserId_SignInId`, `:108-109`, name at `:41`),
+  the sign-in history path the 2026-11-07 amendment adds; and `(ExpiresAt)`
+  (`IX_RefreshSessions_ExpiresAt`, `:118-119`, name at `:35`) and `(RevokedAt)`
+  (`IX_RefreshSessions_RevokedAt`, `:121-122`, name at `:38`), one per leg of the retention sweep's
+  predicate, so a batch seeks the dead rows instead of scanning the table (`:111-117`; pinned by
+  `RefreshSessionModelBuilderExtensionsTests.cs:173-175`). `TokenHash` is fixed-length non-unicode,
+  because the value is always a 64-character hex digest (`:59-65`). The seven `Device*` columns are
+  nullable and capped at `DeviceFieldMaxLength` (`:79-85`).
 - **Design time has its own flag, and it must agree with the host.**
   `DesignTimeDbContextOptions.EnableRefreshSessions` (default `false`,
   `.../Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs:73`) belongs in the **Identity**
-  migrations project only (`:57-72`). `DesignTimeDbContextHelper` registers the
-  settings with the source name **this context actually resolved to**
-  (`.../Design/DesignTimeDbContextHelper.cs:173-178`, in the builder at `:116` that `CreateSqlServer`, `CreatePostgreSQL` and `CreateSqlite` share, `:52`, `:74`, `:95`), so the gate opens for exactly the context
-  `--datasource` selected, including a logical name that collapses onto `Default` (`:136-140`). A flag
+  migrations project only (`:58-72`). `DesignTimeDbContextHelper` adds the same
+  `RefreshSessionModelContributor` the runtime registers, over settings carrying the **physical**
+  source name this context actually resolved to
+  (`.../Design/DesignTimeDbContextHelper.cs:191`, `:196-197`, reasoning at `:182-190`, in
+  `BuildDesignTimeServices` at `:134-135` that `CreateSqlServer`, `CreatePostgreSQL` and
+  `CreateSqlite` share, `:64`, `:86`, `:107`), so the gate opens for exactly the context
+  `--datasource` selected, including a logical name that collapses onto `Default` (`:154-158`). A flag
   that disagrees with the host's `RefreshSessions:Enabled` shows up as `has-pending-model-changes`
   (`DesignTimeDbContextOptions.cs:69-71`).
 - **The access token carries `sub` and nothing else that names the user.** `TokenService` mints
   `JwtRegisteredClaimNames.Sub` as the single carrier of the user id
-  (`.../MMCA.Common.Infrastructure/Auth/TokenService.cs:146`); the duplicate custom claim that used
+  (`.../MMCA.Common.Infrastructure/Auth/TokenService.cs:151`); the duplicate custom claim that used
   to ride alongside it is gone, so there are no longer two values that can disagree and two claim
-  names every reader has to know (`:140-143`). `AuthClaimTypes.Subject` names the claim
+  names every reader has to know. `AuthClaimTypes.Subject` names the claim
   (`.../MMCA.Common.Shared/Auth/AuthClaimTypes.cs:34`) and `ClaimsPrincipalExtensions` reads both
   `sub` and the `NameIdentifier` form the JWT bearer handler maps it to
-  (`.../Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`), parsing through `IParsable` so the
-  solution-wide identifier alias (ADR-048) can change shape without editing the readers (`:40-43`).
-  RS256 tokens now carry the JWKS `KeyId` in their `kid` header (`TokenService.cs:67`, passed at `:91`, stamped at
-  `:292`), so a validator reading the published JWKS document (ADR-004) selects the right key by name
-  instead of trying each in turn (`:288-290`, the same id on the validation key at `:314`).
+  (`.../Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`), parsing through `IParsable` so the
+  solution-wide identifier alias (ADR-048) can change shape without editing the readers (`:36-44`).
+  RS256 tokens now carry the JWKS `KeyId` in their `kid` header (`TokenService.cs:69-70`, passed at `:98`, stamped at
+  `:296`), so a validator reading the published JWKS document (ADR-004) selects the right key by name
+  instead of trying each in turn (`:292-295`, the same id on the validation key at `:307-310`).
 
 ### The session becomes visible and finite (2026-08-27)
 
@@ -303,46 +341,47 @@ chained on rotation.
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:47`, the additive-and-never-validated
   contract at `:36-46`), read back through `ClaimsPrincipalExtensions.FindSessionId`, which returns
   `Guid?` and answers null for an absent or unparsable claim rather than throwing
-  (`.../Shared/Auth/ClaimsPrincipalExtensions.cs:109-113`). Its only job is to let a request say which
+  (`.../Shared/Auth/ClaimsPrincipalExtensions.cs:172-176`). Its only job is to let a request say which
   of the caller's own devices it came from.
 
   **`TokenService` is untouched, and that is the design.** Neither it nor `ITokenService` gains a
-  parameter, an overload or an obsoletion (`.../MMCA.Common.Infrastructure/Auth/TokenService.cs:108`,
+  parameter, an overload or an obsoletion (`.../MMCA.Common.Infrastructure/Auth/TokenService.cs:113`,
   the contract at `.../MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:17-22`).
   Instead a private pass-through decorator nested in `AuthSessionIssuer`,
-  `SessionStampingTokenService` (`.../Application/Auth/Sessions/AuthSessionIssuer.cs:737`), appends
+  `SessionStampingTokenService` (`.../Application/Auth/Sessions/AuthSessionIssuer.cs:766`), appends
   the claim when an ambient session id is armed (and an `mfa` claim when a verified second factor
-  is) and forwards untouched when neither is. The issuer exposes it as
+  is, and the sign-in instant as `auth_time` when that is) and forwards untouched when none is
+  (`:754-760`). The issuer exposes it as
   its `TokenService` (`:77`), and the base surfaces that to subclasses as its own `TokenService`
-  property (`.../Application/Auth/AuthenticationServiceBase.cs:120`, no field of its own).
-  `CreateAccessTokenForSession` (`:818-819`) hands the mint to `IAuthSessionIssuer.MintForSession`,
+  property (`.../Application/Auth/AuthenticationServiceBase.cs:126`, no field of its own).
+  `CreateAccessTokenForSession` (`:826`) hands the mint to `IAuthSessionIssuer.MintForSession`,
   which arms, mints and disarms (`AuthSessionIssuer.cs:164`, `:173`). The abstract
   `CreateAccessToken(TUser)` hook every consumer already overrides
-  (`AuthenticationServiceBase.cs:798`) keeps its signature, so every existing subclass emits `sid`
-  with no edit at all (`:818-819`).
+  (`AuthenticationServiceBase.cs:806`) keeps its signature, so every existing subclass emits `sid`
+  with no edit at all (`:826`).
 - **The session is created before the token is minted, because a token cannot name an id that does
   not exist yet.** The ordering is explicit in the code and explained there
-  (`IssueAsync`, `AuthSessionIssuer.cs:86`): `OpenSessionAsync` returns the new row's id (`:469-494`,
-  the `IssuedSession` record at `:725`), the session is saved, and only then is the token minted.
+  (`IssueAsync`, `AuthSessionIssuer.cs:86`): `OpenSessionAsync` returns the new row's id (`:494-519`,
+  the `IssuedSession` record at `:752`), the session is saved, and only then is the token minted.
   Login and registration reach it through the private `IssueTokensCoreAsync` helper
-  (`AuthenticationServiceBase.cs:281`, `:397`; the helper at `:725` calls `IssueAsync` at `:737`). On refresh the rotation mints against the
+  (`AuthenticationServiceBase.cs:279`, `:395`; the helper at `:740` calls `IssueAsync` at `:752`). On refresh the rotation mints against the
   **successor's** id, not the session it just revoked (`RotateAsync`, `AuthSessionIssuer.cs:124`, rotation at
-  `:510-567`), so the `sid` in a freshly refreshed token names a live row.
+  `:535-593`), so the `sid` in a freshly refreshed token names a live row.
 - **Three endpoints put the device list, the per-device revoke and the device report in the
   framework.** All are on `AuthControllerBase` and all are `[Authorize]`:
-  - `GET auth/my-sessions` (`AuthControllerBase.cs:250-268`) returns
-    `IReadOnlyList<RefreshSessionSummaryResponse>` (`:252`) for the caller's own live sessions,
-    passing the caller's own `sid` straight into the application layer (`:262`).
-  - `POST auth/revoke/{sessionId:guid}` (`:423`) answers 204, or 404 as ProblemDetails when the
-    id names nothing the caller owns or a session already revoked (`:418`). It is explicitly
-    `[NonIdempotent]` (`:424`), so a replayed request cannot be served a cached 204 and report success
+  - `GET auth/my-sessions` (`AuthControllerBase.cs:285`) returns
+    `IReadOnlyList<RefreshSessionSummaryResponse>` (`:289`) for the caller's own live sessions,
+    passing the caller's own `sid` straight into the application layer (`:297`).
+  - `POST auth/revoke/{sessionId:guid}` (`:458`) answers 204, or 404 as ProblemDetails when the
+    id names nothing the caller owns or a session already revoked. It is explicitly
+    `[NonIdempotent]` (`:459`), so a replayed request cannot be served a cached 204 and report success
     for a revoke that never ran.
-  - `PUT auth/sessions/current/device` (`:286-319`, since 1.298.0, `MMCA.Common/CHANGELOG.md:354`)
+  - `PUT auth/sessions/current/device` (`:321`, since 1.298.0, `MMCA.Common/CHANGELOG.md:354`)
     records the `DeviceMetadata` a native client reports for the session its own `sid` names,
-    through `IAuthSessionIssuer.RecordDeviceAsync` (`AuthSessionIssuer.cs:330-357`). It answers 404
+    through `IAuthSessionIssuer.RecordDeviceAsync` (`AuthSessionIssuer.cs:355-382`). It answers 404
     for a token with no `sid` or for a session that is not the caller's live one
-    (`AuthControllerBase.cs:303-310`; `AuthSessionIssuer.cs:338-346`), and is a PUT, so a retried
-    call records the same values again (`AuthControllerBase.cs:278-280`).
+    (`AuthControllerBase.cs:338`; `AuthSessionIssuer.cs:363-371`), and is a PUT, so a retried
+    call records the same values again.
 
   `RefreshSessionSummaryResponse` carries exactly seven fields:
   `SessionId`, `CreatedAt`, `ExpiresAt`, `IpAddress`, `UserAgent`, `IsCurrent` and the optional
@@ -351,37 +390,38 @@ chained on rotation.
   `ReplacedByTokenHash` are deliberately absent, because returning either would hand a caller a
   queryable index of credentials at rest for no gain (`:6-11`). **`IsCurrent` is computed
   server-side from the caller's own `sid`**, never supplied by the client
-  (`ListActiveAsync`, `AuthSessionIssuer.cs:236`, which filters to sessions live at `now` and orders
-  newest first, `:248`).
+  (`ListActiveAsync`, `AuthSessionIssuer.cs:261`, which filters to sessions live at `now` and orders
+  newest first, `:273-274`).
 - **Revoking a session you do not own is indistinguishable from revoking one that does not exist,
   and revoking one already revoked says so without writing.** `RevokeSessionByIdAsync`
-  (`AuthenticationServiceBase.cs:538-542`) delegates to `IAuthSessionIssuer.RevokeSessionAsync`
-  (`AuthSessionIssuer.cs:293-321`), which resolves through the user-scoped
-  `IRefreshSessionStore.FindByIdAsync` (`.../Application/Auth/IRefreshSessionStore.cs:121`), whose
+  (`AuthenticationServiceBase.cs:536-540`) delegates to `IAuthSessionIssuer.RevokeSessionAsync`
+  (`AuthSessionIssuer.cs:318-346`), which resolves through the user-scoped
+  `IRefreshSessionStore.FindByIdAsync` (`.../Application/Auth/IRefreshSessionStore.cs:142`), whose
   EF implementation puts the user in the predicate rather than in a post-read check
-  (`.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:263`), so another account's id
-  returns the same `Auth.SessionNotFound` as a random one (`AuthSessionIssuer.cs:298-306`). An
+  (`.../Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:292-297`), so another account's id
+  returns the same `Auth.SessionNotFound` as a random one (`AuthSessionIssuer.cs:323-331`). An
   **already-revoked** row returns `NotFound` with the code `Auth.SessionAlreadyRevoked` and writes
-  nothing (`:308-315`): the list the user clicked through rendered it as live, so after a double
+  nothing (`:333-340`): the list the user clicked through rendered it as live, so after a double
   click, or a session the cap evicted between rendering the list and clicking the button, the client
   needs to say it was signed out earlier rather than claim this click signed it out; the lookup is
-  user-scoped, so the answer reveals nothing about another account (`:280-292`). The page shows that
-  `NotFound` as an informational "already signed out" toast (`Sessions.razor.cs:181-186`).
+  user-scoped, so the answer reveals nothing about another account (`:305-317`). The page shows that
+  `NotFound` as an informational "already signed out" toast (`Sessions.razor.cs:182-187`).
 - **The device list ships as a page, not as a sample.** `/profile/sessions`
   (`.../MMCA.Common.UI/Pages/Auth/Sessions.razor:1`, `[Authorize]` at `:5`, code-behind at
-  `Sessions.razor.cs:28`) renders a table of Device, IP, signed-in and expiry columns (`:37-93`)
+  `Sessions.razor.cs:29`) renders a table of Device, IP, signed-in and expiry columns (`:37-93`)
   over `IAuthUIService.GetSessionsAsync` / `RevokeSessionAsync`, both of which return `Result`
-  (`.../MMCA.Common.UI/Services/Auth/AuthUIService.cs:286`, `:314`) rather than throwing
+  (`.../MMCA.Common.UI/Services/Auth/AuthUIService.cs:305`, `:333`) rather than throwing
   ([ADR-013](013-result-pattern.md)). A **sign-out-everywhere** button sits below the table
   (`Sessions.razor:95-106`, its hint at `:107-109`) and runs through
-  `IAuthUIService.RevokeAllSessionsAsync` (`Sessions.razor.cs:241`; `AuthUIService.cs:143`), which
+  `IAuthUIService.RevokeAllSessionsAsync` (`AuthUIService.cs:206`), which
   is the account-wide revoke followed, only once the server confirmed it, by the local sign-out; the
-  page then redirects to the login page, and a failed revoke shows the error and stays on the page
-  (`RevokeAllAsync`, `Sessions.razor.cs:215`, reasoning at `:208-214`, redirect at `:244`); those two revoke
+  page runs it through `SignOutNavigator.SignOutAsync`, which then redirects to the login page, and a
+  failed revoke shows the error and stays on the page (`RevokeAllAsync`, `Sessions.razor.cs:216`,
+  reasoning at `:209-215`, the navigator call at `:246`); those two revoke
   paths are why the current row carries no button of its own (`:18-26`). Both paths ask first through
   `IAppDialogService.ConfirmAsync`: a row's revoke names the device it is about to sign out
-  (`:154`), and sign-out-everywhere confirms because it also ends the session in use
-  (`:222`). Any host using the shared
+  (`:155`), and sign-out-everywhere confirms because it also ends the session in use
+  (`:223`). Any host using the shared
   router gets the route with **zero registration**, because the router's `AppAssembly` *is* `MMCA.Common.UI`
   (`.../MMCA.Common.UI/Routes.razor:12`); `AdditionalAssemblies` (`:13`) is the separate mechanism that
   discovers a consumer module's own pages. Nav entry at `Layout/NavMenu.razor:93` (narrowed to one role when a host sets `Layout:SessionsNavRequiredRole`, `:88`, `:91`), route constant at
@@ -394,59 +434,67 @@ chained on rotation.
   where ending it belongs, because that path signs out locally too. And a load failure renders
   **inline** through `ErrorSummary` with a retry button (`:17`, `:23-29`) rather than as a snackbar,
   because once a toast expires an empty table and a failed load look identical (`:15-16`); a failed
-  reload clears the list rather than leaving stale rows a user could act on (`Sessions.razor.cs:110`).
+  reload clears the list rather than leaving stale rows a user could act on (`Sessions.razor.cs:111`).
 - **A retention sweep ages the table out.** `RefreshSessionCleanupService`
-  (`.../MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:48-53`) derives from
+  (`.../MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53`) derives from
   `PeriodicBackgroundService` and waits one full interval before its first sweep, so cleanup never competes
-  with startup or migration work (`StartupDelay` at `:68`, reasoning at `:64-67`). It deletes rows that **stopped
-  being usable** more than `RetentionDays` ago, in one set-based `ExecuteDeleteAsync` with no batching
-  (`:124-128`, cutoff at `:107`). The predicate ages each row from the instant it stopped being
+  with startup or migration work (`StartupDelay` at `:81`, reasoning at `:77-80`). Each cycle
+  takes the `IDistributedLock` `AddInfrastructure` registers (`CycleLock`, `:72`), which runs it on one
+  replica per interval only when that lock is `RedisDistributedLock` (an `IConnectionMultiplexer` is
+  registered); otherwise it is the process-local `InProcessDistributedLock` and every replica sweeps
+  (`.../MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:118-131`), which is harmless
+  because the purge is idempotent. It deletes rows that **stopped
+  being usable** more than `RetentionDays` ago, through `BatchedDelete.DeleteAsync` in batches ordered
+  by `Id`, each leg of the predicate seeking its own index
+  (`:137-147`, cutoff at `:120`). The predicate ages each row from the instant it stopped being
   usable: its revocation if it was revoked, otherwise its expiry, which is the wording the setting
   itself uses (`RefreshSessionSettings.cs:55-58`). That is a conditional, not the later of the two: a
-  row revoked minutes ago survives even if it expired long before (`:99-104`), and a row revoked 31
+  row revoked minutes ago survives even if it expired long before
+  (`RefreshSessionCleanupService.cs:112-117`), and a row revoked 31
   days ago is deleted even if its `ExpiresAt` is still in the future.
 
   `RetentionDays` defaults to 30 with `[Range(0, 3650)]`
   (`RefreshSessionSettings.cs:71-72`), swept every `CleanupIntervalHours` (default 6,
   `[Range(1, 168)]`, `:79-80`). Zero disables the sweep and logs that it did
-  (`RefreshSessionCleanupService.cs:83-87`), as does `Enabled` being false (`:77-81`). Every sweep
-  logs its count **including zero**, deliberately, because a log that speaks only when it deleted
-  something gives an operator no evidence that retention is running at all (`:132`, message at `:153-154`, argued at
-  `:130-131`):
+  (`IsEnabled`, `RefreshSessionCleanupService.cs:96-100`), as does `Enabled` being false (`:90-94`).
+  Every sweep logs its count **including zero**, deliberately, because a log that speaks only when it
+  deleted something gives an operator no evidence that retention is running at all (`:146`, message
+  at `:164`, argued at `:139-140`):
 
   ```text
   Purged {Count} refresh sessions that stopped being usable more than {RetentionDays} days ago
   ```
 
   Registration is gated on `Enabled` alone, not on `DataSourceName`
-  (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:209-212`): registering unconditionally would
+  (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:241-244`): registering unconditionally would
   start a sweep in every service of a modular host, all but one of which has no table to sweep
-  (`:205-208`). `DataSourceName` is used only to resolve the source at sweep time, as the fallback
-  when the entity registry has no entry (`RefreshSessionCleanupService.cs:140-145`), and a source that
-  does not map the table warns once per sweep instead of failing with a translation error (`:115-122`).
+  (`:237-240`). `DataSourceName` is used only to resolve the source at sweep time, as the fallback
+  when the entity registry has no entry (`FrameworkTableTargets.ResolveHome`,
+  `RefreshSessionCleanupService.cs:155-156`, the same call the store makes), and a source that
+  does not map the table warns once per sweep instead of failing with a translation error (`:128-135`).
 
 ## Rationale
 - **A credential at rest is a credential.** Hashing is what turns a database read from "mint tokens
   for every signed-in user" into "hold a list of digests". The unsalted digest is the deliberate part:
-  the token is 64 bytes of `RandomNumberGenerator` output (`TokenService.cs:185-187`), not a guessable
+  the token is 64 bytes of `RandomNumberGenerator` output (`TokenService.cs:190-192`), not a guessable
   password, so the property a salt buys (resistance to offline guessing of the input) is worth nothing
   here, while the property it costs (lookup by hash) is the entire access path
-  (`IRefreshSessionStore.cs:29-38`).
+  (`IRefreshSessionStore.cs:30-39`).
 - **One row per device is what a session actually is.** The single column made "signed in" an account
   fact and forced every second device through the compromise path. Rows make it a device fact, which
   is what both the user's mental model and any future "your devices" screen need
-  (`RefreshSession.cs:9-12`).
+  (`RefreshSession.cs:11-14`).
 - **A rotation chain is what makes replay detectable at all.** Because using a session revokes it and
   records its successor, a replayed token lands on a revoked row carrying a successor hash instead of
-  on nothing, and that is a signal an unknown hash can never produce (`RefreshSession.cs:18-25`, and
-  the store returning revoked rows on purpose, `IRefreshSessionStore.cs:30-33`). That distinction is
+  on nothing, and that is a signal an unknown hash can never produce (`RefreshSession.cs:20-27`, and
+  the store returning revoked rows on purpose, `IRefreshSessionStore.cs:31-34`). That distinction is
   what lets reuse revoke the family while a random string, or a token whose device was merely signed
   out, cannot.
 - **Failing closed on reuse, open on the unknown.** Both branches return the same error, so a caller
-  learns nothing about which one it hit (`AuthSessionIssuer.cs:261-271`), but they behave
+  learns nothing about which one it hit (`AuthSessionIssuer.cs:384-394`), but they behave
   differently where it matters: the branch an attacker can reach at will (post a random token) is the
   one that revokes nothing. The one distinct answer is the grace window's `409 Auth.RefreshSuperseded`
-  (`:273-282`), which tells a caller only that its token was rotated within the last
+  (`:396-405`), which tells a caller only that its token was rotated within the last
   `ReuseGraceSeconds`: the signal a racing sibling tab needs to retry instead of signing out, and one
   a holder of a copied token learns too.
 - **A cap that evicts beats a cap that refuses.** Refusing the eleventh sign-in would fail a
@@ -455,18 +503,18 @@ chained on rotation.
 - **Opt-in mapping is what keeps this one module's data.** Sessions belong to Identity. The outbox is
   configured on the base context because it is genuinely cross-cutting; copying that would have put an
   empty table in every other database's migrations
-  (`RefreshSessionModelBuilderExtensions.cs:8-14`).
+  (`RefreshSessionModelBuilderExtensions.cs:13-21`).
 - **The behavior is pinned by tests at all three layers**: the entity's hashing, creation and
   revocation rules
   (`MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Auth/RefreshSessionTests.cs:13`), the login,
   rotation, reuse and cap workflow
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServiceBaseTests.cs:29`,
-  hash-only storage at `:257`, other devices left alone at `:271` and `:627`, cap eviction at `:287`,
-  rotation at `:600`, replay revoking the family at `:647`, a signed-out or evicted session failing
-  alone at `:673`, a rotated one revoking the family at `:697` and a flagged-as-reuse one failing alone
-  and keeping the family at `:719`, the lost and the won rotation claim at `:740` and `:765`, expiry
-  and unknown tokens failing alone at `:784` and `:807`, per-device and all-device sign-out at `:856`,
-  `:872` and `:888`), the reuse grace
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServiceBaseTests.cs:32`,
+  hash-only storage at `:264`, other devices left alone at `:278` and `:707`, cap eviction at `:294`,
+  rotation at `:680`, replay revoking the family at `:727`, a signed-out or evicted session failing
+  alone at `:753`, a rotated one revoking the family at `:777` and a flagged-as-reuse one failing alone
+  and keeping the family at `:799`, the lost and the won rotation claim at `:820` and `:845`, expiry
+  and unknown tokens failing alone at `:864` and `:887`, per-device and all-device sign-out at `:936`,
+  `:952` and `:968`), the reuse grace
   (`.../MMCA.Common.Application.Tests/Auth/Sessions/AuthSessionIssuerReuseGraceTests.cs:25`, the
   10-second default at `:34`, a lost claim inside the grace answering 409 and keeping the family at
   `:39`, a lost claim to an earlier reuse sweep failing alone at `:78`, a rotated token inside the
@@ -476,27 +524,27 @@ chained on rotation.
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionModelBuilderExtensionsTests.cs:14`).
 - **The 2026-08-27 additions are pinned at five layers**, which is what lets the trade-offs above be
   stated as facts: the claim and the projection
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/RefreshSessionManagementTests.cs:31`,
-  successor-not-predecessor `sid` at `:87`, a token with no `sid` still refreshing at `:109`,
-  only-the-caller's-row-is-current at `:162`, no token material in the response at `:188`, another
-  user's session answering not-found at `:249`, already-revoked answering not-found without a write
-  at `:267`);
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/RefreshSessionManagementTests.cs:33`,
+  successor-not-predecessor `sid` at `:89`, a token with no `sid` still refreshing at `:111`,
+  only-the-caller's-row-is-current at `:164`, no token material in the response at `:190`, another
+  user's session answering not-found at `:251`, already-revoked answering not-found without a write
+  at `:269`);
   the claim reader
-  (`.../MMCA.Common.Shared.Tests/Auth/ClaimsPrincipalExtensionsTests.cs:12`); the endpoints, including
+  (`.../MMCA.Common.Shared.Tests/Auth/ClaimsPrincipalExtensionsTests.cs:13`); the endpoints, including
   reflection theories that pin the route templates (`revoke/current` and `sessions/current/device` included) and the `[Authorize]` attribute
-  (`.../MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseTests.cs:20`, routes at `:484-488`,
-  authorization at `:506`, the non-idempotent declaration at `:518`); the sweep, whose predicate
+  (`.../MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseTests.cs:20`, routes at `:498-502`,
+  authorization at `:516`, the non-idempotent declaration at `:528`); the sweep, whose predicate
   semantics are settled by a test rather than by prose
   (`.../MMCA.Common.Infrastructure.Tests/Persistence/Auth/RefreshSessionCleanupServiceTests.cs:35`,
   `PurgeSweep_MeasuresARevokedRowFromItsRevocationNotItsExpiry` at `:126`, the zero-count log at
   `:157`, registration gating at `:184` and `:196`), with ownership scoping pinned against real SQLite
   (`.../Persistence/Auth/EFRefreshSessionStoreFindByIdTests.cs:21`, another user's session at `:41`,
   the tracked-instance requirement at `:75`); and the page
-  (`.../MMCA.Common.UI.Tests/Pages/Auth/SessionsTests.cs:27`, the current row offering no revoke at
-  `:167`, a failed reload not leaving stale rows at `:231`, a not-found revoke reading as
-  already-signed-out at `:265`, both revoke paths confirming first and doing nothing when cancelled at
-  `:322`, `:339`, `:359` and `:376`, sign-out-everywhere signing out through the auth service at
-  `:396`, calling no per-device revoke at `:410` and staying on the page when it fails at `:422`). A WCAG 2.1 AA scan of the page runs in the out-of-solution gallery
+  (`.../MMCA.Common.UI.Tests/Pages/Auth/SessionsTests.cs:31`, the current row offering no revoke at
+  `:178`, a failed reload not leaving stale rows at `:242`, a not-found revoke reading as
+  already-signed-out at `:320`, both revoke paths confirming first and doing nothing when cancelled at
+  `:377`, `:395`, `:415` and `:433`, sign-out-everywhere signing out through the auth service at
+  `:453`, calling no per-device revoke at `:467` and staying on the page when it fails at `:479`). A WCAG 2.1 AA scan of the page runs in the out-of-solution gallery
   suite (`.../MMCA.Common.UI.E2E.Tests/Auth/SessionsPageE2ETests.cs:13`), which means it runs in the
   `ui-e2e` CI job and **not** in a local `dotnet test --solution MMCA.Common.slnx`.
 
@@ -506,18 +554,18 @@ chained on rotation.
   interface now being password material only at `:16-25`), so every consumer's `User` aggregate
   changes shape. The migration path is expand then contract (ADR-057): create the `RefreshSessions`
   table, carry the live tokens over by hashing them **in place** with the SQL equivalent of
-  `HashToken` (which is why the encoding is documented as a contract, `RefreshSession.cs:171-177`),
+  `HashToken` (which is why the encoding is documented as a contract, `RefreshSession.cs:294-300`),
   and only then drop the two user columns, with the `EXPAND-CONTRACT-OVERRIDE` marker that drop
   requires. A consumer that skips the carry step is not broken, but every signed-in user is signed
   out at deploy.
 - **Reuse detection still revokes a family on a benign race that outlasts the grace.** Two client
   tabs refreshing near simultaneously reach that outcome, once the reuse grace has passed, through
   either of two branches: the second tab presents the just-rotated-away token and lands on its revoked
-  row, which carries its successor's hash (`AuthSessionIssuer.cs:418-457`, `IsReuseSignal` at `:579`), or both
+  row, which carries its successor's hash (`AuthSessionIssuer.cs:443-482`, `IsReuseSignal` at `:604`), or both
   present the same still-live token and the one that loses the store's rotation claim re-reads a row
-  rotated longer ago than the grace (`:554-564`). Neither is distinguishable from theft, so both sign
+  rotated longer ago than the grace (`:579-589`). Neither is distinguishable from theft, so both sign
   out every device rather than one. A loser whose row was signed out, cap-evicted or already swept by
-  reuse detection instead fails alone (`:546-552`), and inside the grace both branches answer 409 with
+  reuse detection instead fails alone (`:571-577`), and inside the grace both branches answer 409 with
   nothing revoked (next
   bullet). This is ADR-050's aggressive-by-design trade-off with a wider blast radius. As first
   recorded it was taken in full, rejecting a grace window because a genuinely stolen token works
@@ -529,7 +577,7 @@ chained on rotation.
   apart in that window (`RefreshSessionSettings.cs:90-94`). Past the window the family revoke applies
   unchanged to a rotated row (`IsWithinRotationGrace`); a row flagged as reuse fails alone at any
   age, because an earlier reuse event already revoked that device (`IsReuseSignal`,
-  `AuthSessionIssuer.cs:579`). The price
+  `AuthSessionIssuer.cs:604`). The price
   buys a concurrent refresh from two tabs or two replicas that no longer signs every device out.
 - **"Nothing ages the table out" is retired (2026-08-27).** `RefreshSessionCleanupService` ships the
   sweep, so a consumer no longer schedules its own. The cap still bounds only the *live* set; the
@@ -539,8 +587,8 @@ chained on rotation.
   replay lands on nothing, which is the branch that deliberately fails alone. So retention silently
   caps how long a stolen token remains detectable as theft rather than as an unknown value. Both the
   setting and the service say so (`RefreshSessionSettings.cs:59-66`,
-  `RefreshSessionCleanupService.cs:24-32`, cross-referenced from
-  `AuthSessionIssuer.cs:513-517`). The 30-day default is comfortably longer than the 7-day
+  `RefreshSessionCleanupService.cs:25-33`); the cap's summary names the same sweep only as where
+  expired rows age out (`AuthSessionIssuer.cs:726-730`). The 30-day default is comfortably longer than the 7-day
   `Jwt:RefreshTokenExpirationDays` it has to outlive, but the two settings are independent and
   nothing fails a build when an operator sets retention below the refresh lifetime: it just quietly
   starts deleting rows whose tokens could still come back.
@@ -552,33 +600,34 @@ chained on rotation.
   consumer whose `CreateAccessToken` override mints from its own injected `ITokenService` rather than
   from the base's `TokenService` property produces a perfectly valid token that simply carries no
   `sid` (`AuthenticationServiceBase.cs:113-117`; such a subclass can override
-  `CreateAccessTokenForSession` instead, `:818-819`). Nothing fails; the device list just marks no row as
+  `CreateAccessTokenForSession` instead, `:826`). Nothing fails; the device list just marks no row as
   current for that consumer, which is pinned by
   `GetSessionsAsync_WithNoCurrentSessionId_MarksNothingCurrent`
-  (`.../MMCA.Common.Application.Tests/Auth/RefreshSessionManagementTests.cs:176`). That is the price
+  (`.../MMCA.Common.Application.Tests/Auth/RefreshSessionManagementTests.cs:178`). That is the price
   of making the claim additive instead of changing an abstract signature every consumer implements,
   and the trade was taken deliberately.
 - **Nothing validates `sid`, by design, so it is a hint and not an authorization input.** It is
   documented as additive and never validated (`AuthClaimTypes.cs:36-46`) and the reader answers null
-  rather than throwing on a malformed value (`ClaimsPrincipalExtensions.cs:109-113`). A future
+  rather than throwing on a malformed value (`ClaimsPrincipalExtensions.cs:172-176`). A future
   temptation to authorize on it would need its own record: today a token whose session was revoked
   still validates until it expires, which is exactly ADR-047's revocation-gap posture.
 - **Every revoke on the sessions page costs a confirmation.** Both a row's revoke and
   sign-out-everywhere open an `IAppDialogService.ConfirmAsync` dialog before anything is sent
-  (`Sessions.razor.cs:154`, `:222`), with the in-flight disable still guarding a double click
+  (`Sessions.razor.cs:155`, `:223`), with the in-flight disable still guarding a double click
   (`Sessions.razor:80`, `:97`). Tidying up several old devices therefore takes two clicks per row;
   the price buys a named, cancellable step in front of an action that has no undo.
 - **Two gates have to agree, and only a scaffold says when they do not.** `RefreshSessions:Enabled`
-  drives the runtime model (`ApplicationDbContext.cs:424-427`) and `EnableRefreshSessions` drives the
+  drives the runtime model through `RefreshSessionModelContributor.AppliesTo`
+  (`RefreshSessionModelBuilderExtensions.cs:146-148`) and `EnableRefreshSessions` drives the
   design-time one (`DesignTimeDbContextOptions.cs:73`); a mismatch produces no startup error, just a
   migration that does not match the running model (`:69-71`).
 - **The refresh path writes more than it did.** A rotation inserts one row and revokes another
-  (`AuthSessionIssuer.cs:510-567`), and every issue reads the user's live set to enforce the
-  cap (`:705`), where the previous model wrote one column. The reads are index-covered
-  (`RefreshSessionModelBuilderExtensions.cs:86-87`), but the refresh endpoint is no longer a
+  (`AuthSessionIssuer.cs:535-593`), and every issue reads the user's live set to enforce the
+  cap (`:732`), where the previous model wrote one column. The reads are index-covered
+  (`RefreshSessionModelBuilderExtensions.cs:97-98`), but the refresh endpoint is no longer a
   single-row update.
 - **The hash is confirmable, by design.** Anyone holding both a database read and a candidate token
-  can verify the pairing, since the digest is deterministic and unsalted (`RefreshSession.cs:301-305`).
+  can verify the pairing, since the digest is deterministic and unsalted (`RefreshSession.cs:303-307`).
   That is the accepted cost of lookup-by-hash and it holds only because the input is high-entropy
   random; the same scheme applied to anything guessable would be wrong.
 
@@ -955,13 +1004,86 @@ MMCA.Common v1.331.0. No decision changed.
    refreshed (`CookieSessionRefresher.cs:124-132`; `DirectApiTokenRefresher.cs:26`, `:86-89`, `:120`,
    `:123`).
 
+## Revision (2026-12-06)
+Re-verified against current source (MMCA.Common v1.331.0). The storage model, the hashing, the
+rotation claim, the reuse rules and grace, lost-response recovery, the cap and the sign-in history
+read as before; what moved is the index count, how the table is mapped, the retention sweep's
+delete, the store contract's defaults, a token-only sign-out scope and most anchors. Content
+corrected in place:
+1. **Five indexes, not three.** Beside `TokenHash`, `(UserId, RevokedAt)` and
+   `(UserId, SignInId, CreatedAt)`, the mapping declares `IX_RefreshSessions_ExpiresAt` and
+   `IX_RefreshSessions_RevokedAt`, one per leg of the retention sweep's predicate
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:118-122`,
+   names `:35`, `:38`, rationale `:111-117`), pinned by `RefreshSessionModelBuilderExtensionsTests.cs:173-175`.
+   The index bullet and the "refresh path writes more" trade-off are corrected; the 2026-11-07
+   amendment's "one index" and the 2026-11-23 Revision's "three indexes" stay as written.
+2. **The mapping arrives through a model contributor.** `ApplicationDbContext` carries no
+   session-specific code. `RefreshSessionModelContributor` (`RefreshSessionModelBuilderExtensions.cs:140-152`,
+   the unchanged two-part gate at `:146-148`) is registered at `DependencyInjection.cs:196-197` and run
+   by `ApplicationDbContext.ApplyModelContributors` (`ApplicationDbContext.cs:669`, `:678-685`), as
+   [ADR-148](148-model-contributors-for-optional-framework-tables.md) decides; design time adds the
+   same contributor over the physical source name (`DesignTimeDbContextHelper.cs:191`, `:196-197`).
+   The opt-in mapping and design-time bullets, the "two gates" trade-off and the ADR-006 entry in
+   Related are restated.
+3. **The store's claim and re-read have no default body.** `FindByIdUntrackedAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:161`) and
+   `TryRotateAsync` (`:198-202`) are abstract, so every store implements both; the contract says a
+   revoke on a tracked copy plus a save is not a claim (`:183-186`). A null re-read still gets the
+   family revoke (`:154-155`; `AuthSessionIssuer.cs:584-589`).
+4. **The retention sweep deletes in batches under a cycle lock.** `RefreshSessionCleanupService`
+   purges through `BatchedDelete.DeleteAsync`, ordered by `Id` (`RefreshSessionCleanupService.cs:137-147`),
+   under `CycleLock` (`:72`), which confines a cycle to one replica only when the registered lock is
+   Redis-backed (`DependencyInjection.Caching.cs:118-131`), with its two disabled checks in `IsEnabled` (`:84-104`); the store and
+   the sweep share `FrameworkTableTargets.ResolveHome` (`EFRefreshSessionStore.cs:379-380`,
+   `RefreshSessionCleanupService.cs:155-156`).
+5. **A token-only sign-out scope.** The anonymous `POST auth/session/end` (1.331.0,
+   `MMCA.Common/CHANGELOG.md:175`; `AuthControllerBase.cs:202-216`) calls
+   `IAuthSessionIssuer.SignOutByRefreshTokenAsync` (`AuthSessionIssuer.cs:222-244`), which revokes only
+   the live session the token names and never falls back to every session (`:234-243`).
+   `AuthUIService.LogoutAsync` posts `auth/view-as/end` instead of `auth/revoke/current` under a
+   view-as token (`AuthUIService.cs:115-122`).
+6. **Two untracked entity reads, not one.** The store's remarks name `FindByIdUntrackedAsync` and
+   `GetRecentSignInsAsync` (`EFRefreshSessionStore.cs:25-32`), and list a third scalar projection,
+   `QueryUserIdsWithLiveSessions` (`IRefreshSessionStore.cs:116`, `EFRefreshSessionStore.cs:244`).
+7. **The decorator also stamps `auth_time`** (`AuthSessionIssuer.cs:754-760`), and the reuse sweep
+   counts each event on `mmca.auth.refresh_reuse` (`:699`). The sessions page's sign-out-everywhere
+   runs through `SignOutNavigator.SignOutAsync`, which also redirects (`Sessions.razor.cs:246`).
+8. Anchors re-verified against current source: `RefreshSession.cs` (class `:48`, `TokenHashLength`
+   `:51`, widths `:54`/`:57`, `DeviceFieldMaxLength` `:66`, reasons `:69-81`, `[Pii]` `:124`/`:131`,
+   `Device*` from `:139`, `Create` `:186`, `CreateSuccessor` `:235`, `RecordDevice` `:275`,
+   `HashToken` `:303`, `Revoke` `:317`, `Anonymize` `:341`), `RefreshSessionRevocation.cs:92`,
+   `AuthSessionIssuer.cs` (`SignOutEverywhereAsync` `:247`, `ListActiveAsync` `:261`,
+   `RevokeSessionAsync` `:318`, `RecordDeviceAsync` `:355`, errors `:384-405`,
+   `ResolveRotatableSessionAsync` `:423-487`, `OpenSessionAsync` `:494-519`, `RotateSessionAsync`
+   `:535`, losing branch `:562-590`, `IsReuseSignal` `:604`, `FindRecoverableSuccessorAsync` `:644`,
+   `RevokeFamilyOnReuseAsync` `:692`, `EnforceSessionCapAsync` `:732` with the cap read at `:734`,
+   `IssuedSession` `:752`, `SessionStampingTokenService` `:766`), `AuthenticationServiceBase.cs`
+   (class `:78`, issuer `:83`, `TokenService` `:126`, `RevokeTokenAsync` `:474`,
+   `RevokeAllSessionsAsync` `:491`, `RevokeSessionByIdAsync` `:536-540`, `IssueTokensCoreAsync` `:740`,
+   `CreateAccessToken` `:806`, `CreateAccessTokenForSession` `:826`), `IAuthenticationService.cs`
+   (`:71`, `:84`), `AuthControllerBase.cs` (`:65`, `:71`, `:88`, `:115`, `:158-163`, `:170`, `:176`,
+   `:224-242`, `:254-272`, `:285`, `:321`, `:458`), `EFRefreshSessionStore.cs` (class `:35`,
+   ordering `:71-72`, projections `:223`/`:265`, `FindByIdAsync` `:292-297`, `FindByIdUntrackedAsync`
+   `:306-309`, `TryRotateAsync` `:333`, conditional UPDATE `:349-357`), `IRefreshSessionStore.cs`
+   (projections `:98`/`:127`, `FindByIdAsync` `:142`), `DependencyInjection.cs` (`:187-191`, `:202`,
+   `:206`, `:210`, `:241-244`), `RefreshSessionModelBuilderExtensions.cs:50`, `TokenService.cs`
+   (`:69-70`, `:98`, `:113`, `:151`, `:190-192`, `:296`, `:307-310`), `ClaimsPrincipalExtensions.cs`
+   (`:27-29`, `:36-44`, `:172-176`), `DesignTimeDbContextHelper.cs` (`:64`, `:86`, `:107`,
+   `:134-135`, `:154-158`), `RefreshSessionSettings.cs:98-99`, `CookieSessionRefresher.cs`
+   (`:126-129`, `:131-134`), `UserSessionsAdministrationService.cs:46`, `AuthUIService.cs` (`:98-133`,
+   `:206`, `:305`, `:333`), `Sessions.razor.cs` (`:29`, `:111`, `:155`, `:182-187`, `:216`, `:223`),
+   and the test anchors in `AuthenticationServiceBaseTests.cs`, `RefreshSessionManagementTests.cs`,
+   `ClaimsPrincipalExtensionsTests.cs:13`, `AuthControllerBaseTests.cs` (`:498-502`, `:516`, `:528`)
+   and `SessionsTests.cs`. Dated revisions and the 2026-11-07 amendment above keep their anchors as
+   written.
+
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the
 source of the rotation and reuse-detection policy it keeps),
 [ADR-004](004-authentication-dual-fetch.md) (the stateless RS256 access token this flow reissues, and
 the JWKS document the new `kid` header points into),
 [ADR-006](006-database-per-service.md) (one sealed context class per engine, which is why the mapping
-gate lives on the base context rather than in a consumer subclass),
+gate lives in a model contributor the base context runs rather than in a consumer subclass),
 [ADR-029](029-authentication-brute-force-protection.md) (the lockout and rate-limit checks that run
 before a session is ever opened, in the same shared workflow,
 `AuthenticationServiceBase.cs:152-157` for login and `:263-268` for registration),
@@ -979,8 +1101,8 @@ reader are typed against),
 [ADR-013](013-result-pattern.md) (the `Result`-returning UI client the sessions page branches on, and
 the `ErrorSummary` component it renders a failed load through),
 [ADR-074](074-recurring-job-scheduler.md) (the scheduler a consumer would have used for its own
-retention job before the framework shipped one, and the same two-part `Enabled` plus `DataSourceName`
-gate the scheduler table uses),
+retention job before the framework shipped one, and whose table is mapped behind a similar two-part
+gate, `Enabled` plus a source fixed to `Default`, where this table's source is `DataSourceName`),
 [ADR-020](020-permission-based-authorization.md) (why these two endpoints are `[Authorize]` and
 self-scoped rather than permission-gated: a user listing and revoking their own devices needs no
 permission, and the ownership scope is enforced in the query),

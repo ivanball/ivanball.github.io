@@ -14,6 +14,10 @@ Revised 2026-10-26: anchors refreshed after the v1.261.0 release.
 Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
 Revised 2026-11-23: both AppHosts now set `PasswordReset__ResetUrl` through the shared `WithUiLinks`
 helper, not MMCA.ADC's alone, and anchors are refreshed.
+Revised 2026-12-06: the forgot-password send runs as a retried internal command off the request
+path (closing the timing oracle; its retries are bounded by the per-address throttle), the request
+throttle is an atomic `ICounterStore` counter, cache keys carry an address digest, and the forgot
+base no longer declares an abstract account lookup.
 
 ## Context
 Both consumer apps shipped authenticated password *change* (`PUT /Auth/password`) and nothing for a
@@ -45,17 +49,24 @@ address, and so does a 500 when the SMTP hop is down.
 ## Decision
 1. **The reset token is a cache record, not a schema change.** `IPasswordResetTokenService`
    (`Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs`) is two methods,
-   `IssueAsync(email, userId)` and `ValidateAndConsumeAsync(email, token)`, both returning `Result`.
-   The implementation (`Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs`)
-   writes one `pwdreset:token:{email}` record and one `pwdreset:req:{email}` counter through
-   `ICacheService`, deliberately mirroring `LoginProtectionService` down to the address
-   normalization, the key-builder shape, and the `IncrementAsync` throttle with its disclosed
-   read-modify-write race (`PasswordResetTokenService.cs:68`). Redemption does not share that race:
-   `ValidateAndConsumeAsync` takes an `IDistributedLock` on `lock:{tokenKey}` (`:36`, `:107`; 10-second
-   TTL and 5-second wait at `:41` and `:43`) and reads through `GetFromSharedStoreAsync` (`:128`), so
-   two concurrent redemptions of one token cannot both succeed, and a redemption that cannot take the
-   lock is answered as an invalid token. Expiry is the cache TTL: there is no sweeper and no reaper
-   job, because there is no row to reap.
+   `IssueAsync(email, userId)`, returning `Result<string>` (the raw token), and
+   `ValidateAndConsumeAsync(email, token)`, returning `Result<UserIdentifierType>`
+   (`IPasswordResetTokenService.cs:23`, `:36`). The implementation
+   (`Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs`) writes one
+   `pwdreset:token:{key}` record through `ICacheService` (`:95`) and counts requests in one
+   `pwdreset:req:{key}` counter through `ICounterStore` (`:69`), where `{key}` is
+   `EmailIdentity.KeySegment(email)`, a 64-character hex SHA-256 digest of the normalized address
+   (`:55`, `:57`; `EmailIdentity.cs:24-25`), so no address appears in a key. It deliberately mirrors
+   `LoginProtectionService` down to the address normalization and the key-builder shape. The request
+   throttle is an atomic fixed-window counter whose window opens on the first request and is never
+   extended (`ICounterStore.cs:4-7`, `:11-13`); a throttled `IssueAsync` returns
+   `Error.TooManyRequests` (`Auth.ResetThrottled`) with the window as its `RetryAfter`
+   (`PasswordResetTokenService.cs:77-83`). Redemption is serialized: `ValidateAndConsumeAsync` takes
+   an `IDistributedLock` on `lock:{tokenKey}` (`:38`, `:112`; 10-second TTL and 5-second wait at
+   `:43` and `:45`) and reads through `GetFromSharedStoreAsync` (`:133`), so two concurrent
+   redemptions of one token cannot both succeed, and a redemption that cannot take the lock is
+   answered as an invalid token. Expiry is the cache TTL: there is no sweeper and no reaper job,
+   because there is no row to reap.
 2. **The token's security properties are in the service, not in the caller.** 256 bits from
    `RandomNumberGenerator`, Base64Url-encoded; only its SHA-256 is stored, so a cache dump hands out
    no working links; comparison is `CryptographicOperations.FixedTimeEquals`; issuing overwrites, so
@@ -64,10 +75,24 @@ address, and so does a 500 when the SMTP hop is down.
    window; the record is discarded at `MaxValidationAttempts`. Every bound lives in
    `PasswordResetSettings` (section `PasswordReset`, `[Range]`-validated and `ValidateOnStart` per
    [ADR-070](070-fail-fast-configuration-contract.md)): 30-minute TTL, 5 validation attempts, 3
-   requests per address per 60-minute window, plus an optional `ResetUrl`.
+   requests per address per 60-minute window (a retried send counts as a request, Decision 5), plus
+   an optional `ResetUrl`.
 3. **The anti-enumeration contract lives in the handler base, where it cannot be forgotten.**
-   `ForgotPasswordHandlerBase` returns `Result.Success()` on every path: malformed address, no
-   account, throttled, and failed send each log a reason and report success. `ResetPasswordHandlerBase`
+   `ForgotPasswordHandlerBase` splits the workflow in two
+   (`Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:86-88`).
+   The inline dispatch from the anonymous endpoint never looks the address up: it schedules the
+   command as an internal command ([ADR-114](114-internal-commands-durable-job-queue.md)) and
+   answers `Result.Success()` (`:92-102`), so neither the response nor its timing depends on whether
+   the address is registered (`:26-30`). The handler's only failure is a failure to write the queue
+   row (`:95-99`), an infrastructure fault independent of the address, which the controller maps
+   through `HandleFailure` (`PasswordResetAuthControllerBase.cs:95-97`). The endpoint's other non-202
+   answers depend on no account either: the `auth-ip` limiter's 429 (`:83`, `:86`), a 400 from
+   `ForgotPasswordRequestValidator` (`Source/Core/MMCA.Common.Application/Auth/Validation/`), which
+   inspects only the shape of the address (`ForgotPasswordHandlerBase.cs:28-29`), and the idempotency
+   filter's 409/422 (`PasswordResetAuthControllerBase.cs:74-78`). The scheduled execution resolves the
+   account and sends: a malformed address, no account and a throttled request each log a reason and
+   complete without an email (`ForgotPasswordHandlerBase.cs:110-111`, `:120-121`, `:127-128`), and a
+   failed send propagates so the row is retried (`:131-136`). `ResetPasswordHandlerBase`
    collapses every rejection (unknown, expired, mismatched, attempt-capped token, and an account that
    no longer resolves) into one `Auth.InvalidResetToken` error, which the edge maps to 401. Once a
    token is redeemed and the account resolves, the handler revokes and saves every live refresh
@@ -76,9 +101,12 @@ address, and so does a 500 when the SMTP hop is down.
    ([ADR-097](097-multi-device-refresh-sessions.md);
    `Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:48`,
    `:106`, `:110`, `:112`). After the save (`:117`) it clears the account's login lockout (`:120`). A
-   consumer therefore inherits the property rather than re-deriving it; the only app-specific member
-   on the forgot base is `FindUntrackedByEmailAsync`, because each app's `User` stores its address
-   differently.
+   consumer therefore inherits the property rather than re-deriving it. The forgot base declares no
+   abstract member: it finds the account through the framework's internal `FindUntrackedByEmailAsync`
+   extension (`Source/Core/MMCA.Common.Application/Users/UserEmailLookup.cs:38`, called at
+   `ForgotPasswordHandlerBase.cs:116`), which requires the app's `User` to implement
+   `IEmailIdentifiedUser` (`:70`), so the app supplies only the command record and, optionally, the
+   email wording (`:43-46`).
 4. **The endpoints ship as an opt-in sibling controller base.** `PasswordResetAuthControllerBase`
    (`Source/Presentation/MMCA.Common.API/Controllers/`) exposes `POST forgot-password` (202) and
    `POST reset-password` (204), both `[AllowAnonymous]`, both `[Idempotent]`, both under the `auth-ip`
@@ -87,27 +115,41 @@ address, and so does a 500 when the SMTP hop is down.
    inheritance chain; a consumer routes the new controller to the same `Auth` prefix, so the existing
    gateway route forwards it with no gateway change. Nothing about the existing auth chain changes,
    so adopting this is additive.
-5. **The email is composed in the handler, with overridable hooks, and delivered best-effort.**
+5. **The email is composed in the handler, with overridable hooks, and delivered through the
+   internal-command queue.**
    `ComposeSubject`, `ComposeBody` and `ComposeResetLink` are `protected virtual`. The default body
    carries the reset link **and** the raw token, because the MAUI head cannot follow a deep link and
    its user has to type the token into the reset page. A blank `ResetUrl` degrades to the token
    alone rather than shipping a broken link. Subject and body come from `UserEmailResources` and are
    composed in the recipient's stored preferred culture when the account has one, otherwise in the
-   culture of the forgot-password request (`ForgotPasswordHandlerBase.cs:82`, `:114`, `:129` to `:134`;
+   culture of the forgot-password request (`ForgotPasswordHandlerBase.cs:133`, `:148`, `:163` to `:168`;
    `UserEmailResources.cs:32-35`), with
-   English and Spanish shipped (`UserEmailResources.es.resx`). The send is awaited and its failure
-   caught, logged and swallowed.
+   English and Spanish shipped (`UserEmailResources.es.resx`). The send runs in the scheduled
+   execution and is not wrapped: a failed send propagates and the row is retried with backoff
+   (`ForgotPasswordHandlerBase.cs:131-136`). Each retry calls `IssueAsync` again, so it issues a fresh
+   token and also spends one of the address's request allowance (`PasswordResetTokenService.cs:69-84`).
+   With the shipped defaults (3 requests per 60-minute window, `PasswordResetSettings.cs:40`, `:44`;
+   5 attempts with a 10-second doubling backoff, MMCA.Common
+   `Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41`,
+   `:80`) a send that keeps failing is throttled at the fourth attempt, well inside the window, and
+   the row completes without an email (`ForgotPasswordHandlerBase.cs:124-128`) rather than
+   dead-lettering; it is dead-lettered only when the attempt cap does not exceed the address's
+   remaining allowance.
 6. **Consumers opt in with thin wiring.** Each app adds a `ForgotPasswordCommand` /
    `ResetPasswordCommand` record, a handler that is a constructor call on the base, and a sealed
-   `PasswordResetController` supplying the two command factories. Configuration is one key
-   (`PasswordReset:ResetUrl`) in each Identity service's `appsettings.json` (MMCA.ADC
-   `Source/Services/MMCA.ADC.Identity.Service/appsettings.json:168`, MMCA.Store
-   `Source/Services/MMCA.Store.Identity.Service/appsettings.json:118`) and as `PasswordReset__ResetUrl`
-   in `infra/main.bicep` for production (MMCA.ADC `:2288`, MMCA.Store `:1961`). Both Aspire AppHosts
+   `PasswordResetController` supplying the two command factories. The forgot command is also an
+   `IInternalCommand` carrying an `[InternalCommandName]` (MMCA.ADC
+   `Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:19-21`),
+   and each forgot handler passes an `IInternalCommandScheduler` to the base (MMCA.ADC
+   `ForgotPasswordHandler.cs:28`, MMCA.Store `ForgotPasswordHandler.cs:28-31`). Configuration is one
+   key (`PasswordReset:ResetUrl`) in each Identity service's `appsettings.json` (MMCA.ADC
+   `Source/Services/MMCA.ADC.Identity.Service/appsettings.json:165`, MMCA.Store
+   `Source/Services/MMCA.Store.Identity.Service/appsettings.json:120`) and as `PasswordReset__ResetUrl`
+   in `infra/main.bicep` for production (MMCA.ADC `:2759`, MMCA.Store `:2462`). Both Aspire AppHosts
    also set it for local runs through the shared `WithUiLinks` helper, which derives the link from the
    UI resource's https endpoint
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/IdentityLinkExtensions.cs:74`, `:84`;
-   MMCA.ADC `Source/Hosting/MMCA.ADC.AppHost/Program.cs:474`, MMCA.Store
+   MMCA.ADC `Source/Hosting/MMCA.ADC.AppHost/Program.cs:480`, MMCA.Store
    `Source/Hosting/MMCA.Store.AppHost/Program.cs:381`), so the `appsettings.json` default serves only
    a standalone run outside the AppHost. MMCA.ADC and MMCA.Store both adopted it in v1.160.0.
 
@@ -123,9 +165,10 @@ address, and so does a 500 when the SMTP hop is down.
   resolving to one account. Reusing the proven method removes that class of bug rather than
   re-litigating it.
 - **A contract that must hold on every path belongs in the base.** Anti-enumeration is the kind of
-  property that survives review and dies in the second consumer's copy of the handler. Making
-  `Result.Success()` the only return of the forgot-password workflow means a subclass cannot leak the
-  distinction even by accident.
+  property that survives review and dies in the second consumer's copy of the handler. Making the
+  inline dispatch a schedule-only step that never looks the address up, and whose handler fails only
+  when the queue row cannot be written, means a subclass cannot leak the distinction even by accident:
+  every outcome that depends on the address happens in the scheduled execution, after the response.
 - **Single-use is what rules out the signed-payload option.** The cheap-looking alternative, a Data
   Protection token with no server state, cannot express "redeemable once" without adding server
   state, at which point it has the storage cost of this design plus an opaque payload.
@@ -136,21 +179,29 @@ address, and so does a 500 when the SMTP hop is down.
   links. Accepted: re-requesting a link costs the user one page and one email, the failure mode is
   self-explanatory ("the link is invalid or has expired, request a new one"), and the same
   reasoning already governs login lockout state.
-- **A timing oracle remains.** The response body and status code disclose nothing, but a registered
-  address does more work (a database read, a cache write, an SMTP round trip) than an unregistered
-  one, so the *duration* still correlates with existence. Closing that would mean either constant-time
-  padding or moving the send off the request path onto the outbox. Neither is done, and this is the
-  known residual of the always-202 contract rather than a defect in it.
-- **Email delivery has no outbox and no retry.** A send that fails is logged and dropped. The
-  transactional-email posture recorded in [ADR-024](024-push-notifications.md) places `IEmailSender`
-  outside the durable notification channel (this workflow is one of its framework-level consumers),
-  and the token surviving the failure is what makes a
-  user-driven retry sufficient. A reset email that must not be lost would need the outbox, which is a
-  larger decision than this record makes.
-- **The request throttle undercounts under concurrency.** `IncrementAsync` is a read-modify-write on
-  every backing store ([ADR-026](026-caching-strategy.md)), so simultaneous requests can slip past
-  the per-address cap. It loosens the throttle and never tightens it, and the `auth-ip` limiter sits
-  underneath, so the failure mode is bounded.
+- **The email arrives after the response, not with it.** The send is off the request path: the
+  inline dispatch writes one queue row and the internal-command processor
+  ([ADR-114](114-internal-commands-durable-job-queue.md)) does the lookup, token issue and send
+  later (`ForgotPasswordHandlerBase.cs:21-22`, `:26-30`). That closes the timing difference between
+  a registered and an unregistered address, and it lets a transient send failure clear: the row is
+  retried with backoff, each retry issuing a fresh token (`:131-136`). The cost is that the email no
+  longer leaves within the request, delivery depends on a host draining the internal-command queue,
+  and the retries are bounded by the per-address throttle rather than by the queue: each one spends
+  a request from the address's allowance, so with the shipped defaults a send that keeps failing
+  completes silently at its fourth attempt instead of dead-lettering (Decision 5), and the user
+  who re-requests within the window may find the allowance already spent.
+  [ADR-024](024-push-notifications.md) still places `IEmailSender` itself outside the durable notification channel; durability here comes from the
+  internal-command row, not from the sender.
+- **A throttled request completes silently.** Every scheduled row comes from an anonymous request,
+  so a throttle refusal completes the row without an email rather than retrying it
+  (`ForgotPasswordHandlerBase.cs:34-36`, `:127-128`); the user sees the same 202 either way, and the
+  `Auth.ResetThrottled` 429 the token service returns (`PasswordResetTokenService.cs:77-83`) never
+  reaches HTTP on this path.
+- **The per-address limit loosens when counting is per process.** With no Redis registered the
+  counter store is process-local, and when Redis faults the Redis store counts in each process until
+  it answers again (`ICounterStore.cs:16-20`; `RedisCounterStore.cs:85`, `:99`), so on a
+  multi-replica host the 3-per-window limit applies per replica. Accepted: the store never fails the
+  request or switches the limit off, and the `auth-ip` per-IP limit still applies.
 - **The token is consumed before the password is written.** A password change that fails a later
   aggregate invariant burns the token, costing the user one more request. The alternative, holding
   the token live until the write succeeds, opens a replay window, which is the worse of the two.
@@ -306,3 +357,69 @@ reset link.
    `:128`; `ResetPasswordHandlerBase.cs:48`, `:106`, `:110`, `:112`, `:117`, `:120`;
    `ForgotPasswordHandlerBase.cs:82`, `:114`, `:129` to `:134`, `:155`;
    `UserEmailResources.cs:32-35`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The cache-backed token, the distributed lock on redemption,
+the session revocation ahead of the password write, the URL-fragment link and the localized email
+all hold as recorded. Four statements moved: how the forgot-password email is delivered, how the
+request throttle counts, what a cache key contains, and what an app supplies to the forgot base.
+
+1. **The send is an internal command, off the request path.** `ForgotPasswordHandlerBase` branches
+   on `InternalCommandExecution.IsActive`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:86-88`):
+   the inline dispatch only schedules the command and answers success (`:92-102`), the handler
+   returning a failure only when the queue row cannot be written (`:95-99`; mapped by `HandleFailure`
+   at `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:95-97`;
+   the endpoint's validator 400 and `auth-ip` 429, `:83`, `:86`, inspect no account).
+   The scheduled execution returns success for a malformed address, no account and a throttled
+   request (`:110-111`, `:120-121`, `:127-128`), and a failed send propagates so the row is retried
+   with backoff (`:131-136`). Each retry spends a request from the address's allowance
+   (`PasswordResetTokenService.cs:69-84`), so with the shipped defaults a send that keeps failing is
+   throttled at its fourth attempt and completes without an email rather than dead-lettering
+   (`PasswordResetSettings.cs:40`, `:44`; `InternalCommandsSettings.cs:41`, `:80`). The constructor
+   takes an `IInternalCommandScheduler` (`ForgotPasswordHandlerBase.cs:67`). Recorded in `MMCA.Common/CHANGELOG.md:405` under
+   `[1.325.0]` (heading `:395`). Decision 3, Decision 5, the Rationale bullet on the base, and the
+   Trade-offs now say this: the timing-oracle and "no outbox and no retry" trade-offs no longer
+   describe the workflow, and the work links [ADR-114](114-internal-commands-durable-job-queue.md).
+2. **The request throttle is atomic.** `ICacheService.IncrementAsync` was removed; the throttle
+   counts through `ICounterStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:36`,
+   `:69`), an atomic fixed-window counter
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:4-7`, `:11-13`),
+   recorded in `MMCA.Common/CHANGELOG.md:401` under `[1.325.0]`. The read-modify-write race kept by
+   the 2026-10-01 revision no longer holds; Decision 1 now describes the atomic throttle and its
+   `Auth.ResetThrottled` error (`PasswordResetTokenService.cs:77-83`), which the forgot handler turns
+   into a silent completion, so no client sees it as a 429. The limit still loosens when counting
+   falls back to per process (no Redis, or a Redis fault: `ICounterStore.cs:16-20`;
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:85`, `:99`), which
+   a Trade-offs bullet now records.
+3. **Keys carry an address digest, not the address.** The token and counter keys are
+   `pwdreset:token:{...}` and `pwdreset:req:{...}` over `EmailIdentity.KeySegment(email)`
+   (`PasswordResetTokenService.cs:55`, `:57`), a 64-character hex digest of the normalized address
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:24-25`), recorded in
+   `MMCA.Common/CHANGELOG.md:1760` under `[1.253.0]` (heading `:1744`). Only the token record goes
+   through `ICacheService` (`:95`). Decision 1 also states the two methods' result types
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs:23`, `:36`).
+4. **The forgot base declares no abstract member.** `FindUntrackedByEmailAsync` is the framework's
+   internal extension (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UserEmailLookup.cs:38`,
+   called at `ForgotPasswordHandlerBase.cs:116`), and `TUser` must implement `IEmailIdentifiedUser`
+   (`:70`); recorded as breaking in `MMCA.Common/CHANGELOG.md:327` under `[1.327.0]` (heading
+   `:323`). Each app's forgot command is also an `IInternalCommand` with an `[InternalCommandName]`
+   (MMCA.ADC `Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:19-21`)
+   and each handler passes the scheduler (MMCA.ADC `ForgotPasswordHandler.cs:28`, MMCA.Store
+   `ForgotPasswordHandler.cs:28-31`). Decisions 3 and 6 now say this.
+5. Anchors re-verified against current source: `PasswordResetTokenService.cs:38` (the
+   `IDistributedLock` constructor parameter, was `:36`, which is now `ICounterStore`), `:43` and
+   `:45` (lock TTL and wait, were `:41` and `:43`), `:112` (`TryAcquireAsync`, was `:107`), `:133`
+   (`GetFromSharedStoreAsync`, was `:128`); `ForgotPasswordHandlerBase.cs:133`
+   (`InRecipientCulture`, was `:82`), `:148` (`ForgotPassword.Subject`, was `:114`), `:163` to
+   `:168` (`LinkText`, `Intro`, `Code`, `Ignore`, were `:129` to `:134`) and `:186` with the fragment
+   URL at `:189` (`ComposeResetLink`, was `:155`); MMCA.ADC Identity `appsettings.json:165` (was
+   `:168`) and MMCA.Store Identity `appsettings.json:120` (was `:118`); MMCA.ADC
+   `infra/main.bicep:2759` (was `:2288`) and MMCA.Store `infra/main.bicep:2462` (was `:1961`); the
+   MMCA.ADC `WithUiLinks` call at `Source/Hosting/MMCA.ADC.AppHost/Program.cs:480` (was `:474`,
+   which is now the comment introducing it). In `MMCA.Common/CHANGELOG.md`: M240 at `:1882` under
+   `[1.247.0]` (heading `:1852`), the localized-email entry at `:2004` under `[1.243.0]` (heading
+   `:1972`), and the `IDistributedLock` breaking change and its fix (L91) at `:2578` and `:2583`
+   under `[1.213.0]` (heading `:2574`). Holding: `ResetPasswordHandlerBase.cs:48`, `:106`, `:110`,
+   `:112`, `:117`, `:120`; `UserEmailResources.cs:32-35`; `IdentityLinkExtensions.cs:74`, `:84`;
+   MMCA.Store `Source/Hosting/MMCA.Store.AppHost/Program.cs:381`.

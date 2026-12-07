@@ -28,7 +28,12 @@ the Store gateway `Program.cs`, both bicep templates and ADC `RouteMapTests` edi
 cited lines. Revised 2026-11-23: the route counts are recounted from the two tables, now 45 routes in
 ADC and 18 in Store (superseding the 33 and 15 above), Store's gateway comment reads "eighteen
 routes" and still agrees with its table, and both AppHost gateway blocks are described as the one
-`WithMmcaGateway` call each now is, with anchors refreshed.
+`WithMmcaGateway` call each now is, with anchors refreshed. Revised 2026-12-06: Store's
+`RouteMapTests` summary now reads "eighteen routes" and agrees with its table, so the Rationale's
+live counted-comment example is now ADC's `RouteMapTests` summary calling its three auth-tight
+routes "the only two" (the comment half stays ungated), and anchors are
+refreshed after the gateway, AppHost, bicep, `GatewaySettings` and `RouteMapTests` edits that moved
+them.
 
 ## Context
 Before this record, both gateways built their route table by hand, in code. ADC made 26
@@ -37,8 +42,8 @@ a `ReverseProxy` section at all: YARP was present only as its forwarder primitiv
 Aspire service-discovery names (`http://identity`, `http://conference`, `http://catalog` and so on)
 resolved through `AddHttpForwarderWithServiceDiscovery`, which is the part of the arrangement that was
 right and stays, now as `AddServiceDiscoveryDestinationResolver`
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:169`,
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:157`).
+(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:174`,
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:161`).
 
 **The problem was not that the table was duplicated across deployment artifacts. It was that one table
 was described three times inside one repository, and the three already disagreed.** ADC was the worked
@@ -64,10 +69,10 @@ was pinned by no test at all.
 **What is genuinely elsewhere is not the route table, and that distinction is worth recording**,
 because it is the duplication a reader assumes exists. The Aspire AppHost holds references and
 start-ordering, expressed as one `WithMmcaGateway(6001, ...)` call naming the services the gateway
-references and waits for (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:358-361`,
+references and waits for (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367`,
 `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:311-320`), and the bicep templates hold
 `services__<name>__http__0` environment variables on the gateway container app
-(`MMCA.ADC/infra/main.bicep:2967-2970`, `MMCA.Store/infra/main.bicep:2394-2396`). Both are **address
+(`MMCA.ADC/infra/main.bicep:3483-3486`, `MMCA.Store/infra/main.bicep:2927-2929`). Both are **address
 books**: service name to URL, with no path prefix anywhere in them. They answer "where does
 `conference` resolve" and never "what reaches conference", so neither is a second route table and
 neither should become one.
@@ -98,13 +103,13 @@ Make configuration the single source of the gateway route table, and pin it with
 ### 1. `ReverseProxy` configuration is the route table
 Each gateway calls `AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))`
 and `MapReverseProxy()`, and the `MapForwarder` lists are deleted. ADC wires it at
-`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:166-169` and maps it at `:231`; Store at
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:154-157` and `:189`. Routes and clusters live
+`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:171-174` and maps it at `:236`; Store at
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:158-161` and `:193`. Routes and clusters live
 in the gateway's own `appsettings.json`: 45 routes over five clusters for ADC (13 identity, 22
 conference, 8 engagement, 2 notification, at
-`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:80-347`, clusters from `:348`) and 18
+`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:82-351`, clusters from `:352`) and 18
 routes over three clusters for Store (4 catalog, 9 identity, 5 sales, at
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-162`, clusters from `:163`). Destinations stay
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:58-169`, clusters from `:170`). Destinations stay
 Aspire service-discovery names, so nothing about ADR-008's transport-at-the-edge posture, the AppHost
 wiring or the bicep address book changes: what changed is that the path-prefix-to-cluster mapping is
 data rather than a sequence of calls.
@@ -126,25 +131,25 @@ table, and the two must not converge.
 ADC's `RouteMapTests` is the enumeration of the configured table rather than a hand-typed parallel
 list, and it covers every route rather than 23 of 26. A behavioral theory drives each pinned route
 through the real proxy pipeline
-(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:214-216`) with a recording fake
-substituted for `IHttpForwarder` in the factory's test services (`:575`), and two completeness
+(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:224-226`) with a recording fake
+substituted for `IHttpForwarder` in the factory's test services (`:608`), and two completeness
 facts read the host's loaded `IProxyConfig` and compare it against the same pinned table, so a route
 or cluster added to `appsettings.json` without a corresponding expectation fails, and an expectation
-with no route fails as well (`:248-249`, `:270-271`). That two-way check is what the previous one-way theory could not
+with no route fails as well (`:258-259`, `:280-281`). That two-way check is what the previous one-way theory could not
 do, and it is the reason a configuration table is safe to adopt: configuration is not compile-checked,
 so the check has to be a test. `/Sponsors`, `/CheckIns` and `/Points` are pinned by it now.
 
 Store gained the equivalent suite it had none of
 (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:46`): all eighteen route prefixes are
-pinned to their owning cluster (`:87-108`) and to its destination (`:116-142`, driven by the theory at
-`:202-204` through the same recording forwarder, substituted at `:456`), with the forwarder budget
-and the per-cluster version settings asserted separately (`:335-337`, `:355-357`, `:376-378`). **Updated
+pinned to their owning cluster (`:87-109`) and to its destination (`:116-143`, driven by the theory at
+`:202-204` through the same recording forwarder, substituted at `:478`), with the forwarder budget
+and the per-cluster version settings asserted separately (`:357-359`, `:377-379`, `:398-400`). **Updated
 2026-08-27: Store's half is no longer one-way.** ADC's two completeness facts are ported, so the
 loaded `IProxyConfig` is compared back against the pinned table in both directions: a route added to
 `appsettings.json` with no matching entry fails (`:221-222`, the reasoning stated inline at
-`:235-236`) and so does a cluster (`:283-284`). The same comparison now doubles as the drift gate on
+`:235-237`) and so does a cluster (`:305-306`). The same comparison now doubles as the drift gate on
 the shared `MMCA.Common.Gateway` cluster profile, asserting that no cluster declares an activity
-timeout of its own any more (`:304-307`).
+timeout of its own any more (`:326-330`).
 
 ### 4. The HTTP version policy is expressed in cluster configuration
 Each cluster declares its own `HttpRequest` version and version policy beside the destination it
@@ -155,10 +160,10 @@ needs: the SignalR websocket on ADC's Notification hub route, and HTTP/1.1-capab
 Stripe webhook on Store's Sales, which has no websocket route
 (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:139-143`). ADC's `identity`, `conference` and
 `engagement` clusters carry `Version` with
-`RequestVersionExact` (`appsettings.json:353-356`, `:362-365`, `:371-374`) and its two Notification
-clusters carry no `HttpRequest` block at all (`:376-380`, `:381-385`); Store's `catalog` and `identity`
-clusters carry them (`appsettings.json:165-168`, `:174-177`) and its `sales` cluster states neither
-(`:182-186`).
+`RequestVersionExact` (`appsettings.json:357-360`, `:366-369`, `:375-378`) and its two Notification
+clusters carry no `HttpRequest` block at all (`:380-384`, `:385-389`); Store's `catalog` and `identity`
+clusters carry them (`appsettings.json:172-175`, `:181-184`) and its `sales` cluster states neither
+(`:189-193`).
 
 Resolving that profile is the framework's job, not each host's. `GatewayClusterProfileConfigFilter` in
 the `MMCA.Common.Gateway` package merges three sources per property rather than per block, so a cluster
@@ -166,10 +171,10 @@ that states one value keeps inheriting the rest: the cluster's own `HttpRequest`
 `MmcaGateway:ClusterRequestOverrides[clusterId]`, then `MmcaGateway:ClusterRequestDefaults`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/Configuration/GatewayClusterProfileConfigFilter.cs:59-74`,
 precedence stated at `:9-17`). A `GatewayClusterRequestProfile` carries `Version`, `VersionPolicy`,
-`ActivityTimeout` and `AllowResponseBuffering` (`.../MMCA.Common.Gateway/GatewaySettings.cs:87`, `:93`,
-`:96`, `:99`), declared once in `ClusterRequestDefaults` (`:22`) and narrowed per cluster in
-`ClusterRequestOverrides` (`:29`). The version pair is text rather than typed, so a mistyped value
-fails at startup with a message naming the cluster instead of binding to a silent default (`:105-140`).
+`ActivityTimeout` and `AllowResponseBuffering` (`.../MMCA.Common.Gateway/GatewaySettings.cs:88`, `:94`,
+`:97`, `:100`), declared once in `ClusterRequestDefaults` (`:23`) and narrowed per cluster in
+`ClusterRequestOverrides` (`:30`). The version pair is text rather than typed, so a mistyped value
+fails at startup with a message naming the cluster instead of binding to a silent default (`:102-141`).
 Whatever the merge resolves reaches the forwarder as stated: dropping one cluster to HTTP/1.1 is a
 statement in that cluster's own profile, never a switch applied over the loaded table
 (`GatewayClusterProfileConfigFilter.cs:18-22`). Both gateways declare their shared profile in that
@@ -188,8 +193,8 @@ of section 4 merges those 100 seconds into all three clusters, none of which sta
 own. ADC declares the same 100 seconds in the same place, with the one-hour override its hub cluster
 needs (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:42-50`). The route-map test pins the
 resolved value on every route
-(`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:57`, asserted at `:335-337`) and
-pins the absence of any per-cluster declaration beside it (`:304-307`), so a cluster that reintroduced
+(`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:57`, asserted at `:357-359`) and
+pins the absence of any per-cluster declaration beside it (`:326-330`), so a cluster that reintroduced
 its own would fail rather than silently opt out of the shared budget. This is
 folded into this record rather than filed separately because the reason
 Store never got it is exactly the reason this record exists: a per-route setting buried in a call site
@@ -202,21 +207,32 @@ declarative shape makes the difference a diff instead of an archaeology exercise
   matching neither. The argument for configuration is not aesthetic: a hand-maintained list of calls
   produces exactly this, and adding discipline has already been tried. The gate that replaced the
   hand-typed list closes the code-versus-test half of that and not the comment half: a comment is
-  still an ungated description of the table, and it has drifted again. Store's `RouteMapTests`
-  summary still calls its theory data "The fifteen routes the ReverseProxy section declares"
+  still an ungated description of the table, and it is drifting now. ADC's `RouteMapTests` summary
+  of its auth-tight set reads "The only two routes that carry a tighter named rate-limiter policy"
+  (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:81`) above an array of three
+  patterns, `/Auth/login`, `/Auth/register` and `/Auth/token` (`:94`), matching the three
+  auth-tight routes in configuration
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:97`, `:104`, `:113`); the test pins the
+  three, and nothing pins the word "two". The route-count descriptions agree with their tables.
+  Store's `RouteMapTests` summary calls its theory data "The
+  eighteen routes the ReverseProxy section declares"
   (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:112`) above a table of 18
-  entries (`:116-142`). ADC's `RouteMapTests` label ("17 REST controllers + SessionSelection")
-  heads a conference block of 22 entries (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:168-197`),
+  entries (`:116-143`). ADC's `RouteMapTests` label ("17 REST controllers + SessionSelection")
+  heads a conference block of 22 entries (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:178-207`),
   matching the 22 conference routes in configuration
-  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:162-300`): 18 entries follow the label
-  directly (`:169-186`), and the other four sit under the upload comment (`:188-190`), the
-  feature-flag comment that also covers the audit-history route (`:192-194`) and the MCP comment
-  (`:196-197`), so the label counts controllers rather than routes. Store's gateway comment
-  describing the `ReverseProxy` section as "eighteen routes, three clusters"
-  (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:127`) does agree with its table of 18
-  routes (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-162`), because someone
-  corrected it by hand, not because anything holds it there: the gate pins the table, never the
-  prose describing it, so the gap is no longer load-bearing but stays open.
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:164-305`, interleaved with identity and
+  engagement entries): 18 entries follow the label directly (`:179-196`), and the other four sit
+  under the upload comment (`:198-200`), the feature-flag comment that also covers the
+  audit-history route (`:202-204`) and the MCP comment (`:206-207`), so the label counts
+  controllers rather than routes. Store's gateway comment describing the `ReverseProxy` section as
+  "eighteen routes, three clusters" (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:127`)
+  agrees with its table of 18 routes
+  (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:58-169`), and ADC's "Five clusters"
+  comment (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:15`) with its five. Store's comment
+  agrees because it was corrected by hand as the table grew; ADC's has read "Five clusters" since
+  it was written and agrees because the cluster count has not moved. Neither is held there by
+  anything: the gate pins the table, never the prose describing it, so the gap stays open, as the
+  auth-tight summary shows.
 - **A route table is data, and data belongs in configuration.** Nothing in a forwarder registration is
   a decision the compiler can check anyway: the path is a string, the destination is a string, the
   cluster name is a string. Writing them as C# buys a build step and no verification.
@@ -422,6 +438,53 @@ current-state statements moved.
    gateway address books (`MMCA.ADC/infra/main.bicep:2967-2970`, inside `gatewayApp` at `:2899`;
    `MMCA.Store/infra/main.bicep:2394-2396`). The 2026-10-26 and 2026-10-28 revisions' anchors are
    superseded by these.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision changed: both gateways still call
+`AddReverseProxy().LoadFromConfig(...)` with `AddMmcaGateway` and
+`AddServiceDiscoveryDestinationResolver`, the tables still hold 45 ADC routes over five clusters (13
+identity, 22 conference, 8 engagement, 2 notification) and 18 Store routes over three (4 catalog, 9
+identity, 5 sales), ADC's `identity`, `conference` and `engagement` clusters still declare `Version`
+2.0 with `RequestVersionExact` while neither Notification cluster declares an `HttpRequest` block,
+Store's `sales` cluster still states no version pair, `HttpResilienceDefaults.TotalRequestTimeout` is
+still 90 seconds
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21`) under the
+shared 100-second `ActivityTimeout`, and the AppHost and bicep still hold address books with no path
+data. One current-state statement moved.
+
+1. Store's `RouteMapTests` summary now reads "The eighteen routes the ReverseProxy section declares"
+   over its 18 entries (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:112`,
+   `:116-143`), so the 2026-11-23 revision's live example no longer holds. The route and cluster
+   counts agree: Store's gateway comment says "eighteen routes, three clusters"
+   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:127`), ADC's says "Five clusters"
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:15`), and ADC's conference label still
+   counts controllers over a 22-entry block. A different counted comment does disagree: ADC's
+   `RouteMapTests` summary calls its auth-tight set "The only two routes"
+   (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:81`) over three patterns (`:94`)
+   and three configured auth-tight routes
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:97`, `:104`, `:113`). The Rationale
+   now cites it as the live example of the ungated comment half.
+2. Anchors re-verified against current source: ADC gateway wiring
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:171-174`, resolver at `:174`) and
+   `MapReverseProxy` (`:236`); Store gateway wiring
+   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:158-161`, resolver at `:161`) and
+   `MapReverseProxy` (`:193`); the ADC route table
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:82-351`, clusters from `:352`), its
+   conference routes (`:164-305`), its h2c cluster `HttpRequest` blocks (`:357-360`, `:366-369`,
+   `:375-378`) and Notification clusters (`:380-384`, `:385-389`); the Store route table
+   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:58-169`, clusters from `:170`) and
+   its cluster blocks (`:172-175`, `:181-184`, `:189-193`); `GatewayClusterRequestProfile`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:88`, `:94`, `:97`, `:100`,
+   `ClusterRequestDefaults` `:23`, `ClusterRequestOverrides` `:30`, parse errors at `:102-141`); the
+   ADC AppHost gateway block (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367`); the
+   bicep gateway address books (`MMCA.ADC/infra/main.bicep:3483-3486`, inside `gatewayApp` at
+   `:3415`; `MMCA.Store/infra/main.bicep:2927-2929`, inside `gatewayApp` at `:2856`); ADC
+   `RouteMapTests` (conference block `:178-207`, theory `:224-226`, completeness facts `:258-259`
+   and `:280-281`, `IHttpForwarder` replacement `:608`); and Store `RouteMapTests` (pinned tables
+   `:87-109` and `:116-143`, route completeness reasoning `:235-237`, cluster completeness
+   `:305-306`, per-cluster timeout absence `:326-330`, timeout, h2c and Sales theories `:357-359`,
+   `:377-379`, `:398-400`, `IHttpForwarder` replacement `:478`). The 2026-11-23 revision's anchors
+   are superseded by these.
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (amended: the Gateway keeps the route-to-service map it

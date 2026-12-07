@@ -34,6 +34,9 @@ Revised 2026-11-23: the gallery is re-measured (twenty-six assertions across twe
 thirty-eight page states, with the route-only scans consolidated into one sweep theory and the
 two-factor and sign-in states added), ADC's suite is re-measured at 52 scans, and the line anchors are
 refreshed; no decision changed.
+Revised 2026-12-06: the MMCA.Helpdesk test inventory now records its bUnit and booted-host test project alongside
+`Architecture` and `Modules` (still no E2E project), and the Helpdesk pin anchor is refreshed; the
+Store suite count (32 scans) is re-measured and unchanged; no decision changed.
 
 ## Context
 Accessibility was documented before it was enforced. The narrative guide
@@ -164,9 +167,11 @@ dedicated suite: ADC's `Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/AccessibilityTest
 scans (13 through `ScanGridAsync`, 39 strict) and Store's
 `Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs:22` holds 32 (9 grid, 23 strict).
 **MMCA.Helpdesk adopts none of it**: it pins the package version
-(`MMCA.Helpdesk/Directory.Packages.props:95`) but no project references it, and the repo has no E2E
-test project at all (`Tests/` holds only `Architecture` and `Modules`), so the seed has no browser
-accessibility gate today.
+(`MMCA.Helpdesk/Directory.Packages.props:94`) but no project references it, and the repo has no E2E
+test project at all (`Tests/` holds `Architecture`, `Modules`, and the bUnit and booted-host project
+`Hosts/UI/MMCA.Helpdesk.UI.Web.Tests`, whose references include `MMCA.Common.Testing.UI`, bunit,
+`Microsoft.AspNetCore.Mvc.Testing` and `MMCA.Common.Testing` but not the E2E package), so the seed has no
+browser accessibility gate today.
 
 ## Rationale
 - **A named constant is the contract.** Putting the rule set in a shipped, referenced symbol rather
@@ -213,8 +218,9 @@ accessibility gate today.
   gate as backstop, but it does mean "deployed" does not always mean "axe ran on this commit".
 - **Consumer breadth is hand-maintained.** Nothing forces a new page into `AccessibilityTests`, so
   coverage grows by discipline: 52 scans in ADC and 32 in Store today, against far larger page inventories.
-- **MMCA.Helpdesk has no accessibility gate.** The reference app demonstrates the framework's layers but
-  not this contract, so a reader following the seed sees no worked example of adopting the scan.
+- **MMCA.Helpdesk has no browser (axe) accessibility gate.** Its only accessibility check is the
+  structural one-h1-per-page fitness test (`PageHeadingTests.cs:11`). The reference app demonstrates
+  the framework's layers but not this contract, so a reader following the seed sees no worked example of adopting the scan.
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Citations are re-anchored to current source: the Identity base
@@ -350,6 +356,26 @@ count, and nearly every line anchor.
    `UserRegistrationTests.cs:7`, `PasswordResetTests.cs:6`); both `AccessibilityTests` class
    declarations (ADC `:31`, Store `:22`); and the MMCA.Helpdesk pin (`Directory.Packages.props:95`),
    still referenced by no project.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision or rationale changed: MMCA.Helpdesk still adopts none
+of the accessibility contract, and Store's suite count is unchanged. What moved is the description of
+Helpdesk's test tree, plus one anchor.
+1. MMCA.Helpdesk's `Tests/` no longer holds only `Architecture` and `Modules`: it also holds the bUnit
+   and booted-host project `Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests`, whose references include `bunit`
+   and `MMCA.Common.Testing.UI` (`MMCA.Helpdesk.UI.Web.Tests.csproj:10`, `:13`), plus
+   `Microsoft.AspNetCore.Mvc.Testing` and `MMCA.Common.Testing` for its booted-host conformance tier
+   (`:14-17`), but not `MMCA.Common.Testing.E2E`. The repo still has no E2E project and no browser
+   (axe) accessibility gate; its one accessibility check is the structural `PageHeadingTests` fitness
+   test over MMCA.Common's `PageHeadingTestsBase`
+   (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Ui/PageHeadingTests.cs:11`), which enforces
+   one level-one heading per routable page.
+2. Store's `AccessibilityTests` is re-measured from its scan calls: 32 scans, 9 through
+   `ScanGridAsync` (`:125`, `:206`, `:268`, `:279`, `:339`, `:381`, `:420`, `:452`, `:484`) and 23
+   strict. The Decision and Trade-offs counts stand.
+3. Anchors re-verified against current source: the MMCA.Helpdesk pin
+   (`MMCA.Helpdesk/Directory.Packages.props:94`), still referenced by no project, and the Store
+   `AccessibilityTests` class declaration (`Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs:22`).
 
 ## Related
 ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the

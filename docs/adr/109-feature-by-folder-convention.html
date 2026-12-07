@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -267,7 +267,8 @@
           Decision 7 and the trade-offs now place the MAUI <code>Platforms/</code> IDE0130 exception in the shared
           analyzer baseline of all four repos (five exclusions, not six), Decisions 1 and 2 add the Conference
           <code>Shared/Caching/</code> and <code>API/Mcp/</code> folders and the second <code>API/Authorization/</code> file, anchors refreshed
-          after the v1.315.0 release.</p>
+          after the v1.315.0 release. Revised 2026-12-06: anchors refreshed after the MMCA.Common
+          scorecard&#39;s section 5 row moved to line 70.</p>
           <h2 id="context">Context</h2>
           <p>The rubric&#39;s section 5 asks that &quot;code is organized by feature/capability, so a change touches one
           cohesive slice&quot;, with features &quot;grouped by use case ..., not by horizontal technical folders&quot;
@@ -437,7 +438,7 @@
           <code>Services/Api/</code>, <code>Startup/Pipeline/</code>) that the cited path no longer carried. The MMCA.Common
           scorecard&#39;s section 5 row was one of those, and it has since been repaired: it now cites the
           post-move <code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs</code>
-          (<code>governance/common-ArchitectureScorecard.md:69</code>). Every one of those is a path-only break with
+          (<code>governance/common-ArchitectureScorecard.md:70</code>). Every one of those is a path-only break with
           the behavior unchanged, which is precisely what makes it easy to miss, and repairing them is a
           pass of its own, separate from the move that caused them.</li>
           <li><strong>The gate counts; it does not read names.</strong> Nothing verifies that a folder is named after an
@@ -601,6 +602,16 @@
           <code>:3530-3548</code>, folder-width rule <code>:3556-3560</code>), with the script named at <code>:3467-3468</code> and
           <code>:3525-3526</code> (MMCA.Common v1.315.0, <code>CHANGELOG.md:7</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed; only the MMCA.Common
+          scorecard anchor in the trade-offs moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the MMCA.Common scorecard&#39;s section 5 (Vertical
+          Slice Architecture) row is now <code>governance/common-ArchitectureScorecard.md:70</code>, and it still cites
+          the post-move
+          <code>Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.Slices.cs</code> and
+          <code>FolderWidthTests.cs:16</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (the fitness-function tier this rule joins, and the
           public-API baseline that records <code>FolderWidthTestsBase</code>),
@@ -634,6 +645,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

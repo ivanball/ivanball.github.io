@@ -55,6 +55,11 @@ exposed as `IsAllTenants`. The `Header` strategy is honoured only with `Tenancy:
 true, listing it without that fails startup, and `TenantResolutionStrategy.Host` is removed. The
 null-tenant-sees-all statements below are marked superseded in place; see the Revision (2026-11-30) at
 the end.
+Revised 2026-12-06: an unresolved scope that is not all-tenants may no longer update, delete or insert a
+tenanted row (v1.330.0), the parameterless `IgnoreQueryFilters()` form is now gated by
+`SoftDeleteEnforcementTestsBase` and has no call site left in Common, the `Header` strategy is read only
+when trusted, Helpdesk subclasses both tenancy conformance bases, and the cache trade-off names the
+unprefixed keyspace an all-tenants scope shares; anchors refreshed.
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -64,13 +69,13 @@ to", had no recorded answer, which meant every consumer that ever needed one wou
 column here, a `Where` clause in each handler there, and one forgotten handler is a customer data leak.
 
 The framework does have the machinery this needs, built for a different reason. `ApplySoftDeleteFilters`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:602`,
-called from `OnModelCreating` (`:530`) at `:554`) proves that a global predicate applied by expression tree
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:694`,
+called from `OnModelCreating` (`:647`) at `:654`) proves that a global predicate applied by expression tree
 to every matching entity type makes an invariant unforgettable, and EF10's **named** query filters
-(`modelBuilder.Entity(clrType).HasQueryFilter(SoftDeleteFilterName, filter)`, `:614`, the name itself a
-constant at `:623`) mean a second filter can be added beside the first rather than replacing it. The
-interceptor pipeline resolved in `OnConfiguring` (declared at `:378`, the interceptor block at
-`:385-410`) proves that a write-side rule can be enforced once for every context.
+(`modelBuilder.Entity(clrType).HasQueryFilter(SoftDeleteFilterName, filter)`, `:706`, the name itself a
+constant at `:715`) mean a second filter can be added beside the first rather than replacing it. The
+interceptor pipeline resolved in `OnConfiguring` (declared at `:515`, the audit, tenant and domain-event
+interceptors resolved at `:522-536`, the optional audit-trail interceptor appended at `:544-546`) proves that a write-side rule can be enforced once for every context.
 
 That left a specific set of open questions: whether a tenant is a row discriminator or a database, what
 happens when no tenant is resolved, where the tenant comes from on an inbound request, whether the outbox
@@ -116,29 +121,36 @@ queries for tenant A must not start answering them for tenant B, so the invarian
 ### Resolution is claim-only by default, header by opt-in, and fails closed
 `TenancySettings` binds section `Tenancy` through the ADR-070 chain: `Enabled` (false), `ResolutionOrder`
 (empty, read through `EffectiveResolutionOrder`, which falls back to `[Claim]` alone,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:61-62`, `:82-83`),
-`ClaimType` (`tenant_id`), `HeaderName` (`X-Tenant-Id`), `RequireTenant` (**true**),
-`ExcludedPathPrefixes` (health, alive, `.well-known`), and a `Tenants:{id}:DataSources:{sourceName}` map of
-per-tenant connection strings. Header resolution is never part of the default order: a caller-supplied
-header lets any caller name any tenant, so a host that accepts it (service-to-service calls behind a
-trusted gateway) lists `Header` in `Tenancy:ResolutionOrder` explicitly, and resolution reads
-`HeaderName` only when `Header` is listed (`TenancySettings.cs:15-21`, `:74-79`, `:91-95`;
-`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:108-116`).
-Listing `Claim` before `Header` is the recommended order rather than a startup rule: options validation
-rejects only `Host` (**superseded by the Revision (2026-11-30)**: `Host` no longer exists, and validation
-now rejects an unknown strategy name and `Header` without `Tenancy:TrustTenantHeader`)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:55-63`),
-and the claim-before-header check lives in the optional conformance base `TenantResolutionTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:66-81`), which a
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:56-57`, `:78-79`),
+`ClaimType` (`tenant_id`), `HeaderName` (`X-Tenant-Id`), `RequireTenant` (**true**), `TrustTenantHeader`
+(false), `ExcludedPathPrefixes` (health, alive, `.well-known`), and a `Tenants:{id}:DataSources:{sourceName}`
+map of per-tenant connection strings. Header resolution is never part of the default order: a
+caller-supplied header lets any caller name any tenant, so a host that accepts it (service-to-service
+calls behind a trusted gateway) lists `Header` in `Tenancy:ResolutionOrder` explicitly and sets
+`Tenancy:TrustTenantHeader`, and resolution reads `HeaderName` only when `Header` is listed **and** the
+header is trusted (`TenancySettings.cs:15-21`, `:69-75`, `:87-92`, `:102-109`;
+`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:112-113`, inside
+`Resolve` at `:105-122`). Listing `Claim` before `Header` is the recommended order rather than a startup
+rule: options validation rejects only `Host` (**superseded by the Revision (2026-11-30)**: `Host` no
+longer exists, and validation now rejects an unknown strategy name and `Header` without
+`Tenancy:TrustTenantHeader`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:58-63`,
+`:76-84`), and the claim-before-header check lives in the optional conformance base
+`TenantResolutionTestsBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:68`), which a
 host subclasses to enforce it. That base holds three facts, not one: header resolution must be an
-explicit opt-in (`:46-61`, gated by the virtual `AllowsHeaderResolution`, default `false`, at `:40`), the
-claim must be tried before the header (`:66-81`), and the health endpoints must stay excluded
-(`:87-100`). With tenancy enabled, a host that lists `Header` and subclasses the base therefore also
-overrides `AllowsHeaderResolution` (the opt-in fact returns early when tenancy is disabled, `:50-53`). Helpdesk opts in, listing the claim first, without subclassing that base
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:35`). The fail-closed `400` names
-`HeaderName` beside `ClaimType` whatever the order lists, so a claim-only host still tells the caller it
-may supply the header (`TenantResolutionMiddleware.cs:146-150`, `ClaimType` at `:147`, `HeaderName` at
-`:149`). Host-based resolution (tenant
+explicit opt-in (`:47`, gated by the virtual `AllowsHeaderResolution`, default `false`, at `:40`), the
+claim must be tried before the header (`:68`), and the health endpoints must stay excluded (`:89`). With
+tenancy enabled, a host that lists `Header` and subclasses the base therefore also overrides
+`AllowsHeaderResolution` (the opt-in fact returns early when tenancy is disabled, `:50`). Helpdesk opts
+in, listing the claim first with the header trusted, and subclasses that base with the override
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:38-40`;
+`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs:14`,
+the override at `:31`).
+The fail-closed `400` names `HeaderName` beside `ClaimType` whatever the order lists
+(`TenantResolutionMiddleware.cs:145-149`, `ClaimType` at `:146`, `HeaderName` at `:148`, documented at
+`:126-129`), so on a host that does not trust the header the detail names a source the middleware never
+consults. Host-based resolution (tenant
 from subdomain) is deferred: it needs a hostname-to-tenant map and certificate handling that no consumer
 needs today.
 
@@ -146,46 +158,50 @@ needs today.
 mirrors `CorrelationIdMiddleware`, which is a named step of the same edge pipeline
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:40`, its name a
 constant at `MiddlewarePipelineStepNames.cs:20`). Tenant resolution is its own step
-(`MiddlewarePipelineBuilder.cs:107-113`), placed immediately **after** the `Authentication` step
-(`:103-105`), because a claim-first resolution order requires that `HttpContext.User` already be populated.
+(`MiddlewarePipelineBuilder.cs:98-104`), placed immediately **after** the `Authentication` step
+(`:94-96`), because a claim-first resolution order requires that `HttpContext.User` already be populated.
 `UseCommonMiddlewarePipeline`
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:49`, with a
-`configure` overload at `:61`) applies the steps through `ApplyPipeline` (`:171`), which seeds
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:28`, with a
+`configure` overload at `:40`) applies the steps through `ApplyPipeline` (`:164`), which seeds
 `MiddlewarePipelineBuilder.CreateDefault()` (`MiddlewarePipelineBuilder.cs:31`): the order is data,
 frozen by the `MiddlewarePipelineOrderTestsBase` fitness function rather than by a sequence of inline
-`Use*` calls. Like the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:123-125`, its name at
-`MiddlewarePipelineStepNames.cs:59`) the tenant step is registered unconditionally and inert by default,
+`Use*` calls. Like the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:114-116`, its name at
+`MiddlewarePipelineStepNames.cs:60`) the tenant step is registered unconditionally and inert by default,
 keeping the pipeline one shape across every host. When `RequireTenant` is true and nothing resolves on a
 non-excluded path, it returns 400 with a ProblemDetails body.
 
 ### Writes are guarded by their own interceptor
 `TenantSaveChangesInterceptor` is a **separate** interceptor from the audit one (one concern per
-interceptor, matching how audit stamping and domain-event capture are already split at `:385-386`, where
-it is registered between the two at `:395`). It stamps `TenantId` on Added entries and throws
+interceptor, matching how audit stamping and domain-event capture are already split at `:522-523`, where
+it is registered between the two at `:532`). It stamps `TenantId` on Added entries and throws
 `CrossTenantWriteException` on any Added, Modified, or Deleted entry whose tenant differs from the
 resolved one. It is always registered
 (`TryAddSingleton<TenantSaveChangesInterceptor>`,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:71`), and with no tenant
-resolved it is inert for updates, deletes, and every entity that does not carry `ITenantEntity`: the
-system context is unrestricted on the write side exactly as it is on the read side. Inserts are the one
-exception. `StampOrVerifyInsert` throws `CrossTenantWriteException.ForUnresolvedTenant` when an Added
-`ITenantEntity` declares no tenant of its own and the scope resolved none
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:107-110`),
-because a row that no tenant can ever read is a worse outcome than a failed save; a system scope that
-names the tenant explicitly (a seeder, a per-tenant job) still writes.
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:72`), and it is inert for every
+entity that does not carry `ITenantEntity`. With no tenant resolved, only an all-tenants scope (one that
+called `SetAllTenants()`) is unrestricted, the same flag the read side requires: its updates and deletes
+pass unchecked
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:157-158`),
+and it may insert a row that names its tenant explicitly (a seeder, a per-tenant job, `:128-130`). A scope
+that merely resolved nothing reads no tenant-owned row, so it may not write one either: updating or
+deleting a row that carries a tenant throws `CrossTenantWriteException.ForUnscopedWrite` (`:162-166`), as
+does inserting a row that names a tenant (`:132`); the policy is documented at `:27-35`. An Added
+`ITenantEntity` that declares no tenant of its own throws `CrossTenantWriteException.ForUnresolvedTenant`
+in both scopes (`:125-126`), because a row that no tenant can ever read is a worse outcome than a failed
+save.
 `DesignTimeDbContextHelper` registers it too
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:156`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:173`),
 so `dotnet ef` scaffolds against exactly the runtime interceptor pipeline for consumers with and without
 tenancy. Its absence is survivable rather than fatal: `OnConfiguring` resolves the tenant interceptor with
-`GetService` (`ApplicationDbContext.cs:393`) and falls back to the two-interceptor chain (`:397-400`), so a
+`GetService` (`ApplicationDbContext.cs:530`) and falls back to the two-interceptor chain (`:536`), so a
 directly-constructed test or design-time context that never registered it still builds.
 
 ### The tenant is read live, not copied at context creation
 `ApplicationDbContext` gains `internal Func<string?>? TenantIdAccessor` and
-`CurrentTenantId => TenantIdAccessor?.Invoke()` (`ApplicationDbContext.cs:235`, `:242`). The scoped
+`CurrentTenantId => TenantIdAccessor?.Invoke()` (`ApplicationDbContext.cs:143`, `:150`). The scoped
 context factory assigns `() => tenantContext.TenantId` when it creates a context, inside
 `AttachScopeAccessors`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:147-164`,
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:147-163`,
 the assignment at `:152`), and the value is read at query-compile time
 rather than captured at construction. Copying at creation would make correctness depend on the middleware
 having run before the first context in the scope existed, a hazard no test catches and a reordered
@@ -196,17 +212,17 @@ When `TenancySettings.Tenants[tenant].DataSources[key.Name]` has an entry, the s
 clones the resolver's `PhysicalDataSource`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/PhysicalDataSource.cs:21`)
 with the override connection string (and the override Cosmos database name, when one is set) and the
-**same `DataSourceKey`** (`ResolveTenantOverride`, `DbContextFactory.cs:172-197`, the clone at `:189-196`), so EF's model cache key is unchanged
+**same `DataSourceKey`** (`ResolveTenantOverride`, `DbContextFactory.cs:171-196`, the clone at `:188-195`), so EF's model cache key is unchanged
 and one model still serves every tenant. Creation goes through a new
-`IPhysicalDbContextFactory.Create(key, physical)` overload (`:37`) beside the original single member
+`IPhysicalDbContextFactory.Create(key, physical)` overload (`:38`) beside the original single member
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/IPhysicalDbContextFactory.cs:22`).
 That overload is deliberately **not** a default interface member: it is additive-breaking for any consumer
 with a custom implementation, and hiding that behind a default body would turn a compile error into a
 runtime routing surprise, so it goes in the CHANGELOG as breaking-for-implementors. The tenant is not part
 of the per-scope context cache key (still keyed by `DataSourceKey` alone, `DbContextFactory.cs:103`,
 `:110`); instead two guards run when a cached context is handed back (`:125`, `:129`).
-`GuardRoutedTenantUnchanged` (`:205`) throws if the scope's tenant changes after an overridden context
-exists, and `GuardSharedContextNotRoutable` (`:230`) throws if a context created against the shared
+`GuardRoutedTenantUnchanged` (`:204`) throws if the scope's tenant changes after an overridden context
+exists, and `GuardSharedContextNotRoutable` (`:229`) throws if a context created against the shared
 database before the tenant resolved is requested for a tenant that turns out to override that source.
 Both restate the one-scope-one-tenant invariant where it would otherwise break.
 
@@ -214,9 +230,9 @@ Both restate the one-scope-one-tenant invariant where it would otherwise break.
 `EFReadRepository` names the one filter it means to drop instead of dropping every filter. A single shared
 field carries the name,
 `private static readonly string[] SoftDeleteFilterOnly = [DbContexts.ApplicationDbContext.SoftDeleteFilterName]`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:41`), and
-it is passed to `IgnoreQueryFilters` at all **eight** call sites (`:58`, `:87`, `:108`, `:203`, `:393`,
-`:469`, `:483`, `:580`): one field rather than eight inline arrays, so the set of filters a
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:42`), and
+it is passed to `IgnoreQueryFilters` at all **eight** call sites (`:59`, `:88`, `:109`, `:204`, `:396`,
+`:474`, `:488`, `:587`): one field rather than eight inline arrays, so the set of filters a
 soft-delete-inclusive read drops cannot diverge between two of them. The repository's `ignoreQueryFilters: true` parameter has always meant
 "include soft-deleted rows", and naming the filter keeps that meaning exactly while making it impossible
 for a soft-delete-inclusive read to cross tenants.
@@ -225,24 +241,24 @@ for a soft-delete-inclusive read to cross tenants.
 `OutboxProcessor` and `OutboxCleanupService` enumerate `(source, tenant?)` pairs from `TenancySettings`
 (`TenantDataSourceTargets.Expand`,
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:52`,
-reached through `FrameworkTableTargets.Relational` (`FrameworkTableTargets.cs:44`, `:63`), which
+reached through `FrameworkTableTargets.Relational` (`FrameworkTableTargets.cs:44`, `:64`), which
 `OutboxProcessor.GetOutboxTargets` (`OutboxProcessor.cs:160-161`) and
-`OutboxCleanupService.GetRelationalTargets` (`OutboxCleanupService.cs:208-209`) call: one shared target per
+`OutboxCleanupService.GetRelationalTargets` (`OutboxCleanupService.cs:244-245`) call: one shared target per
 source plus one target per tenant that overrides that source) and call `ITenantContext.SetTenant` inside
 the per-target scope before obtaining the context, through the shared `CreateTenantScope` helper
 (`TenantDataSourceTargets.cs:100-119`, which sets the tenant under `AmbientOrigin.Suppress` at `:105`;
 called at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:200`
-and `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:99`), so the
-factory routes to the tenant's database and the claim-lease update (`OutboxProcessor.cs:376-377`, the `ExecuteUpdateAsync`
-at `:376` that sets `LockedUntil` and `LockToken` at `:377`) runs against the right rows. The processor
-also opens a fresh tenant scope per dispatched row through the same helper (`OutboxProcessor.cs:561`), on
+and `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:128`), so the
+factory routes to the tenant's database and the claim-lease update (`OutboxProcessor.cs:495-496`, the `ExecuteUpdateAsync`
+at `:495` that sets `LockedUntil` and `LockToken` at `:496`) runs against the right rows. The processor
+also opens a fresh tenant scope per dispatched row through the same helper (`OutboxProcessor.cs:675`), on
 which the row's stored origin, its tenant included, is restored before dispatch (`AmbientOrigin.Restore`,
-`:568-575`, the tenant passed at `:573`). Routing does not depend on a tenant
+`:682-689`, the tenant passed at `:687`). Routing does not depend on a tenant
 column, but the row does carry one: `OutboxMessage.TenantId`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:95`, assigned from the origin at
-`:153`) is a nullable string mapped with a 64-character, non-Unicode limit
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:830`,
-inside the `OutboxMessage` mapping at `:811`, the length from `TenantIdMaxLength` at `:632`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:135`, assigned from the origin at
+`:194`) is a nullable string mapped with a 64-character, non-Unicode limit
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:935`,
+inside the `OutboxMessage` mapping at `:906`, the length from `TenantIdMaxLength` at `:724`),
 and it records the tenant the row was written under so delivery can restore it (see the Revision
 (2026-09-11)).
 
@@ -295,16 +311,28 @@ per-tenant database override, so the runnable seed exercises both halves of this
 ## Trade-offs
 - **Reads are on discipline where writes are on an invariant.** A consumer calling EF's own parameterless
   `IgnoreQueryFilters()` on a raw `Table` surface drops the tenant filter along with soft-delete. Writes
-  remain guarded by `TenantSaveChangesInterceptor`. `MMCA.Common/Source` carries **one** parameterless
-  `IgnoreQueryFilters()` call site today, in `EFFeatureFlagOverrideStore.SetAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/EFFeatureFlagOverrideStore.cs:68`),
-  and it crosses no tenant only because its entity, `FeatureFlagOverride`, is not an `ITenantEntity`
-  (`MMCA.Common/Source/Core/MMCA.Common.Domain/FeatureFlags/FeatureFlagOverride.cs:24`), so the call drops
-  the soft-delete filter alone. The other mentions are the doc comments at `EFReadRepository.cs:38` and
-  `TenantSaveChangesInterceptor.cs:32` explaining why the named form is used. No automated gate holds
-  that: no architecture rule, fitness test, or CI step checks for the parameterless form, so nothing
-  fails a build if a call site appears against a tenant entity. ADR-055's
-  `ApplicationLayer_DoesNotUseRawQueryableSurfaces` is partial cover only: it does not reach Infrastructure.
+  remain guarded by `TenantSaveChangesInterceptor`. `MMCA.Common/Source` carries **no** parameterless
+  `IgnoreQueryFilters()` call site: `EFFeatureFlagOverrideStore.SetAsync` names the soft-delete filter
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/EFFeatureFlagOverrideStore.cs:70`),
+  and the remaining mentions of the parameterless form are comments and strings, not calls: the line
+  comment beside that call (`EFFeatureFlagOverrideStore.cs:68`), doc comments (`EFReadRepository.cs:39`,
+  `TenantSaveChangesInterceptor.cs:40`, `SoftDeleteEnforcementTestsBase.cs:84`, `:97`,
+  `ArchitectureRules.QueryFilters.cs:15`), and the gate's own message strings
+  (`ArchitectureRules.QueryFilters.cs:59`, `:80`). The parameterless form is now
+  gated: `ArchitectureRules.NoParameterlessIgnoreQueryFilters`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.QueryFilters.cs:39`,
+  its failure message naming the `Tenant` filter at `:58-61`) scans the mapped assemblies' IL and runs as
+  the `IgnoreQueryFilters_ShouldNameTheFilter_NotDropEveryFilter` fact of `SoftDeleteEnforcementTestsBase`
+  (`.../Bases/Domain/SoftDeleteEnforcementTestsBase.cs:99-101`, its allow-list
+  `AllowedParameterlessIgnoreQueryFiltersTypes` empty by default at `:87`). MMCA.Common, ADC, Store and
+  Helpdesk all subclass that base (for example
+  `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs:18`),
+  so a new call site in a mapped assembly fails an architecture test (not the compile) in each of them.
+  The rule scans only the assemblies registered as layers in the repo's `IArchitectureMap`
+  (`ScannableAssemblyLocations`, `.../Rules/Domain/ArchitectureRules.SoftDelete.cs:88-92`, called at
+  `ArchitectureRules.QueryFilters.cs:48`). What remains on discipline is a call in an assembly the map
+  does not list (a host or migrations project, for example), a host that does not subclass the base, and
+  a type someone adds to the allow-list.
 - **The singleton physical factory is tenant-unaware by design.**
   `PhysicalDbContextFactory.Create` (both overloads,
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/PhysicalDbContextFactory.cs:25`
@@ -317,8 +345,12 @@ per-tenant database override, so the runnable seed exercises both halves of this
   reduced view. That is the intended trade, and it is still an outage.
 - **Shared-schema turns one bad filter into a data leak rather than an error,** and a missing
   `ITenantEntity` marker on a new entity silently includes that entity's rows in every tenant's
-  queries. A tenancy host that subclasses `TenantScopeConventionTestsBase` fails its build on that
-  omission (see the Revision (2026-11-07)); a host that does not subclass it is still unguarded.
+  queries. A tenancy host that subclasses `TenantScopeConventionTestsBase` fails an architecture test (not
+  the compile) on that omission (see the Revision (2026-11-07)); Helpdesk does
+  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:238`), and a
+  host that does not subclass it is still unguarded. The rule exempts one framework entity by name,
+  `WebhookSubscription`, whose tenant is nullable and store-scoped rather than an `ITenantEntity`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Tenancy.cs:20`).
 - **The system context is a privileged mode with no second gate.** Any code path that runs without a
   resolved tenant reads across all tenants, and nothing distinguishes "deliberately system" from
   "middleware did not run here". (**Superseded by the Revision (2026-11-30)**: "deliberately system" is
@@ -328,7 +360,12 @@ per-tenant database override, so the runnable seed exercises both halves of this
   configuration, making the tenant roster a deployment artifact rather than data.
 - **Cache isolation stops at the decorator.** Code resolving `ICacheService` directly gets no tenant
   prefix. Today's direct consumers are subject-scoped (login counters, OAuth state, idempotency records)
-  so they are safe by accident of their key shape, not by a rule that would catch the next one.
+  so they are safe by accident of their key shape, not by a rule that would catch the next one. The
+  decorators also prefix only when a tenant is resolved
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs:37-40`) and
+  never consult `IsAllTenants`, so an all-tenants scope and an unresolved scope share the unprefixed
+  keyspace, and an invalidation from an all-tenants command evicts only unprefixed entries
+  (`CachingCommandDecorator.cs:106`), not any `t:{tenantId}:` entry.
 - **Module seeding is default-scope-only in v1.** A per-tenant database gets migrations but not seed data.
 
 ## Related
@@ -655,3 +692,77 @@ unresolved tenant reads, and which callers may name a tenant, changed.
 7. Superseded in place, marked rather than rewritten: the Decision's null-tenant paragraph, the "rejects
    only `Host`" sentence, the "Null-tenant-sees-all" Rationale bullet, and the physical-factory and
    "privileged mode" Trade-offs. The dated Revisions keep their wording.
+
+## Revision (2026-12-06)
+Re-verified against current source. The isolation model (two named filters composed by AND, one cached
+model per source, the separate write interceptor, DB-per-tenant routing behind the same `DataSourceKey`)
+is unchanged. The write side, the read-side bypass gate, the header trust rule and Helpdesk's adoption
+moved, and line numbers moved after the releases since v1.324.0.
+
+1. **An unresolved scope no longer writes tenanted rows.** Since MMCA.Common v1.330.0
+   (`MMCA.Common/CHANGELOG.md:213`) only an all-tenants scope is unrestricted on the write side
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/TenantSaveChangesInterceptor.cs:157-158`).
+   A scope that resolved no tenant and is not all-tenants throws `ForUnscopedWrite` on an update or
+   delete of a tenanted row (`:162-166`) and on an insert that names a tenant (`:132`); an untenanted
+   insert throws `ForUnresolvedTenant` in both scopes (`:125-126`). Reads and writes now require the same
+   `SetAllTenants()` flag. The Decision's write paragraph says so. The Revision (2026-09-11) statement that
+   untenanted deliveries run "in the system context, exactly as every delivery did before" is superseded
+   too: an untenanted outbox row is delivered on a shared-target scope left unresolved
+   (`.../Persistence/DataSources/TenantDataSourceTargets.cs:111-115`; `AmbientOrigin.RestoreTenant`
+   returns early on a null tenant, `.../Context/AmbientOrigin.cs:311-315`), which reads no tenant-owned row
+   and cannot update or delete one. That revision keeps its wording.
+2. **The parameterless `IgnoreQueryFilters()` form is gated, and Common has none left.**
+   `EFFeatureFlagOverrideStore.SetAsync` now names the soft-delete filter
+   (`.../Persistence/FeatureFlags/EFFeatureFlagOverrideStore.cs:70`), so `MMCA.Common/Source` carries zero
+   parameterless call sites. `ArchitectureRules.NoParameterlessIgnoreQueryFilters`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.QueryFilters.cs:39`)
+   runs as a fact of `SoftDeleteEnforcementTestsBase` (`.../Bases/Domain/SoftDeleteEnforcementTestsBase.cs:99-101`,
+   shipped in v1.330.0, `MMCA.Common/CHANGELOG.md:227`), which MMCA.Common, ADC, Store and Helpdesk each
+   subclass. The Trade-offs bullet now says the read-side bypass fails an architecture test; ADR-055's
+   rule is no longer the only partial cover.
+3. **The header is read only when trusted.** The Decision's resolution paragraph now states the
+   `TrustTenantHeader` condition (`TenantResolutionMiddleware.cs:112-113`) that the Revision (2026-11-30)
+   added, and no longer says the unresolved-tenant 400 usefully tells a claim-only host's caller to send
+   the header: the detail still names `HeaderName` regardless of the order (`:145-149`), but a host that
+   does not trust the header ignores it, and validation refuses to list `Header` without the trust flag
+   (`.../Persistence/Tenancy/TenancySettingsValidator.cs:76-84`).
+4. **Helpdesk is guarded by both tenancy conformance bases.** It subclasses `TenantScopeConventionTestsBase`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:238`) and
+   `TenantResolutionTestsBase`, overriding `AllowsHeaderResolution`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs:31`).
+   Its upgrade to the fail-closed model is on `main`: `RequireTenant: true`, `TrustTenantHeader: true`,
+   `ResolutionOrder` `[Claim, Header]` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:38-40`).
+   The convention rule exempts `WebhookSubscription` by name
+   (`.../Rules/Domain/ArchitectureRules.Tenancy.cs:20`).
+5. **The cache trade-off names the all-tenants keyspace.** `TenantCacheKey.Scope` prefixes only a
+   resolved tenant (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TenantCacheKey.cs:37-40`)
+   and no decorator reads `IsAllTenants`, so an all-tenants scope shares the unprefixed keyspace with an
+   unresolved one and its invalidation evicts only unprefixed entries (`CachingCommandDecorator.cs:106`).
+   Whether a cacheable query runs in an all-tenants scope today is not settled by this revision.
+6. Anchors re-verified against current source: `ApplicationDbContext.cs` `ApplySoftDeleteFilters` `:694`,
+   `OnModelCreating` `:647` calling it at `:654` and `ApplyTenantFilters` (`:760`) at `:655`, the named
+   soft-delete `HasQueryFilter` `:706`, `SoftDeleteFilterName` `:715`, `TenantFilterName` `:718`,
+   `TenantIdMaxLength` `:724`, the tenant filter lambda `:812` and its `HasQueryFilter` `:818`,
+   `TenantIdAccessor` `:143`, `CurrentTenantId` `:150`, `AllTenantsAccessor` `:159`, `IsAllTenantsScope`
+   `:166`, `OnConfiguring` `:515` (audit and domain-event interceptors `:522-523`, tenant `GetService`
+   `:530`, three-interceptor chain `:532`, fallback `:536`, optional audit-trail interceptor `GetService`
+   `:544` appended at `:546`), the `OutboxMessage` mapping `:906` with
+   `TenantId` at `:935`; `DependencyInjection.cs:72` (`TryAddSingleton<TenantSaveChangesInterceptor>`) and
+   `AddMultiTenancy` `:360-380` (raw-strategy check `:370-372`); `DesignTimeDbContextHelper.cs:173`;
+   `EFReadRepository.cs` field `:42` and call sites `:59`, `:88`, `:109`, `:204`, `:396`, `:474`, `:488`,
+   `:587`; `DbContextFactory.cs` cache key `:103`, `:110`, guards called `:125`, `:129`,
+   `AttachScopeAccessors` `:147-163` (accessors assigned `:152-153`), `ResolveTenantOverride` `:171-196`,
+   `GuardRoutedTenantUnchanged` `:204`, `GuardSharedContextNotRoutable` `:229`;
+   `IPhysicalDbContextFactory.cs` `:22` and `:38`; `TenancySettings.cs` `:15-21`, `:56-57`, `:69-75`,
+   `:78-79`, `:87-92`, `:94-100`, `:102-109`; `TenancySettingsValidator.cs` `:58-63`, `:76-84`, `:86-92`;
+   `TenantResolutionMiddleware.cs` `Resolve` `:105-122`; `TenantResolutionTestsBase.cs` `:40`, `:47`,
+   `:50`, `:68`, `:89`; `MiddlewarePipelineBuilder.cs` `:31`, `:40`, Authentication `:94-96`,
+   TenantResolution `:98-104`, SoftDeletedUserFilter `:114-116`; `MiddlewarePipelineStepNames.cs` `:20`,
+   `:60`; `WebApplicationExtensions.cs` `:28`, `:40`, `:164`; `OutboxMessage.cs` `:135`, assigned `:194`;
+   `OutboxProcessor.cs` `:160-161`, `:200`, claim lease `:495-496`, per-row scope `:675`,
+   `AmbientOrigin.Restore` `:682-689` (tenant `:687`); `OutboxCleanupService.cs` `:244-245`, scope `:128`;
+   `FrameworkTableTargets.cs` `:44`, `:64`; `ITenantContext.cs` `IsAllTenants` `:40`, `SetAllTenants`
+   `:59`. For the dated revisions, which keep their anchors as written: `BrokerMessageBus` stamps the
+   tenant header at `BrokerMessageBus.cs:130`, `AmbientOrigin.RestoreTenant` is declared at
+   `AmbientOrigin.cs:309` and now throws on a mismatched resolved tenant (`:317-323`), and the
+   `[1.324.0]` heading the Revision (2026-11-30) cites as `CHANGELOG.md:11` is at `:427`.

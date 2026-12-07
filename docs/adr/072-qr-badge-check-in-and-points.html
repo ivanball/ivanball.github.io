@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -275,7 +275,8 @@
           Revised 2026-10-21: session check-in points are awarded once per time slot rather than once per session (a handler-side rule over a Conference schedule read, layered on the ledger index), the room self check-in response reports <code>EarnsPoints</code> and <code>PointsPaused</code> and refuses the check-in when the Conference lookup fails, an absent points entry keeps its default rather than disabling the rule, and a lost check-in insert race answers as a repeat.
           Revised 2026-10-26: the two self-service check-ins now record that they refuse an erased account and an unpublished event, a lost concurrent opt-out answers as success, the <code>UserDeleted</code> consumer also erases the attendee badge (so the display name is not the only data it reaches), the five pre-redelivery retries are exponential (1 to 30 seconds) rather than immediate, and anchors are refreshed.
           Revised 2026-10-28: the points awarder awards nothing to an erased account and the leaderboard join refuses an erased account up front, and anchors are refreshed.
-          Revised 2026-11-23: the Engagement service registers six broker consumers through <code>EngagementBrokerConsumers.Register</code> (<code>UserRegistered</code> and <code>UserEmailVerified</code> joined for ticket linking), the <code>UserDeleted</code> consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries <code>tickets</code>, the duplicate-key detector&#39;s text fallback is described as running for every link the error number did not classify, and anchors are refreshed.</p>
+          Revised 2026-11-23: the Engagement service registers six broker consumers through <code>EngagementBrokerConsumers.Register</code> (<code>UserRegistered</code> and <code>UserEmailVerified</code> joined for ticket linking), the <code>UserDeleted</code> consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries <code>tickets</code>, the duplicate-key detector&#39;s text fallback is described as running for every link the error number did not classify, and anchors are refreshed.
+          Revised 2026-12-06: the <code>Engagement.Points</code> flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while <code>Engagement:RequireVerifiedParticipant</code> is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers <code>RoomCodeRejected</code>, <code>PointsEntry</code> raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller&#39;s six POST actions carry <code>[Idempotent]</code>, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADC wanted two conference-day capabilities that turn out to be one mechanism. Organizers want to know
           who actually attended which session, which the schedule cannot tell them: a bookmark is an intention and
@@ -327,48 +328,67 @@
           <p><code>/check-in</code> (<code>.../Engagement.UI/Pages/CheckIns/CheckInScan.razor:1-2</code>) is <code>[Authorize(Roles = RoleNames.Organizer)]</code>
           and its writes carry <code>[HasPermission(EngagementPermissions.CheckInManage)]</code>
           (<code>&quot;engagement:checkin:manage&quot;</code>, <code>.../Engagement.Shared/Authorization/EngagementPermissions.cs:24</code>,
-          applied at <code>.../Engagement.API/Controllers/CheckInsController.cs:105</code> and <code>:129</code>, and on the attendance
-          stats read at <code>:213</code>). The attendee&#39;s page
+          applied to the scan and manual writes at <code>.../Engagement.API/Controllers/CheckInsController.cs:155</code> and
+          <code>:179</code>, to the organizer&#39;s badge reissue at <code>:123</code>, and on the attendance stats read at <code>:263</code>). The
+          attendee&#39;s page
           <code>/my-badge</code> is authenticated-only and displays, never writes. Every <code>CheckIn</code> row therefore records both
           parties: <code>UserId</code> (<code>.../Engagement.Domain/CheckIns/CheckIn.cs:31</code>) and <code>CheckedInByUserId</code> (<code>:49</code>).</p>
           <p>Two later endpoints on the same controller are the exception, and are deliberately built as one: they
           are attendee scans of a <strong>printed</strong> QR and carry no <code>[HasPermission]</code> at all.
-          <code>POST /checkins/sponsor-visits</code> (<code>CheckInsController.cs:158-173</code>) records a booth visit behind
-          <code>[FeatureGate(EngagementFeatures.SponsorVisits)]</code> (<code>:160</code>), and <code>POST /checkins/room-visits</code>
-          (<code>:193-208</code>) checks the caller into whatever session a room is hosting behind
-          <code>[FeatureGate(EngagementFeatures.RoomCheckIn)]</code> (<code>:195</code>). Neither takes an attendee from the request:
+          <code>POST /checkins/sponsor-visits</code> (<code>CheckInsController.cs:208-223</code>) records a booth visit behind
+          <code>[FeatureGate(EngagementFeatures.SponsorVisits)]</code> (<code>:210</code>), and <code>POST /checkins/room-visits</code>
+          (<code>:243-258</code>) checks the caller into whatever session a room is hosting behind
+          <code>[FeatureGate(EngagementFeatures.RoomCheckIn)]</code> (<code>:245</code>). Neither takes an attendee from the request:
           the identity comes from the token, as on <code>/my-badge</code>, and the room endpoint resolves the session
           server-side from the room plus a configured grace window rather than accepting a session id
-          (<code>:179-180</code>; <code>CheckInSettings.RoomCheckInGraceMinutes</code>, 15 by default at
+          (<code>:229-230</code>; <code>CheckInSettings.RoomCheckInGraceMinutes</code>, 15 by default at
           <code>.../Engagement.Shared/CheckIns/CheckInSettings.cs:21</code>, read at
-          <code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:74-76</code>). Before any of that, both
-          handlers refuse an erased account&#39;s still-valid token (<code>ErasedUserGuard.EnsureNotErasedAsync</code>,
-          <code>RecordRoomCheckInHandler.cs:66-69</code>, <code>.../CheckIns/UseCases/RecordSponsorVisit/RecordSponsorVisitHandler.cs:58</code>).
+          <code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:84-88</code>). The room request also
+          carries the scanned room code when the QR has one (<code>:21-22</code>, passed to Conference at <code>:85</code>). When
+          Conference refuses the code (a wrong one, or none for a room that has one while its
+          <code>RoomCheckInSettings.RequireCode</code> is on, <code>.../Conference.Domain/Events/Room.cs:174-182</code>) the handler
+          answers <code>RoomCodeRejected</code> (<code>RecordRoomCheckInHandler.cs:149-151</code>, <code>:162-172</code>), which the room page
+          shows as its <code>CodeRejected</code> state
+          (<code>.../Engagement.UI/Pages/CheckIns/Rooms/RoomCheckIn.razor:73</code>). Before any of that, both handlers
+          refuse an erased account&#39;s still-valid token (<code>ErasedUserGuard.EnsureNotErasedAsync</code>,
+          <code>RecordRoomCheckInHandler.cs:71-73</code>, <code>.../CheckIns/UseCases/RecordSponsorVisit/RecordSponsorVisitHandler.cs:60-62</code>)
+          and then a caller who is not a verified participant (<code>IVerifiedParticipantGate.EnsureVerifiedAsync</code>:
+          only a linked ticket or a confirmed email may self-record, because these rows award points;
+          <code>RecordRoomCheckInHandler.cs:77-79</code>, <code>RecordSponsorVisitHandler.cs:66-68</code>). That gate is a switch:
+          with <code>Engagement:RequireVerifiedParticipant</code> false it passes everyone
+          (<code>.../Engagement.Application/Participants/VerifiedParticipantGate.cs:42</code>); it defaults to true
+          (<code>.../Engagement.Shared/Participants/VerifiedParticipantSettings.cs:21</code>) and the Engagement service
+          sets it true (<code>.../MMCA.ADC.Engagement.Service/appsettings.json:51</code>).
           Once the session or sponsor is resolved, both refuse a check-in against an unpublished event with
-          <code>CheckInProcessor.EventNotPublished</code> (<code>RecordRoomCheckInHandler.cs:80-81</code>, <code>RecordSponsorVisitHandler.cs:71</code>), which the room page shows
-          as its own <code>NotPublished</code> state (<code>.../Engagement.UI/Pages/CheckIns/Rooms/RoomCheckIn.razor:81-83</code>).
+          <code>CheckInProcessor.EventNotPublished</code> (<code>RecordRoomCheckInHandler.cs:90-91</code>, <code>RecordSponsorVisitHandler.cs:78-79</code>), which the room page shows
+          as its own <code>NotPublished</code> state (<code>RoomCheckIn.razor:81-83</code>).
           Badge minting applies the same erased-account guard (<code>GetOrCreateMyBadgeHandler.cs:40</code>). For these
-          rows the two parties are the same person, which the aggregate says outright (<code>CheckIn.cs:46-49</code>). All four POST
-          actions on the controller carry <code>[Idempotent]</code> (<code>:104</code>, <code>:128</code>, <code>:159</code>, <code>:194</code>), since a repeat already
-          answers 200 and a replay says the same thing.</p>
+          rows the two parties are the same person, which the aggregate says outright (<code>CheckIn.cs:46-49</code>). Four of
+          the controller&#39;s six POST actions carry <code>[Idempotent]</code> (scan <code>:154</code>, manual <code>:178</code>, sponsor visits
+          <code>:209</code>, room visits <code>:244</code>), since a repeat already answers 200 and a replay says the same thing; the
+          two badge reissues are <code>[NonIdempotent]</code> (<code>:102</code>, <code>:124</code>), because each call rotates the credential.</p>
           <p>The room response tells the attendee whether this check-in earns points
-          (<code>RecordRoomCheckInHandler.cs:125-133</code>, <code>EarnsPoints</code> and <code>PointsPaused</code> at <code>:131-132</code>, documented at
-          <code>CheckInsController.cs:183-186</code>). <code>PointsPaused</code> is true when <code>Points:SessionCheckIn</code> is configured
-          to 0 or below, and then the time-slot question is not asked and the check-in is still recorded
-          (<code>RecordRoomCheckInHandler.cs:85-90</code>); an absent entry keeps the default of 10
-          (<code>PointsSettings.cs:22</code>, bound without validation at
-          <code>.../MMCA.ADC.Engagement.Service/Program.cs:94-95</code>). Otherwise the handler asks the shared
-          time-slot rule before it writes (<code>RecordRoomCheckInHandler.cs:92-99</code>, described below) and fails
-          closed: when the Conference lookup fails it returns the failure before the write (<code>:100-101</code>, the
-          write at <code>:108-117</code>), so on this path the rule&#39;s Conference read can refuse a check-in, not only an
+          (<code>RecordRoomCheckInHandler.cs:135-143</code>, <code>EarnsPoints</code> and <code>PointsPaused</code> at <code>:141-142</code>, documented at
+          <code>CheckInsController.cs:233-236</code>, which names only the <code>Points:SessionCheckIn</code> case of the pause).
+          <code>PointsPaused</code> is true when <code>PointsSwitch.GetAwardAsync</code> answers 0
+          for a session check-in (<code>RecordRoomCheckInHandler.cs:98</code>): <code>Points:SessionCheckIn</code> configured to 0 or
+          below, or the whole points game switched off through the <code>Engagement.Points</code> flag
+          (<code>.../Points/Services/PointsSwitch.cs:29-33</code>). Then the time-slot question is not asked and the
+          check-in is still recorded (<code>RecordRoomCheckInHandler.cs:40-45</code>, <code>:98-100</code>); an absent entry keeps
+          the default of 10 (<code>PointsSettings.cs:22</code>, bound without validation at
+          <code>.../MMCA.ADC.Engagement.Service/Program.cs:95-96</code>). Otherwise the handler asks the shared
+          time-slot rule before it writes (<code>RecordRoomCheckInHandler.cs:102-109</code>, described below) and fails
+          closed: when the Conference lookup fails it returns the failure before the write (<code>:110-111</code>, the
+          write at <code>:118-127</code>), so on this path the rule&#39;s Conference read can refuse a check-in, not only an
           award.</p>
           <p>The scan surface adapts to the head rather than branching on platform, per ADR-071:
           <code>ScannerAvailable =&gt; Scanner.IsSupported</code> (<code>CheckInScan.razor.cs:46</code>) gates the camera card
-          (<code>CheckInScan.razor:78-102</code>), while the manual attendee-search panel is <strong>always</strong> rendered once an
-          event is loaded (the loading, error and no-event states come first, <code>CheckInScan.razor:17-32</code>), because
-          on a web or Windows head that search <em>is</em> the check-in surface (<code>CheckInScan.razor:122-127</code>). The scan
+          (<code>CheckInScan.razor:79-103</code>), while the manual attendee-search panel is <strong>always</strong> rendered once an
+          event is loaded (the loading, error and no-event states come first, <code>CheckInScan.razor:17-33</code>), because
+          on a web or Windows head that search <em>is</em> the check-in surface (<code>CheckInScan.razor:123-128</code>; the panel
+          also offers badge reissue, <code>CanReissueBadge</code> at <code>:128</code>). The scan
           loop does not fail on a non-badge QR: it reports it to the operator as a skipped <code>NotABadge</code> outcome
-          and keeps scanning (<code>CheckInScan.razor.cs:224-233</code>, the outcome at <code>:230</code>).</p>
+          and keeps scanning (<code>CheckInScan.razor.cs:245-262</code>, the outcome at <code>:256</code>).</p>
           <h3 id="one-checkin-aggregate-carrying-a-scope">One <code>CheckIn</code> aggregate carrying a scope</h3>
           <p><code>CheckInScope</code> is <code>Event = 0</code> / <code>Session = 1</code> / <code>Sponsor = 2</code>
           (<code>.../Engagement.Shared/CheckIns/CheckInScope.cs:17</code>, <code>:20</code>, <code>:26</code>), and one aggregate covers all
@@ -392,9 +412,10 @@
           (the filter literals are constants at <code>:25-27</code>), all three also excluding soft-deleted rows. The third one is what makes a shared sponsor
           deep link worth nothing past the first scan.</p>
           <p>The points ledger uses the same construction for a different purpose. <code>PointsEntry</code>
-          (<code>.../Engagement.Domain/Points/PointsEntry.cs:31</code>, properties <code>:34-46</code>) is append-only with no mutators
+          (<code>.../Engagement.Domain/Points/PointsEntry.cs:29</code>, properties <code>:32-44</code>) is append-only with no mutators
           at all, is marked <code>IAuditedEntity</code> so that absence of an update is provable in the data rather than
-          merely asserted (<code>:31</code>), raises <code>PointsEntryChanged</code> on create (<code>:96-101</code>), and carries a
+          merely asserted (<code>:29</code>), raises no domain event on create (nothing reacts to an award, so an event
+          would only add an outbox row to each one, <code>:63-67</code>), and carries a
           unique index on <code>(UserId, ActivityType, SubjectKey)</code>
           (<code>.../EntityConfiguration/Points/PointsEntryConfiguration.cs:46-48</code>). That one index is simultaneously the
           idempotency guard for redelivered integration events and the anti-farming rule: because the subject key is
@@ -414,21 +435,24 @@
           <code>QuestionAsked</code> 5, <code>SponsorVisit</code> 20 (<code>:38</code>), <code>LeaderboardSize</code> 10 (<code>:41</code>). The deployed
           configuration restates the same seven values rather than relying on the defaults
           (<code>.../MMCA.ADC.Engagement.Service/appsettings.json:27-35</code>).</li>
-          <li><strong>Zero disables a rule.</strong> <code>PointsAwarder</code> short-circuits on <code>value &lt;= 0</code> and writes nothing
-          (<code>.../Points/Services/PointsAwarder.cs:47-52</code>). An absent config entry does not take that path:
-          the section binds without validation (<code>.../MMCA.ADC.Engagement.Service/Program.cs:94-95</code>), so a
-          missing key keeps the property default above.</li>
+          <li><strong>Zero disables a rule, and the points flag disables them all.</strong> <code>PointsAwarder</code> reads each award
+          through <code>PointsSwitch.GetAwardAsync</code>, which answers 0 for a rule configured to 0 or below and for
+          every rule while the <code>Engagement.Points</code> flag is off (<code>.../Points/Services/PointsSwitch.cs:29-33</code>),
+          and on 0 the awarder writes nothing (<code>.../Points/Services/PointsAwarder.cs:55-60</code>). An absent config
+          entry does not take that path: the section binds without validation
+          (<code>.../MMCA.ADC.Engagement.Service/Program.cs:95-96</code>), so a missing key keeps the property default
+          above.</li>
           <li><strong>An erased account earns nothing.</strong> After the rule check, <code>PointsAwarder</code> runs
           <code>ErasedUserGuard.EnsureNotErasedAsync</code> and returns a success no-op for an erased account
-          (<code>PointsAwarder.cs:54-61</code>). Every points adapter, the Conference feedback events included, comes
+          (<code>PointsAwarder.cs:65-69</code>). Every points adapter, the Conference feedback events included, comes
           through the awarder, so that one check covers every award trigger below. Because it is a success,
           the integration-event adapters do not log their award-failed warning for it (they log on a failed
           award and never throw, <code>.../Points/IntegrationEventHandlers/SessionFeedbackSubmittedPointsHandler.cs:51-52</code>,
           <code>AttendeeCheckedInPointsHandler.cs:78-79</code>).</li>
-          <li>The awarded <code>Points</code> value is snapshotted onto the entry at award time (<code>PointsEntry.cs:40</code>), so the
+          <li>The awarded <code>Points</code> value is snapshotted onto the entry at award time (<code>PointsEntry.cs:38</code>), so the
           ledger records what a rule was worth then.</li>
-          <li>A duplicate is success, not failure: the pre-check returns <code>Result.Success()</code> (<code>PointsAwarder.cs:65-74</code>)
-          and a lost race is caught and also returns success (<code>:85-92</code>).</li>
+          <li>A duplicate is success, not failure: the pre-check returns <code>Result.Success()</code> (<code>PointsAwarder.cs:75-82</code>)
+          and a lost race is caught and also returns success (<code>:88-100</code>).</li>
           </ul>
           <p>Award triggers come from three different mechanisms, chosen per event source:</p>
           <div class="table-wrap"><table>
@@ -478,8 +502,8 @@
           </tr>
           </tbody></table></div>
           <p>The three <code>AttendeeCheckedIn</code> rows are one method mapping wire scope onto an earn rule
-          (<code>.../Points/IntegrationEventHandlers/AttendeeCheckedInPointsHandler.cs:117-151</code>, sponsor branch at
-          <code>:140-146</code>; <code>PointsActivityType.SponsorVisit = 6</code>). The <code>SessionCheckIn</code> row carries one extra check
+          (<code>.../Points/IntegrationEventHandlers/AttendeeCheckedInPointsHandler.cs:118-152</code>, sponsor branch at
+          <code>:141-147</code>; <code>PointsActivityType.SponsorVisit = 6</code>). The <code>SessionCheckIn</code> row carries one extra check
           before the award (<code>HandleScopedAsync</code>, <code>:51-80</code>): session points are awarded <strong>once per time slot</strong>,
           so a session check-in preceded by an earlier check-in to a different, overlapping session of the same
           event earns nothing (<code>:62-67</code>). The rule is stated once, in
@@ -492,47 +516,45 @@
           On this award path attendance is never affected, because the row was written before the event was
           raised; the room self check-in below is the one path that asks the rule before writing.</p>
           <p>Room self check-in has no rule of its own: it writes an ordinary session-scoped <code>CheckIn</code> through the
-          shared core (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:108-117</code>, the scope
-          argument at <code>:112</code>), so it earns the <code>SessionCheckIn</code> row above under the same time-slot rule, which it
-          asks in advance to tell the attendee (<code>:88-104</code>).</p>
+          shared core (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:118-127</code>, the scope
+          argument at <code>:122</code>), so it earns the <code>SessionCheckIn</code> row above under the same time-slot rule, which it
+          asks in advance to tell the attendee (<code>:100-114</code>).</p>
           <p><code>AttendeeCheckedIn</code> (<code>.../Engagement.Shared/CheckIns/IntegrationEvents/AttendeeCheckedIn.cs:24-33</code>) is
           raised inside <code>CheckIn.Create</code> (<code>CheckIn.cs:112-119</code>), so the outbox captures it in the same transaction
           as the row (ADR-003), and it carries <code>Scope</code> as a <strong>string</strong> (<code>:27</code>) so a new scope stays additive.
           <code>SponsorId</code> proved that: it was added as an optional last parameter (<code>:32</code>), so consumers keep
           deserializing payloads that predate it. It is ADC&#39;s first broker self-consumption: the Engagement
           service both publishes and consumes it
-          (<code>.../Services/MMCA.ADC.Engagement.Service/Program.cs:206-215</code> for the reasoning). <code>AddBrokerMessaging</code>
-          (<code>Program.cs:222</code>) is handed <code>EngagementBrokerConsumers.Register</code>, whose
-          <code>RegisterIntegrationEventConsumer&lt;T&gt;</code> calls register six consumers
-          (<code>.../Services/MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs:34-42</code>): the four on this
-          surface (<code>AttendeeCheckedIn</code> at <code>:36</code>, the two feedback events at <code>:37-38</code>, <code>UserDeleted</code> at <code>:39</code>)
-          plus <code>UserRegistered</code> and <code>UserEmailVerified</code> (<code>:40-42</code>), which drive ticket linking rather than
-          points.</p>
+          (<code>.../Services/MMCA.ADC.Engagement.Service/Program.cs:214-224</code> for the reasoning). <code>AddBrokerMessaging</code>
+          (<code>Program.cs:231</code>) is handed <code>EngagementBrokerConsumers.Register</code>, whose
+          <code>RegisterIntegrationEventConsumer&lt;T&gt;</code> calls register six consumers on the host&#39;s one queue
+          (<code>.../Services/MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs:24-31</code>, the queue at <code>:15</code>):
+          the four on this surface (<code>AttendeeCheckedIn</code> at <code>:26</code>, the two feedback events at <code>:27-28</code>,
+          <code>UserDeleted</code> at <code>:29</code>) plus <code>UserRegistered</code> and <code>UserEmailVerified</code> (<code>:30-31</code>), which drive ticket
+          linking rather than points.</p>
           <p>The two feedback events are new to the Conference module
           (<code>.../Conference.Shared/Sessions/IntegrationEvents/SessionFeedbackSubmitted.cs:20-26</code>,
           <code>.../Conference.Shared/Events/IntegrationEvents/EventFeedbackSubmitted.cs:19-24</code>) and are raised on the
-          <strong>answer-create path only</strong>, never on the BR-107 upsert-update path. Four handlers raise them, and
-          the create-path-only rule holds at all four: the single-answer paths
-          <code>AddSessionQuestionAnswerHandler.cs:113</code> and <code>AddEventQuestionAnswerHandler.cs:104</code>, and the two batch
-          paths <code>BatchAddSessionQuestionAnswersHandler.cs:156-157</code> and
-          <code>BatchAddEventQuestionAnswersHandler.cs:153-154</code>, each of which emits one feedback event per newly
-          created answer so a whole form submitted in one call produces exactly what the single-answer handler
-          would have produced call by call (<code>BatchAddSessionQuestionAnswersHandler.cs:153-155</code>,
-          <code>BatchAddEventQuestionAnswersHandler.cs:150-152</code>). One feedback form therefore produces one event
-          per answer row on either path, and the shared subject key collapses them to one award.</p>
+          <strong>answer-create path only</strong>, never on the BR-107 upsert-update path. Two handlers raise them, the
+          two batch paths, and the create-path-only rule holds at both:
+          <code>BatchAddSessionQuestionAnswersHandler.cs:178-179</code> and <code>BatchAddEventQuestionAnswersHandler.cs:174</code>,
+          each of which emits one feedback event per newly created answer
+          (<code>BatchAddSessionQuestionAnswersHandler.cs:175-177</code>, <code>BatchAddEventQuestionAnswersHandler.cs:171-173</code>).
+          No single-answer add handler exists. One feedback form therefore produces one event per newly
+          created answer row, and the shared subject key collapses them to one award.</p>
           <p><code>QuestionAsked</code> rides the existing in-module <code>SessionQuestionChanged</code> domain event, filtered to
           <code>DomainEntityState.Added</code> (<code>.../Points/DomainEventHandlers/SessionQuestionSubmittedPointsHandler.cs:65-69</code>),
           keyed by session rather than by question (<code>:94</code>).</p>
           <h3 id="the-leaderboard-is-opt-in-and-opting-in-is-a-row">The leaderboard is opt-in, and opting in is a row</h3>
-          <p><code>LeaderboardOptIn</code> (<code>.../Engagement.Domain/Points/LeaderboardOptIn.cs:32</code>, <code>:35</code>) holds <code>UserId</code> and a
+          <p><code>LeaderboardOptIn</code> (<code>.../Engagement.Domain/Points/LeaderboardOptIn.cs:36</code>, <code>:40</code>) holds <code>UserId</code> and a
           <code>DisplayName</code> snapshot, resolved server-side from the caller&#39;s token claims rather than accepted from the
-          request body (<code>SetLeaderboardParticipationHandler.cs:199-230</code>, the three claim lookups at <code>:201-203</code>;
+          request body (<code>SetLeaderboardParticipationHandler.cs:200-231</code>, the three claim lookups at <code>:202-204</code>;
           the request carries only <code>Participate</code>, <code>.../Engagement.Shared/Points/SetLeaderboardParticipationRequest.cs:11</code>,
           dispatched at <code>SetLeaderboardParticipationHandler.cs:54-56</code>).
-          Opting out soft-deletes the row (<code>LeaveAsync</code>, <code>:152-181</code>, <code>active.Delete()</code> at <code>:164</code>) and rejoining
-          reactivates it (<code>JoinAsync</code>, <code>:63-136</code>, the reactivation at <code>:108</code>, the BR-135 pattern), so nobody&#39;s name is on the board without a
+          Opting out soft-deletes the row (<code>LeaveAsync</code>, <code>:153-182</code>, <code>active.Delete()</code> at <code>:165</code>) and rejoining
+          reactivates it (<code>JoinAsync</code>, <code>:63-137</code>, the reactivation at <code>:109</code>, the BR-135 pattern), so nobody&#39;s name is on the board without a
           live opt-in. A concurrent opt-out that loses the rowversion check to an identical one is a success,
-          since being off the board is what was asked (<code>:172-178</code>). A join from an erased account&#39;s
+          since being off the board is what was asked (<code>:173-179</code>). A join from an erased account&#39;s
           still-valid token is refused before anything else, by the same <code>ErasedUserGuard</code> the self-service
           check-ins use (<code>:71-74</code>), which returns <code>Forbidden</code> <code>Engagement.AccountErased</code>
           (<code>.../Engagement.Application/ErasedUsers/ErasedUserGuard.cs:18</code>, <code>:37-41</code>). The <code>ErasedUser</code> record
@@ -540,17 +562,18 @@
           (<code>.../SessionQuestions/IntegrationEventHandlers/UserDeletedSessionQuestionsHandler.cs:101-115</code>), so
           once erasure has finished that is the code an erased account&#39;s rejoin gets. A row whose name was
           erased is also terminal on its own: when no <code>ErasedUser</code> record exists, rejoining it returns
-          <code>Forbidden</code> <code>Points.AccountErased</code> instead of reactivating (<code>:100-106</code>), a backstop behind the guard. A join that loses a race to a concurrent
+          <code>Forbidden</code> <code>Points.AccountErased</code> instead of reactivating (<code>:101-107</code>), a backstop behind the guard. A join that loses a race to a concurrent
           identical join (a unique-index violation on the insert path, or a concurrency conflict on the
-          reactivate path) is treated as the already-on-board success (<code>IsLostJoinRace</code>, <code>:144-146</code>, catch filter
-          at <code>:125</code>). Erasure is a separate, irreversible promise: <code>EraseDisplayName()</code> (<code>LeaderboardOptIn.cs:119-130</code>)
+          reactivate path) is treated as the already-on-board success (<code>IsLostJoinRace</code>, <code>:145-147</code>, catch filter
+          at <code>:126</code>). Erasure is a separate, irreversible promise: <code>EraseDisplayName()</code> (<code>LeaderboardOptIn.cs:115</code>,
+          which the type&#39;s <code>IAnonymizable.Anonymize()</code> runs, <code>:23</code>, <code>:122-124</code>)
           overwrites the published name in place when the account behind it is erased, and it is driven by the
-          <code>UserDeleted</code> broker consumer, <code>UserDeleted</code> -&gt; <code>UserDeletedPointsHandler</code> (<code>EngagementBrokerConsumers.cs:39</code>,
-          the mapping documented at <code>Program.cs:185-200</code>, the <code>UserDeleted</code> line at <code>:193</code>), because the published
+          <code>UserDeleted</code> broker consumer, <code>UserDeleted</code> -&gt; <code>UserDeletedPointsHandler</code> (<code>EngagementBrokerConsumers.cs:29</code>,
+          the mapping documented at <code>Program.cs:192-206</code>, the <code>UserDeleted</code> line at <code>:200</code>), because the published
           name lives in the Engagement database, beyond the reach of the Identity-side erasure. It is not the only
           such data: the same consumer also runs the bookmark, session-question, poll-vote, badge and
-          ticket erasure handlers (<code>Program.cs:194-196</code>, which labels the last one &quot;ticket-unlink&quot;; the erasure
-          rationale at <code>:202-204</code> lists the other rows but not tickets). <code>UserDeletedTicketHandler</code> does more than
+          ticket erasure handlers (<code>Program.cs:201-203</code>, which labels the last one &quot;ticket (anonymize-then-unlink)&quot;;
+          the erasure rationale at <code>:208-212</code> lists the linked tickets with the other rows). <code>UserDeletedTicketHandler</code> does more than
           unlink: in one pass and one save it anonymizes every linked ticket&#39;s holder fields (<code>Ticket.Anonymize</code>)
           and then clears the link, reading past the soft-delete filter so a deleted roster row stops naming the
           erased person too (<code>.../Tickets/IntegrationEventHandlers/UserDeletedTicketHandler.cs:11-18</code>, <code>:43-58</code>).
@@ -563,10 +586,10 @@
           (<code>SumByAsync</code>, <code>:55-59</code>, filtered to the opted-in ids at <code>:58</code>), then orders by total and display name
           (<code>:68-69</code>) and assigns distinct sequential ranks (<code>:73</code>).</p>
           <p><code>Engagement.CheckIn</code> and <code>Engagement.Points</code> are feature flags enforced with <code>[FeatureGate]</code> at the
-          controllers (<code>CheckInsController.cs:39</code>, <code>PointsController.cs:34</code>, ADR-031), and the two self-service
+          controllers (<code>CheckInsController.cs:42</code>, <code>PointsController.cs:35</code>, ADR-031), and the two self-service
           surfaces added two more, gated per action rather than per controller so each printed artifact can be
-          retired on its own: <code>Engagement.SponsorVisits</code> (<code>.../Engagement.Shared/EngagementFeatures.cs:59</code>) and
-          <code>Engagement.RoomCheckIn</code> (<code>:71</code>). GDPR export is extended in the
+          retired on its own: <code>Engagement.SponsorVisits</code> (<code>.../Engagement.Shared/EngagementFeatures.cs:62</code>) and
+          <code>Engagement.RoomCheckIn</code> (<code>:74</code>). GDPR export is extended in the
           same pass: <code>user_engagement_export.proto</code> gains <code>points_entries</code>, <code>leaderboard_opt_in</code> and
           <code>leaderboard_display_name</code> (<code>:34-41</code>) plus an <code>EngagementPointsEntryExportItem</code> message (<code>:107-124</code>); the
           check-in history followed as <code>check_ins = 6</code> (<code>:45</code>) with an <code>EngagementCheckInExportItem</code> message
@@ -592,7 +615,7 @@
           now priced instead of avoided: the once-per-subject filtered unique index caps a leaked sponsor link at
           one award per attendee (<code>CheckInConfiguration.cs:59-63</code>), the award is a single per-sponsor grant
           and zero-able mid-conference (<code>PointsSettings.cs:33-38</code>), each surface has its own kill switch
-          (<code>EngagementFeatures.cs:59</code>, <code>:71</code>), and the row still records both parties even when they are the
+          (<code>EngagementFeatures.cs:62</code>, <code>:74</code>), and the row still records both parties even when they are the
           same person (<code>CheckIn.cs:46-49</code>), so a self-recorded row is identifiable as one rather than
           indistinguishable from an organizer scan. Both flags ship on
           (<code>.../MMCA.ADC.Engagement.Service/appsettings.json:21-22</code>), so the exception is live, not dormant:
@@ -612,8 +635,8 @@
           handler code (<code>SessionTimeSlotPoints</code>), whose overlap predicate is stated once and asked by both the
           award and the room response. The two callers do not share everything around it: the award lets a
           Conference NotFound stand (<code>AttendeeCheckedInPointsHandler.cs:104-105</code>) while the room path fails
-          the request on any lookup failure (<code>RecordRoomCheckInHandler.cs:100-101</code>), and the room path asks
-          at the request instant (<code>:98</code>) while the stored row takes a later clock read
+          the request on any lookup failure (<code>RecordRoomCheckInHandler.cs:110-111</code>), and the room path asks
+          at the request instant (<code>:108</code>) while the stored row takes a later clock read
           (<code>CheckInProcessor.cs:85</code>), so under concurrent check-ins the room&#39;s <code>EarnsPoints</code> is a prediction
           the eventual award can contradict. As a points rule it only ever withholds an award the index
           would otherwise allow. The index remains the arbiter for idempotency.</li>
@@ -641,46 +664,52 @@
           runs through MMCA.Common&#39;s <code>BestEffort.ExecuteAsync</code> (<code>:81-101</code>, ADR-096), so a failing award never
           fails the question that already committed: a thrown award is logged as a Warning and counted on
           <code>besteffort.dispatch.failed</code>, and only the caller&#39;s own cancellation is rethrown
-          (<code>MMCA.Common.Application/Services/BestEffort.cs:59</code>, <code>:70</code>, <code>:108</code>). Only that pre-dispatch crash
+          (<code>MMCA.Common.Application/Services/Resilience/BestEffort.cs:59-63</code>, <code>:66-73</code>, <code>:110</code>). Only that pre-dispatch crash
           is silent; every path that declines to award logs it, at a level matching how surprising it is
           (<code>:40-46</code>, <code>:104-111</code>).
           Promotion to an integration event is a one-file change per side, deliberately deferred: five points
           do not justify an outbox row per question.</li>
-          <li><strong>The feature flags gate the surface, not the ledger.</strong> <code>[FeatureGate]</code> sits on the controllers and the
-          two self-service actions, and no Engagement handler implements <code>IFeatureGated</code>, so turning
-          <code>Engagement.Points</code> off hides the pages and the API while
-          the event consumers keep accruing entries. That is recoverable (the ledger is append-only and correct)
-          but it is not what &quot;off&quot; usually means.</li>
+          <li><strong>Turning the points game off drops awards rather than deferring them.</strong> <code>[FeatureGate]</code> sits on the
+          controllers and the two self-service actions, and no Engagement handler implements <code>IFeatureGated</code>,
+          but <code>Engagement.Points</code> also reaches the ledger: <code>PointsSwitch</code> reads it at the one write path every
+          award shares (<code>PointsAwarder.cs:26-30</code>, <code>:55-60</code>), so with the game off the points API answers
+          404 (<code>PointsController.cs:35</code>) and the event consumers write nothing (<code>EngagementFeatures.cs:76-80</code>).
+          No UI page reads the flag: the points pages still route and render, and only their API calls get<ol start="404">
+          <li>Turning the game back on
+          never reveals points earned while it was off, which is what &quot;off&quot; means to an organizer, and the
+          price is that activity during that window earns nothing retroactively.</li>
+          </ol>
+          </li>
           <li><strong>Rule values are snapshotted, so history is mixed-rate.</strong> Changing <code>SessionCheckIn</code> from 10 to 15 does
           not restate earlier entries, which is right for an audit ledger and confusing on a leaderboard where two
           attendees with identical activity can hold different totals.</li>
           <li><strong>Duplicate-key detection is an injected framework concern, not module code.</strong> The Application layer
           references neither EF Core nor SqlClient, so it cannot read a provider error number itself. It asks
           someone who can: <code>IUniqueConstraintViolationDetector</code>
-          (<code>MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUniqueConstraintViolationDetector.cs:31</code>) is
+          (<code>MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUniqueConstraintViolationDetector.cs:32</code>) is
           constructor-injected into the handlers on this surface that can lose an insert race, so <code>PointsAwarder</code>
-          (<code>:33</code>, catch filter at <code>:85</code>), <code>SetLeaderboardParticipationHandler</code> (<code>:36</code>, catch filter at <code>:125</code>,
-          the detector call at <code>:145</code>, alongside <code>IConcurrencyConflictDetector</code> at <code>:37</code>) and
+          (<code>:39</code>, catch filter at <code>:93</code>), <code>SetLeaderboardParticipationHandler</code> (<code>:36</code>, catch filter at <code>:126</code>,
+          the detector call at <code>:146</code>, alongside <code>IConcurrencyConflictDetector</code> at <code>:37</code>) and
           <code>GetOrCreateMyBadgeHandler</code> (<code>:22</code>, catch filter at <code>:62</code>) classify one way rather than three; other Engagement
           handlers outside this record inject it the same way (<code>CreateBookmarkHandler.cs:22</code>,
-          <code>CastVoteHandler.cs:26</code>, <code>ToggleUpvoteHandler.cs:23</code>). The check-in write path reaches the same
+          <code>CastVoteHandler.cs:26</code>, <code>ToggleUpvoteHandler.cs:24</code>). The check-in write path reaches the same
           detector without injecting it: <code>CheckInProcessor</code> classifies its lost insert race through
           <code>unitOfWork is IUniqueConstraintViolationDetector</code> (<code>CheckInProcessor.cs:95-96</code>), which MMCA.Common&#39;s
           <code>UnitOfWork</code> implements (<code>MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:24</code>). The registered
-          implementation walks the inner exception chain matching <strong>SQL Server error numbers 2601 and 2627
-          first</strong> (<code>MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:34</code>,
-          <code>:37</code>, <code>:50-54</code>), and falls back to the message text &quot;duplicate key&quot; or &quot;UNIQUE constraint failed&quot;
-          for any link the error number did not classify (<code>:40</code>, <code>:43</code>, <code>:63-67</code>). That is a gap between the
-          detector&#39;s code and its own documentation: the type summary says every other SQL Server error is
-          deliberately NOT a unique violation and must keep propagating (<code>:14-17</code>), and the inline comment
-          calls the text check &quot;ONLY a fallback&quot; for a link that is not a <code>SqlException</code> (<code>:56-57</code>), yet
-          nothing skips a <code>SqlException</code> link at the fallback, so a <code>SqlException</code> carrying a different error
-          number whose message contains that text also classifies. The fallback is provider-dependent string
-          matching, kept because a wrapper (a retry decorator re-throwing its own type, a test double)
-          carries the number nowhere but the message (<code>:57-60</code>), and because it is what classifies the
-          violation on another engine registered with this default detector: SQLite&#39;s &quot;UNIQUE constraint
-          failed&quot; and PostgreSQL&#39;s &quot;duplicate key value violates unique constraint&quot; (<code>:20-24</code>). The pre-check
-          makes the whole path rare, not hot.</li>
+          implementation walks the inner exception chain and classifies each link by <strong>provider code first</strong>
+          (<code>MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:93-99</code>):
+          SQL Server error numbers 2601 and 2627 (<code>:40</code>, <code>:43</code>, <code>:95</code>), SQLite extended result codes 2067
+          and 1555 (<code>:96</code>), and the provider-neutral SQLSTATE 23505 that PostgreSQL reports (<code>:97</code>). Only
+          then does it fall back to the message text &quot;duplicate key&quot; or &quot;UNIQUE constraint failed&quot; (<code>:55</code>,
+          <code>:58</code>, <code>:78-82</code>), and that fallback runs on every link the code did not classify, whatever the
+          engine: a <code>SqlException</code> carrying another number, or a <code>SqliteException</code> or other <code>DbException</code>
+          whose code is not 2067, 1555 or 23505, still classifies when its message carries either text. The
+          type summary&#39;s SQL Server paragraph and the inline comment say so (<code>:19-20</code>, <code>:70-72</code>), but its
+          other-engine paragraph still says the fallback runs only for a link that carries no code
+          (<code>:28-30</code>), so the documentation gap is narrowed to non-SQL-Server engines, not closed. The fallback
+          is provider-dependent string matching, kept because a wrapper (a retry decorator re-throwing its own
+          type, a test double) carries the code nowhere but the message (<code>:72-75</code>). The pre-check makes the
+          whole path rare, not hot.</li>
           <li><strong>The leaderboard total is a database <code>SUM</code>, so ordering is the part that stays in memory.</strong>
           <code>GetLeaderboardHandler</code> pushes the aggregation down (<code>SumByAsync</code>, <code>:55-59</code>) and one grouped total
           comes back per opted-in attendee rather than every ledger row. What still runs in the handler is the
@@ -699,10 +728,12 @@
           earns points for the first only. The award also takes a cross-service Conference read, so a
           Conference outage delays session awards rather than granting them: the handler throws and the
           delivery runs MMCA.Common&#39;s bounded retry and redelivery schedule (5 in-process retries,
-          <code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:99</code>, at exponential intervals from 1 to
-          30 seconds, <code>:106</code> and <code>:112</code>, then redeliveries after 60, 600
-          and 3600 seconds, the framework default at <code>:217</code> that applies when no intervals are configured
-          (<code>:240</code>) and the transport declares none of its own, as on ADC&#39;s Service Bus transport), and an
+          <code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:95</code>, at exponential intervals from 1 to
+          30 seconds, <code>:102</code> and <code>:108</code>, then redeliveries after 60, 600
+          and 3600 seconds, the framework default at <code>:197</code> that applies when no intervals are configured
+          (<code>:220</code>); a transport declares only an upper bound on the redelivery delay, not a schedule
+          (<code>Messaging/Transports/IBrokerTransport.cs:36</code>), and ADC&#39;s Service Bus transport declares none,
+          <code>MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:62</code>), and an
           outage that outlasts it dead-letters the award for an operator replay.</li>
           <li><strong>The export carries the activity as a number.</strong> <code>activity_type</code> is an <code>int32</code> rather than a proto enum
           (<code>user_engagement_export.proto:114</code>, with the reasoning at <code>:108-113</code>), because proto3 forces a zero member
@@ -930,6 +961,82 @@
           setting defaults to <code>false</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInSettings.cs:20</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The opaque credential, the scoped <code>CheckIn</code> aggregate, the ledger
+          index, the once-per-time-slot rule, broker self-consumption of <code>AttendeeCheckedIn</code> with the same six
+          consumers, the <code>Points</code> binding without validation and the opt-in leaderboard are unchanged. Items 1
+          to 7 correct content in place, item 7 narrowing the 2026-11-23 detector gap; item 8 re-points the
+          anchors that moved.</p>
+          <ol>
+          <li><strong>The points flag now reaches the ledger.</strong> <code>PointsAwarder</code> reads every award through
+          <code>PointsSwitch.GetAwardAsync</code>, which answers 0 for a rule configured to 0 or below and for every
+          rule while <code>Engagement.Points</code> is off
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/Services/PointsSwitch.cs:23-34</code>;
+          <code>PointsAwarder.cs:26-30</code>, <code>:55-60</code>; <code>EngagementFeatures.cs:76-80</code>), so with the game off nothing is
+          written. The &quot;Zero disables a rule&quot; bullet and the feature-flag Trade-off, which said the consumers
+          keep accruing entries, are rewritten.</li>
+          <li>The room response&#39;s <code>PointsPaused</code> is also true with the game flag off, since it asks the same
+          switch (<code>RecordRoomCheckInHandler.cs:40-45</code>, <code>:98</code>). The controller&#39;s documentation of the pause
+          still names only <code>Points:SessionCheckIn</code> at 0 (<code>CheckInsController.cs:234-236</code>).</li>
+          <li>Both self-service check-ins require a verified participant (a linked ticket or a confirmed email)
+          through <code>IVerifiedParticipantGate.EnsureVerifiedAsync</code>, after the erased-account check and before
+          the lookup (<code>RecordRoomCheckInHandler.cs:77-79</code>, <code>RecordSponsorVisitHandler.cs:66-68</code>), while
+          <code>Engagement:RequireVerifiedParticipant</code> is on: false passes everyone (<code>VerifiedParticipantGate.cs:42</code>),
+          and it defaults to true (<code>VerifiedParticipantSettings.cs:21</code>) and is set true in the Engagement
+          service (<code>appsettings.json:51</code>). The room request carries the scanned room code when the QR has
+          one (<code>RecordRoomCheckInHandler.cs:21-22</code>, <code>:85</code>), and a wrong code, or a missing one for a room
+          that has one while Conference requires it (<code>Room.cs:174-182</code>), answers <code>RoomCodeRejected</code>
+          (<code>RecordRoomCheckInHandler.cs:149-151</code>, <code>:162-172</code>), the room page&#39;s <code>CodeRejected</code> state
+          (<code>RoomCheckIn.razor:73</code>).</li>
+          <li><code>CheckInsController</code> has six POST actions: four <code>[Idempotent]</code> (<code>:154</code>, <code>:178</code>, <code>:209</code>, <code>:244</code>) and
+          the two <code>[NonIdempotent]</code> badge reissues (<code>:102</code>, <code>:124</code>); <code>[HasPermission]</code> sits on the scan,
+          manual and organizer reissue writes and the stats read (<code>:155</code>, <code>:179</code>, <code>:123</code>, <code>:263</code>).</li>
+          <li><code>PointsEntry.Create</code> raises no domain event (<code>PointsEntry.cs:63-67</code>); <code>PointsEntryChanged</code> no longer
+          exists in ADC source.</li>
+          <li>Only the two batch handlers raise the feedback events
+          (<code>BatchAddSessionQuestionAnswersHandler.cs:178-179</code>, <code>BatchAddEventQuestionAnswersHandler.cs:174</code>);
+          the single-answer add handlers no longer exist, superseding the four raise sites of the 2026-10-01
+          revision.</li>
+          <li>The duplicate-key detector classifies by provider code first for three providers: SQL Server 2601
+          and 2627, SQLite extended codes 2067 and 1555, and SQLSTATE 23505
+          (<code>MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:93-99</code>),
+          with the text fallback after it on every link the code did not classify, whatever the engine
+          (<code>:78-82</code>). The summary&#39;s SQL Server paragraph and the inline comment now state that (<code>:19-20</code>,
+          <code>:70-72</code>), but the summary&#39;s other-engine paragraph still says the fallback runs only for a link
+          that carries no code (<code>:28-30</code>), so the gap the Trade-offs named is narrowed to non-SQL-Server
+          engines, not closed, and the passage is rewritten to say so. The feature-flag Trade-off also no
+          longer says the pages answer 404: only the points API does (<code>PointsController.cs:35</code>).
+          The Engagement service&#39;s erasure rationale now lists the linked tickets
+          (<code>Source/Services/MMCA.ADC.Engagement.Service/Program.cs:208-212</code>), so the Decision no longer says
+          it omits them. <code>LeaderboardOptIn</code> implements <code>IAnonymizable</code>, its <code>Anonymize()</code> running
+          <code>EraseDisplayName()</code> (<code>LeaderboardOptIn.cs:23</code>, <code>:122-124</code>). The 2026-11-23 revision&#39;s &quot;own named
+          queue&quot; for <code>UserRegistered</code> does not hold: every subscription lands on the host&#39;s one queue
+          (<code>EngagementBrokerConsumers.cs:15</code>).</li>
+          <li>Anchors re-verified against current source: Engagement service <code>Program.cs</code> points binding
+          <code>:95-96</code>, mapping <code>:192-206</code> (<code>UserDeleted</code> <code>:200</code>, erasure handlers <code>:201-203</code>), erasure rationale
+          <code>:208-212</code>, reasoning <code>:214-224</code>, <code>AddBrokerMessaging</code> <code>:231</code>; <code>EngagementBrokerConsumers.cs</code>
+          <code>Register</code> <code>:24-31</code>; <code>CheckInsController.cs</code> class <code>[FeatureGate]</code> <code>:42</code>, sponsor-visits <code>:208-223</code>
+          (<code>[FeatureGate]</code> <code>:210</code>), room-visits <code>:243-258</code> (<code>[FeatureGate]</code> <code>:245</code>), server-side resolution
+          <code>:229-230</code>, <code>EarnsPoints</code>/<code>PointsPaused</code> doc <code>:233-236</code>; <code>PointsController.cs:35</code>;
+          <code>EngagementFeatures.cs</code> <code>SponsorVisits</code> <code>:62</code>, <code>RoomCheckIn</code> <code>:74</code>; <code>RecordRoomCheckInHandler.cs</code>
+          erased guard <code>:71-73</code>, room lookup <code>:84-88</code>, <code>EventNotPublished</code> <code>:90-91</code>, ask block <code>:100-114</code>
+          (rule <code>:102-109</code>, asked at <code>:108</code>, failure <code>:110-111</code>), write <code>:118-127</code>, scope <code>:122</code>, response
+          <code>:135-143</code> (<code>EarnsPoints</code> <code>:141</code>, <code>PointsPaused</code> <code>:142</code>); <code>RecordSponsorVisitHandler.cs</code> erased
+          guard <code>:60-62</code>, <code>EventNotPublished</code> <code>:78-79</code>; <code>PointsAwarder.cs</code> detector <code>:39</code>, erased no-op
+          <code>:65-69</code>, pre-check <code>:75-82</code>, lost race <code>:88-100</code> (catch filter <code>:93</code>); <code>PointsEntry.cs</code> class
+          <code>:29</code>, properties <code>:32-44</code>, <code>Points</code> <code>:38</code>; <code>SetLeaderboardParticipationHandler.cs</code> <code>JoinAsync</code>
+          <code>:63-137</code>, <code>AccountErased</code> <code>:101-107</code>, reactivation <code>:109</code>, catch filter <code>:126</code>, <code>IsLostJoinRace</code>
+          <code>:145-147</code> (detector call <code>:146</code>), <code>LeaveAsync</code> <code>:153-182</code>, <code>Delete</code> <code>:165</code>, opt-out race
+          <code>:173-179</code>, <code>ResolveDisplayName</code> <code>:200-231</code>, claim lookups <code>:202-204</code>; <code>LeaderboardOptIn.cs</code>
+          <code>UserId</code> <code>:36</code>, <code>DisplayName</code> <code>:40</code>, <code>EraseDisplayName</code> <code>:115</code>; <code>CheckInScan.razor</code> states
+          <code>:17-33</code>, camera card <code>:79-103</code>, manual panel <code>:123-128</code>; <code>CheckInScan.razor.cs</code> <code>NotABadge</code> block
+          <code>:245-262</code>, outcome <code>:256</code>; <code>AttendeeCheckedInPointsHandler.cs</code> <code>TryMapAward</code> <code>:118-152</code>, sponsor
+          branch <code>:141-147</code>; <code>MMCA.Common.Application/Services/Resilience/BestEffort.cs</code> rethrow <code>:59-63</code>,
+          swallow <code>:66-73</code>, counter <code>:110</code>; <code>IUniqueConstraintViolationDetector.cs:32</code>;
+          <code>ToggleUpvoteHandler.cs:24</code>; <code>MessageBusSettings.cs</code> <code>RetryLimit</code> <code>:95</code>, interval bounds <code>:102</code> and
+          <code>:108</code>, default redelivery <code>:197</code>, configured redelivery <code>:220</code>; <code>IBrokerTransport.cs:36</code>;
+          <code>AzureServiceBusTransport.cs:62</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="071-barcode-scanning-and-qr-display.html">ADR-071</a> (the framework halves this consumes: the QR component on
           <code>/my-badge</code> and the scanner capability behind <code>/check-in</code>),
@@ -966,6 +1073,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

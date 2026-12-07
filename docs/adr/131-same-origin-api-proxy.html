@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -263,7 +263,7 @@
           Records the owner&#39;s TD-08 decision for Option A of the token-storage design note; the implementing
           MMCA.Common commits are 4cfb4a35 (the proxy), b542dde1 (downloads through the proxy) and fba02c29
           (refresh outcomes and the same-origin gate). Opt-in per host: a host that does not call
-          <code>AddCommonSameOriginApiProxy</code> is unchanged (<code>MMCA.Common/UPGRADING.md:1696</code>). Extends
+          <code>AddCommonSameOriginApiProxy</code> is unchanged (<code>MMCA.Common/UPGRADING.md:2064</code>). Extends
           <a href="022-browser-session-cookie-auth.html">ADR-022</a> (the HttpOnly session cookie, until now read only for
           server-side rendering) and <a href="051-client-auth-token-lifecycle.html">ADR-051</a> (the client token
           lifecycle) without changing <a href="088-gateway-edge-responsibilities.html">ADR-088</a> (the gateway stays the
@@ -288,17 +288,20 @@
           through MMCA.Common v1.315.0.
           Revised 2026-12-03 (MMCA.Common v1.331.0): the claims-only browser token is the framework&#39;s only
           mode rather than a setting the proxy turns on, and no endpoint accepts a token from script; see the
-          Revision (2026-12-03).</p>
+          Revision (2026-12-03).
+          Revised 2026-12-06: the Decision now records the authenticated download&#39;s click path through the
+          <code>&quot;APIClient&quot;</code> and the two overlay deletions outside the proxy (sign-out and the cookie handoff), and
+          anchors are refreshed through MMCA.Common v1.338.0.</p>
           <h2 id="context">Context</h2>
           <p>A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
           UI host, so the HttpOnly session cookies the UI host writes (ADR-022) never travel with those calls.
           The client therefore authenticates with a bearer token script can read: a host that does not opt in
           still attaches the stored token to the notification hub through
           <code>options.AccessTokenProvider = _tokenStorageService.GetAccessTokenAsync</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:585</code>;
-          off the browser the hub&#39;s own socket factory sets that bearer on the upgrade, <code>:587-590</code>, <code>:631-635</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationHubService.cs:600</code>;
+          off the browser the hub&#39;s own socket factory sets that bearer on the upgrade, <code>:602-605</code>, <code>:632</code>, <code>:646-650</code>),
           and to every <code>&quot;APIClient&quot;</code> call through <code>AuthDelegatingHandler</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:36</code>). One
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:37</code>). One
           successful script injection can then lift a live token and use it from anywhere until it expires.</p>
           <p>The ADC token-storage design note (kept in the private ADC repository) weighed four answers to &quot;how
           does an HttpOnly credential reach a cross-origin API&quot;: A, a same-origin proxy on the UI host; B, a
@@ -307,24 +310,24 @@
           hybrid with the refresh token in the HttpOnly cookie and the access token held in memory. C+ removes
           the long-lived prize but still leaves a usable access token in script for its lifetime. The pieces A
           needs already existed: the cookie pair and its writer (<code>ISessionCookieStore</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ISessionCookieStore.cs:15</code>, HttpOnly,
-          Secure outside Development and on any HTTPS request in Development, <code>SessionCookieJar.cs:69</code>, with a
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ISessionCookieStore.cs:17</code>, HttpOnly,
+          Secure outside Development and on any HTTPS request in Development, <code>SessionCookieJar.cs:113-114</code>, with a
           lifetime that defaults to <code>Jwt:RefreshTokenExpirationDays</code> when
           that section is bound and to 7 days otherwise,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:31-38</code>,
-          resolved at <code>SessionCookieJar.cs:35-47</code>), and a single-flight refresher over that cookie
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:21-28</code>,
+          resolved at <code>SessionCookieJar.cs:80-92</code>), and a single-flight refresher over that cookie
           (<code>ICookieSessionRefresher</code>,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:31</code>, striped
-          per refresh token, <code>:68-72</code>, <code>:87</code>).</p>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:35</code>, striped
+          per refresh token, <code>:75-79</code>, <code>:95</code>).</p>
           <h2 id="decision">Decision</h2>
           <p>The UI host serves the API on its own origin and forwards to the gateway server-side, attaching the
           bearer it reads from the HttpOnly cookie. The browser never holds a token that any API accepts.</p>
           <ul>
           <li><strong>Opt-in, hosted in MMCA.Common.UI.Web.</strong> <code>AddCommonSameOriginApiProxy(IConfiguration)</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:51</code>)
-          binds and validates the settings on start (<code>:55-67</code>), registers YARP&#39;s forwarder (<code>:76</code>) and data
-          protection (<code>:77</code>), and replaces the Blazor Server circuit&#39;s <code>ITokenRefresher</code> and
-          <code>ISessionCookieSync</code> with protected-handoff implementations (<code>:83-84</code>).
+          binds and validates the settings on start (<code>:55-67</code>), registers YARP&#39;s forwarder (<code>:72</code>) and data
+          protection (<code>:73</code>), and replaces the Blazor Server circuit&#39;s <code>ITokenRefresher</code> and
+          <code>ISessionCookieSync</code> with protected-handoff implementations (<code>:79-80</code>).
           <code>MapCommonSameOriginApiProxy()</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpointExtensions.cs:33</code>)
           maps <code>{PathPrefix}/{**path}</code> for every method, WebSocket upgrades included, anonymous by
@@ -340,7 +343,7 @@
           <code>auth/passkeys/signin</code> plus any <code>AdditionalTokenIssuingPaths</code> (<code>:33</code>, <code>:54</code>),
           <code>MaxRequestBodySizeByPath</code> (<code>:56-77</code>), <code>RefreshPath</code> <code>auth/refresh</code> (<code>:84</code>), <code>RevokePath</code>
           <code>auth/revoke</code> (<code>:91</code>), <code>RevokeCurrentPath</code> <code>auth/revoke/current</code>, the this-device sign-out, treated
-          exactly like <code>RevokePath</code> (<code>:99</code>, <code>SameOriginApiProxyEndpoint.cs:330-335</code>), <code>ViewAsEndPath</code>
+          exactly like <code>RevokePath</code> (<code>:99</code>, <code>SameOriginApiProxyEndpoint.cs:332-337</code>), <code>ViewAsEndPath</code>
           <code>auth/view-as/end</code> (<code>:108</code>) and <code>SessionCookieSameSite</code> <code>Strict</code> (<code>:116</code>).
           <code>MaxRequestBodySizeByPath</code> is empty by default; each key is a gateway-relative path, matched
           case-insensitively on a whole-segment prefix with the longest key winning, and its value in bytes
@@ -352,79 +355,83 @@
           path that is not a non-empty relative path (<code>:47-51</code>), and a <code>MaxRequestBodySizeByPath</code> entry whose key is not such a path or whose limit is not
           positive (<code>:53-66</code>).</li>
           <li><strong>The request pipeline, in order.</strong> <code>SameOriginApiProxyEndpoint</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:29</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:30</code>)
           first disables the host&#39;s status-code pages for the request, so a proxied 401 or 404 with an empty
-          body reaches the client as sent rather than as a re-executed HTML page (<code>:75-80</code>), then runs every
-          gate before anything is forwarded (<code>:82</code>, <code>:248-281</code>):<ol>
+          body reaches the client as sent rather than as a re-executed HTML page (<code>:77-82</code>), then runs every
+          gate before anything is forwarded (<code>:84</code>, <code>:254-283</code>):<ol>
           <li><strong>Same-origin gate.</strong> An <code>Origin</code> that is not exactly the host&#39;s own (scheme, host and port as the
           app sees them; a sibling subdomain is another origin), a WebSocket upgrade with no <code>Origin</code>
           (HTTP/1.1 upgrade or HTTP/2 extended <code>CONNECT</code>), or a <code>Sec-Fetch-Site</code> other than <code>same-origin</code>
           is refused 403 <code>cross_origin_rejected</code>; <code>none</code> is allowed only on a plain GET or HEAD, for a
-          user-initiated navigation such as a pasted download link (<code>:130-222</code>, own-origin comparison
-          <code>:154-175</code>, refusal <code>:254-259</code>).</li>
+          user-initiated navigation such as a pasted download link (<code>:132-224</code>, own-origin comparison
+          <code>:156-177</code>, refusal <code>:256-261</code>).</li>
           <li><strong><code>OPTIONS</code> answered locally</strong> with 204 and no CORS grant, never forwarded, so no preflight
-          reaches the gateway on the proxy&#39;s behalf (<code>:261-270</code>). A request that clears the remaining steps
+          reaches the gateway on the proxy&#39;s behalf (<code>:263-272</code>). A request that clears the remaining steps
           and is forwarded keeps the browser&#39;s <code>Origin</code>, so the gateway&#39;s CORS middleware still sees it:
           the transformer starts from YARP&#39;s default header copy and never removes <code>Origin</code>
-          (<code>SameOriginProxyTransformer.cs:70</code>, its rewrites at <code>:77-79</code>).</li>
+          (<code>SameOriginProxyTransformer.cs:72</code>, its rewrites at <code>:79-81</code>).</li>
           <li><strong>CSRF header.</strong> Every unsafe method must carry exactly <code>X-CSRF: 1</code> or gets 403
-          <code>csrf_header_required</code> (<code>:125-128</code>, <code>:272-278</code>). The one exemption is a WebSocket opened over
+          <code>csrf_header_required</code> (<code>:124-130</code>, <code>:275-280</code>). The one exemption is a WebSocket opened over
           HTTP/2, an RFC 8441 extended <code>CONNECT</code> to which a browser cannot add headers and which the
-          same-origin gate has already held to the host&#39;s own <code>Origin</code> (<code>:177-187</code>, <code>:273</code>). The
+          same-origin gate has already held to the host&#39;s own <code>Origin</code> (<code>:179-189</code>, <code>:275</code>). The
           constants are <code>SameOriginProxyHeaders</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/SameOriginProxyHeaders.cs:11</code>,
           <code>:14</code>, <code>:17</code>).</li>
           <li><strong>Body-size cap.</strong> When a <code>MaxRequestBodySizeByPath</code> key covers the gateway-relative path, the
           request&#39;s body limit is set to that value before anything reads the body
-          (<code>SameOriginApiProxyEndpoint.cs:89-90</code>, <code>:367-390</code>, keys ordered longest first at <code>:63-69</code>).</li>
+          (<code>SameOriginApiProxyEndpoint.cs:91-92</code>, <code>:369-392</code>, keys ordered longest first at <code>:65-71</code>).</li>
           <li><strong>Local refresh.</strong> A browser POST to the refresh path resolves to no forward mode and is answered
-          by the proxy itself, so nothing below runs for it (<code>SameOriginApiProxyEndpoint.cs:92-97</code>; what
+          by the proxy itself, so nothing below runs for it (<code>SameOriginApiProxyEndpoint.cs:94-99</code>; what
           it returns is under &quot;What the forward rewrites&quot;).</li>
           <li><strong>View-as overlay.</strong> A live <code>mmca_view_as</code> overlay cookie
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:31</code>,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:40</code>,
           <a href="137-read-only-view-as-support-access.html">ADR-137</a>) supplies the bearer for every request except
           a sign-in or a sign-out, and one that is present but no longer readable as live (expired or
-          unreadable) is marked for deletion (<code>SameOriginApiProxyEndpoint.cs:99</code>, <code>:397-419</code>, <code>:410</code>,
-          <code>:417</code>).</li>
+          unreadable) is marked for deletion (<code>SameOriginApiProxyEndpoint.cs:101</code>, <code>:399-422</code>, <code>:413</code>,
+          <code>:420</code>).</li>
           <li><strong>Session step.</strong> A request with a session cookie is validated or refreshed through
           <code>ICookieSessionRefresher.ValidateOrRefreshAsync</code>; sign-in requests skip it so a stale session
           cannot block a login, and so does a request that forwards the overlay&#39;s bearer
-          (<code>SameOriginApiProxyEndpoint.cs:100-111</code>).</li>
+          (<code>SameOriginApiProxyEndpoint.cs:102-113</code>).</li>
           <li><strong>Forward</strong> through YARP over HTTP/1.1 with a 100-second activity timeout, so an HTTP/1.1
           WebSocket upgrade forwards as a plain upgrade and an HTTP/2 one is turned into an HTTP/1.1 GET
-          upgrade to the gateway (<code>:43-51</code>, <code>:424-434</code>), with the bearer attached server-side.</li>
+          upgrade to the gateway (<code>:45-53</code>, <code>:427-437</code>), with the bearer attached server-side.</li>
           <li><strong>One forced refresh and replay</strong> when a safe, bodiless method comes back 401 with the session&#39;s
           bearer (a revoked token or a rotated key); nothing with a body, no upgrade and no view-as bearer
-          is re-sent (<code>:116-119</code>, <code>:228-237</code>, <code>:349-365</code>).</li>
+          is re-sent (<code>:118-121</code>, <code>:230-239</code>, <code>:351-367</code>).</li>
           </ol>
           </li>
           <li><strong>What the forward rewrites.</strong> <code>SameOriginProxyTransformer</code> replaces any browser <code>Authorization</code> with
           the request&#39;s bearer, drops the <code>X-CSRF</code> header and strips the two session cookies and the view-as
           overlay cookie from the upstream <code>Cookie</code> header
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:77-79</code>,
-          names at <code>:58-59</code>, <code>:297-315</code>). A token-issuing response that opens a session, a 200 or a 201,
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:79-81</code>,
+          names at <code>:60-61</code>, <code>:295-317</code>). A token-issuing response that opens a session, a 200 or a 201,
           moves the pair into the cookies and reaches the browser with <code>accessToken</code> replaced by its
-          claims-only form and <code>refreshToken</code> emptied (<code>:154-155</code>, <code>:237-260</code>); any other success, such as a
+          claims-only form and <code>refreshToken</code> emptied (<code>:156-157</code>, <code>:223-262</code>); any other success, such as a
           202 for a registration that awaits confirmation, passes through unchanged with no cookie written
-          and <code>no-store</code> (<code>:133-148</code>). A revoke forwards the bearer and clears the cookies whatever the
-          upstream answered (<code>:106-111</code>). A view-as grant, a POST whose last segment is <code>view-as</code>, answered
+          and <code>no-store</code> (<code>:135-150</code>). A revoke forwards the bearer and clears the cookies whatever the
+          upstream answered (<code>:108-113</code>). A view-as grant, a POST whose last segment is <code>view-as</code>, answered
           with a 2xx whose <code>accessToken</code> is a readable JWT carrying both the <code>act_sub</code> and <code>vag</code> claims, moves
           that token into the overlay cookie and sends the claims-only form, leaving the session cookies alone
-          (<code>:118-121</code>, <code>:169-213</code>, <code>:267-286</code>, <code>SameOriginApiProxyEndpoint.cs:337-346</code>); any other grant
+          (<code>:120-124</code>, <code>:171-215</code>, <code>:264-288</code>, <code>SameOriginApiProxyEndpoint.cs:344-348</code>); any other grant
           response, a non-2xx or a body whose token fails those checks, passes through unchanged, token
-          included (<code>SameOriginProxyTransformer.cs:124</code>, <code>:188</code>, <code>:205-207</code>). A present overlay is deleted on
+          included (<code>SameOriginProxyTransformer.cs:126</code>, <code>:190</code>, <code>:207-209</code>). A present overlay is deleted on
           a view-as end, a sign-out, a sign-in answered 200 or 201, an overlay that is no longer readable as
-          live (expired or unreadable), or an upstream 401 to its bearer (<code>:162-167</code>,
-          <code>SameOriginApiProxyEndpoint.cs:410</code>, <code>:417</code>); a 401 captured for the forced refresh and replay
+          live (expired or unreadable), or an upstream 401 to its bearer (<code>:164-169</code>,
+          <code>SameOriginApiProxyEndpoint.cs:413</code>, <code>:420</code>); a 401 captured for the forced refresh and replay
           deletes nothing, since the transformer returns before that check and the replay runs with no
-          overlay treatment (<code>SameOriginProxyTransformer.cs:93-97</code>, <code>:101</code>,
-          <code>SameOriginApiProxyEndpoint.cs:364</code>, <code>:421</code>).
+          overlay treatment (<code>SameOriginProxyTransformer.cs:95-99</code>, <code>:103</code>,
+          <code>SameOriginApiProxyEndpoint.cs:366</code>, <code>:424-425</code>). Outside the proxy the web host also deletes a
+          present overlay on <code>DELETE /auth/session-cookie</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:62-65</code>)
+          and on the circuit&#39;s cookie handoff, which opens a new session
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:79-82</code>).
           A browser POST to the refresh path is answered by the proxy itself from the refresh cookie, with
           the claims-only <code>accessToken</code>, an empty <code>refreshToken</code> and the <code>accessTokenExpiry</code>; under a live
           overlay it answers from the overlay&#39;s claims and expiry and rotates nothing
-          (<code>SameOriginApiProxyEndpoint.cs:92-97</code>, <code>:320-323</code>, <code>:436-476</code>, overlay branch <code>:443-458</code>).</li>
+          (<code>SameOriginApiProxyEndpoint.cs:94-99</code>, <code>:322-325</code>, <code>:439-479</code>, overlay branch <code>:446-461</code>).</li>
           <li><strong>Stateless: tokens stay in the existing cookie.</strong> No server-side session store; the proxy reads and
-          writes the same HttpOnly pair through <code>ISessionCookieStore</code> (<code>ISessionCookieStore.cs:21</code>, <code>:25</code>).</li>
+          writes the same HttpOnly pair through <code>ISessionCookieStore</code> (<code>ISessionCookieStore.cs:23</code>, <code>:27</code>).</li>
           <li><strong>The browser holds an unsigned claims copy.</strong> <code>SessionClaimsToken.Create</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionClaimsToken.cs:25-33</code>)
           keeps the access token&#39;s payload under an <code>{&quot;alg&quot;:&quot;none&quot;,&quot;typ&quot;:&quot;JWT&quot;}</code> header with an empty
@@ -440,12 +447,12 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionRefreshOutcome.cs:4</code>) is
           <code>Refreshed</code>, <code>Rejected</code> (no refresh cookie, or the identity endpoint answered 400, 401 or 403) and
           <code>Unavailable</code> (any other status, a timeout, a network failure or an unreadable body) (<code>:10-23</code>),
-          classified at <code>CookieSessionRefresher.cs:122-125</code>. &quot;Any other status&quot; covers 5xx, 429, 408, a 404
+          classified at <code>CookieSessionRefresher.cs:131-134</code>. &quot;Any other status&quot; covers 5xx, 429, 408, a 404
           from a misrouted gateway, and 409 <code>Auth.RefreshSuperseded</code> when another request rotated the same
-          token inside <code>RefreshSessions:ReuseGraceSeconds</code> (<code>CookieSessionRefresher.cs:113-121</code>). The proxy
+          token inside <code>RefreshSessions:ReuseGraceSeconds</code> (<code>CookieSessionRefresher.cs:122-130</code>). The proxy
           clears the cookies and answers 401 only on <code>Rejected</code>; on <code>Unavailable</code> it keeps them, forwards and
           replays nothing, and answers 503 with the upstream <code>Retry-After</code>, or 5 seconds when there is none
-          (<code>SameOriginApiProxyEndpoint.cs:54</code>, <code>:290-307</code>).</li>
+          (<code>SameOriginApiProxyEndpoint.cs:55-56</code>, <code>:292-309</code>).</li>
           <li><strong>The Blazor Server circuit trades handoffs, not tokens.</strong> The circuit keeps calling the gateway
           server-to-server; it exchanges tokens with the cookies only as data-protected, purpose-bound
           handoffs that live one minute
@@ -453,32 +460,36 @@
           <code>:21-27</code>).</li>
           <li><strong>The WebAssembly client switches by configuration.</strong> <code>/client-config</code> adds
           <code>SameOriginApiEndpoint</code> only on an opted-in host
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:137-146</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:151-160</code>),
           the bootstrap resolves it against the app base address
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/MmcaClientConfigBootstrap.cs:98</code>),
           and <code>ApiSettings.SameOriginApiEndpoint</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettings.cs:33</code>) then becomes the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettings.cs:39</code>) then becomes the
           <code>&quot;APIClient&quot;</code> base address
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:162</code>) and adds
-          <code>SameOriginProxyRequestHandler</code> (<code>DependencyInjection.cs:175-181</code>), which removes any
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:171</code>) and adds
+          <code>SameOriginProxyRequestHandler</code> (<code>DependencyInjection.cs:184-190</code>), which removes any
           <code>Authorization</code> header and stamps <code>X-CSRF: 1</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/SameOriginProxyRequestHandler.cs:11</code>,
           <code>:18-20</code>).</li>
           <li><strong>Hubs are proxied too.</strong> On an opted-in client the notification hub connects through the proxy
           with no token, no extra header and no access-token provider (<code>NotificationHubService.cs:106-107</code>,
-          <code>:112-116</code>, <code>:580-583</code>). A browser cannot add headers to a WebSocket upgrade, so the proxy needs no
+          <code>:112-116</code>, <code>:595-598</code>). A browser cannot add headers to a WebSocket upgrade, so the proxy needs no
           <code>X-CSRF</code> there: a GET upgrade is a safe method and an HTTP/2 extended <code>CONNECT</code> is exempt
-          (<code>SameOriginApiProxyEndpoint.cs:273</code>), and both are held to the host&#39;s own <code>Origin</code> by the
-          same-origin gate (<code>:195-203</code>); the proxy attaches the bearer to
+          (<code>SameOriginApiProxyEndpoint.cs:275</code>), and both are held to the host&#39;s own <code>Origin</code> by the
+          same-origin gate (<code>:197-205</code>); the proxy attaches the bearer to
           the upgrade server-side. Both modes skip negotiation and use WebSockets only, with no Server-Sent
-          Events or long-polling fallback (<code>NotificationHubService.cs:577-578</code>).</li>
+          Events or long-polling fallback (<code>NotificationHubService.cs:592-593</code>).</li>
           <li><strong>Downloads follow the API client.</strong> <code>ApiFileDownloadButton</code> resolves its anchor base as
           <code>SameOriginApiEndpoint</code>, then <code>WasmApiEndpoint</code>, then <code>ApiEndpoint</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:127</code>),
-          so a top-level GET carries the cookie and the proxy supplies the bearer.</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:136</code>),
+          so a top-level GET carries the cookie and the proxy supplies the bearer. A button with
+          <code>RequiresAuthentication</code> renders no link: its click fetches the file through its <code>HttpClientName</code> client
+          (<code>&quot;APIClient&quot;</code> by default, <code>ApiFileDownloadButton.razor.cs:88</code>; used at <code>:220</code>; <code>DownloadThroughClientAsync</code>, <code>:146</code>;
+          <code>ApiFileFetcher.GetAsync</code>, <code>:223</code>), which on an opted-in WebAssembly client targets the proxy and
+          strips any <code>Authorization</code> header like every other <code>&quot;APIClient&quot;</code> call.</li>
           <li><strong>MAUI is excluded.</strong> Native heads keep OS SecureStorage and talk to the gateway directly; the
           <code>&quot;APIClient&quot;</code> pipeline changes only when <code>SameOriginApiEndpoint</code> is configured, which only an
-          opted-in host&#39;s WebAssembly client receives (<code>DependencyInjection.cs:143-147</code>).</li>
+          opted-in host&#39;s WebAssembly client receives (<code>DependencyInjection.cs:152-156</code>).</li>
           <li><strong>SameSite: Strict by default, Lax allowed.</strong> The framework-wide cookie default stays <code>Lax</code>
           (<code>SessionCookieSettings.cs:19</code>); opting in raises it to the proxy&#39;s <code>SessionCookieSameSite</code>,
           <code>Strict</code> unless the host chooses <code>Lax</code> (<code>SameOriginApiProxySettings.cs:110-116</code>). CSRF protection
@@ -491,7 +502,7 @@
           <code>:88-90</code>).</li>
           <li><strong>Gates.</strong> The behavior is pinned by <code>SameOriginApiProxyOptInTests</code> (hosts that do not opt in are
           unchanged,
-          <code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOptInTests.cs:21</code>),
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOptInTests.cs:22</code>),
           <code>SameOriginApiProxyCsrfTests</code> (<code>SameOriginApiProxyCsrfTests.cs:12</code>), <code>SameOriginApiProxyOriginTests</code>
           (<code>SameOriginApiProxyOriginTests.cs:14</code>), <code>SameOriginApiProxyRefreshOutcomeTests</code>
           (<code>SameOriginApiProxyRefreshOutcomeTests.cs:14</code>), <code>SameOriginApiProxyHubTests</code>
@@ -500,7 +511,7 @@
           (<code>SameOriginApiProxyAuthFlowTests.cs:19</code>), <code>SameOriginApiProxyBodySizeTests</code>
           (<code>SameOriginApiProxyBodySizeTests.cs:40</code>), <code>SameOriginApiProxyRegistrationTests</code>
           (<code>SameOriginApiProxyRegistrationTests.cs:15</code>), <code>SameOriginApiProxyViewAsTests</code>
-          (<code>SameOriginApiProxyViewAsTests.cs:15</code>) and <code>SessionHandoffServicesTests</code>
+          (<code>SameOriginApiProxyViewAsTests.cs:17</code>) and <code>SessionHandoffServicesTests</code>
           (<code>SessionHandoffServicesTests.cs:14</code>), all in the same folder.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
@@ -510,8 +521,8 @@
           is the unsigned claims copy (<code>SessionClaimsToken.cs:7-13</code>). Option B buys the same property only
           once UI and API share a registrable domain in every environment.</li>
           <li><strong>Reuse, not a second auth system.</strong> The proxy is built on the cookie writer and the single-flight
-          refresher that already served server-side rendering (<code>ISessionCookieStore.cs:15</code>,
-          <code>CookieSessionRefresher.cs:68-72</code>), so there is one place a session is refreshed and one cookie
+          refresher that already served server-side rendering (<code>ISessionCookieStore.cs:17</code>,
+          <code>CookieSessionRefresher.cs:75-79</code>), so there is one place a session is refreshed and one cookie
           format.</li>
           <li><strong>The right package.</strong> MMCA.Common.UI.Web is server-only; the MMCA.Common.UI Razor class library is
           loaded by WebAssembly and MAUI heads, which cannot host a forwarder, and MMCA.Common.API is
@@ -519,9 +530,9 @@
           browser.</li>
           <li><strong>Defense in depth for CSRF.</strong> A cookie that authenticates data calls must not be usable from
           another origin. The custom header cannot be sent cross-origin without a preflight, and the proxy
-          never answers a preflight with a grant (<code>SameOriginApiProxyEndpoint.cs:261-270</code>); the origin gate
+          never answers a preflight with a grant (<code>SameOriginApiProxyEndpoint.cs:263-272</code>); the origin gate
           covers what the header cannot, a WebSocket upgrade, which is not CORS-protected
-          (<code>:137-139</code>). Both gates were added after an adversarial review found upgrades and preflights open
+          (<code>:139-141</code>). Both gates were added after an adversarial review found upgrades and preflights open
           (commit fba02c29, which reached <code>main</code> in the squash commit e9c28d15, #469).</li>
           <li><strong>A blip at the identity endpoint must not sign users out.</strong> Treating every failed refresh as the
           end of the session cleared the cookies on a 5xx or a timeout; separating <code>Unavailable</code> from
@@ -534,35 +545,35 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>One extra hop.</strong> Every browser API call and every hub frame passes through the UI host before the
-          gateway (<code>SameOriginApiProxyEndpoint.cs:424-434</code>).</li>
+          gateway (<code>SameOriginApiProxyEndpoint.cs:427-437</code>).</li>
           <li><strong>The UI host becomes a stateful-ish auth edge.</strong> It owns refresh, the refresh race, the 401 replay
-          and cookie rotation for browser traffic (<code>SameOriginApiProxyEndpoint.cs:349-365</code>,
-          <code>:436-476</code>); a UI host outage now takes the browser&#39;s API path down with it.</li>
+          and cookie rotation for browser traffic (<code>SameOriginApiProxyEndpoint.cs:351-367</code>,
+          <code>:439-479</code>); a UI host outage now takes the browser&#39;s API path down with it.</li>
           <li><strong>Upload limits are the UI host&#39;s too.</strong> Every proxied body passes through the UI host, so an
           upload larger than its server default is refused 413 there unless the host maps that path in
           <code>MaxRequestBodySizeByPath</code> (<code>SameOriginApiProxySettings.cs:56-77</code>); a consumer that raises a limit
           at the gateway or the API raises it here as well.</li>
           <li><strong>The UI host rate limiter now meters API traffic.</strong> Its exempt prefixes are <code>/health</code>, <code>/alive</code>,
           <code>/_framework</code>, <code>/_content</code> and <code>/hubs</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:80</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58</code>),
           and proxied hub traffic under <code>{PathPrefix}/hubs</code> (the hub at <code>/api/hubs/notifications</code>,
-          <code>NotificationHubService.cs:109</code>) is exempt too (<code>UiRateLimitingExtensions.cs:75-78</code>, <code>:104</code>).
+          <code>NotificationHubService.cs:109</code>) is exempt too (<code>UiRateLimitingExtensions.cs:53-56</code>, <code>:80-82</code>).
           Beyond those prefixes only a request routed to a real static asset in the static-asset manifest is
-          exempt; no path is exempt by its file extension alone (<code>:89-92</code>). Every other proxied <code>/api/**</code>
+          exempt; no path is exempt by its file extension alone (<code>:68-70</code>, <code>:97-98</code>). Every other proxied <code>/api/**</code>
           call counts against the per-IP window and the concurrency ceiling of
-          <a href="124-blazor-circuit-ceiling-ui-edge.html">ADR-124</a> (<code>UiRateLimitingExtensions.cs:102-104</code>,
-          <code>:122-128</code>, the chained limiters at <code>:254</code>).</li>
+          <a href="124-blazor-circuit-ceiling-ui-edge.html">ADR-124</a> (<code>UiRateLimitingExtensions.cs:100-106</code>,
+          <code>:129</code>, <code>:177</code>, the chained limiters at <code>:233-237</code>).</li>
           <li><strong>Ingress hosts must adopt forwarded headers or lose every POST.</strong> The origin gate compares against
-          the scheme, host and port as the app sees them (<code>SameOriginApiProxyEndpoint.cs:154-175</code>), so a host
+          the scheme, host and port as the app sees them (<code>SameOriginApiProxyEndpoint.cs:156-177</code>), so a host
           behind a TLS-terminating ingress must call <code>UseCommonUiForwardedHeaders()</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24</code>)
-          first, or every browser POST is refused (<code>UPGRADING.md:1685-1689</code>).</li>
+          first, or every browser POST is refused (<code>UPGRADING.md:2054-2057</code>).</li>
           <li><strong>Registration order matters.</strong> <code>AddCommonSameOriginApiProxy</code> must come after every
           <code>ITokenRefresher</code> and <code>ISessionCookieSync</code> registration; the boot fails otherwise
           (<code>SameOriginApiProxyServiceExtensions.cs:29-35</code>).</li>
           <li><strong>Client code that presented the browser-held token breaks.</strong> Decoding it for claims still works;
-          sending it to the gateway does not (<code>UPGRADING.md:1690-1691</code>), and requests a host writes by hand
-          must add <code>X-CSRF: 1</code> on unsafe methods (<code>UPGRADING.md:1683-1685</code>).</li>
+          sending it to the gateway does not (<code>UPGRADING.md:2058-2059</code>), and requests a host writes by hand
+          must add <code>X-CSRF: 1</code> on unsafe methods (<code>UPGRADING.md:2051-2053</code>).</li>
           <li><strong>Script on the page can still act as the user.</strong> The proxy removes theft, not use: an injected
           script runs same-origin and passes both gates. Content Security Policy
           (<a href="023-security-response-headers.html">ADR-023</a>) stays the control for that.</li>
@@ -588,7 +599,7 @@
           the origin gate cover both fetches and WebSocket upgrades.</li>
           <li><strong>Forwarding <code>OPTIONS</code> to the gateway</strong> (rejected 2026-10-01, after review). The gateway&#39;s CORS
           policy would then decide whether <code>X-CSRF</code> may be sent cross-origin to the proxy
-          (<code>SameOriginApiProxyEndpoint.cs:261-264</code>).</li>
+          (<code>SameOriginApiProxyEndpoint.cs:263-266</code>).</li>
           <li><strong>Proxying MAUI too</strong> (rejected 2026-10-01). A native head has no DOM and no script-injection
           surface, keeps tokens in OS SecureStorage, and would only gain a hop.</li>
           </ul>
@@ -597,10 +608,10 @@
           <li><strong>Adoption, per Blazor Web host.</strong> Register after the session-cookie and token registrations, map
           next to the session-cookie endpoints after <code>UseAuthorization</code>, configure the section only where a
           default does not fit, and call <code>UseCommonUiForwardedHeaders()</code> first behind an ingress
-          (<code>UPGRADING.md:1665-1696</code>).</li>
+          (<code>UPGRADING.md:2033-2064</code>).</li>
           <li><strong>The gateway URL stays configured.</strong> <code>ApiEndpoint</code> keeps the gateway address for full-page
           navigations that must reach the gateway itself, such as the external sign-in challenge
-          (<code>ApiSettings.cs:25-31</code>).</li>
+          (<code>ApiSettings.cs:35-36</code>).</li>
           <li><strong>What to watch.</strong> UI host 429s and concurrency rejections on <code>/api/**</code> after a consumer opts in
           (the limiter above now sees API traffic; proxied hub traffic stays exempt), 503
           <code>session_refresh_unavailable</code> rates as a signal of identity-endpoint health (read alongside the 409
@@ -835,6 +846,53 @@
           come from the <code>TokenIssuing</code> rewrite (<code>SameOriginProxyTransformer.cs:258-260</code>) and the cookie handoff
           (<code>SessionHandoffEndpoints.cs:73</code>). The proxy&#39;s own cookie setting is the <code>SameSite</code> override
           (<code>SameOriginApiProxyServiceExtensions.cs:70</code>).</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.338.0). No decision changed: the gates, their
+          order, the refresh outcomes, the claims-only browser token, the hub transport, the rate limiter&#39;s
+          exempt prefixes, the session cookie flags and lifetime, and the SameSite rules hold as written. Two
+          existing behaviors the ADR did not mention are now recorded, and most anchors moved.</p>
+          <ol>
+          <li><strong>Authenticated downloads go through the API client.</strong> An <code>ApiFileDownloadButton</code> with
+          <code>RequiresAuthentication</code> renders no link and fetches through its <code>&quot;APIClient&quot;</code>
+          (<code>ApiFileDownloadButton.razor.cs:88</code>, <code>:146</code>, <code>:223</code>), so on an opted-in WebAssembly client it
+          reaches the proxy like any other API call (<code>DependencyInjection.cs:171</code>, <code>:184-190</code>). The
+          Downloads bullet now says so.</li>
+          <li><strong>The overlay is also deleted outside the proxy.</strong> The web host deletes a present view-as overlay
+          on <code>DELETE /auth/session-cookie</code> (<code>SessionCookieEndpoints.cs:62-65</code>) and on the circuit&#39;s cookie
+          handoff (<code>SessionHandoffEndpoints.cs:79-82</code>), as <code>ViewAsOverlayCookie.cs:19-22</code> states; the
+          transformer bullet now names both.</li>
+          <li>Anchors re-verified against current source: <code>SameOriginApiProxyServiceExtensions.cs:76</code>, <code>:77</code>,
+          <code>:83-84</code> -&gt; <code>:72</code>, <code>:73</code>, <code>:79-80</code>; <code>SameOriginApiProxyEndpoint.cs:29</code>, <code>:75-80</code>, <code>:82</code>,
+          <code>:248-281</code> -&gt; <code>:30</code>, <code>:77-82</code>, <code>:84</code>, <code>:254-283</code>; <code>:130-222</code>, <code>:154-175</code>, <code>:254-259</code> -&gt;
+          <code>:132-224</code>, <code>:156-177</code>, <code>:256-261</code>; <code>:261-270</code>, <code>:261-264</code> -&gt; <code>:263-272</code>, <code>:263-266</code>;
+          <code>:125-128</code>, <code>:272-278</code>, <code>:273</code> -&gt; <code>:124-130</code>, <code>:275-280</code>, <code>:275</code>; <code>:177-187</code> -&gt; <code>:179-189</code>;
+          <code>:195-203</code> -&gt; <code>:197-205</code>; <code>:137-139</code> -&gt; <code>:139-141</code>; <code>:89-90</code>, <code>:367-390</code>, <code>:63-69</code> -&gt; <code>:91-92</code>,
+          <code>:369-392</code>, <code>:65-71</code>; <code>:92-97</code> -&gt; <code>:94-99</code>; <code>:99</code>, <code>:397-419</code>, <code>:410</code>, <code>:417</code> -&gt; <code>:101</code>,
+          <code>:399-422</code>, <code>:413</code>, <code>:420</code>; <code>:100-111</code> -&gt; <code>:102-113</code>; <code>:43-51</code>, <code>:424-434</code> -&gt; <code>:45-53</code>,
+          <code>:427-437</code>; <code>:116-119</code>, <code>:228-237</code>, <code>:349-365</code>, <code>:364</code>, <code>:421</code> -&gt; <code>:118-121</code>, <code>:230-239</code>,
+          <code>:351-367</code>, <code>:366</code>, <code>:424-425</code>; <code>:330-335</code>, <code>:337-346</code>, <code>:320-323</code> -&gt; <code>:332-337</code>, <code>:344-348</code>,
+          <code>:322-325</code>; <code>:436-476</code>, <code>:443-458</code> -&gt; <code>:439-479</code>, <code>:446-461</code>; <code>:54</code>, <code>:290-307</code> -&gt; <code>:55-56</code>,
+          <code>:292-309</code>; <code>SameOriginProxyTransformer.cs:70</code>, <code>:77-79</code>, <code>:58-59</code>, <code>:297-315</code> -&gt; <code>:72</code>,
+          <code>:79-81</code>, <code>:60-61</code>, <code>:295-317</code>; <code>:154-155</code>, <code>:237-260</code>, <code>:133-148</code>, <code>:106-111</code> -&gt; <code>:156-157</code>,
+          <code>:223-262</code>, <code>:135-150</code>, <code>:108-113</code>; <code>:118-121</code>, <code>:169-213</code>, <code>:267-286</code>, <code>:124</code>, <code>:188</code>,
+          <code>:205-207</code> -&gt; <code>:120-124</code>, <code>:171-215</code>, <code>:264-288</code>, <code>:126</code>, <code>:190</code>, <code>:207-209</code>; <code>:162-167</code>,
+          <code>:93-97</code>, <code>:101</code> -&gt; <code>:164-169</code>, <code>:95-99</code>, <code>:103</code>; <code>NotificationHubService.cs:585</code>, <code>:587-590</code>,
+          <code>:631-635</code>, <code>:580-583</code>, <code>:577-578</code> -&gt; <code>:600</code>, <code>:602-605</code>, <code>:632</code> and <code>:646-650</code>, <code>:595-598</code>,
+          <code>:592-593</code>; <code>UiRateLimitingExtensions.cs:80</code>, <code>:75-78</code>, <code>:104</code>, <code>:89-92</code>, <code>:102-104</code>,
+          <code>:122-128</code>, <code>:254</code> -&gt; <code>:58</code>, <code>:53-56</code>, <code>:80-82</code>, <code>:68-70</code> and <code>:97-98</code>, <code>:100-106</code>, <code>:129</code> and
+          <code>:177</code>, <code>:233-237</code>; <code>SessionCookieJar.cs:69</code>, <code>:35-47</code> -&gt; <code>:113-114</code>, <code>:80-92</code>;
+          <code>SessionCookieSettings.cs:31-38</code> -&gt; <code>:21-28</code>; <code>ISessionCookieStore.cs:15</code>, <code>:21</code>, <code>:25</code> -&gt; <code>:17</code>,
+          <code>:23</code>, <code>:27</code>; <code>CookieSessionRefresher.cs:31</code>, <code>:68-72</code>, <code>:87</code>, <code>:122-125</code>, <code>:113-121</code> -&gt; <code>:35</code>,
+          <code>:75-79</code>, <code>:95</code>, <code>:131-134</code>, <code>:122-130</code>; <code>ApiFileDownloadButton.razor.cs:127</code> -&gt; <code>:136</code>;
+          <code>ClientConfigEndpointExtensions.cs:137-146</code> -&gt; <code>:151-160</code>; <code>ApiSettings.cs:33</code>, <code>:25-31</code> -&gt;
+          <code>:39</code>, <code>:35-36</code>; <code>DependencyInjection.cs:162</code>, <code>:175-181</code>, <code>:143-147</code> -&gt; <code>:171</code>, <code>:184-190</code>,
+          <code>:152-156</code>; <code>UPGRADING.md:1696</code>, <code>:1665-1696</code>, <code>:1683-1685</code>, <code>:1685-1689</code>, <code>:1690-1691</code> -&gt;
+          <code>:2064</code>, <code>:2033-2064</code>, <code>:2051-2053</code>, <code>:2054-2057</code>, <code>:2058-2059</code>; <code>ViewAsOverlayCookie.cs:31</code> -&gt;
+          <code>:40</code>; <code>AuthDelegatingHandler.cs:36</code> -&gt; <code>:37</code>; <code>SameOriginApiProxyOptInTests.cs:21</code> -&gt; <code>:22</code>;
+          <code>SameOriginApiProxyViewAsTests.cs:15</code> -&gt; <code>:17</code>. The <code>SameSite</code> override anchor
+          (<code>SameOriginApiProxyServiceExtensions.cs:70</code>) and <code>SameOriginProxyTransformer.cs:258-260</code> still
+          hold. Anchors inside the dated revisions above stay as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="022-browser-session-cookie-auth.html">ADR-022</a> (the HttpOnly session cookie the proxy reads),
           <a href="051-client-auth-token-lifecycle.html">ADR-051</a> (client token lifecycle across render modes),
@@ -870,6 +928,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

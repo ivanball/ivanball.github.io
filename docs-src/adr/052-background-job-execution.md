@@ -24,7 +24,11 @@ marking its scoring statements and its `DropOldest`-versus-`Wait` comparison as 
 design (so the Trade-offs text is no longer unmarked, reversing that part of the 2026-10-28
 revision), and anchors refreshed after the
 `OpenLivePollHandler`, Engagement registration, scoring handler, `IDistributedLock` registration and
-`InternalCommandProcessor` bodies shifted.
+`InternalCommandProcessor` bodies shifted. Revised 2026-12-06: the live-channel queue now coalesces
+tallies per key (one slot per poll or question, the newest tally wins, `DropOldest` only as the last
+resort at capacity 1024) and promises no delivery order, so the Decision, Rationale and Trade-offs
+no longer claim plain `DropOldest` or single-reader ordering, and the "unchanged" in the supersede sentence
+holds for ownership, not behavior.
 
 ## Context
 Some requests trigger work that cannot run inside the request: an AI scoring pass over an event's
@@ -68,9 +72,13 @@ starts an untracked `Task` from a request.
   `IServiceScopeFactory` per item, since it is itself a singleton.
 - **The full mode encodes what the work is worth.**
   - *Ephemeral* work uses `BoundedChannelFullMode.DropOldest`: under backpressure the freshest
-    broadcast is worth more than the oldest and the request path must never block. Until the queue
-    is completed at shutdown, `TryWrite` then returns true (it evicts to make room), so a caller
-    cannot learn from its return value that anything was dropped; the channel's `itemDropped`
+    broadcast is worth more than the oldest and the request path must never block. The live
+    channel coalesces tallies at the queue: the first item carrying a coalesce key (a poll's
+    results, a question's upvote count) takes one channel slot for that key, a later tally for the
+    same key replaces the pending one without adding to the channel, and the drain resolves the
+    slot to the newest pending tally, so `DropOldest` is the last resort when the drain is stuck. Until
+    the queue is completed at shutdown, `TryWrite` then returns true (it evicts to make room), so a
+    caller cannot learn from its return value that anything was dropped; the channel's `itemDropped`
     callback is the only real signal and must be wired to a counter and a log. After completion a
     write is refused silently.
   - *Coalescing* work uses `BoundedChannelFullMode.DropWrite` on a capacity of one: a request made
@@ -97,8 +105,8 @@ starts an untracked `Task` from a request.
     keeps the ordering as statement order, where the enqueue call has to stay below the save.
 
 Two implementations exist: `LiveChannelPublishQueue` / `LiveChannelPublishProcessor` (ephemeral,
-DropOldest, ADR-039) and `BookmarkCacheEvictionSignal` / `BookmarkCacheEvictionProcessor`
-(coalescing, DropWrite, capacity one, a paced drain of Conference cache-eviction broadcasts). The
+DropOldest with per-key tally coalescing, capacity 1024, ADR-039) and
+`BookmarkCacheEvictionSignal` / `BookmarkCacheEvictionProcessor` (coalescing, DropWrite, capacity one, a paced drain of Conference cache-eviction broadcasts). The
 expensive instance (`SessionScoringQueue` / `SessionScoringProcessor`,
 Wait, dedup by event id) no longer exists in source; session scoring runs as a durable internal
 command (ADR-114).
@@ -109,9 +117,11 @@ command (ADR-114).
 - **The queue is where the policy lives.** Capacity and full mode are properties of the work, and
   putting them in the queue type means a caller cannot get them wrong: it calls `Enqueue`, which
   returns nothing, and the queue applies capacity and full mode on its behalf.
-- **Single reader gives ordering for free**, which the live-channel case needs per session. Paid
-  work, which wanted refusal rather than silent coalescing and a serialized run, left this pattern
-  for durable internal commands (ADR-114).
+- **Single reader gives one drain per queue, not a delivery order.** The drain is FIFO over one
+  replica's queue, but handlers enqueue after their own commits in no fixed order and each replica
+  has its own queue, so the live channel promises no order: tally payloads carry a monotonic marker
+  and the client drops a stale one. Paid work, which wanted refusal rather than silent coalescing
+  and a serialized run, left this pattern for durable internal commands (ADR-114).
 
 ## Trade-offs
 The scoring statements below (in "In-process only", "Dedup is per replica", the whole
@@ -134,7 +144,7 @@ decision is [ADR-121](121-ephemeral-in-process-work-queue.md).
   work turns a slow peer into refused broadcasts. The mode is a per-job decision, not a default.
 - **A drain is a serialization point.** One reader means a slow item delays the queue behind it. That
   is wanted for scoring and harmless for broadcasts at the observed conference-day load; a job kind
-  that needs parallelism needs its own queue rather than a wider reader, or ordering is lost.
+  that needs parallelism needs its own queue rather than a wider reader.
 
 ## Related
 ADR-003 (the outbox, for work that must be durable and cross-process, and the post-commit deferral
@@ -441,3 +451,58 @@ their anchors as written.
      (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs`):
      the per-row loop over the claimed batch at `:209-223`, `RenewClaimAsync` at `:215` and
      `ExecuteClaimedAsync` at `:221`, each awaited in turn.
+
+## Revision (2026-12-06)
+Re-verified against current source. **The post-commit rule, the host-owned drain and the
+expensive half (a durable internal command under a per-event claim) are unchanged.** What moved is
+the ephemeral half: the live-channel queue coalesces tallies per key and states that it promises no
+delivery order, so the Decision bullet, the implementations paragraph, the ordering bullet of the
+Rationale and the serialization trade-off now say so. The dated revisions above keep their text and anchors as written.
+
+1. **The live-channel queue coalesces tallies per key.** A work item carrying a `CoalesceKey` takes
+   one slot per key in `_latestByKey`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Live/LiveChannelPublishQueue.cs:43`);
+   `Enqueue` replaces the pending tally when the newer one has a higher or equal `CoalesceOrder`
+   and adds nothing to the channel (`:98-106`); only the first tally for a key is written into the
+   channel as its slot (`:108-111`), and the drain turns each dequeued slot into the newest tally
+   through `Resolve` (`:126`, called from
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:128`).
+   Structural broadcasts (`poll.opened`, `poll.closed`, and the `question.*` moderation and
+   pending-count signals, `:16-17`) carry no key and are never superseded; the
+   `question.upvote-changed` tally is keyed by `QuestionUpvoteKey`
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/SessionQuestions/DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:92`). The channel is still bounded (`Capacity` 1024, `:35`) with
+   `BoundedChannelFullMode.DropOldest` and `SingleReader` (`:60-61`), now described as the last
+   resort when the drain itself is stuck (`:18-20`); a dropped slot frees its key in
+   `OnItemDropped` (`:143-151`). The Decision bullet and the implementations paragraph now state
+   this.
+2. **No delivery order is promised.** The queue's own summary (`LiveChannelPublishQueue.cs:23-27`)
+   states that the drain is FIFO over one replica's queue only: handlers enqueue after their own
+   commits in no fixed order and every Engagement replica has its own queue, so the client drops a
+   stale tally by its `TalliedAtTicks` marker. The registration comment
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:52-53`)
+   states only that no delivery order is promised and that clients drop a stale tally by its
+   monotonic marker. The Rationale bullet that said a single reader gives the live channel
+   per-session ordering for free is replaced, and the serialization trade-off no longer warns that
+   a wider reader loses ordering.
+3. **Only the unkeyed write discards the `TryWrite` result.** Item 2 of the Revision (2026-10-21)
+   says `Enqueue` discards it; today that holds for an item without a coalesce key (`:92`), while
+   the keyed path checks it and frees the slot when the write is refused after `Complete`
+   (`:111-116`). `Enqueue` still returns `void` (`:86`), so a caller has no return value from which
+   to learn of a drop, which is what the Decision's `TryWrite` note implies for the producer.
+4. **"Unchanged" in the supersede sentence of the Status reads as ownership, not behavior.** The
+   ephemeral half still lives in [ADR-121](121-ephemeral-in-process-work-queue.md), but its
+   behavior changed as items 1 and 2 record; ADR-121 records both (its "Tallies are coalesced,
+   latest wins" Decision bullet and its "Coalescing, not ordering" Rationale bullet). That earlier
+   Status sentence is left as written, as the Status rules require; this revision is the record.
+5. Anchors re-verified against current source:
+   - `LiveChannelPublishQueue.cs`: `Capacity` at `:35`, `Channel.CreateBounded` at `:57`,
+     `FullMode = BoundedChannelFullMode.DropOldest` at `:60`, `SingleReader` at `:61`, `Enqueue` at
+     `:86` with its completion remarks at `:80-85`, the unkeyed `TryWrite` at `:92`, the keyed
+     `TryWrite` at `:111`, `Resolve` at `:126`, `Complete` at `:141`, `OnItemDropped` at `:143`.
+   - Engagement registrations
+     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs`):
+     `TryAddSingleton<LiveChannelPublishQueue>()` at `:55` and the interface forwarding to the same
+     instance at `:56`, `TryAddSingleton<BookmarkCacheEvictionSignal>()` at `:75`;
+     `AddHostedService<LiveChannelPublishProcessor>` at `:26` and
+     `AddHostedService<BookmarkCacheEvictionProcessor>` at `:27` of the Infrastructure
+     `DependencyInjection.cs`, unchanged.

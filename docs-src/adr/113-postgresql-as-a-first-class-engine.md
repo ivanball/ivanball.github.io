@@ -21,7 +21,9 @@ opt-in, not tried against a live server; [ADR-134](134-cloud-neutral-core-vendor
 Revised 2026-11-23: the PostgreSQL readiness check is the framework's own `PostgreSqlHealthCheck`
 (no `AddNpgSql` call), the template injects one package id the rename cannot reach, Npgsql is versioned
 per target framework (10.x on net10.0, 11.x on net11.0), and anchors refreshed after the v1.315.0
-release.
+release. Revised 2026-12-06: the engine-registry containment is narrowed to routing (a fifth engine
+also needs an enum value, a context, configuration types, connection-string settings, a validator
+case and a design-time method), and anchors refreshed after the v1.337.0 release.
 
 ## Context
 The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
@@ -40,9 +42,11 @@ SQLite and stops reading has never reached the architecture the framework is act
 engine list is the first filter, and the framework was failing it.
 
 The one-context-per-engine design is what makes closing that gap contained rather than invasive. A
-new engine is not a new abstraction: it is a configuration base, a sealed context, a design-time
+new engine is not a new abstraction: it is an appended `DataSource` value, a configuration interface
+and base, a sealed context, connection-string settings and their validator case, a design-time
 factory, one engine class in the `DataSourceEngines` registry, an AppHost extension and a health
-check. Nothing in Domain, Application, or any consumer's handler code has an opinion about it.
+check. Beyond that one enum member in Application, nothing in Domain, Application, or any
+consumer's handler code has an opinion about it.
 
 Three things about PostgreSQL are genuinely different from the engines already supported, and each
 one produces a runtime failure rather than a compile error:
@@ -79,14 +83,14 @@ and differing from it only where the server forces a difference.**
    configured command timeout and the same retry-on-failure posture `SQLServerDbContext` uses
    (`OnConfiguring` at `PostgreSQLDbContext.cs:56-80`, `ConfigureNpgsql` at `:82-106`, retry at
    `:102-105`), and suppresses `PendingModelChangesWarning` for the same microservice-extraction
-   reason (`PostgreSQLDbContext.cs:77`). Everything else the engine
-   contributes lives in one `PostgreSQLDataSourceEngine`
+   reason (`PostgreSQLDbContext.cs:77`). The engine's per-site behavior (what the former switch
+   arms answered) lives in one `PostgreSQLDataSourceEngine`
    (`.../Persistence/DataSources/Engines/PostgreSQLDataSourceEngine.cs:17`), registered in the
-   `DataSourceEngines` registry (`.../DataSources/Engines/DataSourceEngines.cs:19-28`):
+   `DataSourceEngines` registry (`.../DataSources/Engines/DataSourceEngines.cs:26-32`):
    `PhysicalDbContextFactory` delegates to its `CreateDbContext`
    (`.../DbContexts/Factory/PhysicalDbContextFactory.cs:32`, `PostgreSQLDataSourceEngine.cs:85`) and
    `ApplyConfigurationsForEntitiesInContext` reads its `EntityConfigurationInterface`
-   (`.../DbContexts/ApplicationDbContext.cs:1183`, `PostgreSQLDataSourceEngine.cs:30`). When an
+   (`.../DbContexts/ApplicationDbContext.cs:1078`, `PostgreSQLDataSourceEngine.cs:30`). When an
    `INpgsqlDataSourceConfigurator` is registered, `UseNpgsql` receives the shared `NpgsqlDataSource`
    for the physical source's connection string instead of the string itself; with none registered the
    connection-string call is unchanged
@@ -112,13 +116,13 @@ and differing from it only where the server forces a difference.**
    `PostgreSQLDataSourceEngine.cs:116`),
    so the automatic convention and the opt-in `HasSoftDeleteFilter` extension can never disagree.
    The outbox filters are built through one `QuoteColumn` helper
-   (`.../DbContexts/ApplicationDbContext.cs:767-768`, delegating to
+   (`.../DbContexts/ApplicationDbContext.cs:864-865`, delegating to
    `SoftDeleteFilterSql.QuoteColumn` at `SoftDeleteFilterSql.cs:70-71` and on to the engine) that
    returns brackets for SQL Server (`.../DataSources/Engines/SQLServerDataSourceEngine.cs:114`) and
    SQL-standard double quotes for PostgreSQL (`PostgreSQLDataSourceEngine.cs:113`) and SQLite
    (`SqliteDataSourceEngine.cs:112`, whose soft-delete filter is `"IsDeleted" = 0` at `:115`).
-   Cosmos answers brackets too (`CosmosDataSourceEngine.cs:114`) but builds no soft-delete filter
-   (`null` at `:117`). `IncludeColumns` (`.../DbContexts/ApplicationDbContext.cs:793-797`) asks the
+   Cosmos answers brackets too (`CosmosDataSourceEngine.cs:126`) but builds no soft-delete filter
+   (`null` at `:129`). `IncludeColumns` (`.../DbContexts/ApplicationDbContext.cs:888-892`) asks the
    engine for the provider's own `IncludeProperties` overload (`PostgreSQLDataSourceEngine.cs:109-110`),
    so each provider gets its own form.
 
@@ -142,7 +146,7 @@ and differing from it only where the server forces a difference.**
    nothing to apply is created outright by `DatabaseInitializationExtensions`
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:90-105`)
    instead of being migrated into an empty schema. `DesignTimeDbContextHelper.CreatePostgreSQL`
-   (`.../DbContexts/Design/DesignTimeDbContextHelper.cs:75`) scaffolds the migrations when a host
+   (`.../DbContexts/Design/DesignTimeDbContextHelper.cs:86`) scaffolds the migrations when a host
    wants them.
 
 7. **Configuration keys mirror SQL Server's, per engine.** `PostgreSQLConnectionString` and
@@ -162,7 +166,7 @@ and differing from it only where the server forces a difference.**
    connection and runs `SELECT 1` (`:61`), held as a keyed singleton (`Extensions.Health.cs:269-271`)
    so a data source it owns is built once and disposed with the container. It is named `postgresql`
    for the first one (`Extensions.Health.cs:331`), and `WithPostgreSQLDataSource(database, logicalName)`
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:616`) wires a service
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:618`) wires a service
    project to its own `PostgresDatabaseResource` with the same reference / `WaitFor` / environment
    shape `WithSQLServerDataSource` uses. **No Aspire client integration is added**
    (`Aspire.Npgsql.EntityFrameworkCore.PostgreSQL`), because the SQL Server path does not use one
@@ -178,7 +182,7 @@ and differing from it only where the server forces a difference.**
    `Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests` is a Testcontainers project outside
    `MMCA.Common.slnx` (the posture `Tests/Core/MMCA.Common.Infrastructure.Redis.Tests` established:
    Docker-gated, own CI job, kept out of the fast solution-wide unit loop), run by the
-   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml:1077`, run step `:1125`), which
+   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml:1125`, run step `:1173`), which
    is not a required check. It creates the whole
    schema, round-trips an auditable entity's UTC audit stamps (`PostgreSQLPersistenceTests.cs:120-121`),
    proves a soft-deleted row is hidden (`:146-147`) AND frees its unique slot (`:180-181`), writes and
@@ -198,35 +202,37 @@ and differing from it only where the server forces a difference.**
     container therefore builds one data source per distinct connection string, runs every registered
     configurator on its builder and disposes it (`.../DbContexts/NpgsqlDataSources.cs:8-11`, `:42-56`),
     and `PostgreSQLDbContext`, the readiness check and the PostgreSql broker transport
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSqlBrokerTransport.cs:94-102`,
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:118-124`,
     [ADR-066](066-broker-transport-selection.md)) all resolve the same instance
     (`NpgsqlDataSources.cs:29-32`). With none registered nothing is built and every path keeps the raw
     connection string (`INpgsqlDataSourceConfigurator.cs:12-13`, `NpgsqlDataSources.cs:15-16`); SQL
     Server, SQLite and Cosmos sources never reach a configurator (`INpgsqlDataSourceConfigurator.cs:19-20`).
     Three adapter calls register one. The Azure one is an opt-in capability of the Azure adapter
     ([ADR-134](134-cloud-neutral-core-vendor-adapters.md)): `AddAzurePostgreSqlEntraAuthentication(configuration)`
-    (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:152`) is gated on
-    the boolean `AzurePostgreSql:EntraAuthentication:Enabled` (`:130`, read at `:156`-`:162`, registering
-    nothing when absent or false) and registers its configurator through `AddNpgsqlDataSourceConfigurator`
-    (`:178`). That configurator sends a Microsoft Entra access token for the `ossrdbms-aad` scope, from
+    (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:183`) is gated on
+    the boolean `AzurePostgreSql:EntraAuthentication:Enabled` (read at `:187`-`:193`, registering
+    nothing when absent or false; the section path at
+    `MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationSettings.cs:13`,
+    `Enabled` at `:16`) and registers its
+    configurator through `AddNpgsqlDataSourceConfigurator` (`AzureServiceCollectionExtensions.cs:209`). That configurator sends a Microsoft Entra access token for the `ossrdbms-aad` scope, from
     `DefaultAzureCredential`, as the password through Npgsql's periodic password provider
     (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/PostgreSql/AzurePostgreSqlEntraAuthenticationConfigurator.cs:10`-`:14`,
     `:34`-`:35`, `:54`), refreshed every four minutes, inside the credential's five-minute refresh margin,
     and retried 30 seconds after a failed request (`:17`-`:21`, `:26`, `:29`). Because the token is the
     password, a configured PostgreSQL connection string below `SSL Mode=Require` (or `VerifyCA` /
     `VerifyFull`) fails registration naming its key, and one supplied later fails when its data source is
-    built (`AzureServiceCollectionExtensions.cs:164`-`:166`; `AzurePostgreSqlEntraAuthenticationConfigurator.cs:50`-`:52`,
+    built (`AzureServiceCollectionExtensions.cs:197`; `AzurePostgreSqlEntraAuthenticationConfigurator.cs:50`-`:52`,
     `:65`-`:81`, `:95`-`:106`). The gate set true without the call, or set to a value that is not a
     boolean, fails startup
     (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:56`,
     `:137`-`:141`, the non-boolean failure at `:179`-`:187`; the call's marker at
-    `AzureServiceCollectionExtensions.cs:168`-`:176`). Its limit: it
+    `AzureServiceCollectionExtensions.cs:199`-`:207`). Its limit: it
     has not been tried against a live Azure Database for PostgreSQL server (ADR-134). The other two are
     `AddAwsRdsIamAuthentication`
     (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:108`, gated on
     `Rds:IamAuthentication:Enabled`, `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationSettings.cs:11`, `:14`)
     and `AddCloudSqlIamAuthentication`
-    (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:91`, gated on
+    (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:99`, gated on
     `CloudSql:IamAuthentication:Enabled`, `MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationSettings.cs:13`, `:16`).
     Each hands Npgsql a periodic password provider
     (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs:39`,
@@ -240,12 +246,12 @@ and differing from it only where the server forces a difference.**
     60, while Npgsql reuses whatever it was handed for the whole interval (`:16-21`). Both send the token
     as the password, so both reject a connection string below `SSL Mode=Require`
     (`RdsIamAuthenticationConfigurator.cs:110-117`, `CloudSqlIamAuthenticationConfigurator.cs:100-107`)
-    and expect no password in it (`MMCA.Common/CHANGELOG.md:1057`, `:1063`). Neither reaches SQL Server:
+    and expect no password in it (`MMCA.Common/CHANGELOG.md:1669`, `:1675`). Neither reaches SQL Server:
     RDS and Cloud SQL offer no IAM database authentication for it
-    (`AwsServiceCollectionExtensions.cs:99-100`, `GcpServiceCollectionExtensions.cs:81-82`), so an RDS
-    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1057`).
+    (`AwsServiceCollectionExtensions.cs:99-100`, `GcpServiceCollectionExtensions.cs:89-90`), so an RDS
+    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1669`).
     The PostgreSQL tier covers a periodic password provider and the PostgreSql broker transport
-    (`MMCA.Common/CHANGELOG.md:1070`).
+    (`MMCA.Common/CHANGELOG.md:1682`).
 
 ### Rollout: the Helpdesk canary and the template axis
 Both live in MMCA.Helpdesk, outside the framework: a framework capability lands in a release, and a
@@ -253,12 +259,12 @@ consumer adopts it after that release, which is the same order every other frame
 taken.
 
 1. **MMCA.Helpdesk canary.** The `postgresql-canary` CI job
-   (`MMCA.Helpdesk/.github/workflows/ci.yml:180`, advisory note `:177-179`) is ADVISORY:
-   `continue-on-error: true` (`:189`) and not a required check, so it reds for visibility without
+   (`MMCA.Helpdesk/.github/workflows/ci.yml:251`, advisory note `:248-250`) is ADVISORY:
+   `continue-on-error: true` (`:260`) and not a required check, so it reds for visibility without
    failing the run. It runs `build/templates/canary-postgresql.ps1`, which generates an app with
    `--database postgresql`, builds and tests it in package mode against the released framework,
-   scaffolds its first migration and applies it to a `postgres:17` service container (`ci.yml:192`,
-   `ci.yml:243`), then asserts the schema landed (`ci.yml:252-265`). The seed itself stays SQL Server: no
+   scaffolds its first migration and applies it to a `postgres:17` service container (`ci.yml:263`,
+   `ci.yml:316`), then asserts the schema landed (`ci.yml:325-338`). The seed itself stays SQL Server: no
    `Migrations.PostgreSQL` project is checked in, entity configurations reach
    `EntityTypeConfigurationPostgreSQL` through the template rename, and the AppHost's
    `WithPostgreSQLDataSource` branch is injected at staging time
@@ -306,26 +312,29 @@ The shape follows from the alternatives that were weighed and declined:
 - **Every consumer's package graph gains `Npgsql.EntityFrameworkCore.PostgreSQL`.** It is referenced
   unconditionally from `MMCA.Common.Infrastructure`, exactly as the Cosmos, SQLite and SQL Server
   providers are: a host that configures no PostgreSQL connection string never builds the context, so
-  the cost is one entry in a lock file (`MMCA.Common.Infrastructure.csproj:44`). A direct `Npgsql`
+  the cost is one entry in a lock file (`MMCA.Common.Infrastructure.csproj:67`). A direct `Npgsql`
   reference lands on `MMCA.Common.Aspire` for its own readiness check
-  (`MMCA.Common.Aspire.csproj:24`, pinned at `MMCA.Common/Directory.Packages.props:471`; it takes
-  no third-party health-check package directly, `:465-470`), and `Aspire.Hosting.PostgreSQL` on
-  `MMCA.Common.Aspire.Hosting` for the resource type (`MMCA.Common.Aspire.Hosting.csproj:29`).
+  (`MMCA.Common.Aspire.csproj:32`, pinned at `MMCA.Common/Directory.Packages.props:427`; it takes
+  no third-party health-check package directly, `:420-426`), and `Aspire.Hosting.PostgreSQL` on
+  `MMCA.Common.Aspire.Hosting` for the resource type (`MMCA.Common.Aspire.Hosting.csproj:25`).
   That integration still brings `AspNetCore.HealthChecks.NpgSql` 9.0.0 in transitively
-  (`MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1478`), so an AppHost's package graph
+  (`MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1471`), so an AppHost's package graph
   carries it even though no framework code calls it.
 - **Npgsql versions on its own cadence.** One `MmcaNpgsqlVersion` property versions both `Npgsql`
   and the EF provider and follows the EF Core MAJOR per target framework: 10.0.4 on net10.0 and
-  11.0.0 on net11.0 (`MMCA.Common/Directory.Packages.props:18-21`, `:48`, `:60`), rather than the
+  11.0.0 on net11.0 (`MMCA.Common/Directory.Packages.props:18-21`, `:46`, `:57`), rather than the
   exact patch the Microsoft-owned providers share, so the dependency sweep must not expect one
   version across all four providers.
-- **The engine set is enumerated in one place.** Engine-specific behavior lives in one
+- **Engine routing is enumerated in one place; the engine set is not.** Engine-specific behavior lives in one
   `IDataSourceEngine` implementation per engine, listed once in the `DataSourceEngines` registry
-  (`.../DataSources/Engines/DataSourceEngines.cs:19-28`), and every former switch site asks
+  (`.../DataSources/Engines/DataSourceEngines.cs:26-32`), and every former switch site asks
   `DataSourceEngines.For(engine)` instead. That is the containment the one-context-per-engine
-  design buys: a fifth engine is one new engine class plus one registry line
-  (`DataSourceEngines.cs:15-16`), and an unregistered value throws at `For`
-  (`DataSourceEngines.cs:40-43`).
+  design buys, and it covers routing only: one new engine class plus one registry line routes a
+  fifth engine, which still also needs a `DataSource` value, a sealed context class, a configuration
+  interface and base class, connection-string properties on `ConnectionStringSettings`,
+  `DataSourceEntrySettings` and `TenantDataSourceOverrideSettings`, a
+  `ConnectionStringSettingsValidator` case and a `DesignTimeDbContextHelper` `Create` method
+  (`DataSourceEngines.cs:15-20`). An unregistered value throws at `For` (`DataSourceEngines.cs:44-47`).
 - **A namespace-cycle constraint surfaced.** Passing the engine into `ConfigureScheduler`'s model
   lambda by reading it off the context made that lambda capture `this`, which the compiler emits as
   a method ON `ApplicationDbContext` whose `EntityTypeBuilder<ScheduledJobEntry>` parameter reflects
@@ -484,6 +493,45 @@ per target framework; the remaining anchors moved.
    `:81-82`; the v1.257.0 entries at `MMCA.Common/CHANGELOG.md:1057`, `:1063`, `:1067`, `:1070`;
    `MMCA.Helpdesk/.github/workflows/ci.yml:180`, `:189`, `:192`, `:243`, `:252-265`;
    `stage.ps1:431-478` (call `:464`); `template.json:238-257`, `:74-77`, `:83-86`, `:266`, `:274`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The engine decision, its mapping, its timestamp handling, its
+readiness check and its rationale are unchanged. One statement overstated how contained a new engine
+is and is corrected; the remaining anchors moved, and the PostgreSql broker transport moved folder.
+
+1. **Context and Trade-offs corrected.** The `DataSourceEngines` registry line plus one engine class
+   covers routing only. The registry's own note lists what a fifth engine also needs: a `DataSource`
+   value, a sealed context class, a configuration interface and base class, connection-string
+   properties on `ConnectionStringSettings`, `DataSourceEntrySettings` and
+   `TenantDataSourceOverrideSettings`, a `ConnectionStringSettingsValidator` case and a
+   `DesignTimeDbContextHelper` `Create` method
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:15-20`).
+   The Context's list of what a new engine needs now names them too.
+2. **Decision 10 re-pointed to the moved transport.** The PostgreSql broker transport lives under
+   `Messaging/Transports/PostgreSql/`; its shared-data-source path is `CreateStore`
+   (`.../Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:118-124`, `NpgsqlDataSources.Resolve`
+   at `:120`, the owned fallback at `:123`). The gate's section path is cited at
+   `AzurePostgreSqlEntraAuthenticationSettings.cs:13` (`Enabled` at `:16`), since the old
+   `AzureServiceCollectionExtensions.cs:130` anchor now points at unrelated code.
+4. **Context and Decision 2 wording aligned with item 1.** The Context's "nothing in Application"
+   sentence now excepts the `DataSource` member (`IDataSourceService.cs:6`, `:22`), and Decision 2
+   says the engine class holds the per-site behavior rather than everything the engine contributes.
+5. Anchors re-verified against current source: `DataSourceEngines.cs:26-32` (registry, PostgreSQL at
+   `:29`) and `:44-47` (`For` throws); `ApplicationDbContext.cs:1078` (`EntityConfigurationInterface`),
+   `:864-865` (`QuoteColumn`) and `:888-892` (`IncludeColumns`); `SoftDeleteFilterSql.cs:35` and
+   `:70-71` unchanged; `CosmosDataSourceEngine.cs:126` (brackets) and `:129` (`null` filter);
+   `DesignTimeDbContextHelper.cs:86` (`CreatePostgreSQL`); `MMCA.Common.Aspire.Hosting/Extensions.cs:618`
+   (`WithPostgreSQLDataSource`; `WithSQLServerDataSource` at `:587`); the `postgresql-integration` job
+   at `MMCA.Common/.github/workflows/ci.yml:1125` (run step `:1173`); `AzureServiceCollectionExtensions.cs:183`
+   (method), `:187-193` (gate), `:197` (SSL check), `:199-207` (marker), `:209` (configurator);
+   `GcpServiceCollectionExtensions.cs:99` and `:89-90`; the v1.257.0 entries (section at
+   `MMCA.Common/CHANGELOG.md:1661`) at `:1669`, `:1675` and `:1682`;
+   `MMCA.Helpdesk/.github/workflows/ci.yml:251` (job), `:248-250` (advisory note), `:260`
+   (`continue-on-error`), `:263` (`postgres:17`), `:316` (canary script), `:325-338` (schema assertion);
+   `MMCA.Common.Infrastructure.csproj:67`, `MMCA.Common.Aspire.csproj:32`,
+   `MMCA.Common.Aspire.Hosting.csproj:25`; `MMCA.Common/Directory.Packages.props:46`, `:57`
+   (`MmcaNpgsqlVersion`), `:427` (`Npgsql`), `:420-426` (readiness-check drivers note);
+   `MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1471`.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine, one instance per database),

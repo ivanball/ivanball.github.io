@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -300,7 +300,11 @@
           at error, since each alias file declares one alias), <code>mmca-command</code> ships no cache-invalidation
           test file, the <code>sqlserverOrSqlite</code> region swaps only the EF provider, the fitness map declares 27
           sealed subclasses, and the seed measurements were re-taken at MMCA.Helpdesk <code>9de8dad</code> (178 files,
-          15,128 lines, 58 pins) with the staging, README, template, CI and add-module anchors re-pointed.</p>
+          15,128 lines, 58 pins) with the staging, README, template, CI and add-module anchors re-pointed.
+          Revised 2026-12-06: the seed&#39;s own CI now pins its suite at a 235-test floor against a documented
+          248-test run while the generated app stays unpinned, the fitness map declares 28 sealed subclasses,
+          and the seed measurements were re-taken at MMCA.Helpdesk <code>a811928</code> (13 projects, 206 files, 17,781
+          lines, 57 pins) with the host, template and CI anchors re-pointed.</p>
           <h2 id="context">Context</h2>
           <p><a href="../guides/common-BUILD-BY-HAND.html">Build by hand</a> is accurate and complete, and phases 1 through 6
           of it are transcription work (<code>common-BUILD-BY-HAND.md:98</code> through <code>:1288</code>). Its own instruction for
@@ -311,15 +315,15 @@
           is now the six-step <code>dotnet new install MMCA.Templates</code> path
           (<code>common-GETTING-STARTED.md:10-22</code>) and the by-hand transcription moved to its own guide.</p>
           <p>Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-          starts by hand-creating <strong>12 projects, 178 files, and 15,128 lines</strong> before a line of its own
-          business logic. The method, re-run on 2026-11-23 at MMCA.Helpdesk <code>9de8dad</code> and stated here so the
-          figures can be reproduced rather than trusted: every tracked file under <code>Source/</code> and <code>Tests/</code> (171
-          files: 167 text files carrying 14,068 lines, plus four PNG icons under the web host&#39;s
-          <code>wwwroot/icons/</code> that count as files but not as lines), plus the seven root build files below (1,060 lines). Those
-          seven are an 803-line <code>.editorconfig</code>, a 101-line <code>Directory.Packages.props</code> carrying 58 pins,
-          an 81-line <code>Directory.Build.props</code>, a 7-line <code>Directory.Build.targets</code> that imports the local-source
+          starts by hand-creating <strong>13 projects, 206 files, and 17,781 lines</strong> before a line of its own
+          business logic. The method, re-run on 2026-12-06 at MMCA.Helpdesk <code>a811928</code> and stated here so the
+          figures can be reproduced rather than trusted: every tracked file under <code>Source/</code> and <code>Tests/</code> (199
+          files: 195 text files carrying 16,731 lines, plus four PNG icons under the web host&#39;s
+          <code>wwwroot/icons/</code> that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
+          seven are an 804-line <code>.editorconfig</code>, a 100-line <code>Directory.Packages.props</code> carrying 57 pins,
+          a 70-line <code>Directory.Build.props</code>, a 7-line <code>Directory.Build.targets</code> that imports the local-source
           swap from MMCA.Common&#39;s <code>build/LocalSource/MMCA.Common.LocalSource.targets</code>
-          (<code>Directory.Build.targets:6</code>), a 9-line <code>global.json</code>, a 26-line <code>nuget.config</code>, and the 33-line
+          (<code>Directory.Build.targets:6</code>), a 9-line <code>global.json</code>, a 26-line <code>nuget.config</code>, and the 34-line
           solution file. Under <code>Source/</code> and <code>Tests/</code> sit the module
           project set, the vertical slice, the migrations project and its design-time factory, two hosts, the
           Aspire AppHost, three <code>.resx</code> pairs, and the architecture map with its fitness subclasses.</p>
@@ -409,23 +413,23 @@
           <p><strong>What the seed carries is what a generated app starts with.</strong> Beyond the module, the hosts and
           the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
           with each already wired. The web host&#39;s opt-in block calls <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and
-          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:104-106</code>), beside the following.
+          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:112-114</code>), beside the following.
           One strongly typed identifier, the ticket comment id
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>), registered
-          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:80-86</code>) and named to the
+          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:90-94</code>) and named to the
           design-time factory
           (<code>Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>),
           while the ticket id stays a primitive alias (ADR-115). One domain enumeration, <code>TicketLifecycle</code>,
           behind the <code>TicketStatus</code> wire enum
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs:21</code>, ADR-104).
-          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs:97-107</code>,
+          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs:96-115</code>,
           <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>). And an audit-history endpoint for tickets,
           <code>GET Admin/AuditHistory/{entity}/{key}</code>
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs:12</code>,
           <code>:22</code>, <code>:29-30</code>), over the audit trail (<a href="075-audit-trail.html">ADR-075</a>). The two new types follow
           the shape flags: the wrapper and its tests are listed with the child files <code>--flat</code> drops
-          (<code>MMCA.Helpdesk/.template.config/template.json:372</code>, its tests at <code>:373</code> and <code>:375</code>), the enumeration and its tests with
-          the status files <code>--no-status</code> drops (<code>:385</code>, <code>:386</code>). The wrapper has no alias line for a flag to
+          (<code>MMCA.Helpdesk/.template.config/template.json:376</code>, its tests at <code>:377</code> and <code>:379</code>), the enumeration and its tests with
+          the status files <code>--no-status</code> drops (<code>:389</code>, <code>:390</code>). The wrapper has no alias line for a flag to
           drop: a strongly typed identifier takes no alias (ADR-115, Decision point 13), so the alias file
           declares the primitive ticket alias alone (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>)
           and a second module&#39;s alias file never names a type of the first. <code>mmca-module</code>
@@ -471,7 +475,7 @@
           outright. That split exists because <code>--database</code> reaches <code>mmca-module</code> as well as <code>mmca-app</code>: a
           module&#39;s EF configurations inherit an engine-specific base and its migrations project references an
           engine-specific provider, so a SQL-Server-shaped module dropped into a SQLite app does not compile.</p>
-          <p><strong>The correctness gate is a <code>template-smoke</code> CI job in MMCA.Helpdesk</strong> (<code>.github/workflows/ci.yml:138</code>),
+          <p><strong>The correctness gate is a <code>template-smoke</code> CI job in MMCA.Helpdesk</strong> (<code>.github/workflows/ci.yml:213</code>),
           not the seed&#39;s own build. The
           seed builds in local-source mode against <code>MMCA.Common@main</code>; a generated app builds in package mode
           against a released version, and a source-mode build can pass where package-mode Release fails on an
@@ -487,17 +491,17 @@
           migration, and the smoke asserts the result on the files rather than on the script&#39;s output, wire-up
           by wire-up (<code>smoke.ps1:701-810</code>), including the migration (<code>:812-830</code>) and a rerun that must fail at
           the preflight before editing anything (<code>:835</code>).</p>
-          <p>A second generation path sits beside it: the <code>postgresql-canary</code> job (<code>ci.yml:180</code>) runs
-          <code>build/templates/canary-postgresql.ps1</code> (<code>ci.yml:241-245</code>) against a <code>postgres:17</code> service container,
+          <p>A second generation path sits beside it: the <code>postgresql-canary</code> job (<code>ci.yml:251</code>) runs
+          <code>build/templates/canary-postgresql.ps1</code> (<code>ci.yml:314-318</code>) against a <code>postgres:17</code> service container,
           generating with <code>--database postgresql</code>, building and testing package-mode, then scaffolding and
           applying the first migration on a real server and asserting the schema it left behind. The smoke
           proves the template&#39;s SQL Server and SQLite shapes; the canary is the only path that proves a
           generated PostgreSQL app against the engine rather than against a compiler. Both jobs sit outside the
           required check, which is <code>build-and-test</code> (<code>MMCA.Helpdesk/AGENTS.md:96</code>); the canary also carries
-          <code>continue-on-error: true</code> (<code>ci.yml:189</code>), so a red canary reports without failing the run.</p>
+          <code>continue-on-error: true</code> (<code>ci.yml:260</code>), so a red canary reports without failing the run.</p>
           <h2 id="rationale">Rationale</h2>
           <p><strong>Deriving from the seed rather than maintaining a template tree</strong> is the whole design. A
-          hand-maintained copy of a 12-project solution drifts within one release, and drift in a scaffold is
+          hand-maintained copy of a 13-project solution drifts within one release, and drift in a scaffold is
           invisible until an adopter&#39;s first build fails. Because the seed is the template, the app whose CI
           keeps it green is exactly what adopters receive.</p>
           <p><strong>A template pack rather than a workspace script.</strong> A PowerShell generator under <code>Tools/</code> would have
@@ -525,7 +529,7 @@
           <li><strong><code>mmca-module</code> alone cannot finish the job.</strong> Seven edits are beyond it because <code>dotnet new</code>
           cannot patch existing files. For a solution generated by <code>mmca-app</code> that is no longer manual: the
           overlay ships <code>build/add-module.ps1</code> (<code>build/templates/overlay/mmca-app/build/add-module.ps1</code>,
-          declared <code>copyOnly</code> at <code>MMCA.Helpdesk/.template.config/template.json:348</code> and exempted from the
+          declared <code>copyOnly</code> at <code>MMCA.Helpdesk/.template.config/template.json:352</code> and exempted from the
           smoke&#39;s rename sweeps at <code>smoke.ps1:144</code>), which runs
           <code>dotnet new mmca-module</code> and then performs all seven, plus an eighth the printed list does not
           carry (the new module&#39;s integration event joins <code>ExpectedContract</code>, so a second module does not
@@ -542,14 +546,17 @@
           <li><strong><code>release-templates.yml</code>&#39;s filename is load-bearing.</strong> Trusted publishing is keyless OIDC pinned
           to owner, repository, and workflow filename, with no API-key fallback, so renaming that file
           breaks publishing silently. Same property as the MMCA.Common release workflow (ADR-053).</li>
-          <li><strong>The generated app&#39;s test count is not pinned anywhere, and shape flags move it.</strong> The scaffold
-          hands over the whole fitness map: all 27 sealed subclasses in
+          <li><strong>The generated app&#39;s test count is not pinned, and shape flags move it.</strong> The scaffold
+          hands over the whole fitness map: all 28 sealed subclasses in
           <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs</code> reach a generated app,
           <code>IntegrationEventContractTests</code> (at <code>:99</code>) included, and it is frozen on its own event rather than
-          the seed&#39;s, so it passes on arrival. The seed documents no run count of its own either. A generated
-          app that turns off shape axes runs fewer than the seed, and no gate
-          pins the figure on either side: <code>smoke.ps1:361</code>, <code>:487</code> and <code>:910</code> all pass
-          <code>--minimum-expected-tests 1</code>, as does the seed&#39;s own CI (<code>.github/workflows/ci.yml:122</code>). The cost
+          the seed&#39;s, so it passes on arrival. The seed side is pinned: its CI runs the solution with a
+          solution-wide floor of <code>--minimum-expected-tests 235</code> (<code>.github/workflows/ci.yml:166</code>), about 95
+          percent of the 248 tests its rationale comment documents for a measured <code>main</code> run
+          (<code>ci.yml:158-163</code>). A generated app that turns off shape axes runs fewer than the seed, and no gate
+          pins its figure: <code>smoke.ps1:361</code>, <code>:487</code> and <code>:910</code> and <code>canary-postgresql.ps1:187</code> all pass
+          <code>--minimum-expected-tests 1</code>, as does the generated app&#39;s own CI
+          (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml:32</code>). The cost
           of shipping the freeze is that staging has to keep finding the class: <code>stage.ps1:1353-1354</code> throws when
           the match count is not exactly one, so renaming or reshaping that subclass fails the pack rather
           than shipping an unfrozen contract behind a README that promises a frozen one.</li>
@@ -711,6 +718,45 @@
           guide at <code>common-BUILD-BY-HAND.md:1288</code> (Phase 7 opens at <code>:1289</code>); and the packable-projects
           statement at <code>MMCA.Common/FACTS.md:21</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision changed: the template pack is still staged from
+          the seed, the wire-contract freeze still ships behind its staging guard, the seed&#39;s opt-in
+          capabilities, the <code>--database</code> block and the <code>sqlserverOrSqlite</code> region behave as described, and the
+          required check is still <code>build-and-test</code> with <code>template-smoke</code> and the PostgreSQL canary advisory
+          (<code>MMCA.Helpdesk/AGENTS.md:96</code>). The seed&#39;s test floor, the fitness-subclass count, the seed
+          measurements and several anchors moved with the tree.</p>
+          <ol>
+          <li>The seed&#39;s own CI no longer passes <code>--minimum-expected-tests 1</code>: it runs the solution with a
+          solution-wide floor of 235 (<code>.github/workflows/ci.yml:166</code>), and the comment above it documents
+          the run it derives from, 248 tests on a measured <code>main</code> run (<code>ci.yml:158-163</code>). Only the
+          generated-app side stays at 1: <code>smoke.ps1:361</code>, <code>:487</code>, <code>:910</code>, <code>canary-postgresql.ps1:187</code>, and
+          the generated app&#39;s own CI (<code>build/templates/overlay/mmca-app/.github/workflows/ci.yml:32</code>). The
+          Trade-offs text now says so.</li>
+          <li>The seed&#39;s fitness map declares 28 sealed subclasses rather than 27
+          (<code>AuditedSecretConventionTests</code> joined it at
+          <code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:129</code>). The Trade-offs
+          text now says so.</li>
+          <li>The seed measurements were re-taken at MMCA.Helpdesk <code>a811928</code> with the same method: 199 files
+          under <code>Source/</code> and <code>Tests/</code> (195 text files with 16,731 lines, plus the four PNG icons), plus
+          1,050 lines across the seven root build files (<code>.editorconfig</code> 804 with 193 explicit
+          <code>dotnet_diagnostic.*.severity</code> lines, <code>Directory.Packages.props</code> 100 with 57 <code>PackageVersion</code>
+          entries, <code>Directory.Build.props</code> 70, <code>Directory.Build.targets</code> 7, <code>global.json</code> 9,
+          <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 34), for 206 files and 17,781 lines. The project count is
+          13 rather than 12 (<code>Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests</code> joined), and the local-source
+          import (<code>Directory.Build.targets:6</code>) and the <code>sqlserverOrSqlite</code> region
+          (<code>Directory.Packages.props:23</code>) are unchanged. The Context and Rationale text now say so.</li>
+          <li>Anchors re-verified against current source: the identifier-assembly list at
+          <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:90-93</code> with the <code>AddStronglyTypedIds</code> call at <code>:94</code>,
+          the opt-in comment block at <code>:96-111</code>, and <code>AddAuditTrail</code>, <code>AddScheduledJobs</code>,
+          <code>AddMultiTenancy</code> and <code>AddWebhooks</code> at <code>:112-115</code>; the <code>--flat</code> wrapper at
+          <code>.template.config/template.json:376</code> with its tests at <code>:377</code> and <code>:379</code>, the <code>--no-status</code>
+          enumeration and its test at <code>:389</code> and <code>:390</code>, and the <code>add-module.ps1</code> <code>copyOnly</code> at <code>:352</code>
+          (the <code>--database</code> block at <code>:238-265</code>, <code>useSqlite</code> at <code>:258</code>, <code>usePostgreSQL</code> at <code>:262</code> and
+          <code>engineName</code> at <code>:266-273</code> are unchanged); <code>template-smoke</code> at <code>.github/workflows/ci.yml:213</code>,
+          <code>postgresql-canary</code> at <code>:251</code> with its <code>postgres:17</code> service at <code>:263</code>, <code>continue-on-error: true</code>
+          at <code>:260</code> and the canary step at <code>:314-318</code>; <code>IntegrationEventContractTests</code> at
+          <code>ArchitectureTests.cs:99</code> and the <code>Tickets.TicketOpened.v1</code> literal at <code>:107</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -731,6 +777,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

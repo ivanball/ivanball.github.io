@@ -15,7 +15,9 @@ sentence drops its clause about that earlier note, and the rehash anchors are re
 2026-11-23: the timing burn is now the hasher's own `BurnVerificationCost` default interface member,
 which `PasswordHasher` runs at the 600,000-iteration legacy work factor and which also covers service
 accounts, the rehash applies through the aggregate and skips the save when it is refused, and the
-anchors are refreshed against v1.315.0.
+anchors are refreshed against v1.315.0. Revised 2026-12-06: since v1.330.0 the timing burn runs at the
+current 210,000-iteration work factor, not the 600,000-iteration legacy one, so an unknown address
+costs what a current-format account costs and a legacy record is the slower branch; anchors refreshed.
 
 ## Context
 Identity stores a credential as a (salt, hash) pair, never plaintext. The framework needs one
@@ -37,24 +39,24 @@ factor, and comparison are decided once and not re-implemented per app. Two forc
 Provide a single `IPasswordHasher` (`MMCA.Common.Application.Interfaces.Infrastructure.Auth`,
 `IPasswordHasher.cs:6`) with one implementation `PasswordHasher`
 (`Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:22`), registered as a singleton via
-`TryAddSingleton` (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:359`, in the public
-`AddServices` extension member at `DependencyInjection.cs:338` that `AddInfrastructure`
-(`DependencyInjection.cs:58`) calls at `DependencyInjection.cs:277`). The call site always runs, but
+`TryAddSingleton` (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:411`, in the public
+`AddServices` extension member at `DependencyInjection.cs:389` that `AddInfrastructure`
+(`DependencyInjection.cs:59`) calls at `DependencyInjection.cs:316`). The call site always runs, but
 `TryAdd` semantics mean a host that has already registered its own `IPasswordHasher` keeps it: the
 framework supplies the default hasher rather than forcing it. The type is stateless (only `const`
 parameters), so the singleton lifetime is safe.
 
-- **New passwords use versioned PBKDF2-HMAC-SHA512.** `HashPassword` (`PasswordHasher.cs:67`) draws a
-  fresh 32-byte salt from `RandomNumberGenerator.GetBytes` (`PasswordHasher.cs:71`) and derives a
+- **New passwords use versioned PBKDF2-HMAC-SHA512.** `HashPassword` (`PasswordHasher.cs:70`) draws a
+  fresh 32-byte salt from `RandomNumberGenerator.GetBytes` (`PasswordHasher.cs:74`) and derives a
   64-byte key via `Rfc2898DeriveBytes.Pbkdf2` with `HashAlgorithmName.SHA512` (`ComputePbkdf2Hash`,
-  `PasswordHasher.cs:159-165`). It writes a 69-byte hash: the version byte `0x01`, a 4-byte big-endian
-  iteration count, then the 64-byte digest (`PasswordHasher.cs:74-77`). The constants are
+  `PasswordHasher.cs:162-168`). It writes a 69-byte hash: the version byte `0x01`, a 4-byte big-endian
+  iteration count, then the 64-byte digest (`PasswordHasher.cs:77-80`). The constants are
   `SaltSize = 32` (`PasswordHasher.cs:25`), `HashSize = 64` (`PasswordHasher.cs:28`) and
   `Iterations = 210_000` (`PasswordHasher.cs:34`), the OWASP figure for PBKDF2-HMAC-SHA512. The
   versioned format and the work factor are owned by ADR-133.
 - **Verification reads the work factor from the stored bytes, not from a flag.** `VerifyPassword`
-  (`PasswordHasher.cs:83`) returns false unless the salt is `SaltSize` bytes and `TryReadIterations`
-  accepts the hash (`PasswordHasher.cs:96`). `TryReadIterations` (`PasswordHasher.cs:140-156`) accepts
+  (`PasswordHasher.cs:86`) returns false unless the salt is `SaltSize` bytes and `TryReadIterations`
+  accepts the hash (`PasswordHasher.cs:99`). `TryReadIterations` (`PasswordHasher.cs:143-159`) accepts
   exactly two shapes: a header-less 64-byte hash, read at `LegacyIterations = 600_000`
   (`PasswordHasher.cs:37`), or a 69-byte hash whose version byte is `0x01` and whose stored count lies
   between `MinIterations = 100_000` (`PasswordHasher.cs:52`) and `MaxIterations = 2_000_000`
@@ -62,51 +64,54 @@ parameters), so the singleton lifetime is safe.
   shapes transparently. The bounds cap a tampered row rather than freeze it: such a row can still move
   the work factor anywhere from 100,000 to 2,000,000, or to 600,000 by taking the header-less shape,
   but cannot drop below the floor or force an unbounded verification (`PasswordHasher.cs:48-58`,
-  `:144`, `:151`).
+  `:147`, `:154`).
 - **The legacy branch is load-bearing, not dead code.** The 64-byte branch of `TryReadIterations`
-  (`PasswordHasher.cs:142-146`) is the only path by which a record written before versioning still
+  (`PasswordHasher.cs:145-149`) is the only path by which a record written before versioning still
   verifies. A refactor that "simplifies" it away would compile cleanly, pass the current-format tests,
   deploy without error, and then silently reject every record not yet upgraded. There is no exception
   and no startup failure to catch it; the only symptom is that those users cannot sign in.
 - **A successful sign-in upgrades a stale record.** `IPasswordHasher` declares
   `NeedsRehash(byte[] hash)` as a default interface member returning false (`IPasswordHasher.cs:28`),
   so a host-supplied hasher need not implement it. `PasswordHasher.NeedsRehash`
-  (`PasswordHasher.cs:127-133`) returns true for a legacy 64-byte hash and for a versioned hash whose
+  (`PasswordHasher.cs:130-136`) returns true for a legacy 64-byte hash and for a versioned hash whose
   stored count differs from `Iterations`, and false for the current shape and for unrecognized
   material. After tokens are issued, `AuthenticationServiceBase` calls `RehashPasswordIfNeededAsync`
-  (`AuthenticationServiceBase.cs:295`, declared at `:1001`), which runs only when issuance succeeded
-  and the user implements `IPasswordRehashableUser` (`:1003`), checks `NeedsRehash` (`:1013`), hashes
-  the verified plaintext (`:1018`), applies it through the aggregate's own `RehashPassword` (`:1019`)
-  and saves through the unit of work (`:1029`), all inside `BestEffort.ExecuteAsync` (`:1008`). An
+  (`AuthenticationServiceBase.cs:293`, declared at `:1009`), which runs only when issuance succeeded
+  and the user implements `IPasswordRehashableUser` (`:1011`), checks `NeedsRehash` (`:1021`), hashes
+  the verified plaintext (`:1026`), applies it through the aggregate's own `RehashPassword` (`:1027`)
+  and saves through the unit of work (`:1037`), all inside `BestEffort.ExecuteAsync` (`:1016`). An
   aggregate that refuses the new material is logged as `PasswordRehashRejected` and the save is
-  skipped (`:1020-1026`); any other failure is logged and the record is upgraded on a later sign-in,
+  skipped (`:1028-1035`); any other failure is logged and the record is upgraded on a later sign-in,
   never failing a sign-in that already succeeded. Both apps opt in (ADC `User.cs:39`, Store
   `User.cs:30`).
 - **A sign-in with no password to check still pays a verification's cost.** `IPasswordHasher` declares
   a third default interface member, `BurnVerificationCost(string password)`, which by default derives
-  one `HashPassword` and discards it (`IPasswordHasher.cs:39`). `PasswordHasher` implements it
-  explicitly (`PasswordHasher.cs:114`), deriving over a fresh salt at
-  `BurnIterations` (`PasswordHasher.cs:64`), the larger of `Iterations` and `LegacyIterations`
-  (600,000), so the burn costs what verifying a legacy record costs rather than what a new hash costs.
+  one `HashPassword` and discards it (`IPasswordHasher.cs:40`). `PasswordHasher` implements it
+  explicitly (`PasswordHasher.cs:117`), deriving over a fresh salt (`PasswordHasher.cs:121`) at
+  `BurnIterations` (`PasswordHasher.cs:67`), which equals `Iterations` (210,000), so the burn costs
+  what verifying a current-format record costs. Every new, changed, reset and rehashed record verifies
+  at that factor; burning at the 600,000-iteration legacy factor would make an unknown address about
+  three times slower than every current account (`PasswordHasher.cs:60-66`). A record still on the
+  legacy shape therefore answers slower than an unknown address until its first sign-in re-derives it.
 - **Comparison is constant time.** The single PBKDF2 path compares the recomputed digest to the trailing
-  `HashSize` bytes of the stored hash (`PasswordHasher.cs:101`) with
-  `CryptographicOperations.FixedTimeEquals` (`PasswordHasher.cs:106`), which always reads the full
+  `HashSize` bytes of the stored hash (`PasswordHasher.cs:104`) with
+  `CryptographicOperations.FixedTimeEquals` (`PasswordHasher.cs:109`), which always reads the full
   length so the verify time does not leak how many leading bytes matched.
 - **Adopted by both apps' Identity flow, through shared bases.** Each app's `AuthenticationService` is a
   sealed subclass of `AuthenticationServiceBase<TUser>`
-  (`Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:74`, `IPasswordHasher`
-  parameter at `:76`) that passes the hasher into the base constructor rather than calling it. The
-  base owns every sign-in call site: the login-time `VerifyPassword` (`AuthenticationServiceBase.cs:212`),
-  the registration-time `HashPassword` (`AuthenticationServiceBase.cs:335`), the timing burn for an
+  (`Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`, `IPasswordHasher`
+  parameter at `:80`) that passes the hasher into the base constructor rather than calling it. The
+  base owns every sign-in call site: the login-time `VerifyPassword` (`AuthenticationServiceBase.cs:209`),
+  the registration-time `HashPassword` (`AuthenticationServiceBase.cs:333`), the timing burn for an
   unknown account, one with no stored credential such as an external-OAuth account, or a machine
   client's service account (ADR-140) (`BurnPasswordVerificationCost` at
-  `AuthenticationServiceBase.cs:955-963`, calling `BurnVerificationCost` at `:962`, reached from `:203`
-  when `CanSignInWithPassword` at `:938` is false, `:201`) and the rehash above. ADC's
+  `AuthenticationServiceBase.cs:963-971`, calling `BurnVerificationCost` at `:970`, reached from `:200`
+  when `CanSignInWithPassword` at `:946-947` is false, `:198`) and the rehash above. ADC's
   subclass declares the parameter and forwards it
-  (`MMCA.ADC/.../Identity.Application/Users/AuthenticationService.cs:53`, forwarded at
-  `AuthenticationService.cs:63`); Store's does the same
-  (`MMCA.Store/.../Identity.Application/Users/AuthenticationService.cs:28`, forwarded at
-  `AuthenticationService.cs:35`). The remaining hasher call sites are hoisted the same way, each into
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56`, passed to the base
+  constructor call at `AuthenticationService.cs:63` as the argument at `:65`); Store's does the same
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:29`, base call at `:34`,
+  argument at `:36`). The remaining hasher call sites are hoisted the same way, each into
   its own shared base. Change-password lives in `ChangePasswordHandlerBase<TUser, TCommand>`
   (`ChangePasswordHandlerBase.cs:55`, `IPasswordHasher` at `:57`), which verifies the current password
   (`ChangePasswordHandlerBase.cs:108`) before hashing the new one (`ChangePasswordHandlerBase.cs:117`)
@@ -153,8 +158,14 @@ parameters), so the singleton lifetime is safe.
   `PasswordHasherSecurityTests.cs:222` (a hash it produced verifies) and `PasswordHasherTests.cs:77`
   (a wrong password does not). The removed HMAC format is pinned the other way:
   `PasswordHasherSecurityTests.cs:166` asserts a 128-byte-salt HMAC-SHA512 digest is rejected. The burn
-  is pinned too: `PasswordHasherSecurityTests.cs:235` holds `BurnIterations` to the larger work factor
-  and `:244` checks the burn costs as much as verifying a legacy record.
+  is pinned too: `PasswordHasherSecurityTests.cs:237` holds `BurnIterations` equal to `Iterations`
+  (210,000) and below the legacy 600,000 (`:239-242`), and `:246` checks the burn runs a real
+  derivation (at least a quarter of a current-format verification, with no upper bound).
+- **An unknown address matches a current account, not a legacy one.** The burn runs at the current
+  work factor (`PasswordHasher.cs:67`), so a record not yet re-derived from the legacy 64-byte shape
+  verifies at 600,000 iterations and answers slower than an unknown address until its owner's next
+  sign-in rehashes it. The design accepts that shrinking tail over making every unknown address about
+  three times slower than every current account.
 - **Format selection is keyed on hash length and a version byte.** It relies on the legacy (64 bytes)
   and versioned (69 bytes) shapes being distinct. They are, and corrupt or hostile material at worst
   fails to verify rather than misauthenticates (`PasswordHasherSecurityTests.cs:197`), but a future
@@ -303,3 +314,39 @@ v1.315.0 release.
    `IdentityModuleDbSeederBase.cs:54`/`:56`/`:68`/`:77` (`PasswordHasher` property)/`:99`/`:108`/`:121`;
    app `IdentityModuleDbSeeder.cs` `EmailExistsAsync` ADC `:41`, Store `:44` (forwards ADC `:30`,
    Store `:32` unchanged); `PasswordHasherSecurityTests.cs:36`, `:149`, `:166`, `:197`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision is unchanged: one framework-owned `IPasswordHasher`,
+PBKDF2-HMAC-SHA512 at 210,000 iterations for new hashes, the load-bearing header-less 64-byte branch,
+constant-time comparison, opt-in rehash on sign-in, the hasher-owned timing burn and every call site
+hoisted into a Common base. What moved is the burn's work factor (v1.330.0) and every line anchor.
+
+1. **The timing burn runs at the current work factor.** `BurnIterations` is now `Iterations`
+   (`PasswordHasher.cs:67`, 210,000), not the larger of `Iterations` and `LegacyIterations`; its doc
+   comment (`PasswordHasher.cs:60-66`) and the interface contract (`IPasswordHasher.cs:30-37`) say the
+   burn costs a current-parameter verification, because burning at 600,000 made an unknown address
+   about three times slower than every current account. The Status, the Decision burn bullet and the
+   Trade-offs test list are corrected, and a Trade-offs bullet records that a not-yet-rehashed legacy
+   record is now the slower branch.
+2. **Burn tests re-described.** `PasswordHasherSecurityTests.cs:237`
+   (`BurnIterations_EqualsTheCurrentWorkFactor`) asserts `BurnIterations` equals `Iterations` and the
+   pinned 210,000 and is below the legacy 600,000 (`:239-242`); `:246`
+   (`BurnVerificationCost_RunsARealDerivation`) checks the burn runs a real derivation, at least a quarter of a
+   current-format verification (a lower bound only; `:237` pins the factor).
+3. **Anchors re-verified against current source:** `PasswordHasher.cs` `HashPassword` `:70`,
+   `GetBytes` `:74`, header and digest writes `:77-80`, `VerifyPassword` `:86`, guard `:99`,
+   comparison `:104`/`:109`, `BurnVerificationCost` `:117` (derivation `:121`), `NeedsRehash`
+   `:130-136`, `TryReadIterations` `:143-159` (legacy branch `:145-149`, bounds `:147`/`:154`),
+   `ComputePbkdf2Hash` `:162-168` (class `:22`, `SaltSize` `:25`, `HashSize` `:28`, `Iterations` `:34`,
+   `LegacyIterations` `:37`, `MinIterations` `:52`, `MaxIterations` `:58` unchanged);
+   `IPasswordHasher.cs` `BurnVerificationCost` `:40` (interface `:6`, `NeedsRehash` `:28` unchanged);
+   `DependencyInjection.cs:411` (`TryAddSingleton`), `:389` (`AddServices`), `:59`/`:316`
+   (`AddInfrastructure` and its call); `AuthenticationServiceBase.cs` class `:78`, parameter `:80`,
+   `VerifyPassword` `:209`, `HashPassword` `:333`, `CanSignInWithPassword` guard `:198` (declared
+   `:946-947`), burn call `:200`, `BurnPasswordVerificationCost` `:963-971` (calling
+   `BurnVerificationCost` at `:970`), rehash call `:293`, declared `:1009`, check `:1011`,
+   `BestEffort.ExecuteAsync` `:1016`, `NeedsRehash` `:1021`, `HashPassword` `:1026`, `RehashPassword`
+   `:1027`, `PasswordRehashRejected` `:1028-1035`, save `:1037`; app `AuthenticationService.cs` ADC
+   parameter `:56` (base call `:63`, argument `:65`), Store parameter `:29` (base call `:34`, argument
+   `:36`); `PasswordHasherSecurityTests.cs:36`, `:149`, `:166`, `:197`, `:222` and
+   `PasswordHasherTests.cs:21`, `:39`, `:77` unchanged.

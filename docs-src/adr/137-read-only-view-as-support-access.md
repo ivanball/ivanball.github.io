@@ -5,7 +5,9 @@ Accepted (2026-11-07). Ships in the MMCA.Common release after v1.277.0. Off by d
 (`ViewAs:Enabled`, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSettings.cs:40`);
 a consumer opts in per host. Revised 2026-11-23: the refusal list now names the service-account and
 locked-account refusals, the table gate names its `ViewAs:DataSourceName` condition, and anchors are
-refreshed after v1.315.0.
+refreshed after v1.315.0. Revised 2026-12-06: the erasure handler now requires the grant store
+rather than taking it optionally, the table gate is named as the `ViewAsGrantModelContributor`
+rather than `ApplicationDbContext`, and anchors are refreshed against v1.338.0.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -32,23 +34,23 @@ only, enforced at the HTTP method and at the command; each grant is a row the vi
 their sign-in history; off by default.**
 
 1. **Permission and reason.** `POST {userId}/view-as` on `UsersAdminControllerBase`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:159`)
-   requires `users:view-as` (`:160`; `AdministrationPermissions.ViewAsUsers`,
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:160`)
+   requires `users:view-as` (`:161`; `AdministrationPermissions.ViewAsUsers`,
    `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:27`) on
    top of the class-level `users:manage` (`UsersAdminControllerBase.cs:67`;
    `AdministrationPermissions.cs:18`). The body is `StartViewAsRequest(Reason)`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/AdministrationRequests.cs:34`), and a
    reason of 10 to 500 characters after trimming is required
    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:21`, `:24`, `:117-124`). The action
-   is `[NonIdempotent]` (`UsersAdminControllerBase.cs:161`): every call is a new grant row.
+   is `[NonIdempotent]` (`UsersAdminControllerBase.cs:162`): every call is a new grant row.
 2. **Refusals.** The caller's own account (`ViewAs.Self`, `ViewAsGrant.cs:109-115`); an account the
    consumer's resolver does not find (`ViewAs.TargetNotFound`) or reports soft-deleted
    (`ViewAs.TargetDeleted`); a machine client's service account (`ViewAs.TargetIsServiceAccount`,
    Forbidden, [ADR-140](140-machine-clients-oauth-client-credentials.md)); a locked account (`ViewAs.TargetLocked`,
    refused unconditionally, `ViewAsService.cs:186-189`; the lock also writes the soft-deleted-user
    marker, which refuses the account's tokens only while it lives, max(access-token lifetime plus
-   clock skew, 20 minutes), `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:41`,
-   `:51`); and an account whose
+   clock skew, 20 minutes), `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:44`,
+   `:54-57`); and an account whose
    role itself holds `users:view-as` (`ViewAs.TargetIsStaff`), so staff cannot view each other
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:165-195`). A host
    that enabled view-as but registered no `IViewAsSubjectResolver` refuses every grant
@@ -69,8 +71,8 @@ their sign-in history; off by default.**
    `ITokenService`, not the session-stamping wrapper the sign-in workflow uses, so the token carries
    no `sid` and no `mfa` claim and opens no refresh session (`ViewAsService.cs:18-22`). It carries the
    viewed account's standard claims plus `act_sub` (the staff user,
-   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:122`) and `vag` (the grant id,
-   `:128`) (`ViewAsService.cs:104-115`). Its lifetime is min(15 minutes, the configured access-token
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:123`) and `vag` (the grant id,
+   `:129`) (`ViewAsService.cs:104-115`). Its lifetime is min(15 minutes, the configured access-token
    lifetime) (`:55-58`; `ViewAsGrant.MaxLifetime`, `ViewAsGrant.cs:30`, and the clamp at `:126-129`),
    minted by `ITokenService.GenerateShortLivedAccessToken`, which the framework's `TokenService`
    honors exactly
@@ -81,8 +83,8 @@ their sign-in history; off by default.**
 6. **The guard is always in the pipeline and fails closed.** `ViewAsGuardMiddleware` is the
    `ViewAsGuard` step, after `SoftDeletedUserFilter` and before `Authorization`, added whether or not
    view-as is enabled
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:126-133`;
-   `MiddlewarePipelineStepNames.cs:65`). A request without `act_sub` passes after one claim lookup
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:118-125`;
+   `MiddlewarePipelineStepNames.cs:66`). A request without `act_sub` passes after one claim lookup
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:57-62`). For a
    view-as request:
    - while `ViewAs:Enabled` is false, 401, so a token minted before the switch was turned off reaches
@@ -102,44 +104,45 @@ their sign-in history; off by default.**
      `SoftDeletedUserMiddleware`, which fails open ([ADR-047](047-soft-deleted-user-session-revocation.md)).
 7. **The outermost command decorator.** `ViewAsCommandDecorator` refuses every command with
    `Auth.ViewAsReadOnly` (Forbidden) while the caller carries `act_sub`
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ViewAsCommandDecorator.cs:36-45`),
-   and is registered last, so it runs first
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:159`). That covers a command
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ViewAsCommandDecorator.cs:28-33`),
+   and heads the outermost-first command list, which `DecorateInExecutionOrder` applies innermost
+   first, so it is decorated last and runs first
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-174`, `:407`). That covers a command
    sent from a GET handler or a hub method, and a refused command does no flag, permission, logging,
    validation or transaction work. Queries carry no view-as decorator.
 8. **Ending a view.** `POST auth/view-as/end` on `AuthControllerBase`, `[ViewAsEndEndpoint]` and
    `[NonIdempotent]`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:370-372`), marks
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:405-407`), marks
    the grant ended, so the same token is refused on its next request rather than at expiry. It answers
-   404 while disabled (`:386-389`) and 400 `ViewAs.NotViewing` for a token that is not a view-as token
-   (`:391-395`).
+   404 while disabled or on a service without the grant store (`:421-424`) and 400 `ViewAs.NotViewing`
+   for a token that is not a view-as token (`:426-430`).
 9. **Web only, through a separate overlay cookie in the same-origin proxy.** The token never reaches
    script and the staff user's session cookies are never touched:
    - The cookie is `mmca_view_as`, HttpOnly, Secure by the session cookies' rule, the proxy's
      `SessionCookieSameSite`, `Path=/`, and a `Max-Age` equal to the token's remaining life
-     (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:31`,
-     `:92-104`, `:118-131`).
+     (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:40`,
+     `:133-146`, `:165-178`).
    - **When it is written.** The proxy treats a POST whose last path segment is `view-as` as a grant
-     (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:342-346`)
+     (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:344-348`)
      and writes the cookie only from a 2xx answer (`SameOriginProxyTransformer.cs:118-121`) whose token
      parses as a JWT carrying both `act_sub` and `vag` (`:267-275`); the browser gets the same JSON with
      the token replaced by its claims-only form (`:175-213`). Any other answer passes through and no
      cookie is written.
    - **While it is live** its token replaces the session bearer for every forwarded call except sign-in
-     and sign-out (`SameOriginApiProxyEndpoint.cs:407-419`), and it also answers server rendering,
-     `POST /auth/session/token` and the Blazor Server handoff (`ViewAsOverlayCookie.cs:21-25`;
+     and sign-out (`SameOriginApiProxyEndpoint.cs:410-422`), and it also answers server rendering,
+     `POST /auth/session/token` and the Blazor Server handoff (`ViewAsOverlayCookie.cs:26-29`;
      `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:69`,
      `:80`; `SessionHandoffEndpoints.cs:31-33`), and the proxy's local `POST {prefix}/auth/refresh`
      answers with the overlay's claims and expiry, rotating nothing
-     (`SameOriginApiProxyEndpoint.cs:436-446`).
+     (`SameOriginApiProxyEndpoint.cs:444-461`).
    - **When it is deleted.** On end (whatever the upstream answered), on sign-out, on a successful
      sign-in, when it has already expired, and when the upstream answers 401 to its bearer
      (`SameOriginProxyTransformer.cs:157-167`). The end path is `SameOriginApiProxy:ViewAsEndPath`
      (default `auth/view-as/end`, `SameOriginApiProxySettings.cs:108`).
 10. **Banner and button.** `ViewAsBanner` ("Viewing as {name}, read-only, ends in mm:ss" with End,
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:13-21`;
-    `SharedResource.resx:949-953`) renders nothing for an ordinary principal and sits in `MainLayout`
-    above every page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:87`).
+    `SharedResource.resx:967-971`) renders nothing for an ordinary principal and sits in `MainLayout`
+    above every page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:86`).
     End posts through the proxy and reloads the app on the staff user's own session, as does the
     countdown reaching zero. `ViewAsButton` asks for the reason and posts the grant from the browser; it
     shows only to a principal holding `users:view-as` that is not itself viewing
@@ -152,18 +155,22 @@ their sign-in history; off by default.**
     either `ViewAsEnded` (`SignInEndReasons.cs:27`) or `Expired`.
     `SignInHistoryTable` labels it "Viewed by support"
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/SignInHistoryTable.razor.cs:72`;
-    `SharedResource.resx:970-971`). See the sign-in history amendment of
+    `SharedResource.resx:988-989`). See the sign-in history amendment of
     [ADR-097](097-multi-device-refresh-sessions.md).
 12. **Off by default.** `ViewAsSettings` binds the `ViewAs` section with `ValidateOnStart`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:193-196`). While
-    `Enabled` is false the grant and end actions answer 404 (`UsersAdminControllerBase.cs:177-180`;
-    `AuthControllerBase.cs:386-389`), the `ViewAsGrants` table is in no model, the store answers as if
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:217-220`). While
+    `Enabled` is false the grant and end actions answer 404 (`UsersAdminControllerBase.cs:178-181`;
+    `AuthControllerBase.cs:421-424`), the `ViewAsGrants` table is in no model, the store answers as if
     no grant existed (`EFViewAsGrantStore.cs:21-23`, `:39`, `:56-59`), and the guard refuses every
     view-as token (point 6). The table is mapped only on a context where `Enabled` and
     `HostsGrantStore` hold and whose physical source is the one `ViewAs:DataSourceName` names (default
-    `Default`, `[Required]`, `ViewAsSettings.cs:62-63`)
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:434`,
-    `:585`, `:1098-1104`).
+    `Default`, `[Required]`, `ViewAsSettings.cs:62-63`). That gate is
+    `ViewAsGrantModelContributor.AppliesTo`, an `IModelContributor` the Infrastructure registration adds
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:73`,
+    `:79-82`; `DependencyInjection.cs:223-224`); `ApplicationDbContext` only runs the registered
+    contributors and names no view-as type
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:83`,
+    `:554`).
 
 ## Rationale
 - **Two layers because the writes live in two places.** The HTTP method check covers every endpoint,
@@ -203,23 +210,23 @@ their sign-in history; off by default.**
 ## Consequences
 - **One migration per consumer that enables it.** The `ViewAsGrants` table with indexes
   `IX_ViewAsGrants_TargetUserId_GrantedAt` and `IX_ViewAsGrants_GrantedAt`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:15`,
-  `:18`, `:21`, `:33-48`), scaffolded with `DesignTimeDbContextOptions.EnableViewAsGrants = true`
-  (`MMCA.Common/UPGRADING.md:740-745`). A consumer that leaves it off adds nothing.
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:20`,
+  `:23`, `:26`, `:36-59`), scaffolded with `DesignTimeDbContextOptions.EnableViewAsGrants = true`
+  (`MMCA.Common/UPGRADING.md:1108-1113`). A consumer that leaves it off adds nothing.
 - **A privacy disclosure for any consumer that enables it**, stating that staff can view an account
   read-only and that the account holder sees each view (`ViewAsSettings.cs:16-20`).
 - **Consumer wiring.** Register an `IViewAsSubjectResolver` over the app's users, grant `users:view-as`
   to the staff role that also holds `users:manage`, and place `ViewAsButton` on the admin user page
-  (`MMCA.Common/UPGRADING.md:746-753`).
+  (`MMCA.Common/UPGRADING.md:1114-1121`).
 - **Binary-breaking constructors.** `AuthSessionIssuer` and `UserSessionsAdministrationService` gain an
   optional trailing `IViewAsGrantStore` (`AuthSessionIssuer.cs:60`;
-  `UserSessionsAdministrationService.cs:20`). Source that constructs them by hand still compiles, but
+  `UserSessionsAdministrationService.cs:22`). Source that constructs them by hand still compiles, but
   the old constructors are removed from the public API, which lists only the new signatures
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:29`, `:314`), so an assembly
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:29`, `:326`), so an assembly
   compiled against them must be rebuilt.
 - **App-specific claims are not reproduced** in the view-as token (see Trade-offs).
 - **MAUI is excluded.** The overlay lives in the web proxy; MAUI heads do not offer view-as
-  (`MMCA.Common/UPGRADING.md:754`).
+  (`MMCA.Common/UPGRADING.md:1122`).
 
 ## Revision (2026-11-07): multi-service hosts
 
@@ -397,6 +404,49 @@ more than they did, and the anchors moved with v1.315.0.
    `EFViewAsGrantStore.cs:21-23`, `:39`, `:56-59`; `PublicAPI.Shipped.txt:29`, `:314` (the
    constructors moved there from `PublicAPI.Unshipped.txt` at release); `MMCA.Common/UPGRADING.md:740-745`,
    `:746-753`, `:754`.
+
+## Revision (2026-12-06)
+
+Re-verified against current source. The decision is unchanged: the permission and reason gate, the
+refusals, the 15-minute unrenewed token, the always-present fail-closed guard and its place between
+`SoftDeletedUserFilter` and `Authorization`, the outermost command decorator, the overlay cookie and
+the user-visible grant row all hold as written. Two statements moved, and the anchors moved with the
+releases through v1.338.0.
+
+1. **The erasure handler requires the grant store.** The 2026-11-07 support access log revision and
+   point 3 of the 2026-11-23 revision say `DeleteUserHandlerBase` takes an optional
+   `IViewAsGrantStore`, and that a subclass forwarding nothing leaves the snapshots in place. Both are
+   superseded: the constructor now takes `IViewAsGrantStore viewAsGrants` and
+   `IInternalCommandScheduler` as required, non-nullable parameters, the store before the scheduler,
+   with `TimeProvider? timeProvider = null` the only optional, trailing one
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:83`,
+   `:100-102`). Every erasure therefore blanks the snapshots, still right after the refresh-session
+   revocation and in the erasure's one save (`DeleteUserHandlerBase.cs:176-178`, `:184`). The upgrade
+   note records it as Breaking (`MMCA.Common/UPGRADING.md:96`); the older support access log note
+   (`UPGRADING.md:1015-1018`) still describes the optional argument and is superseded by it.
+2. **The table gate lives in a model contributor.** Point 12 named `ApplicationDbContext` as the place
+   the `ViewAsGrants` mapping is gated. The context now only runs registered `IModelContributor`
+   instances (`ApplicationDbContext.cs:83`, `:554`); the condition, unchanged (`Enabled` AND
+   `HostsGrantStore` AND the source name equals `ViewAs:DataSourceName`, ordinal), is
+   `ViewAsGrantModelContributor.AppliesTo`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:73`,
+   `:79-82`), registered beside the store and the service
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:221-224`). Point 12
+   now states it.
+3. **The decorator's place is set by list order.** `ViewAsCommandDecorator` is the first entry of the
+   outermost-first command list that `DecorateInExecutionOrder` applies innermost first, so it is
+   decorated last and runs first (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-174`,
+   `:407`). Point 7 now says so; the behavior is unchanged.
+4. Anchors re-verified against current source: `UsersAdminControllerBase.cs:67`, `:160-162`,
+   `:178-181`; `AuthClaimTypes.cs:123`, `:129`; `MiddlewarePipelineBuilder.cs:118-125`;
+   `MiddlewarePipelineStepNames.cs:66`; `ViewAsCommandDecorator.cs:28-33`;
+   `AuthControllerBase.cs:405-407`, `:421-424`, `:426-430`; `ViewAsOverlayCookie.cs:26-29`, `:40`,
+   `:133-146`, `:165-178`; `SameOriginApiProxyEndpoint.cs:344-348`, `:410-422`, `:444-461`;
+   `DependencyInjection.cs:217-220` (Infrastructure); `SoftDeletedUserCache.cs:44`, `:54-57`;
+   `SharedResource.resx:967-971`, `:988-989`; `MainLayout.razor:86`;
+   `UserSessionsAdministrationService.cs:22`; `AuthSessionIssuer.cs:60`; `PublicAPI.Shipped.txt:29`,
+   `:326`; `ViewAsService.cs:42-49`; `MMCA.Common/UPGRADING.md:1108-1113`, `:1114-1121`, `:1122`,
+   `:997-1003`, `:1004-1020`.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),

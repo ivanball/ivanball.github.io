@@ -1,11 +1,13 @@
 # ADR-148: Model Contributors for Optional Framework Tables (the Base Context Stays Closed)
 
 ## Status
-Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:7`, the entry at
-`:31`); the generated EF model of every framework table is unchanged by it, so no consumer needed a
+Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (`MMCA.Common/CHANGELOG.md:427`, the entry at
+`:451`); the generated EF model of every framework table is unchanged by it, so no consumer needed a
 migration for this change. Builds on [ADR-006](006-database-per-service.md) (one sealed context class per
 engine, one instance per database) and [ADR-018](018-polyglot-persistence.md) (relational engines beside
-Cosmos DB).
+Cosmos DB). Revised 2026-12-06: the context is 1111 lines at v1.338.0 (890 at v1.324.0), and the
+rationale now says that a new framework table still adds an `Enable*` flag to `DesignTimeDbContextOptions`
+and an `AddContributorWhen` line to the design-time helper; the decision is unchanged.
 
 ## Context
 Nine framework features own an optional table: the job store, the change trail, refresh sessions,
@@ -52,11 +54,11 @@ has three members:
 
 `ApplicationDbContext.OnConfiguring` resolves every registered contributor from the root provider, keeps
 the ones whose `AppliesTo` accepts the context's physical source, and orders them by phase with a stable
-sort (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:332-336`,
-held in `_modelContributors` at `:83`). `OnModelCreating` (`:426`) runs the `BeforeEntityPasses` set
-(`:431`), the three entity passes (`:433-435`), the outbox, inbox and internal-command tables
-(`:438-444`), then the `AfterEntityPasses` set (`:448`), through one loop (`ApplyModelContributors`,
-`:457-464`). The context is 890 lines after the change.
+sort (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:553-557`,
+held in `_modelContributors` at `:83`). `OnModelCreating` (`:647`) runs the `BeforeEntityPasses` set
+(`:652`), the three entity passes (`:654-656`), the outbox, inbox and internal-command tables
+(`:659-665`), then the `AfterEntityPasses` set (`:669`), through one loop (`ApplyModelContributors`,
+`:678-685`). The context was 890 lines at v1.324.0 and is 1111 lines at v1.338.0.
 
 ### Which feature registers which contributor
 Each contributor is registered as a singleton by the call that turns its feature on, so the registration
@@ -64,19 +66,20 @@ is the opt-in:
 
 | Table | Contributor phase | Registered by |
 |---|---|---|
-| Stored permission grants | After (`.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:87`) | `AddStoredPermissionGrants` (`.../DependencyInjection.Auth.cs:176`, registration at `:185`) |
+| Stored permission grants | After (`.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:87`) | `AddStoredPermissionGrants` (`.../DependencyInjection.Auth.cs:183`, registration at `:191-192`) |
 | Feature-flag overrides | Before (`.../Persistence/FeatureFlags/FeatureFlagOverrideModelBuilderExtensions.cs:89`) | `AddReloadableFeatureFlags` (`.../DependencyInjection.FeatureFlags.cs:49`, at `:73`) |
 | Job store | After (`.../Scheduling/ScheduledJobModelContributor.cs:22`) | `AddScheduledJobs` (`.../DependencyInjection.Jobs.cs:37`, at `:52`) |
 | Change trail | After (`.../Persistence/AuditTrail/AuditTrailModelContributor.cs:20`) | `AddAuditTrail` (`.../DependencyInjection.Jobs.cs:112`, at `:125`) |
 | Machine clients | Before (`.../Persistence/MachineClients/MachineClientModelBuilderExtensions.cs:74`) | `AddMachineClients` (`.../DependencyInjection.MachineClients.cs:38`, at `:50`) |
 | Webhook subscriptions | Before (`.../Persistence/Webhooks/WebhookSubscriptionModelBuilderExtensions.cs:77`) | `AddWebhooks` (`.../Webhooks/WebhookServiceCollectionExtensions.cs:68`, at `:79`) |
-| Refresh sessions | After (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:124`) | `AddInfrastructure` (`.../DependencyInjection.cs:59`, at `:180`) |
-| View-as grants | After (`.../Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:76`) | `AddInfrastructure` (at `:207`) |
-| Passkeys | After (`.../Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:75`) | `AddInfrastructure` (at `:218`) |
+| Refresh sessions | After (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:143`) | `AddInfrastructure` (`.../DependencyInjection.cs:59`, at `:196-197`) |
+| View-as grants | After (`.../Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:76`) | `AddInfrastructure` (at `:223-224`) |
+| Passkeys | After (`.../Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:75`) | `AddInfrastructure` (at `:234-235`) |
 
 All paths are under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/`. The three `AddInfrastructure`
 contributors are registered unconditionally and decide in `AppliesTo` from their settings (for example
-`RefreshSessions:Enabled` and `RefreshSessions:DataSourceName`, `.../DependencyInjection.cs:177`).
+`RefreshSessions:Enabled` and `RefreshSessions:DataSourceName`, bound at `.../DependencyInjection.cs:187-188`
+and named beside the registration at `:193-195`).
 `TryAddEnumerable` keeps a repeated `AddX` from registering a contributor twice; the feature-flag call
 uses its contributor's descriptor as its own "already registered" marker
 (`.../DependencyInjection.FeatureFlags.cs:59-65`).
@@ -86,9 +89,9 @@ uses its contributor's descriptor as its own "already registered" marker
 source name, `ModelContributorKey`, the strongly typed identifier key and the design-time flag
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:26-33`).
 `ModelContributorKey` is the assembly-qualified type names of the applying contributors in application
-order (`ApplicationDbContext.cs:107-108`), which replaces the nine-bit gate mask. Types, never instance
+order (`ApplicationDbContext.cs:114-115`), which replaces the nine-bit gate mask. Types, never instance
 state, which is sound only because `Configure` may depend on nothing but its type and the engine
-(`ApplicationDbContext.cs:99-104`): every model difference a setting makes shows up as a type joining or
+(`ApplicationDbContext.cs:105-112`): every model difference a setting makes shows up as a type joining or
 leaving the key. `ModelCacheKeyGateTests`
 (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/ModelCacheKeyGateTests.cs:50`)
 proves the key moves with every framework contributor.
@@ -106,7 +109,7 @@ today.
 
 ### Relational engines only
 Cosmos DB never runs the base model pipeline, so `OnConfiguring` resolves no contributors there and the
-Cosmos cache key is never split by them (`ApplicationDbContext.cs:329-336`; `IModelContributor.cs:36-37`).
+Cosmos cache key is never split by them (`ApplicationDbContext.cs:550-557`; `IModelContributor.cs:36-37`).
 
 ### The gate: the model is proved unchanged, not argued
 `FrameworkModelSnapshotTests`
@@ -116,7 +119,7 @@ PostgreSQL and SQLite in three configurations each (no optional table, every opt
 `Default` source, every optional table on a named source; `:41-51`, `:54-69`) and compares it with a
 committed golden per runtime: eighteen golden files beside the test, regenerated only deliberately with
 `MMCA_UPDATE_MODEL_SNAPSHOTS=1` (`:26`). The goldens were generated before the refactor and are
-byte-identical after it (`MMCA.Common/CHANGELOG.md:31`). Three guard facts sit beside them: the
+byte-identical after it (`MMCA.Common/CHANGELOG.md:451`). Three guard facts sit beside them: the
 every-table configuration really maps all nine tables (`:80-96`), the job table stays out of a named
 source (`:98-109`), and registering the contributors in reverse produces the same golden, so a host's
 `AddX` order cannot change its model (`:111-122`).
@@ -124,7 +127,10 @@ source (`:98-109`), and registering the contributors in reverse produces the sam
 ## Rationale
 - **The base context is closed to new optional tables.** A tenth table is a new contributor and a
   registration in its feature's `AddX`; `ApplicationDbContext`, the cache key factory and the
-  design-time helper's loop need no edit.
+  design-time helper's host-contributor loop need no edit. A framework table also adds an `Enable*`
+  flag to `DesignTimeDbContextOptions`, an `AddContributorWhen` line to the helper's explicit list and a
+  regenerated golden (see Consequences); at design time a host table needs only
+  `AddModelContributor(...)`, beside its runtime registration.
 - **The gate lives with the feature.** Which database a table belongs to is the feature's setting, and
   `AppliesTo` sits beside the mapping it gates, instead of a `Resolve*Gate` method in a file that has to
   know every feature's settings type.
@@ -170,6 +176,28 @@ source (`:98-109`), and registering the contributors in reverse produces the sam
 - The next optional framework table follows the table above: a contributor class beside its mapping, a
   `TryAddEnumerable` registration in its `AddX`, an `Enable*` flag and an `AddContributorWhen` line in the
   design-time helper, and a regenerated, reviewed golden.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the phase order, the cache key, the nine
+contributors and their phases and registering calls are unchanged; line anchors moved as
+`ApplicationDbContext` grew, and two statements were made precise.
+
+1. The context line count is now dated: 890 lines at v1.324.0, 1111 lines at v1.338.0 (`wc -l` of
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs`).
+2. The Rationale's "the design-time helper's loop need no edit" now names the host-contributor loop
+   (`.../Design/DesignTimeDbContextHelper.cs:211-215`) and agrees with Consequences: a new framework
+   table adds an `AddContributorWhen` line to the explicit list at `:192-209`, an `Enable*` flag on
+   `DesignTimeDbContextOptions` (`.../Design/DesignTimeDbContextOptions.cs:41-157`) and a regenerated
+   golden.
+3. Anchors re-verified against current source: contributor resolution `ApplicationDbContext.cs:553-557`
+   (guard comment `:550-552`), `OnModelCreating` `:647`, Before set `:652`, entity passes `:654-656`,
+   outbox/inbox/internal-command `:659-665`, After set `:669`, `ApplyModelContributors` `:678-685`,
+   `ModelContributorKey` `:114-115`, purity note `:105-112`; refresh-session phase
+   `RefreshSessionModelBuilderExtensions.cs:143`; `AddStoredPermissionGrants`
+   `DependencyInjection.Auth.cs:183` (registration `:191-192`); `AddInfrastructure` registrations
+   `DependencyInjection.cs:196-197`, `:223-224`, `:234-235`, refresh-session settings `:187-188` and
+   `:193-195`; the model-contributors CHANGELOG entry `MMCA.Common/CHANGELOG.md:451` (under
+   `[1.324.0]` at `:427`).
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine, which this record keeps),

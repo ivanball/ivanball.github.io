@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -274,7 +274,8 @@
           Revised 2026-10-26: the key fix-up writes the resolved key to the tracked trail row after each <code>UPDATE</code> and syncs its snapshot so that write is not saved again, and the reader and interceptor anchors are refreshed.
           Revised 2026-10-28: anchors refreshed after later ADC and Store <code>infra/main.bicep</code> changes moved the SQL-auditing anchors, and ADC&#39;s <code>User</code> <code>[IdValueGenerated]</code> anchor moved one line.
           Revised 2026-11-12: the framework ships an opt-in viewer (the <code>AuditHistoryControllerBase</code> endpoint, the <code>audit:view</code> permission and the <code>AuditHistoryPanel</code>), the read DTO moved to Shared as <code>AuditHistoryEntryDTO</code>, and the earlier &quot;no controller and no UI&quot; position is recorded under Alternatives rejected as revisited.
-          Revised 2026-11-23: redaction also covers every column of an owned value object behind a <code>[Pii]</code> navigation and the <code>ITwoFactorUserState</code> credentials (with <code>IsTwoFactorEnabled</code> kept readable), ADC&#39;s audited <code>Ticket</code> also takes the store-generated-key <code>UPDATE</code>, and anchors are refreshed after the later Common, Store and ADC releases.</p>
+          Revised 2026-11-23: redaction also covers every column of an owned value object behind a <code>[Pii]</code> navigation and the <code>ITwoFactorUserState</code> credentials (with <code>IsTwoFactorEnabled</code> kept readable), ADC&#39;s audited <code>Ticket</code> also takes the store-generated-key <code>UPDATE</code>, and anchors are refreshed after the later Common, Store and ADC releases.
+          Revised 2026-12-06: the key fix-up is batched (one <code>CASE</code>-valued <code>UPDATE</code> per up to 256 rows) and commits with the insert in a transaction the context opens when the caller has none (unless automatic transactions are switched off), the tracked key sync runs once after the last batch, the table is mapped by <code>AuditTrailModelContributor</code> (ADR-148) instead of a <code>ConfigureAuditTrail</code> method, <code>AuditTrailWriter</code> also writes app-defined event rows, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The framework already answers &quot;who touched this row last&quot;. Every <code>AuditableBaseEntity</code> carries
           <code>CreatedOn/By</code> and <code>LastModifiedOn/By</code>, stamped by <code>AuditSaveChangesInterceptor</code> on the way into
@@ -302,11 +303,11 @@
           <h3 id="a-fourth-savechangesinterceptor-resolved-optionally-running-last">A fourth <code>SaveChangesInterceptor</code>, resolved optionally, running last</h3>
           <p><code>AuditTrailSaveChangesInterceptor</code> (Infrastructure <code>Persistence/AuditTrail/</code>) joins the interceptors
           <code>ApplicationDbContext.OnConfiguring</code> already passes to <code>optionsBuilder.AddInterceptors</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:385-409</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:515</code>,
           where <code>AuditSaveChangesInterceptor</code> and <code>DomainEventSaveChangesInterceptor</code> are resolved with
-          <code>GetRequiredService</code> (<code>:385-386</code>) and the tenant and audit-trail interceptors with <code>GetService</code> (<code>:393</code>,
-          <code>:407</code>)). The new one is resolved with <code>GetService</code>, not <code>GetRequiredService</code> (<code>:407</code>, added on its own at
-          <code>:409</code>): a host that never calls <code>AddAuditTrail</code>
+          <code>GetRequiredService</code> (<code>:522-523</code>) and the tenant and audit-trail interceptors with <code>GetService</code> (<code>:530</code>,
+          <code>:544</code>)). The new one is resolved with <code>GetService</code>, not <code>GetRequiredService</code> (<code>:544</code>, added on its own at
+          <code>:546</code>, which also records that the trail is registered, <code>:547</code>): a host that never calls <code>AddAuditTrail</code>
           resolves null, nothing is added to the pipeline, and the feature costs nothing.</p>
           <p><strong>Registration order is execution order and it is load-bearing.</strong> After the wave the sequence is
           <code>AuditSaveChangesInterceptor</code> (stamps <code>CreatedBy/On</code> and <code>LastModifiedBy/On</code>), then
@@ -314,42 +315,57 @@
           (writes the outbox rows), then <code>AuditTrailSaveChangesInterceptor</code> last, so the diff it captures sees the
           final stamped values rather than a half-populated entity. The audit-trail rows it adds are themselves
           never audited. <code>DesignTimeDbContextHelper</code> registers all four
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:149-150</code>,
-          <code>:156</code>, <code>:168</code>). Only the two <code>GetRequiredService</code> interceptors are hard requirements for <code>dotnet ef</code>; the
-          context resolves the tenant and audit-trail ones with <code>GetService</code> (<code>.../ApplicationDbContext.cs:393</code>,
-          <code>:407</code>), so omitting either would still work (the helper&#39;s own comment says so for the audit-trail one,
-          <code>DesignTimeDbContextHelper.cs:163-165</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:166-167</code>,
+          <code>:173</code>, <code>:180</code>). Only the two <code>GetRequiredService</code> interceptors are hard requirements for <code>dotnet ef</code>; the
+          context resolves the tenant and audit-trail ones with <code>GetService</code> (<code>.../ApplicationDbContext.cs:530</code>,
+          <code>:544</code>), so omitting either would still work (the helper&#39;s own comment says so for the audit-trail one,
+          <code>DesignTimeDbContextHelper.cs:175-177</code>).</p>
           <h3 id="audittrailentry-is-deliberately-not-an-auditable-entity"><code>AuditTrailEntry</code> is deliberately not an auditable entity</h3>
           <p>The entity (Infrastructure <code>Persistence/AuditTrail/AuditTrailEntry.cs</code>) does <strong>not</strong> implement
           <code>IAuditableEntity</code>, mirroring <code>OutboxMessage</code>. It therefore has no audit stamps of its own and no
           soft-delete query filter. Its columns are <code>Id</code> (Guid), <code>EntityType</code>, <code>EntityKey</code>, <code>PropertyName</code>,
           <code>OldValue</code> and <code>NewValue</code> (string, nullable), <code>Operation</code> (<code>Added</code> / <code>Modified</code> / <code>Deleted</code>), <code>ChangedBy</code>,
-          <code>ChangedOn</code>, <code>CorrelationId</code>, and a nullable <code>TenantId</code> populated when tenancy is active.</p>
+          <code>ChangedOn</code>, <code>CorrelationId</code>, and a nullable <code>TenantId</code> populated when tenancy is active. The
+          interceptor writes the three change operations; <code>AuditTrailWriter</code> (<code>IAuditTrailWriter</code>, always
+          registered by <code>AddInfrastructure</code> and inert until the trail is enabled and mapped,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:134-137</code>) writes explicit
+          app-defined event rows shaped like a summary row, whose <code>Operation</code> is any name of up to 16 characters
+          (<code>.../AuditTrail/AuditTrailWriter.cs:36</code>, <code>:43</code>, <code>:60-65</code>, <code>:86</code>; documented on the entity at
+          <code>.../AuditTrail/AuditTrailEntry.cs:4-7</code>).</p>
           <h3 id="capture-is-a-change-tracker-diff-committed-in-the-callers-transaction">Capture is a change-tracker diff committed in the caller&#39;s transaction</h3>
           <p><code>SavingChangesAsync</code> walks <code>ChangeTracker.Entries()</code> and keeps the entities carrying the marker
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:210</code>,
-          <code>:230</code>, <code>:259-262</code>). For a <code>Modified</code> entity it compares <code>OriginalValue</code> against <code>CurrentValue</code> for each
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:218</code>,
+          <code>:239</code>, <code>:268-271</code>). For a <code>Modified</code> entity it compares <code>OriginalValue</code> against <code>CurrentValue</code> for each
           modified property and adds one row per property whose value actually changed, skipping concurrency tokens
-          and properties flagged modified but holding an equal value (<code>:335-364</code>, skips at <code>:337</code> and <code>:344</code>); a
+          and properties flagged modified but holding an equal value (<code>:344-373</code>, skips at <code>:346</code> and <code>:353</code>); a
           changed owned value object is captured as <code>navigation.property</code> rows, including on an owner left
-          <code>Unchanged</code> (<code>:268</code>, <code>:289-293</code>, <code>:440</code>). Clearing an optional owned reference to null leaves no owned
-          entry and is not recorded (<code>:375-376</code>). An <code>Added</code> or <code>Deleted</code> entity writes a single summary row with a
-          null <code>PropertyName</code> (<code>:296-305</code>; <code>.../AuditTrail/AuditTrailEntry.cs:18-22</code>). Every row goes through
-          <code>context.Set&lt;AuditTrailEntry&gt;().Add(...)</code> (<code>:492</code>) into the same <code>SaveChanges</code> call as the data, so it
+          <code>Unchanged</code> (<code>:277</code>, <code>:298-302</code>, <code>:449</code>). Clearing an optional owned reference to null leaves no owned
+          entry and is not recorded (<code>:384-385</code>). An <code>Added</code> or <code>Deleted</code> entity writes a single summary row with a
+          null <code>PropertyName</code> (<code>:305-314</code>; <code>.../AuditTrail/AuditTrailEntry.cs:19-25</code>). Every row goes through
+          <code>context.Set&lt;AuditTrailEntry&gt;().Add(...)</code> (<code>:502</code>) into the same <code>SaveChanges</code> call as the data, so it
           commits or rolls back with it: the outbox mechanic of ADR-003, applied to a different payload. One
           exception: an inserted entity with a store-generated key has only a temporary key at capture, so after
-          the save the interceptor rewrites that row&#39;s <code>EntityKey</code> (<code>:311-313</code>): it loops over the pending rows and
-          issues one <code>UPDATE</code> per row, filtered by that row&#39;s <code>Id</code>, as <code>ExecuteUpdateAsync</code> on the async save path
-          (<code>:544-559</code>, <code>:553-556</code>) and <code>ExecuteUpdate</code> on the sync one (<code>:587-589</code>). A row whose resolved key
-          already equals the captured one is skipped (<code>:546-550</code>, <code>:580-584</code>), so an audited save inserting N such
-          entities adds at most N <code>UPDATE</code> statements. Each of those statements joins the ambient transaction
-          when one is open;
-          without one it commits after the data save, so a crash in that window leaves the row holding the
-          temporary key. After each <code>UPDATE</code> the interceptor writes the resolved key to the tracked
-          <code>AuditTrailEntry</code>, so the in-memory instance matches the stored row, and sets that property&#39;s original
-          value and clears its modified flag, so the in-memory write is not itself saved again by a later save on
-          the same context (<code>SyncTrackedKey</code>, called at <code>:558</code> and <code>:591</code>, method <code>:602</code>, the write and snapshot
-          at <code>:605-607</code>).</p>
+          the save the interceptor rewrites that row&#39;s <code>EntityKey</code> (<code>:316-322</code>). The fix-up is batched: one
+          statement per chunk of up to <code>KeyFixUpBatchSize</code> (256) rows (<code>:114</code>), as <code>ExecuteUpdateAsync</code> on the
+          async save path (<code>:563-570</code>, statement <code>:566-569</code>) and <code>ExecuteUpdate</code> on the sync one (<code>:583-589</code>,
+          statement <code>:586-588</code>), each restricted to the chunk&#39;s row ids and setting a <code>CASE</code> on the row id so
+          every row gets its own key, with the chunk padded to a power of two to bound the number of statement
+          shapes (<code>BuildKeyFixUp</code>, <code>:657-679</code>, padding <code>:659-664</code>). A row whose resolved key already equals the
+          captured one is dropped before batching (<code>TakeKeyFixes</code>, <code>:640-642</code>), so an audited save inserting N
+          such entities adds at most N / 256 statements, rounded up. The fix-up runs inside the save&#39;s
+          transaction (doc <code>:544-553</code>): the caller&#39;s when one is open, otherwise one <code>ApplicationDbContext</code> opens
+          for exactly this case before the save (<code>NeedsKeyFixUpTransaction</code>,
+          <code>.../DbContexts/ApplicationDbContext.cs:286-292</code>, used at <code>:235-236</code> and <code>:271-272</code>), so the trail row
+          and its key commit together. That context-opened transaction is skipped when the engine is not
+          relational or the caller set <code>AutoTransactionBehavior.Never</code> (<code>:288</code>, <code>:291</code>); in the second case the
+          fix-up commits after the data save, so a crash in that window leaves the row holding the temporary key.
+          After the last batch the interceptor writes each resolved key to the tracked <code>AuditTrailEntry</code>, so the
+          in-memory instance matches the stored row (<code>CompleteKeyFixUp</code>, <code>:689-702</code>, call <code>:693</code>; <code>SyncTrackedKey</code>
+          <code>:710</code>, write <code>:713</code>). When the row is no longer <code>Added</code> it also sets that property&#39;s original value and
+          clears its modified flag, so the write is not saved again by a later save on the same context
+          (<code>:722-724</code>); while the row is still <code>Added</code> (the deferred acceptance under the context-opened
+          transaction) it leaves the snapshot alone, since accepting the row after the commit takes the value
+          (<code>:715-720</code>). <code>CompleteKeyFixUp</code> then marks the staged capture as no longer pending (<code>:698-701</code>).</p>
           <p>Two mechanics are copied verbatim from <code>DomainEventSaveChangesInterceptor</code>:</p>
           <ul>
           <li><strong>A <code>DiscardAbandonedCapture</code> equivalent.</strong> <code>EnableRetryOnFailure</code> re-runs <code>SavingChanges</code> against a
@@ -360,16 +376,16 @@
           </ul>
           <h3 id="pii-is-redacted-at-capture-never-at-read">PII is redacted at capture, never at read</h3>
           <p>A redacted property records <code>PiiRedactor.RedactedToken</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs:27</code>, the class at <code>:24</code>) for both the
-          old and the new value. Four things are redacted (<code>AuditTrailSaveChangesInterceptor.cs:659-662</code>, the same
-          check on the scalar and the owned path, <code>:349</code> and <code>:434</code>): a property carrying <code>[Pii]</code>, a property
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs:22</code>, the class at <code>:19</code>) for both the
+          old and the new value. Four things are redacted (<code>AuditTrailSaveChangesInterceptor.cs:776-779</code>, the same
+          check on the scalar and the owned path, <code>:358</code> and <code>:443</code>): a property carrying <code>[Pii]</code>, a property
           carrying <code>[Sensitive]</code>, the credential members of an entity implementing <code>IAuthUser</code> or
-          <code>ITwoFactorUserState</code>, found through the interface map with no marker needed (<code>:138</code>, <code>:697-724</code>,
-          except <code>IsTwoFactorEnabled</code>, which stays readable as account state, <code>:731-732</code>), and any column mapped
+          <code>ITwoFactorUserState</code>, found through the interface map with no marker needed (<code>:139</code>, <code>:814-841</code>,
+          except <code>IsTwoFactorEnabled</code>, which stays readable as account state, <code>:848-849</code>), and any column mapped
           through <code>EncryptedStringConverter</code>, which reaches the interceptor as decrypted plaintext and is redacted
-          with no attribute needed (<code>:662</code>; class doc <code>:49-61</code>). On the owned path a fifth condition applies:
+          with no attribute needed (<code>:779</code>; class doc <code>:51-63</code>). On the owned path a fifth condition applies:
           when the owner&#39;s navigation itself carries <code>[Pii]</code>, every value column of the owned entry is redacted
-          whether or not the owned type marks its own members (<code>:434</code>, <code>:405-409</code>; class doc <code>:43-47</code>). The trail
+          whether or not the owned type marks its own members (<code>:402</code>, <code>:443</code>, <code>:415-417</code>; class doc <code>:44-50</code>). The trail
           stores the fact that a personal or secret field changed, and never its contents.
           Redacting on the way out instead would leave clear-text personal data at rest in a store that by
           construction survives the erasure of the row it describes.</p>
@@ -381,42 +397,46 @@
           the reader queries;
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:26</code>,
           <code>:37-38</code>, <code>:46</code>; captured at <code>AuditTrailReader.cs:45</code> and consumed at <code>:67</code>) through the ADR-070 fail-fast chain, which runs
-          <code>ValidateDataAnnotations</code> plus <code>ValidateOnStart</code> (<code>DependencyInjection.Jobs.cs:110-113</code>). Cosmos is
+          <code>ValidateDataAnnotations</code> plus <code>ValidateOnStart</code> (<code>DependencyInjection.Jobs.cs:114-117</code>). Cosmos is
           documented as unsupported for <code>DataSource</code> (<code>AuditTrailSettings.cs:44</code>) but not validated: the property
           carries no validation attribute (<code>:46</code>). <code>AddAuditTrail(configuration)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:108</code>) registers the
-          interceptor and the settings together, plus <code>IAuditTrailReader</code> (<code>:119</code>) and <code>AuditTrailCleanupJob</code> (<code>:124</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:112</code>) registers the
+          interceptor (<code>:121</code>) and the settings together, plus the table&#39;s <code>AuditTrailModelContributor</code> (<code>:125</code>),
+          <code>IAuditTrailReader</code> (<code>:127</code>) and <code>AuditTrailCleanupJob</code> (<code>:132</code>).</p>
           <h3 id="the-table-lives-in-every-relational-source-that-adopts-it">The table lives in every relational source that adopts it</h3>
-          <p><code>ApplicationDbContext.OnModelCreating</code> (<code>.../ApplicationDbContext.cs:530</code>) calls
-          <code>ConfigureAuditTrail(modelBuilder)</code> (<code>:571</code>, the method itself at <code>:1003</code>), gated on the settings flag
-          resolved from the root provider the way the interceptors are (<code>:420</code>, checked at <code>:1005</code>), creating a
-          <code>dbo.AuditTrailEntries</code> table (<code>:1012</code>) with two indexes: <code>IX_AuditTrailEntries_Entity</code> on
-          <code>(EntityType, EntityKey, ChangedOn)</code> for the read path (<code>:1023-1024</code>) and <code>IX_AuditTrailEntries_ChangedOn</code>
-          for the retention sweep (<code>:1029-1030</code>). A same-transaction write requires the table in the same database as
+          <p>The table is an optional table contributed through the model-contributor extension point (ADR-148):
+          <code>AuditTrailModelContributor</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailModelContributor.cs:17</code>)
+          runs in the <code>AfterEntityPasses</code> phase (<code>:20</code>), applies only when <code>AuditTrail:Enabled</code> is true (<code>:23</code>),
+          and maps a <code>dbo.AuditTrailEntries</code> table (<code>:29</code>) with two indexes: <code>IX_AuditTrailEntries_Entity</code> on
+          <code>(EntityType, EntityKey, ChangedOn)</code> for the read path (<code>:40-41</code>) and <code>IX_AuditTrailEntries_ChangedOn</code>
+          for the retention sweep (<code>:46-47</code>). <code>ApplicationDbContext</code> resolves the contributors when it is
+          configured, for relational engines only (<code>.../DbContexts/ApplicationDbContext.cs:553-556</code>), and
+          <code>OnModelCreating</code> (<code>:647</code>) applies them by phase (<code>:652</code>, <code>:669</code>, <code>ApplyModelContributors</code> <code>:678</code>).
+          A same-transaction write requires the table in the same database as
           the data, which is the outbox precedent (ADR-006) and the reason the trail is not one central store.
           Cosmos skips it: the <code>CosmosDbContext</code> <code>OnModelCreating</code> override
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:119</code>) does
-          not call the base, so it never reaches <code>ConfigureAuditTrail</code>, and the audit trail is among the
-          relational-only tables it leaves out (<code>:139-140</code>). The interceptor&#39;s model check then makes capture a
-          no-op there too (<code>AuditTrailSaveChangesInterceptor.cs:215-218</code>).</p>
+          not call the base, and no contributor runs there (<code>:139-142</code>). The interceptor&#39;s model check then makes
+          capture a no-op there too (<code>AuditTrailSaveChangesInterceptor.cs:223-226</code>).</p>
           <h3 id="retention-is-the-frameworks-first-scheduled-job">Retention is the framework&#39;s first scheduled job</h3>
           <p><code>AuditTrailCleanupJob</code> ships as the first <code>IScheduledJob</code> (ADR-074), purging rows older than
           <code>RetentionDays</code>. The framework dogfoods its own scheduler rather than shipping a second periodic
           mechanism. There is no fallback: the job runs only when the host also calls <code>AddScheduledJobs</code> and sets
           <code>Scheduler:Enabled</code>, and without that the trail still records but nothing is purged, <code>RetentionDays</code> is
           inert and pruning is the operator&#39;s job
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:97-101</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:101-105</code>).</p>
           <h3 id="the-read-surface-is-one-interface-exposed-by-an-opt-in-endpoint-and-panel">The read surface is one interface, exposed by an opt-in endpoint and panel</h3>
           <p><code>IAuditTrailReader</code> (Application) with an Infrastructure implementation querying by
           <code>(EntityType, EntityKey)</code>, which is exactly the index. It returns one page of <code>AuditHistoryEntryDTO</code>,
           newest first, with <code>page</code> 1-based and <code>pageSize</code> clamped to 1..500
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailReader.cs:17</code>, <code>:33-37</code>, <code>:40</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailReader.cs:20</code>, <code>:33-37</code>, <code>:40</code>).
           The DTO lives in Shared (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:1</code>,
-          <code>:12</code>), the same type the UI panel renders
+          <code>:13</code>), the same type the UI panel renders
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auditing/AuditHistoryPanel.razor.cs:5</code>, <code>:24</code>),
           and carries the trail row&#39;s columns except <code>TenantId</code> (<code>AuditHistoryEntryDTO.cs:15-48</code>). It replaces
-          <code>MMCA.Common.Application.Auditing.AuditTrailEntryDTO</code>, a Breaking entry (<code>MMCA.Common/CHANGELOG.md:515</code>, under 1.289.0)
-          with its mechanical fix in <code>MMCA.Common/UPGRADING.md:293-303</code>.</p>
+          <code>MMCA.Common.Application.Auditing.AuditTrailEntryDTO</code>, a Breaking entry (<code>MMCA.Common/CHANGELOG.md:1127</code>, under 1.289.0 at <code>:1123</code>)
+          with its mechanical fix in <code>MMCA.Common/UPGRADING.md:661-671</code>.</p>
           <p>Exposure is opt-in in three further pieces, each of which a host can leave out:</p>
           <ul>
           <li><strong>Endpoint.</strong> <code>AuditHistoryControllerBase</code>
@@ -441,9 +461,9 @@
           required <code>FetchPage</code> delegate, 20 rows a page with &quot;Load more&quot; (<code>:11-20</code>, <code>:40-45</code>). It checks no
           permission itself: its contract is that the page places it inside an authorization check on the audit
           permission (<code>:12-13</code>). <code>AddAuditHistoryUI()</code> registers its client, <code>IAuditHistoryUIService</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:397-399</code>;
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:408-410</code>;
           <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/IAuditHistoryUIService.cs:11</code>, <code>:24</code>),
-          and nothing else in the framework calls it (<code>DependencyInjection.cs:392-393</code>).</li>
+          and nothing else in the framework calls it (<code>DependencyInjection.cs:403-404</code>).</li>
           </ul>
           <p>A host that adopts none of the three exposes no audit endpoint and renders no history; the reader stays
           an injectable read a consumer may wrap in its own query instead (<code>IAuditTrailReader.cs:11-14</code>).</p>
@@ -839,6 +859,66 @@
           <code>[IdValueGenerated]</code> on <code>User.cs:37</code>, with <code>Event.cs:23</code>, <code>CheckIn.cs:27</code> and <code>PointsEntry.cs:30</code>
           unchanged. The anchors in the dated revisions above are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-06-batched-key-fix-up-in-a-transaction-the-model-contributor-the-explicit-writer-and-current-anchors">Revision (2026-12-06): batched key fix-up in a transaction, the model contributor, the explicit writer, and current anchors</h2>
+          <p>Re-verified against current source. The interceptor ordering, the same-transaction capture of the
+          change rows, the row shape, the redaction rule, the opt-in gates, the Cosmos skip, the opt-in viewer
+          and both apps&#39; SQL-auditing content are unchanged. What moved is the key fix-up mechanics, the home of
+          the table mapping, one omitted writer, and the anchors.</p>
+          <ol>
+          <li><strong>The key fix-up is batched and transactional.</strong> The Decision previously described one <code>UPDATE</code> per
+          pending row that commits after the data save when no transaction is open. The interceptor now issues
+          one <code>ExecuteUpdate</code> per chunk of up to 256 rows
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:114</code>,
+          async <code>:563-570</code>, sync <code>:583-589</code>), setting a <code>CASE</code> on the row id padded to a power of two
+          (<code>:657-679</code>), and drops unchanged keys before batching (<code>:640-642</code>). With no open transaction,
+          <code>ApplicationDbContext</code> opens one for a save that stages a store-generated key
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:286-292</code>,
+          used at <code>:235-236</code> and <code>:271-272</code>), so the trail row and its key commit together; the exceptions are
+          a non-relational engine and <code>AutoTransactionBehavior.Never</code> (<code>:288</code>, <code>:291</code>).</li>
+          <li><strong>The tracked key sync runs once, after the last batch.</strong> <code>CompleteKeyFixUp</code> (<code>:689-702</code>) calls
+          <code>SyncTrackedKey</code> per fix (<code>:693</code>, method <code>:710</code>) and clears the staged capture&#39;s pending flag
+          (<code>:698-701</code>); the snapshot write (<code>:722-724</code>) is skipped while the row is still <code>Added</code> under the
+          deferred acceptance (<code>:717-720</code>).</li>
+          <li><strong>The table comes from a model contributor.</strong> <code>ConfigureAuditTrail</code> no longer exists. The mapping and
+          both indexes live in <code>AuditTrailModelContributor</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailModelContributor.cs:17</code>,
+          <code>:20</code>, <code>:23</code>, <code>:29</code>, <code>:40-41</code>, <code>:46-47</code>), registered by <code>AddAuditTrail</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:125</code>) and applied by
+          <code>OnModelCreating</code> (<code>ApplicationDbContext.cs:647</code>, <code>:652</code>, <code>:669</code>, <code>:678</code>) for relational engines only
+          (<code>:553-556</code>). The design-time helper adds the same contributor when asked
+          (<code>DesignTimeDbContextHelper.cs:194-195</code>). ADR-148 is added to Related.</li>
+          <li><strong>The trail has an explicit writer as well as the interceptor.</strong> <code>AuditTrailWriter</code> (registered at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:137</code>) writes app-defined
+          event rows whose <code>Operation</code> is any name of up to 16 characters (<code>AuditTrailWriter.cs:43</code>,
+          <code>:60-65</code>, <code>:86</code>; <code>AuditTrailEntry.cs:4-7</code>), and the interceptor&#39;s retry discard leaves those rows in
+          place (<code>AuditTrailSaveChangesInterceptor.cs:530-533</code>). The Decision now names it.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.cs</code> <code>OnConfiguring</code> <code>:515</code>
+          (<code>GetRequiredService</code> <code>:522-523</code>, tenant <code>GetService</code> <code>:530</code> with <code>AddInterceptors</code> <code>:532</code> and
+          <code>:536</code>, audit-trail <code>GetService</code> <code>:544</code>, <code>AddInterceptors</code> <code>:546</code>, registered flag <code>:547</code>);
+          <code>DesignTimeDbContextHelper.cs</code> registrations <code>:166</code>, <code>:167</code>, <code>:173</code>, <code>:180</code>, omission comment
+          <code>:175-177</code>; <code>AuditTrailSaveChangesInterceptor.cs</code> <code>CaptureChanges</code> <code>:218</code>, model gate <code>:223-226</code>,
+          <code>DiscardAbandonedCapture</code> call <code>:228</code> (method <code>:513</code>), filter <code>:239</code> with <code>ShouldAudit</code> <code>:268-271</code>,
+          <code>Unchanged</code> owner <code>:277</code> routed at <code>:298-302</code>, summary row <code>:305-314</code>, pending key <code>:320-322</code>
+          (comment <code>:316-319</code>), modified loop <code>:344-373</code> (skips <code>:346</code>, <code>:353</code>), owned-null remark <code>:384-385</code>,
+          owned <code>[Pii]</code> navigation <code>:402</code> and <code>:443</code> (remark <code>:415-417</code>), <code>navigation.property</code> name <code>:449</code>,
+          <code>Add</code> <code>:502</code>, fix-up doc <code>:544-553</code>, <code>IsRedacted</code> <code>:776-779</code> (called <code>:358</code> scalar, <code>:443</code> owned;
+          converter check <code>:779</code>), <code>CredentialCache</code> <code>:139</code>, <code>CredentialPropertyNames</code> <code>:814-841</code>,
+          <code>IsTwoFactorEnabled</code> exemption <code>:848-849</code>, class doc <code>:44-63</code>; <code>AuditTrailEntry.cs</code> row-shape
+          paragraph <code>:19-25</code>; <code>DependencyInjection.Jobs.cs</code> <code>AddAuditTrail</code> <code>:112</code>, validation chain
+          <code>:114-117</code>, interceptor <code>:121</code>, reader <code>:127</code>, cleanup job <code>:132</code>, retention note <code>:101-105</code>;
+          <code>CosmosDbContext.cs</code> <code>:119</code>, <code>:139-142</code>; <code>PiiRedactor.cs</code> class <code>:19</code>, token <code>:22</code>;
+          <code>IAuditTrailReader.cs:20</code>; <code>AuditHistoryEntryDTO.cs:13</code>;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs</code> <code>AddAuditHistoryUI</code>
+          <code>:408-410</code>, nothing-else note <code>:403-404</code>; <code>MMCA.Common/CHANGELOG.md:1127</code> (1.289.0 at <code>:1123</code>) and
+          <code>MMCA.Common/UPGRADING.md:661-671</code>; Store <code>MMCA.Store/infra/main.bicep</code>: <code>sqlAuditingSettings</code>
+          <code>:1425</code>, <code>BATCH_COMPLETED_GROUP</code> <code>:1435</code>, <code>sqlAuditDiagnostics</code> <code>:1409</code>;
+          <code>MMCA.Store/infra/foundation.bicep</code>: <code>dailyQuotaGb</code> is now a parameter defaulting to 3 (<code>:15</code>),
+          assigned at <code>:64</code>; ADC <code>MMCA.ADC/infra/main.bicep</code>: <code>sqlServerAuditing</code> <code>:1453</code>, the &quot;one UPDATE per
+          row&quot; note <code>:1600</code> (now stale against the batched fix-up), <code>auditTrailDatabaseNames</code> <code>:1609</code>,
+          <code>auditTrailDiagnostics</code> <code>:1615</code>, <code>auditTrailDmlAuditing</code> <code>:1633</code>, <code>UPDATE</code> and <code>DELETE</code> actions
+          <code>:1641-1642</code>; ADC <code>[IdValueGenerated]</code> on <code>User.cs:38</code> and <code>PointsEntry.cs:28</code>. The anchors in the
+          dated revisions above are left as recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the same-transaction write this copies wholesale, including the
           retry-discard and the <code>Add</code>-only mutation rule),
@@ -851,7 +931,9 @@
           through), <a href="006-database-per-service.html">ADR-006</a> (why the table is created per relational source rather
           than once), <a href="018-polyglot-persistence.html">ADR-018</a> (the engine axis, and why a Cosmos-backed source opts
           out), <a href="035-optimistic-concurrency.html">ADR-035</a> (the <code>RowVersion</code> token that makes a diffed update
-          deterministic: without it two concurrent writers can produce a history that never happened).</p>
+          deterministic: without it two concurrent writers can produce a history that never happened),
+          <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a> (the model-contributor extension
+          point that maps the trail table).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -877,6 +959,7 @@
             <li><a href="#revision-2026-10-26-the-tracked-key-sync-and-current-anchors">Revision (2026-10-26): the tracked key sync, and current anchors</a></li>
             <li><a href="#revision-2026-10-28-current-sql-auditing-and-store-generated-key-anchors">Revision (2026-10-28): current SQL-auditing and store-generated-key anchors</a></li>
             <li><a href="#revision-2026-11-23-fuller-redaction-rule-tickets-key-fix-up-and-current-anchors">Revision (2026-11-23): fuller redaction rule, Ticket&#39;s key fix-up, and current anchors</a></li>
+            <li><a href="#revision-2026-12-06-batched-key-fix-up-in-a-transaction-the-model-contributor-the-explicit-writer-and-current-anchors">Revision (2026-12-06): batched key fix-up in a transaction, the model contributor, the explicit writer, and current anchors</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

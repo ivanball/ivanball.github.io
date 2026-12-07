@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -275,20 +275,25 @@
           the guard; and the CONTRIBUTING anchors refreshed. Revised 2026-11-23: the docs-only <code>code</code> filter
           is described as source classifies it (test-read Markdown counts as code, an unknown push range
           fails safe), the same-release override case and a live marker that excuses a drop which is NOT safe
-          one release back are recorded, and anchors refreshed.</p>
+          one release back are recorded, and anchors refreshed. Revised 2026-12-06: the guard fails closed on a
+          missing base ref before it diffs and takes the base from the checkout&#39;s all-branches fetch rather
+          than fetching it; the docs-only filter now leaves three ops-only repo files out of <code>code</code> and counts
+          coverage baselines only on a pull request; the 2026-11-30 per-handler inbox migrations are recorded
+          as an override case the INCLUDE-superset reasoning does not cover; MMCA.Helpdesk now runs the
+          model-drift gate but still not the shape guard; and anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADR-030 decides <strong>who</strong> applies a migration: every service host runs <code>DatabaseInitStrategy = Migrate</code>
           and self-applies its pending EF Core migrations at startup as the sole migrator, with no deploy-step
-          <code>sqlcmd</code> backstop (<code>MMCA.Store/.github/workflows/deploy.yml:1655-1665</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1937-1950</code>). It says nothing about what <strong>shape</strong> a migration
+          <code>sqlcmd</code> backstop (<code>MMCA.Store/.github/workflows/deploy.yml:1948-1958</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2199-2212</code>). It says nothing about what <strong>shape</strong> a migration
           may take.</p>
           <p>That gap is load-bearing because production rollback is <strong>revision-only</strong>. When the post-deploy smoke
           gate fails, the deploy rolls back each container app whose newest revision is not live, copying its
           newest healthy, active earlier revision with <code>az containerapp revision copy --from-revision</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1848</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2111</code>). An
+          (<code>MMCA.Store/.github/workflows/deploy.yml:2180</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2394</code>). An
           app whose newest revision is already serving all traffic is skipped, so a smoke failure on a fleet
-          that activated fully rolls nothing back (<code>MMCA.Store/.github/workflows/deploy.yml:1821-1825</code>,
-          <code>:1827-1838</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:2088-2096</code>). For an app that is
+          that activated fully rolls nothing back (<code>MMCA.Store/.github/workflows/deploy.yml:2149-2157</code>,
+          <code>:2159-2170</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:2365-2367</code>, <code>:2371-2378</code>). For an app that is
           rolled back, the copy reverts the <strong>image</strong> and nothing else:
           the new revision already migrated the database on boot, and no down-migration runs. The previous
           release therefore keeps serving traffic against the <strong>new</strong> schema, which is exactly the statement
@@ -296,7 +301,7 @@
           A <code>DropColumn</code> shipped alongside the code that stopped reading it makes the rollback path a broken
           release rather than a recovery.</p>
           <p>The existing build-time gate does not cover this. <code>dotnet ef migrations has-pending-model-changes</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:443-457</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:532-547</code>)
+          (<code>MMCA.Store/.github/workflows/deploy.yml:521-535</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:602-617</code>)
           asserts a migration <strong>exists</strong> for every model change; it has no opinion on whether that migration is
           survivable one release back. The gate below is the shape rule that ADR-030 left open. It arrived in
           MMCA.ADC with the 2026-07-19 security/resilience/ops review batch (commit <code>adee5058</code>, PR #38) and was
@@ -316,25 +321,29 @@
           <code>Expand/contract migration guard (schema rollback safety)</code> step fails the build when a newly
           added migration&#39;s <code>Up()</code> matches
           <code>\.(DropColumn|DropTable|DropIndex|RenameColumn|RenameTable)\s*(&lt;[^&gt;]*&gt;)?\s*\(</code> and the same <code>Up()</code>
-          body does not carry the override marker (<code>MMCA.Store/.github/workflows/deploy.yml:459-511</code>, regex
-          at <code>:503</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:315-364</code>, regex at <code>:356</code>). Those five operations
+          body does not carry the override marker (<code>MMCA.Store/.github/workflows/deploy.yml:537-595</code>, regex
+          at <code>:587</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:360-414</code>, regex at <code>:406</code>). Those five operations
           are the entire matched set. The renames are in it because EF emits them silently when a property or
           entity is renamed, and a rename breaks the old revision exactly like a drop (step comment
-          <code>MMCA.Store/.github/workflows/deploy.yml:464-465</code> and <code>::error::</code> text <code>:505</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml:320-321</code> and <code>:358</code>).</li>
+          <code>MMCA.Store/.github/workflows/deploy.yml:542-543</code> and <code>::error::</code> text <code>:589</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:365-366</code> and <code>:408</code>).</li>
           <li><strong>The marker&#39;s documented format is one comment line:</strong>
           <code>// EXPAND-CONTRACT-OVERRIDE: &lt;why this drop is safe one release back&gt;</code>
           (<code>MMCA.Store/CONTRIBUTING.md:76-78</code>, <code>MMCA.ADC/CONTRIBUTING.md:78-80</code>). What the step actually
           enforces is looser: <code>grep -q &#39;EXPAND-CONTRACT-OVERRIDE&#39;</code> over the <code>Up()</code> body
-          (<code>MMCA.Store/.github/workflows/deploy.yml:504</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:357</code>), so the
+          (<code>MMCA.Store/.github/workflows/deploy.yml:588</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:407</code>), so the
           token must appear inside <code>Up()</code>, but the <code>//</code> prefix, the colon and the reason text are convention,
           not validation.</li>
-          <li><strong>&quot;Added by this PR&quot; means git-added, base-relative, path-scoped.</strong> The step fetches the PR base and
-          runs <code>git diff --diff-filter=A --name-only &quot;origin/&lt;base_ref&gt;...HEAD&quot;</code> limited to
+          <li><strong>&quot;Added by this PR&quot; means git-added, base-relative, path-scoped.</strong> The step runs no fetch of its
+          own: the PR base is already local from the <code>build-and-test</code> checkout, whose <code>fetch-depth: 0</code> brings
+          every branch (<code>MMCA.Store/.github/workflows/deploy.yml:336-339</code>, <code>:561-563</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:355-357</code>, <code>:379-380</code>). It first checks that
+          <code>origin/&lt;base_ref&gt;</code> resolves, failing closed when it does not (Store <code>:564-567</code>, ADC <code>:381-384</code>),
+          then runs <code>git diff --diff-filter=A --name-only &quot;origin/&lt;base_ref&gt;...HEAD&quot;</code> limited to
           <code>Source/Hosting/MMCA.Store.Migrations.SqlServer.*/Migrations/*.cs</code> (respectively
-          <code>MMCA.ADC.Migrations.SqlServer.*</code>) (<code>MMCA.Store/.github/workflows/deploy.yml:487-488</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:340-341</code>). <code>*.Designer.cs</code> files are skipped explicitly
-          (<code>MMCA.Store/.github/workflows/deploy.yml:499-501</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:352-354</code>),
+          <code>MMCA.ADC.Migrations.SqlServer.*</code>) (<code>MMCA.Store/.github/workflows/deploy.yml:571-572</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:390-391</code>). <code>*.Designer.cs</code> files are skipped explicitly
+          (<code>MMCA.Store/.github/workflows/deploy.yml:583-585</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:402-404</code>),
           the model snapshot is a modification rather than an addition so it never enters the list, and the
           dot before the wildcard means only per-module migration projects match. Today that is every
           migration project in both repos: <code>MMCA.Store.Migrations.SqlServer.{Catalog,Identity,Sales}</code> and
@@ -343,24 +352,28 @@
           the pathspec.</li>
           <li><strong>Only the <code>Up()</code> body is scanned.</strong> The body is extracted with
           <code>awk &#39;/protected override void Up\(/{flag=1} /protected override void Down\(/{flag=0} flag&#39;</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:502</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:355</code>), because
+          (<code>MMCA.Store/.github/workflows/deploy.yml:586</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:405</code>), because
           every additive migration&#39;s <code>Down()</code> legitimately drops what <code>Up()</code> added and <code>Down()</code> never runs at
           startup: down-migration is explicit tooling only.</li>
           <li><strong>It is a merge gate, not a deploy gate.</strong> The step lives in the <code>build-and-test</code> job, which both
-          repos run only on <code>pull_request</code> (<code>MMCA.Store/.github/workflows/deploy.yml:286</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:306</code>) and document as a required merge check
+          repos run only on <code>pull_request</code> (<code>MMCA.Store/.github/workflows/deploy.yml:326</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:349</code>) and document as a required merge check
           (<code>MMCA.Store/CONTRIBUTING.md:37-38</code>, <code>MMCA.ADC/CONTRIBUTING.md:37-38</code>). Nothing re-checks the shape
           on the push to <code>main</code> that deploys. The step also carries the repo-wide change filter
           <code>if: needs.changes.outputs.code == &#39;true&#39;</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:460</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:316</code>), so a
+          (<code>MMCA.Store/.github/workflows/deploy.yml:538</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:361</code>), so a
           PR the <code>changes</code> job classifies as docs-only skips the guard entirely. That is not a hole: <code>code</code>
-          starts false and any changed file that is not Markdown sets it true, as does any Markdown file a
-          test reads (<code>PRIVACY.md</code>, <code>infra/OPERATIONS.md</code>, <code>Docs/ManualTestSuite/*.md</code>, plus
-          <code>infra/DISASTER-RECOVERY.md</code> in MMCA.Store) (<code>MMCA.Store/.github/workflows/deploy.yml:196</code>,
-          <code>:211-213</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:194</code>, <code>:210-212</code>). An unknown push range or a
-          failed range diff fails safe to <code>code=true</code> (<code>MMCA.Store/.github/workflows/deploy.yml:140-153</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:132-148</code>). A PR that adds a migration <code>.cs</code> file therefore
-          always sets it true.</li>
+          starts false (<code>MMCA.Store/.github/workflows/deploy.yml:223</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:218</code>)
+          and the catch-all sets it true for any changed file the earlier cases do not claim (Store <code>:251</code>,
+          ADC <code>:244</code>). Ordinary Markdown is ignored (Store <code>:244</code>, ADC <code>:235</code>), but a Markdown file a test
+          reads sets it true (<code>PRIVACY.md</code>, <code>infra/OPERATIONS.md</code>, <code>Docs/ManualTestSuite/*.md</code>, plus
+          <code>infra/DISASTER-RECOVERY.md</code> in MMCA.Store) (Store <code>:243</code>, ADC <code>:234</code>). Three non-Markdown
+          ops-only repo files (<code>.github/CODEOWNERS</code>, <code>.github/dependabot.yml</code>, <code>.gitleaks.toml</code>) set nothing
+          (Store <code>:246</code>, ADC <code>:238</code>), and <code>.github/coverage-baselines/*</code> sets it only on a <code>pull_request</code>
+          (Store <code>:249-250</code>, ADC <code>:242-243</code>). An unknown push range or a failed range diff fails safe to
+          <code>code=true</code> (<code>MMCA.Store/.github/workflows/deploy.yml:163-171</code>, <code>:174-183</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:145-156</code>, <code>:159-170</code>). A PR that adds a migration <code>.cs</code>
+          file reaches the catch-all, so it always sets <code>code</code> true and runs the guard.</li>
           <li><strong>The common legitimate override is an index rebuilt in place.</strong> Adding INCLUDE columns emits a
           <code>DropIndex</code> immediately followed by a <code>CreateIndex</code> under the same name, which a one-release-back
           revision reads as a superset of what it expects (<code>MMCA.Store/CONTRIBUTING.md:80-82</code>; MMCA.ADC&#39;s
@@ -381,21 +394,39 @@
           <code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261027040614_HashGuestAccessToken.cs:13-18</code>
           stretches the same reasoning to a column and its index rather than a table, arguing that the
           migration adding them ships in the same release and was never deployed on its own.
-          Override markers sit in 11 MMCA.ADC and 8 MMCA.Store migration files today.</li>
+          A fourth shape fits none of those three: a deliberate contract change kept readable one release
+          back by a column default. The 2026-11-30 <code>InboxConsumerAndOutboxDeadLetters</code> migrations (MMCA.Common
+          v1.324.0 keys the inbox per handler) replace the unique <code>IX_InboxMessages_MessageId</code> with a unique
+          <code>IX_InboxMessages_MessageId_Consumer</code>, and the marker argues the previous release still works
+          because its rows carry <code>Consumer = &#39;&#39;</code>, the column default. The same marker says the two outbox
+          indexes recreated under their old names carry <code>DeadLetteredOn</code> in place of <code>RetryCount</code> among the
+          included columns, so they are not a superset either
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Conference/Migrations/20261130200527_InboxConsumerAndOutboxDeadLetters.cs:14-23</code>,
+          drops at <code>:24</code>, <code>:29</code>, <code>:34</code>). Each of the seven migrations of that name in the two gated repos
+          (four in MMCA.ADC, three in MMCA.Store) carries a marker; the eighth, in ungated MMCA.Helpdesk,
+          carries none (see the adoption paragraph below). The INCLUDE-superset reasoning above does not cover this case;
+          its safety rests on the argument each marker makes.
+          Override markers sit in 15 MMCA.ADC and 11 MMCA.Store migration files today.</li>
           </ul>
           <p><strong>Adoption is partial, and deliberately so at the deployed repos only.</strong> MMCA.ADC and MMCA.Store both
           run the gate, in identical form. <strong>MMCA.Helpdesk does not have it</strong>: none of its four CI jobs carries
-          an expand/contract step (<code>changes</code> at <code>MMCA.Helpdesk/.github/workflows/ci.yml:17</code>, <code>build-and-test</code>
-          at <code>:58</code>, <code>template-smoke</code> at <code>:138</code>, <code>postgresql-canary</code> at <code>:180</code>). One of them does run
-          migrations: <code>postgresql-canary</code> installs <code>dotnet-ef</code> (<code>:219-225</code>) and then runs
-          <code>build/templates/canary-postgresql.ps1</code> (<code>:241-245</code>), which scaffolds an <code>InitialCreate</code> and applies
+          an expand/contract step (<code>changes</code> at <code>MMCA.Helpdesk/.github/workflows/ci.yml:32</code>, <code>build-and-test</code>
+          at <code>:74</code>, <code>template-smoke</code> at <code>:213</code>, <code>postgresql-canary</code> at <code>:251</code>). It does carry the other half
+          of the build-time check: <code>build-and-test</code> installs <code>dotnet-ef</code> (<code>:171-180</code>) and runs the
+          <code>has-pending-model-changes</code> model-drift gate over every SQL Server migrations project, commented as
+          mirroring MMCA.ADC and MMCA.Store (<code>:182-197</code>), so a model change with no migration fails there,
+          while the shape of the migration is still unchecked. One job also runs migrations:
+          <code>postgresql-canary</code> installs <code>dotnet-ef</code> (<code>:293-304</code>) and then runs
+          <code>build/templates/canary-postgresql.ps1</code> (<code>:314-318</code>), which scaffolds an <code>InitialCreate</code> and applies
           it against a real PostgreSQL service container
           (<code>MMCA.Helpdesk/build/templates/canary-postgresql.ps1:197</code>, <code>:222</code>). That proves a generated seed
           app migrates on a second engine; it says nothing about the shape of migrations this repo commits.
           Helpdesk&#39;s own tree
           already carries an unmarked <code>DropIndex</code> in an <code>Up()</code> body
           (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations/20260725121253_AddOutboxInboxRetentionIndexes.cs:13-16</code>),
-          which is consistent: Helpdesk has no deploy workflow and therefore no revision-rollback model to
+          and its <code>InboxConsumerAndOutboxDeadLetters</code> migration drops three indexes in <code>Up()</code> with no marker
+          (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/Migrations/20261130191802_InboxConsumerAndOutboxDeadLetters.cs:14</code>,
+          <code>:19</code>, <code>:24</code>). Both are consistent: Helpdesk has no deploy workflow and therefore no revision-rollback model to
           protect. <strong>MMCA.Common does not have it either, and cannot</strong>: the framework ships no consumer-facing
           migrations, and there is no <code>Migrations</code> directory anywhere in the repo. The one real EF Core
           migration it commits is a test fixture, <code>CreateMigrationProofTable</code>
@@ -442,22 +473,23 @@
           already on <code>main</code> is a modification, not an addition, and is never scanned; neither is anything that
           reaches <code>main</code> without a PR.</li>
           <li><strong>The diff fails closed, and the checkout it depends on is elsewhere in the file.</strong> Neither repo
-          wraps the diff in <code>|| true</code> any more: an unresolvable diff prints an <code>::error::</code> and exits 1
-          (<code>MMCA.Store/.github/workflows/deploy.yml:482-491</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:333-344</code>), and only a diff that resolves to an empty added
+          wraps the diff in <code>|| true</code> any more: a base ref missing after the checkout prints an <code>::error::</code>
+          and exits 1 before any diff runs, and so does an unresolvable diff
+          (<code>MMCA.Store/.github/workflows/deploy.yml:560-575</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:378-394</code>), and only a diff that resolves to an empty added
           list prints &quot;No new migration files in this diff: expand/contract guard passes.&quot; and exits 0
-          (<code>MMCA.Store/.github/workflows/deploy.yml:492-495</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:345-348</code>).
+          (<code>MMCA.Store/.github/workflows/deploy.yml:576-579</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:395-398</code>).
           Both <code>build-and-test</code> checkouts now set <code>fetch-depth: 0</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:290-296</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:310-313</code>),
+          (<code>MMCA.Store/.github/workflows/deploy.yml:330-340</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:353-358</code>),
           so the two repos run the same step against the same git object graph. The residual cost is that the
           gate&#39;s correctness lives in another step&#39;s <code>with:</code> block, directly above the guard in MMCA.ADC but
-          about 160 lines above it in MMCA.Store (the OpenAPI, coverage and EF steps sit between them): drop the <code>fetch-depth</code> and every PR reds on a step that
+          about 200 lines above it in MMCA.Store (the OpenAPI, coverage and EF steps sit between them): drop the <code>fetch-depth</code> and every PR reds on a step that
           has nothing to do with the change, which is the deliberate direction for that failure to point. As
           accepted (2026-07-28) this record described the opposite. The diff was <code>$(git diff ... || true)</code> and
           the MMCA.Store checkout was shallow, so the step passed vacuously on every run from 2026-07-25 to
           2026-07-28, a three-day window in which a required check reported green without ever evaluating a
-          migration (<code>MMCA.Store/.github/workflows/deploy.yml:292-295</code>; the MMCA.ADC guard cites the same
-          window at <code>MMCA.ADC/.github/workflows/deploy.yml:337-339</code>).</li>
+          migration (<code>MMCA.Store/.github/workflows/deploy.yml:332-335</code>; the MMCA.ADC guard cites the same
+          window at <code>MMCA.ADC/.github/workflows/deploy.yml:387-389</code>).</li>
           <li><strong>It gates the migration, not the application.</strong> Nothing verifies that the previous release&#39;s code
           tolerates the new schema; an expand migration that adds a required column the old revision never
           writes is invisible to the gate.</li>
@@ -651,6 +683,60 @@
           (attribute through <code>Up()</code>); and the ADR-095 filter case at
           <code>Website/docs-src/adr/095-soft-delete-unique-indexes.md:143-150</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the five-operation regex, the marker grep, the
+          <code>Up()</code>-only scan, the fail-closed diff, the merge-check placement, the revision-only rollback with
+          its live-app skip and the absence of a deploy-time <code>sqlcmd</code> backstop are unchanged. What moved is how
+          the guard obtains its base, the classification in the docs-only filter, one override case the
+          Decision did not record, the MMCA.Helpdesk adoption picture, and every workflow anchor in all three
+          repos.</p>
+          <ol>
+          <li>The Decision said the step fetches the PR base. Neither guard fetches: the base comes from the
+          checkout&#39;s all-branches <code>fetch-depth: 0</code> (<code>MMCA.Store/.github/workflows/deploy.yml:336-339</code>,
+          <code>:561-563</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:355-357</code>, <code>:379-380</code>), and a new check ahead of
+          the diff fails closed with an <code>::error::</code> when <code>origin/&lt;base&gt;</code> does not resolve (Store
+          <code>:564-567</code>, ADC <code>:381-384</code>). The Decision bullet and the Trade-offs fail-closed bullet now say so.</li>
+          <li>The docs-only <code>code</code> filter no longer sets <code>code</code> for every non-Markdown file:
+          <code>.github/CODEOWNERS</code>, <code>.github/dependabot.yml</code> and <code>.gitleaks.toml</code> set nothing
+          (<code>MMCA.Store/.github/workflows/deploy.yml:246</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:238</code>), and
+          <code>.github/coverage-baselines/*</code> sets it only on a <code>pull_request</code> (Store <code>:249-250</code>, ADC
+          <code>:242-243</code>). A migration <code>.cs</code> file still reaches the catch-all (Store <code>:251</code>, ADC <code>:244</code>), so the
+          guard still runs on every PR that adds one; the Decision bullet now describes the classifier as it
+          stands.</li>
+          <li>The 2026-11-30 <code>InboxConsumerAndOutboxDeadLetters</code> migrations (three in MMCA.Store, four in
+          MMCA.ADC) each carry a marker for a change none of the three recorded cases covers: a unique
+          index replaced by a different unique key, kept compatible one release back by a <code>Consumer = &#39;&#39;</code>
+          column default, plus two outbox indexes recreated with one INCLUDE column swapped rather than
+          added
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Conference/Migrations/20261130200527_InboxConsumerAndOutboxDeadLetters.cs:14-23</code>,
+          <code>DropIndex</code> at <code>:24</code>, <code>:29</code>, <code>:34</code>). The override bullet now records it as a fourth case and
+          counts the marked files: 15 in MMCA.ADC and 11 in MMCA.Store (MMCA.Helpdesk has none).</li>
+          <li>MMCA.Helpdesk&#39;s <code>build-and-test</code> now installs <code>dotnet-ef</code> and runs the <code>has-pending-model-changes</code>
+          model-drift gate (<code>MMCA.Helpdesk/.github/workflows/ci.yml:171-180</code>, <code>:182-197</code>). It still has no
+          expand/contract step in any of its four jobs; the adoption paragraph now records the model-drift
+          half.</li>
+          <li>Anchors re-verified against current source: MMCA.Store <code>build-and-test</code> job
+          <code>MMCA.Store/.github/workflows/deploy.yml:320</code> (<code>pull_request</code> condition <code>:326</code>, checkout
+          <code>:330-340</code>, vacuous-window comment <code>:332-335</code>, <code>fetch-depth: 0</code> <code>:339</code>), guard step <code>:537-595</code>
+          (step filter <code>:538</code>, rename comment <code>:542-543</code>, fail-closed <code>:560-575</code>, diff <code>:571-572</code>, empty
+          list <code>:576-579</code>, Designer skip <code>:583-585</code>, <code>Up()</code> extraction <code>:586</code>, regex <code>:587</code>, marker <code>:588</code>,
+          <code>::error::</code> text <code>:589</code>), model-drift gate <code>:521-535</code>, <code>changes</code> filter (<code>code=false</code> <code>:223</code>,
+          test-read Markdown <code>:243</code>, <code>*.md</code> <code>:244</code>, fail-safe <code>:163-171</code> and <code>:174-183</code>), integration-test
+          <code>sqlcmd</code> install <code>:832</code> and wait <code>:850</code>, startup-migrate note <code>:1948-1958</code>, rollback comment
+          <code>:2149-2157</code>, live-app skip <code>:2159-2170</code>, <code>revision copy</code> <code>:2180</code>; MMCA.ADC <code>build-and-test</code> job
+          <code>MMCA.ADC/.github/workflows/deploy.yml:344</code> (<code>pull_request</code> condition <code>:349</code>, checkout
+          <code>:353-358</code>, <code>fetch-depth: 0</code> <code>:357</code>), guard step <code>:360-414</code> (step filter <code>:361</code>, rename comment
+          <code>:365-366</code>, fail-closed <code>:378-394</code>, vacuous-window comment <code>:387-389</code>, diff <code>:390-391</code>, empty list
+          <code>:395-398</code>, Designer skip <code>:402-404</code>, <code>Up()</code> extraction <code>:405</code>, regex <code>:406</code>, marker <code>:407</code>,
+          <code>::error::</code> text <code>:408</code>), model-drift gate <code>:602-617</code>, <code>changes</code> filter (<code>code=false</code> <code>:218</code>,
+          test-read Markdown <code>:234</code>, <code>*.md</code> <code>:235</code>, fail-safe <code>:145-156</code> and <code>:159-170</code>), integration-test
+          <code>sqlcmd</code> install <code>:1030</code> and wait <code>:1046</code>, startup-migrate note <code>:2199-2212</code>, rollback comment
+          <code>:2365-2367</code>, skip <code>:2371-2378</code>, <code>revision copy</code> <code>:2394</code>; MMCA.Helpdesk <code>changes</code>
+          <code>MMCA.Helpdesk/.github/workflows/ci.yml:32</code>, <code>build-and-test</code> <code>:74</code>, <code>template-smoke</code> <code>:213</code>,
+          <code>postgresql-canary</code> <code>:251</code>, canary <code>dotnet-ef</code> install <code>:293-304</code>, canary run <code>:314-318</code>.
+          <code>canary-postgresql.ps1:197</code> and <code>:222</code> and the CONTRIBUTING anchors still hold as cited in the
+          live sections.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-030 (decides that each service self-applies its migrations at startup, which is precisely why a
           rolled-back revision meets the new schema; this ADR constrains what those migrations may contain),
@@ -680,6 +766,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -267,7 +267,10 @@
           the drift prompt is now a tracked harness file. Revised 2026-10-26: evidence dates moved to the
           2026-10-22 re-scores, which lowered MMCA.Common&#39;s section 10 row from M4/I9 to M4/I8. Revised
           2026-11-23: evidence dates moved to the 2026-10-29 re-scores at v1.265.1 with every cited value
-          unchanged, and the backlog headers are recorded as carrying the framework pin as well.</p>
+          unchanged, and the backlog headers are recorded as carrying the framework pin as well. Revised
+          2026-12-06: evidence dates moved to the 2026-11-23 re-scores at v1.315.0, which lowered MMCA.Common&#39;s
+          section 16 row from M4/I9 to M4/I8; every header now also carries a 2026-11-24 facts re-verification
+          line, and the messaging rationale no longer names MassTransit, which left MMCA.Common in v1.316.0.</p>
           <h2 id="context">Context</h2>
           <p>The 34-category Architecture Evaluation Criteria
           (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md</code>) is the only basis on which the
@@ -311,7 +314,7 @@
           and stating the scope-out in the scorecard&#39;s N/A note (Sigma-weight 79). MMCA.Common was scoped
           out the same way at the rebase and is no longer: it scores the category from 2026-09-11, first at
           M2/I5 when <code>MMCA.Common.AI</code> shipped under <a href="120-governed-chat-client-boundary.html">ADR-120</a>, and at
-          M3/I6 from 2026-09-15 (M4/I9 as of 2026-10-29, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:80</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
+          M3/I6 from 2026-09-15 (M4/I8 as of 2026-11-23, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:81</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
           MMCA.ADC scores it: its AI
           session-scoring feature calls the Anthropic Messages API in production, so the weight-2 category
           is live in both of its denominators from the 2026-09-04 re-score
@@ -342,10 +345,10 @@
           its weight-2 row re-enters both denominators and its sum returns to 81. Since the rebase, every
           repo has re-scored section 10 against the v2 criteria, so no row carries a merged-prior figure:
           MMCA.Common re-scored it on 2026-09-04 and confirmed it, and its row reads M4/I8 after the
-          2026-10-29 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:74</code>); MMCA.Store&#39;s row reads M3/I8
-          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:51</code>); MMCA.ADC&#39;s row scores it on the
-          v2 criteria at M3/I8 (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:74</code>, evidence as of
-          2026-10-29 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
+          2026-11-23 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:75</code>); MMCA.Store&#39;s row reads M3/I8
+          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:53</code>); MMCA.ADC&#39;s row scores it on the
+          v2 criteria at M3/I8 (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:76</code>, evidence as of
+          2026-11-23 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
           </li>
           <li><p><strong>Landing order.</strong> The rubric, the three scorecards, the three backlogs, and this record land in
           one Website PR, because the workflow reads its category list from the scorecard rows and a rubric
@@ -360,7 +363,8 @@
           scorecard history, the command document&#39;s Part A/B/C dispatch split, and the literal 34 in the
           command, workflow, and agent prompts. The two slots chosen were the two whose criteria were already scored elsewhere, so
           the information loss is limited to relocating a handful of lines. Messaging earns a weight-3 slot
-          because a MassTransit plus Service Bus system with an outbox has its operational heart in exactly
+          because a broker-backed system with an outbox (native transports over the vendor SDKs, ADR-118) has
+          its operational heart in exactly
           the concerns §6 conflated with in-process dispatch. AI-native earns a slot because an explicit,
           criteria-backed scope-out is more honest than silence where the category does not apply, and the
           category is scored the day a feature calls a model, which for MMCA.ADC is the day the rubric shipped
@@ -371,9 +375,10 @@
           <li>The index trend line carries a denominator change. The headers recorded both the old and the
           new fractions only in the 2026-09-04 cycle where it happened (the rubric v2 PR, Website <code>b697c84</code>,
           and the same-day MMCA.ADC re-score, Website <code>994fad9</code>); today both the scorecard and the backlog
-          headers carry the current fractions alone, with the evidence date and the framework pin, and only
-          the scorecard adds the rubric version (no backlog header names one), so a cross-boundary comparison
-          has to read the scorecard&#39;s version line rather than a header note.</li>
+          headers carry the current fractions alone, with the evidence date and the framework pin plus a
+          separate &quot;Facts re-verified&quot; line naming the later framework version at which the scores were
+          re-checked unchanged, and only the scorecard adds the rubric version (no backlog header names one),
+          so a cross-boundary comparison has to read the scorecard&#39;s version line rather than a header note.</li>
           <li>§10 is scored at carried figures that were earned against different criteria until the first
           re-score, which the row says explicitly. Store&#39;s §10 sits at implementation 8, so its
           implementation-band priority rises from 2 to 3 with the weight before any new evidence is read.
@@ -485,6 +490,50 @@
           <code>:682-683</code>; <code>34-category-architecture-rubric.md:61</code>; <code>ArchitectureEvaluationCriteria.md:768</code>;
           <code>DriftAnalysis-prompt.md:158</code>, <code>:164</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the 34-category numbering, the section 10 and
+          section 16 replacements, the three weight sums and the MMCA.ADC and MMCA.Store values this record
+          cites are unchanged; what moved is the evidence date of the three scorecards, MMCA.Common&#39;s section
+          16 implementation score, the facts re-verification line on every header, the messaging rationale,
+          and the line positions of the scorecard rows and article Notes.</p>
+          <ol>
+          <li>The scorecards were re-scored on 2026-11-23 at v1.315.0, all three still on rubric version 2
+          (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:5</code>, <code>adc-ArchitectureScorecard.md:5</code>,
+          <code>store-ArchitectureScorecard.md:5</code>). Items 2 and 5 of the Decision now carry the 2026-11-23 date.</li>
+          <li>MMCA.Common&#39;s section 16 row now reads weight 2, M4/I8, 8/16 (<code>common-ArchitectureScorecard.md:81</code>),
+          down from the M4/I9 the 2026-11-23 revision recorded; the scorecard summary attributes it to two
+          partial criteria, guardrails and evaluation (<code>:16</code>). Decision item 2 now reads M4/I8. Its weight-2
+          row stays in both denominators (Sigma-weight 82, from 328/4 at <code>:10</code>). The section 10 rows are
+          unchanged in value: MMCA.Common M4/I8 (<code>:75</code>), MMCA.ADC M3/I8 (<code>adc-ArchitectureScorecard.md:76</code>),
+          MMCA.Store M3/I8 (<code>store-ArchitectureScorecard.md:53</code>). MMCA.ADC section 16 still reads M4/I9
+          (<code>adc-ArchitectureScorecard.md:82</code>, Sigma-weight 81 from 324/4 at <code>:11</code>); MMCA.Store section 16
+          is N/A (<code>store-ArchitectureScorecard.md:59</code>, Sigma-weight 79 from 316/4 at <code>:11</code>).</li>
+          <li>Every scorecard and backlog header now carries, beside the evidence date and framework pin
+          (v1.315.0), a &quot;Facts re-verified 2026-11-24 against MMCA.Common v1.318.0&quot; line stating that scores
+          are unchanged from the evidence date (<code>common-ArchitectureScorecard.md:6</code>,
+          <code>adc-ArchitectureScorecard.md:7</code>, <code>store-ArchitectureScorecard.md:7</code>;
+          <code>Website/docs-src/governance/common-RemediationBacklog.md:5</code>, <code>adc-RemediationBacklog.md:5</code>,
+          <code>store-RemediationBacklog.md:5</code>). The backlog headers at <code>:3</code> still name no rubric version. The
+          first Trade-offs bullet now names the second line.</li>
+          <li>The Rationale no longer describes the messaging stack as MassTransit plus Service Bus: MassTransit
+          left MMCA.Common in v1.316.0 (<code>MMCA.Common/CHANGELOG.md:579</code>), and the broker transports are
+          framework code over the vendor SDKs (<code>MMCA.Common/Directory.Packages.props:164-167</code>, ADR-118).</li>
+          <li>The article mentions of the former titles still say &quot;former&quot; and still sit in the Notes blocks
+          (<code>Website/docs-src/articles/feature-flags-cqrs-pipeline.md:377</code>, Notes from <code>:294</code>;
+          <code>architecture-fitness-functions.md:752-753</code>, Notes from <code>:618</code>). The one body sentence outside a
+          Notes block is now at <code>architecture-fitness-functions.md:171</code>. The rubric article&#39;s Part C label
+          (<code>34-category-architecture-rubric.md:61</code>, rubric <code>ArchitectureEvaluationCriteria.md:768</code>) and the
+          drift prompt entries (<code>Docs/Planning/Drift/DriftAnalysis-prompt.md:158</code>, <code>:164</code>, the latter still
+          reading N/A in both apps) are unchanged.</li>
+          <li>Anchors re-verified against current source: <code>common-ArchitectureScorecard.md:5</code>, <code>:6</code>, <code>:10</code>, <code>:16</code>,
+          <code>:75</code>, <code>:81</code>; <code>adc-ArchitectureScorecard.md:5</code>, <code>:7</code>, <code>:11</code>, <code>:76</code>, <code>:82</code>;
+          <code>store-ArchitectureScorecard.md:5</code>, <code>:7</code>, <code>:11</code>, <code>:53</code>, <code>:59</code>; <code>common-RemediationBacklog.md:3</code>,
+          <code>:5</code>; <code>adc-RemediationBacklog.md:3</code>, <code>:5</code>; <code>store-RemediationBacklog.md:3</code>, <code>:5</code>;
+          <code>feature-flags-cqrs-pipeline.md:294</code>, <code>:377</code>; <code>architecture-fitness-functions.md:171</code>, <code>:618</code>,
+          <code>:752-753</code>; <code>34-category-architecture-rubric.md:61</code>; <code>ArchitectureEvaluationCriteria.md:768</code>;
+          <code>DriftAnalysis-prompt.md:158</code>, <code>:164</code>; <code>MMCA.Common/CHANGELOG.md:579</code>;
+          <code>MMCA.Common/Directory.Packages.props:164-167</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -503,6 +552,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

@@ -25,6 +25,7 @@ Revised 2026-10-21: anchors refreshed after host `Program.cs` edits moved four `
 Revised 2026-10-26: anchors refreshed after host `Program.cs` edits moved all seven extracted-host `AddCommonApiVersioning` call sites, no decision change.
 Revised 2026-10-28: anchors refreshed after ADC #298 moved the ADC Identity host `AddCommonApiVersioning` call site, no decision change.
 Revised 2026-11-23: the extracted service hosts now get `AddCommonApiVersioning`, `AddCommonOpenApi`, `MapCommonOpenApi` and the design-time skip from `MMCA.Common.ServiceHost` (which also pins the `v1` document to OpenAPI 3.1), keeping only their own `AddOpenApi()` call; Helpdesk still calls the versioning registration directly; anchors refreshed.
+Revised 2026-12-06: `MapCommonOpenApi` maps the document in Development only unless `OpenApi:ExposeOutsideDevelopment` is set, not everywhere outside Production as the Decision said; anchors refreshed.
 
 ## Context
 The framework's REST surface is served by controllers hosted in extracted service processes behind a
@@ -72,19 +73,21 @@ proves two live versions coexist.
   explorer feeds the controllers' API descriptions to the OpenAPI generator; it does not name the
   documents. Since v1.217.0 each extracted service host registers the single `v1` document itself with ASP.NET Core's
   `services.AddOpenApi()`, and `AddCommonOpenApi`
-  (`WebApplicationBuilderExtensions.cs:108`, contract in the doc comment at `:94`-`:107`) registers no
-  document: it configures every document the host registered (`ConfigureAll`, `:115`-`:119`). `MapCommonOpenApi` serves it at
-  `/openapi/v1.json` outside Production only
-  (`Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:59`, guarded at
-  `OpenApiEndpointExtensions.cs:61`, mapped `.AllowAnonymous()` at `OpenApiEndpointExtensions.cs:73`),
-  and fails at startup when the host registered no `v1` document (`OpenApiEndpointExtensions.cs:63`-`:71`).
+  (`WebApplicationBuilderExtensions.cs:109`, contract in the doc comment at `:94`-`:108`) registers no
+  document: it configures every document the host registered (`ConfigureAll`, `:116`-`:120`). `MapCommonOpenApi` serves it at
+  `/openapi/v1.json` in Development only, unless the `OpenApi:ExposeOutsideDevelopment` switch
+  (default false, key at `OpenApiEndpointExtensions.cs:36`) opts another environment in
+  (`Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:69`, guarded at
+  `OpenApiEndpointExtensions.cs:71`-`:72`, mapped `.AllowAnonymous()` at `OpenApiEndpointExtensions.cs:84`),
+  and, wherever it maps the document, fails at startup when the host registered no `v1` document
+  (`OpenApiEndpointExtensions.cs:74`-`:81`).
   Why the host must keep the call: see the Revision (2026-10-01, v1.217.0). For the extracted service
   hosts the framework pair is made by `MMCA.Common.ServiceHost`: `AddMmcaServiceHost` calls
-  `AddCommonOpenApi` (`Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:128`) and
-  pins the `v1` document to OpenAPI 3.1 through named options (`ServiceHostBuilderExtensions.cs:125`-`:127`,
-  reasoning in the comment at `:118`-`:124`), and `UseMmcaServiceHostAsync` refuses to start when the
-  host skipped its own `AddOpenApi()` (`ServiceHostApplicationExtensions.cs:50`) before mapping
-  `MapCommonOpenApi` (`ServiceHostApplicationExtensions.cs:57`). The host keeps only its
+  `AddCommonOpenApi` (`Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:130`) and
+  pins the `v1` document to OpenAPI 3.1 through named options (`ServiceHostBuilderExtensions.cs:127`-`:129`,
+  reasoning in the comment at `:120`-`:126`), and `UseMmcaServiceHostAsync` refuses to start when the
+  host skipped its own `AddOpenApi()` (`ServiceHostApplicationExtensions.cs:51`) before mapping
+  `MapCommonOpenApi` (`ServiceHostApplicationExtensions.cs:66`). The host keeps only its
   `builder.Services.AddOpenApi()` line.
 - **A shipped exemplar proves two versions coexist.** `ServiceInfoControllerBase`
   (`Source/Presentation/MMCA.Common.API/Controllers/ServiceInfoControllerBase.cs:30`) serves the same
@@ -135,13 +138,13 @@ proves two live versions coexist.
 - **REST hosts adopt it through `MMCA.Common.ServiceHost` or by one direct call.** The extracted services do not call
   `AddCommonApiVersioning` themselves: each composes its start-up with `builder.AddMmcaServiceHost(...)`,
   and `MMCA.Common.ServiceHost` makes the call
-  (`Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:107`). The seven call sites
-  are ADC's Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82`),
-  Engagement (`Program.cs:58`), Identity (`Program.cs:82`) and Notification (`Program.cs:58`) hosts and
-  Store's Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32`), Identity
-  (`Program.cs:37`) and Sales (`Program.cs:51`) hosts. The monolith reference host, which does not use
+  (`Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109`). The seven call sites
+  are ADC's Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`),
+  Engagement (`Program.cs:59`), Identity (`Program.cs:76`) and Notification (`Program.cs:58`) hosts and
+  Store's Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`), Identity
+  (`Program.cs:38`) and Sales (`Program.cs:52`) hosts. The monolith reference host, which does not use
   `MMCA.Common.ServiceHost`, calls the registration directly
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:36`) and registers no OpenAPI document.
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:41`) and registers no OpenAPI document.
 
 Application controllers beyond `ServiceInfo` declare `[ApiVersion("1.0")]` today: the second version
 exists on the discovery endpoint to keep the versioning path honest, not because any business
@@ -178,7 +181,8 @@ resource has yet needed to evolve its shape.
   show up in a copied URL or a browser address bar, so the version in play is only visible to a
   caller that reads request/response headers.
 - **The OpenAPI document is dev/CI only, and there is one: `v1`.** `MapCommonOpenApi` is a no-op
-  in Production (`OpenApiEndpointExtensions.cs:61`), so the machine-readable contract is an internal
+  outside Development unless `OpenApi:ExposeOutsideDevelopment` is set, which it is not by default
+  (`OpenApiEndpointExtensions.cs:71`-`:72`), so the machine-readable contract is an internal
   dev/CI artifact rather than a public production surface. Since v1.217.0 each extracted service host registers
   only the `v1` document (Helpdesk registers none), so a version a controller adds beyond `1.0` (today only the `2.0` `ServiceInfo`
   action) is served and exercised by the fitness contract above but appears in no generated document.
@@ -423,6 +427,48 @@ revisions (host call sites, host OpenAPI registrations, the design-time skip hel
    `:409`; `MMCA.Store/.github/workflows/deploy.yml:316`, count check `:326`-`:327`, diff `:329`,
    upload `:339`; four and three documents) and `EntityControllerBase.cs:30-32`.
 
+## Revision (2026-12-06)
+
+Re-verified against current source. The versioning policy, the `ServiceInfo` exemplar, the fitness
+contract, the `MMCA.Common.ServiceHost` composition and the committed-document gate are unchanged.
+One statement about where the document is served was wrong and is corrected in the Decision and
+Trade-offs; every other change is an anchor that moved. Line numbers cited inside the earlier dated
+revisions are left as recorded.
+
+1. `MapCommonOpenApi` maps `/openapi/v1.json` only when the environment is Development or the
+   `OpenApi:ExposeOutsideDevelopment` configuration switch is true
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:71`-`:72`,
+   key constant at `:36`, default false). The Decision said "outside Production only", which would
+   include Staging and Testing; by default the document is mapped in Development alone and is a
+   no-op in every other environment, Production included. A test or tooling host that reads the live
+   document under another environment name sets the switch. `MapCommonOpenApi`'s own missing-`v1`
+   check applies only where it maps (`:74`-`:81`); an `MMCA.Common.ServiceHost` host still fails
+   startup on a missing `v1` in every environment, Production included, because
+   `UseMmcaServiceHostAsync` calls `EnsureHostRegisteredDocument` unconditionally
+   (`ServiceHostApplicationExtensions.cs:51`, throw at `ServiceHostOpenApi.cs:32`). The Decision
+   bullet and the dev/CI-only trade-off are reworded to match.
+2. Anchors re-verified against current source: `AddCommonOpenApi`
+   (`WebApplicationBuilderExtensions.cs:109`, doc comment `:94`-`:108`, backfill `:111`,
+   `ConfigureAll` `:116`-`:120`, transformers `:118`-`:119`), `MapCommonOpenApi`
+   (`OpenApiEndpointExtensions.cs:69`, AV0030 suppression `:65`-`:68`, guard `:71`-`:72`, keyed `v1`
+   check `:74`-`:75`, throw `:77`-`:81`, `MapOpenApi().AllowAnonymous()` `:84`), ServiceHost
+   (`ServiceHostBuilderExtensions.cs:109` for `AddCommonApiVersioning`, comment `:120`-`:126`, 3.1 pin
+   `:127`-`:129`, `AddCommonOpenApi` `:130`; `ServiceHostApplicationExtensions.cs:51` for
+   `EnsureHostRegisteredDocument`, `:54` for `InitializeDatabaseUnlessDesignTimeAsync`, `:66` for
+   `MapCommonOpenApi`; check body `ServiceHostOpenApi.cs:24`, throw `:32`), the design-time skip
+   helper (`DatabaseInitializationExtensions.cs:168`, check `:175`, key constant `:31`), the
+   `AddMmcaServiceHost` call sites (ADC Conference `Program.cs:88`, Engagement `:59`, Identity `:76`,
+   Notification `:58`; Store Catalog `:33`, Identity `:38`, Sales `:52`) and the hosts' own
+   `AddOpenApi()` lines (ADC `:86`, `:57`, `:74`, `:56`; Store `:31`, `:36`, `:50`), Helpdesk Web
+   `Program.cs:41` (still no OpenAPI registration), `EntityControllerBase.cs:31-33`, the
+   `Directory.Build.props` blocks (ADC `PackageReference` `:204`, `OpenApiGenerateDocumentsOnBuild`
+   false `:214`, target `:238`, design-time environment `:252`; Store `:201`, `:211`, `:235`, `:249`,
+   extra environment with `PaymentReconciliation__Enabled=false` `:296`) and the `OpenAPI documents
+   are current` steps inside `build-and-test` (`MMCA.ADC/.github/workflows/deploy.yml:437`, count
+   check `:446`, diff `:449`, upload `:459`, four documents;
+   `MMCA.Store/.github/workflows/deploy.yml:360`, count check `:370`, diff `:373`, upload `:383`,
+   three documents).
+
 ## Related
 ADR-010 (integration-event schema versioning: the asynchronous, `SchemaVersion`-carried,
 consumer-resolved axis this deliberately contrasts with; HTTP versioning here is request-time and
@@ -432,4 +478,4 @@ than asserted), ADR-036 (the other controller-convention decision that records t
 `[ApiVersion]` non-inheritance, handled there by ADC's sealed `OAuthController` subclass), ADR-034
 (the generic entity controller bases, which take the opposite shape: `[ApiController]` /
 `[Route("[controller]")]` / `[ApiVersion("1.0")]` sit on the generic base itself,
-`EntityControllerBase.cs:30-32`).
+`EntityControllerBase.cs:31-33`).

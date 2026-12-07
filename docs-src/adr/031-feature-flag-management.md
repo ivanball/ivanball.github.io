@@ -34,7 +34,10 @@ Revised 2026-11-08 (MMCA.Common v1.281.0): stored overrides can be layered over 
 default and the answer whenever the overrides cannot be loaded. See the Revision (2026-11-08) at the
 end. Revised 2026-11-23: the command FeatureGate decorator sits directly inside `ViewAs` rather than
 outermost, a stored override can define a flag configuration never mentions, and the override
-snapshot key carries the owning service as well as the data source; anchors refreshed.
+snapshot key carries the owning service as well as the data source; anchors refreshed. Revised
+2026-12-06: both FeatureGate decorators delegate to the shared internal `FeatureFlagGate`, and the
+`FeatureFlagOverrides` table is mapped by a registered model contributor (ADR-148) rather than a
+gate inside `ApplicationDbContext`; anchors refreshed.
 
 ## Context
 The apps need to decouple *release* from *deploy*: ship code dark, flip a kill switch, or roll a feature
@@ -50,7 +53,7 @@ filters. This ADR records those.
 Standardize on **`Microsoft.FeatureManagement`**, configured from the `"FeatureManagement"` configuration
 section and registered once in `AddAPI`
 (`services.AddFeatureManagement()` + `services.AddSingleton<IDisabledFeaturesHandler,
-DisabledFeatureHandler>()`, `MMCA.Common.API/DependencyInjection.cs:108-110`), with the built-in
+DisabledFeatureHandler>()`, `MMCA.Common.API/DependencyInjection.cs:109-112`), with the built-in
 **Percentage / TimeWindow / Targeting** filters available for progressive rollout. The same flag *name*
 is enforced at two independent surfaces:
 
@@ -58,13 +61,14 @@ is enforced at two independent surfaces:
   `X` is off, `DisabledFeatureHandler` returns an **RFC 9457 ProblemDetails `404`** ("Feature not
   available", `MMCA.Common.API/FeatureManagement/DisabledFeatureHandler.cs:19-27`). The body is built by
   hand, so it does not carry the `ApiControllerBase.HandleFailure` shape (title "Operation failed" plus
-  an `errors` extension, `MMCA.Common.API/Controllers/ApiControllerBase.cs:49-77`, title at `:67`,
-  `errors` at `:72`).
+  an `errors` extension, `MMCA.Common.API/Controllers/ApiControllerBase.cs:50-78`, title at `:68`,
+  `errors` at `:73`).
 - **CQRS pipeline:** a command/query implements `IFeatureGated` (exposing `FeatureName`). The
   `FeatureGateQueryDecorator` is the **outermost** query decorator, and the
   `FeatureGateCommandDecorator` sits directly inside `ViewAsCommandDecorator`, outside every other
   command decorator (ADR-014;
-  `MMCA.Common.Application/DependencyInjection.cs:158-159`, `:167`). Each checks
+  `MMCA.Common.Application/DependencyInjection.cs:174-175`, `:187`). Each delegates to the shared
+  internal `FeatureFlagGate.EvaluateAsync`, which checks
   `IFeatureManager.IsEnabledAsync(FeatureName)` and, when off, short-circuits with
   `Error.NotFoundError("Feature.Disabled", ...)` (`ErrorType.NotFound`) **before** any authorization,
   logging, caching, validation, or transaction work. A command from a view-as caller is refused by
@@ -74,8 +78,7 @@ is enforced at two independent surfaces:
   available", and the CQRS failure carries code `Feature.Disabled` with the generic message "The
   requested feature is not currently available." (the flag name is kept out of it; clients branch on
   the code), the same wording as the edge's `Detail`
-  (`MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:61-63`,
-  `FeatureGateQueryDecorator.cs:59-61`).
+  (`MMCA.Common.Application/UseCases/Decorators/FeatureFlagGate.cs:33-35`).
 - **Flag names are module constants** (`CatalogFeatures` / `SalesFeatures` in Store,
   `ConferenceFeatures` / `EngagementFeatures` in ADC) that match keys in each service's
   `"FeatureManagement"` config, so a flag flips at config + restart, not at deploy (in a host that calls
@@ -114,10 +117,10 @@ is enforced at two independent surfaces:
   off only while no override exists for it.
 - **Only the Targeting filter is sticky per user.** Filters are evaluated locally in each process.
   `AddAPI` registers `CurrentUserTargetingContextAccessor` through `WithTargeting` unconditionally
-  (`MMCA.Common.API/DependencyInjection.cs:108-109`), so in a host that goes through `AddAPI` a
+  (`MMCA.Common.API/DependencyInjection.cs:110-111`), so in a host that goes through `AddAPI` a
   Targeting-filter rollout gives a signed-in user the same answer across requests and replicas, keyed
   on the targeting id: the `sub` (or mapped `NameIdentifier`) claim, falling back to `Identity.Name`
-  when a principal carries neither (`MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:121`).
+  when a principal carries neither (`MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:116`).
   An anonymous caller gets no user id, and its only group is the resolved tenant's, if any
   (`:101-108`), so it matches no named user or role; the accessor documents a targeted feature as off
   for anonymous callers unless the audience opts everyone in or names their tenant (`:37-39`). When the
@@ -444,3 +447,41 @@ anchors were re-pointed.
    `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:456`; v1.281.0 is at
    `MMCA.Common/CHANGELOG.md:695` and its opt-in steps under `MMCA.Common/UPGRADING.md:525` (the
    reloadable-feature-flags block at `:562`, steps `:565-574`). The stale anchors inside the earlier Revisions stay as written.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision is unchanged: both surfaces answer `404`, the edge
+writes its own "Feature not available" ProblemDetails, both decorators return the generic
+`Feature.Disabled` failure, the command FeatureGate sits directly inside `ViewAs` and the query
+FeatureGate is outermost, and the override layer stays opt-in. Two mechanisms moved and the live
+anchors were re-pointed.
+
+1. **The flag check lives once, in `FeatureFlagGate`.** Both decorators take `IFeatureManager`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/FeatureGateCommandDecorator.cs:23`,
+   `FeatureGateQueryDecorator.cs:22`) and hand the request to the internal static
+   `FeatureFlagGate.EvaluateAsync` (`FeatureGateCommandDecorator.cs:28`, `FeatureGateQueryDecorator.cs:27`;
+   class at `FeatureFlagGate.cs:12`, method `:21`), which tests `IFeatureGated` and calls
+   `IsEnabledAsync(FeatureName)` (`:23-24`) and returns
+   `Error.NotFoundError("Feature.Disabled", "The requested feature is not currently available.")`
+   (`:33-35`, the rationale comment `:29-32`). The two surfaces therefore cannot drift, the same
+   shape as `AuthorizationGate`. The Decision now names it.
+2. **The override table is mapped by a model contributor, not a gate in the context.** The Revision
+   (2026-11-08) says the call registers a model gate resolved in `ApplicationDbContext`; that context
+   no longer references `FeatureFlagOverrides` and only enumerates the registered `IModelContributor`
+   services (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:83`,
+   `:554`). `AddReloadableFeatureFlags` registers the internal `FeatureFlagOverrideModelContributor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:73`), which
+   applies only to the source `FeatureFlags:DataSourceName` names and runs before the entity passes
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/FeatureFlagOverrideModelBuilderExtensions.cs:86`,
+   `AppliesTo` `:92-93`, `Phase` `:89`), the optional-table pattern of
+   [ADR-148](148-model-contributors-for-optional-framework-tables.md). The outcome is unchanged: the
+   table is mapped in the owning service's database and nowhere else.
+3. Anchors re-verified against current source: the `AddAPI` registration at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:109-112`
+   (`AddHttpContextAccessor` `:109`, `WithTargeting` `:110-111`, `DisabledFeatureHandler` `:112`);
+   `HandleFailure` at `ApiControllerBase.cs:50-78` (title `:68`, `errors` `:73`); the decorator
+   registrations at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:174-175`
+   (`ViewAs`, then FeatureGate, with Authorization at `:176`) and `:187` (the query FeatureGate);
+   the targeting id at `CurrentUserTargetingContextAccessor.cs:116`. The anonymous context
+   (`:101-108`), the documented anonymous behavior (`:37-39`), `TenantGroupPrefix` (`:75`) and
+   `TenantGroup` (`:83-87`) are unchanged. The stale anchors inside the earlier Revisions stay as
+   written.

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -303,7 +303,12 @@
           declaring one after its child-id alias was removed; this supersedes the &quot;adoption is zero&quot; wording in
           the 2026-09-19 sentence and the ADR-115 note above, and the Decision now names the three Common
           framework entities typed by a bare primitive; anchors re-pointed. See the Revision (2026-11-23) at the
-          end.</p>
+          end.
+          Revised 2026-12-06: the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint now also requires
+          <code>IEmailIdentifiedUser</code>, the <code>Speaker</code> <code>Guid</code> reason now reads client-assigned (the Sessionize id for an
+          imported speaker, a new GUID otherwise), the Decision now records that Sessionize-imported <code>int</code> ids
+          sit beside a reserved manual range for organizer-created ones, and anchors were re-pointed. See the
+          Revision (2026-12-06) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every entity needs an identity type. The framework&#39;s base entity is generic over that type:
           <code>BaseEntity&lt;TIdentifierType&gt;</code> constrains it to <code>notnull</code> and exposes a single <code>required init Id</code>
@@ -349,32 +354,36 @@
           entity inherits, <code>CreatedBy</code> and <code>LastModifiedBy</code> on <code>AuditableBaseEntity</code>
           (<code>Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:27,31</code>), and constrains the user
           type parameter of <code>AuthenticationServiceBase&lt;TUser&gt;</code>
-          (<code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser</code>,
-          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:82</code>), with each consuming
+          (<code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>,
+          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86</code>), with each consuming
           app supplying the concrete <code>User</code> entity that satisfies it.
           Consumers follow the same pattern: ADC Identity
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
           ADC Conference with nineteen aliases
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:8-26</code>),
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:10-28</code>),
           and Store Catalog with six
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>).</li>
           <li><strong>The alias is the type; there is no wrapping struct.</strong> The right-hand side is a bare primitive.
-          Most resolve to <code>int</code>; the two deviations are both in Conference, and the file header comment records a
-          distinct reason for each. <code>SpeakerIdentifierType = System.Guid</code> is a <code>Guid</code> because Sessionize assigns
-          speakers GUIDs while its other imported entities carry integer IDs
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:1-4</code>), and <code>SessionAssetIdentifierType = System.Guid</code>
-          is a server-minted GUID because the id is a path segment of the public blob name and so has to be
-          unguessable rather than sequential (same file, lines 5-6).</li>
+          Most resolve to <code>int</code>, including the Conference entities imported from Sessionize: categories,
+          category items, questions, rooms and sessions carry Sessionize-assigned integer IDs, with
+          organizer-created questions, rooms and sessions taking ids from a reserved manual range
+          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:2-3</code>). The two deviations are both in
+          Conference, and the file header comment records a distinct reason for each.
+          <code>SpeakerIdentifierType = System.Guid</code> is a <code>Guid</code> because speaker IDs are client-assigned rather than
+          database-generated: the Sessionize id for an imported speaker, a new GUID otherwise (same file, lines
+          4-5). <code>SessionAssetIdentifierType = System.Guid</code> is a server-minted GUID because the id is a path
+          segment of the public blob name and so has to be unguessable rather than sequential (same file, lines
+          6-7).</li>
           <li><strong>Aliases are linked solution-wide via <code>Directory.Build.props</code>.</strong> Each <code>GlobalUsings.*.cs</code> file is
           pulled into every project with a <code>&lt;Compile Include ... Link=... /&gt;</code> block, so the alias is visible
           everywhere without a project reference: Common
-          (<code>MMCA.Common/Directory.Build.props:190-200</code>), ADC
-          (<code>MMCA.ADC/Directory.Build.props:327-341</code>), Store (<code>MMCA.Store/Directory.Build.props:298-309</code>). Adding a
+          (<code>MMCA.Common/Directory.Build.props:176-186</code>), ADC
+          (<code>MMCA.ADC/Directory.Build.props:316-330</code>), Store (<code>MMCA.Store/Directory.Build.props:299-310</code>). Adding a
           solution-wide alias is a new <code>GlobalUsings.*.cs</code> plus a matching <code>&lt;Compile Include&gt;</code> line, nothing more.</li>
           <li><strong>The alias flows unchanged through every layer.</strong> Tracing the ADC <code>User</code> aggregate: the domain
           entity is <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38</code>); the cross-context
-          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code> (same file, line 82); the EF
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39</code>); the cross-context
+          reference to a speaker is typed <code>SpeakerIdentifierType? LinkedSpeakerId</code> (same file, line 89); the EF
           configuration is <code>EntityTypeConfigurationSQLServer&lt;User, UserIdentifierType&gt;</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:13</code>);
           the repository handle is <code>GetRepository&lt;User, UserIdentifierType&gt;()</code>
@@ -393,7 +402,7 @@
           <code>TicketCommentId(int Value) : IStronglyTypedId&lt;TicketCommentId, int&gt;</code>
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>),
           which Helpdesk&#39;s architecture tests pin as the module&#39;s only wrapper
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:237-252</code>).
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:253-269</code>).
           Every other identifier in the workspace is a primitive: behind an alias in every module, and bare
           in the three Common framework entities named above.</li>
           </ul>
@@ -420,7 +429,7 @@
           not a distinct type. Because most aliases resolve to <code>int</code>, the compiler will not stop code from
           passing a <code>SessionIdentifierType</code> where a <code>UserIdentifierType</code> is expected. The two <code>Guid</code>-backed
           aliases, <code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>
-          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:18,24</code>), are guarded against the <code>int</code> aliases
+          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:20,26</code>), are guarded against the <code>int</code> aliases
           only incidentally, because their underlying type differs, not by design, and nothing stops one being
           passed for the other. This is the exact safety a wrapper struct would buy and that this decision forgoes.</li>
           <li><strong>The alias is documentation-strength, erased at compile time.</strong> Reflection, tooling, serialized
@@ -687,6 +696,39 @@
           at <code>IdentityModuleDbSeeder.cs:43</code>; and the <code>UserIdentifierType UserId</code> parameter is at
           <code>UserRegistered.cs:39</code>. The anchors recorded in earlier revisions stay as recorded on their dates.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, its rationale and the alias census in the Revision
+          (2026-11-23) are unchanged: Conference still declares nineteen aliases, <code>SessionAssetIdentifierType</code> and
+          <code>SpeakerIdentifierType</code> are still the only two <code>Guid</code>-backed ones, and Helpdesk&#39;s <code>TicketCommentId</code> is
+          still its only wrapper. What moved is one quoted constraint, one recorded reason, one newly recorded fact (the reserved
+          manual id range beside the Sessionize-assigned <code>int</code> ids) and a set of anchors.</p>
+          <ol>
+          <li>The <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint now reads
+          <code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86</code>); the
+          Decision quotes it in full. The <code>UserIdentifierType</code> part this record depends on is unchanged.</li>
+          <li>The Conference alias file header grew to nine lines and restates the <code>Speaker</code> reason: speaker IDs
+          are client-assigned GUIDs, the Sessionize id for an imported speaker and a new one otherwise, not
+          database-generated (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4-5</code>).
+          The header also records that organizer-created questions, rooms and sessions take ids from a
+          reserved manual range (same file, lines 2-3). The Decision&#39;s second bullet now says both instead of
+          attributing the <code>Guid</code> to Sessionize alone.</li>
+          <li>Anchors re-verified against current source: the <code>Directory.Build.props</code> alias link blocks are at
+          <code>MMCA.Common/Directory.Build.props:176-186</code> (the Common.Domain <code>UserIdentifierType</code> block at 176-180
+          and the Common.Shared notification block at 182-186), <code>MMCA.ADC/Directory.Build.props:316-330</code>
+          (Identity, Conference, Engagement, Notification) and <code>MMCA.Store/Directory.Build.props:299-310</code>
+          (Catalog, Sales, Identity); Conference&#39;s nineteen aliases are at
+          <code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:10-28</code> below a nine-line header comment, with
+          <code>SessionAssetIdentifierType</code> at line 20, <code>SpeakerIdentifierType</code> at line 26 and the <code>SessionAsset</code>
+          reason on lines 6-7; ADC&#39;s <code>User : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code> is at
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39</code> and its
+          <code>SpeakerIdentifierType? LinkedSpeakerId</code> at line 89; and Helpdesk&#39;s
+          <code>TheTicketsModule_DeclaresExactlyOneStronglyTypedId</code> is at
+          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:253-269</code>.
+          <code>IdentityModuleDbSeeder.cs:43</code>, <code>UserRegistered.cs:39</code>, <code>UserConfiguration.cs:13</code>,
+          <code>TicketComment.cs:17</code> and <code>TicketCommentId.cs:19</code> hold. The anchors recorded in earlier revisions
+          stay as recorded on their dates.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -712,6 +754,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

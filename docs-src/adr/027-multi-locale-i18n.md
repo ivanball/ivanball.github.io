@@ -1,7 +1,7 @@
 # ADR-027: Multi-Locale Internationalization (Supersedes ADR-011)
 
 ## Status
-Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
+Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the `ui-e2e` floor of 145 expected tests per engine, and anchors are refreshed. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
 
 ## Context
 ADR-011 recorded single-locale (en-US) as a deliberate, *revisitable* non-goal and sketched what
@@ -118,10 +118,13 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    then waits for network idle before reading the page (`:49-63`), because a reload-and-retry only
    repeats the race between the two renders (`:36-43`). The gate is **required on
    all three browser engines**, not just one: `ui-e2e` is a `chromium, firefox, webkit` matrix whose
-   legs are each a required merge check (`MMCA.Common/.github/workflows/ci.yml:331`, the matrix at
-   `:340`), and the run step executes the whole E2E project on every leg with no per-class or
-   per-browser filter (`:484-489`, the `dotnet test` command at `:489`). The run step is gated on a
-   code change (`:485`), so a docs-only PR skips it while each leg's check still reports. A leak-guard
+   legs are each a required merge check (`MMCA.Common/.github/workflows/ci.yml:356`, the matrix at
+   `:364-365`, the required-gate comment at `:366-368`), and the run step executes the whole E2E
+   project on every leg with no per-class or per-browser filter (`:511-519`, the `dotnet test`
+   command at `:519`). That command passes `--minimum-expected-tests 145`, a floor about 5 percent
+   under the measured per-engine total, so a discovery fault that runs a fraction of the gallery
+   fails the leg instead of passing on one test (`:516-519`). The run step is gated on a
+   code change (`:512`), so a docs-only PR skips it while each leg's check still reports. A leak-guard
    test asserts the sentinel is absent under `en-US` (`PseudoLocalizationE2ETests.cs:71-72`).
    Production hosts are unchanged: they keep
    `qps-Ploc` Development-only.
@@ -154,19 +157,23 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    shared `ErrorSummary` component, each resolving every message as a resource key **with
    pass-through** so an already-translated server message renders as-is and a client-side message
    that happens to be a key gets translated
-   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:23-33`, the
-   pass-through lookup at `:373-382`). The one exception is a failure the client synthesized itself,
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:23-34`, the
+   pass-through lookup at `:423-432`). The one exception is a failure the client synthesized itself,
    with no server-phrased message to pass through (a bodiless HTTP status, a transport failure, a
-   client timeout): `LocalizeError` looks that up by its error **code** instead (`Http.{status}`, then
-   the generic `Http.Status` format, `Http.TransportFailure`, `Http.Timeout`). When the caller
+   client timeout, a 2xx body that could not be deserialized, a downloaded file over the caller's
+   size cap):
+   `LocalizeError` looks that up by its error **code** instead (`Http.{status}`, then the generic
+   `Http.Status` format, `Http.TransportFailure`, `Http.Timeout`, `Http.MalformedResponse`,
+   `Http.FileTooLarge`). When the caller
    supplies a localizer, each code lookup tries that localizer, then the framework's own
-   `SharedResource` pair for the current UI culture (`:343-362`, the `ResourceManager` at `:84`), and
-   falls back to the English message only when neither holds the key (`:316-339`, the code branches
-   at `:326-336`). The localizer parameter is optional and defaults to `null`, and with no localizer
+   `SharedResource` pair for the current UI culture (`:389-408`, the `ResourceManager` at `:85`), and
+   falls back to the English message only when neither holds the key (`:362-385`, the code branches
+   at `:372-382`). The localizer parameter is optional and defaults to `null`, and with no localizer
    `LocalizeError` returns the error's English `Message` at once, without consulting `SharedResource`
-   (`:318-321`). A transport or timeout failure
-   is re-keyed only when its message is the executor's own English sentence, so a caller that reuses
-   one of those codes with a message of its own keeps that message (`:364-371`).
+   (`:364-367`). A transport, timeout or file-too-large failure
+   is re-keyed only when its message is the client's own English sentence, so a caller that reuses
+   one of those codes with a message of its own keeps that message; a malformed 2xx body is re-keyed
+   whatever its message, because that message is raw serializer text (`:410-421`).
    `ErrorMessages.LoadError` / `SaveError` / `DeleteError` cover the narrow
    remainder, and the type says so: they are for the exceptions a page can still raise on its own
    behalf (a JS-interop failure, a mapping bug, a callback the page supplied), never for a server
@@ -243,15 +250,15 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:51`, called from
     `.../MMCA.Common.UI.Maui/Globalization/MauiCultureStore.cs:43`); web heads keep the parent-culture
     matching of ASP.NET request localization (`UseCommonRequestLocalization`,
-    `.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:74-94`). The other callers are
+    `.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:53-73`). The other callers are
     server-side. The account emails resolve a recipient's stored preference through it and run the
     composition under that `CurrentUICulture`, restoring the previous culture afterwards
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs:34`,
     restored at `:43`). Registration stores the request's UI culture, resolved through it, as a new
     account's preference when the user implements `IUserPreferences` and has none, skipping the
     pseudo-locale and storing nothing for the default
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:342`,
-    the seeding at `:768-776`, resolved at `:793`), so the confirmation email, composed later outside the request, speaks the
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:340`,
+    the seeding at `:776-784`, resolved at `:801`), so the confirmation email, composed later outside the request, speaks the
     language the account registered in. The active culture still reaches the services as `Accept-Language`: the
     hybrid head already shares `CultureDelegatingHandler` through `AddUIShared`, so once
     `CurrentUICulture` is right, localized backend errors follow with no extra wiring.
@@ -259,17 +266,17 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
 11. **Displayed times follow the viewer's clock, except a schedule, which follows the event's own
     zone (added 2026-10-06).** Instants are stored and serialized in UTC. `MMCA.Common.UI` renders
     them on the viewer's clock through `ViewerTimeZone`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:22`, registered
-    by `AddUIShared` at `.../MMCA.Common.UI/DependencyInjection.cs:229`): it reads the browser's IANA
-    zone once per scope through JS interop and resolves it with `TimeZoneInfo` (`:54-90`, `:128-131`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:23`, registered
+    by `AddUIShared` at `.../MMCA.Common.UI/DependencyInjection.cs:245`): it reads the browser's IANA
+    zone once per scope through JS interop and resolves it with `TimeZoneInfo` (`:55-91`, `:122-125`).
     Until the zone resolves (SSR prerender, the first interactive render, a host without JS),
-    `ToViewerTime` converts to UTC (`:36`, `:106`) but `Format` renders an empty placeholder rather
+    `ToViewerTime` converts to UTC (`:37`, `:101`) but `Format` renders an empty placeholder rather
     than a UTC time, so a prerendered UTC time never paints only to jump after hydration
-    (`:118-119`). A UTC time is displayed only when resolution completes without a usable zone (the
+    (`:112-113`). A UTC time is displayed only when resolution completes without a usable zone (the
     browser answers with a `JSException`, or a missing id or one the runtime does not know,
-    `:81-88`, `:128-131`). The server's own zone is never used, because on Blazor Server and during
-    prerender `DateTime.ToLocalTime` is the server's clock (`:15-16`). Formatting uses
-    `CurrentCulture` (`:118-119`), so Decision 7 still governs the shape of the string. Common's own
+    `:82-86`, `:122-125`). The server's own zone is never used, because on Blazor Server and during
+    prerender `DateTime.ToLocalTime` is the server's clock (`:16-17`). Formatting uses
+    `CurrentCulture` (`:112-113`), so Decision 7 still governs the shape of the string. Common's own
     pages use it (notifications, sessions), and so do Store's (`ReviewList`, `ProductReviewsPanel`,
     `OrderSummaryPanel`, for example
     `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderSummaryPanel.razor.cs:26`)
@@ -281,8 +288,8 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
     IANA zone. Session times are wall-clock local to that zone in the DTOs, never UTC
     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderPlanner.cs:32-39`,
     which converts them to instants only to schedule reminders); the live window is computed from the
-    event's zone (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:66-76`,
-    zone lookup at `:74`), and the UI carries that zone in `LiveEventContext`
+    event's zone (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:67-87`,
+    zone lookup at `:85`), and the UI carries that zone in `LiveEventContext`
     (`.../MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs:13-31`), whose
     `ToEventLocal` puts the current instant on the event's clock to compare with the schedule. The rule:
     a schedule is shown in the event zone; everything else is viewer-relative.
@@ -469,6 +476,55 @@ the `ui-e2e` run step is skipped on a docs-only change, and the anchors moved.
    `ViewerTimeZone` registered by `AddUIShared` at `.../MMCA.Common.UI/DependencyInjection.cs:229`
    (the 2026-10-21 `:198` is stale; every `ViewerTimeZone.cs` anchor still holds); Store's
    `OrderSummaryPanel.razor.cs:26` (was `:24`).
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision or rationale changed; Decision 9 now names two more
+code-keyed client failures, Decision 8 states the `ui-e2e` test-count floor, and the anchors moved.
+
+1. Decision 9: the code-keyed client failures also cover a 2xx body that could not be deserialized
+   (`Http.MalformedResponse`,
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:329-331`) and a
+   downloaded file over the caller's size cap (`Http.FileTooLarge`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:39-41`, raised at
+   `:188`), keyed in `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:418-419`.
+   A 2xx with an empty body, or one that deserializes to null (`Http.EmptyResponse`,
+   `ProblemDetailsResultReader.cs:309-326`), is not code-keyed: it falls through to the pass-through
+   lookup (`ResultUiExtensions.cs:384`) and renders its English message. A
+   file-too-large failure is re-keyed only when its message is the client's own English sentence,
+   like a transport or timeout failure, while a malformed body is re-keyed whatever its message,
+   because the reader puts raw serializer text there (`:410-421`). Both keys ship in both cultures
+   (`.../MMCA.Common.UI/Resources/SharedResource.resx:898` and `:901`, at the same lines in
+   `SharedResource.es.resx`).
+2. Decision 8: the `ui-e2e` run step passes `--minimum-expected-tests 145`, about 5 percent under
+   the measured per-engine total, not the `--minimum-expected-tests 1` recorded on 2026-10-28 and
+   2026-11-23 (`MMCA.Common/.github/workflows/ci.yml:516-519`).
+3. Anchors re-verified against current source: the `ui-e2e` job at `ci.yml:356`, its matrix at
+   `:364-365`, the required-gate comment at `:366-368`, the run step at `:511-519` with its `if` at
+   `:512`, `E2E_BROWSER` at `:515` and `dotnet test` at `:519` (the 2026-11-23 `:331`, `:340`,
+   `:341-343`, `:484-489`, `:485`, `:488` and `:489` are stale); `ResultUiExtensions.cs` remarks at
+   `:23-34`, the `ResourceManager` at `:85`, `LocalizeError` at `:362-385` with its null-localizer
+   return at `:364-367` and code branches at `:372-382`, the code lookups at `:389-408`, the re-key
+   rule at `:410-421` and the pass-through `Localize` at `:423-432` (the 2026-10-26 `:23-33`,
+   `:84`, `:316-339`, `:318-321`, `:326-336`, `:343-362`, `:364-371` and `:373-382` are stale);
+   `Http.Status` at `SharedResource.resx:856`, the eleven `Http.{status}` keys at `:859-889`,
+   `Http.TransportFailure` at `:892` and `Http.Timeout` at `:895`, at the same lines in
+   `SharedResource.es.resx` (the 2026-11-23 `:844`, `:847-877`, `:880` and `:883` are stale;
+   `Common.Error.Load` at `:82-83` and `Common.Button.Cancel` at `:271-272` still hold); the
+   MudBlazor 9.14.0 pin at `MMCA.Common/Directory.Packages.props:267` (the 2026-11-23 `:313` is
+   stale; `MudTranslations.cs:7-8` still holds); `UseCommonRequestLocalization` at
+   `.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:53-73` with the pseudo locale under
+   `IsDevelopment()` at `:60-63` (the 2026-10-26 `:74-94` and `:81-84` are stale); registration's
+   culture seeding called at `AuthenticationServiceBase.cs:340`, `SeedRegistrationCulture` at
+   `:776-784`, and `RequestCulture` at `:793-803` skipping the pseudo-locale at `:796`, calling
+   `SupportedCultures.ResolveClosest` at `:801` and storing nothing for the default at `:802` (the
+   2026-11-23 `:342`, `:768-776`, `:785-795`, `:788`, `:793` and `:794` are stale); `ViewerTimeZone`
+   registered by `AddUIShared` at `.../MMCA.Common.UI/DependencyInjection.cs:245` (the 2026-11-23
+   `:229` is stale); `ViewerTimeZone.cs:23` (class), `:37` (UTC default), `:55-91`
+   (`EnsureResolvedAsync`), `:82-86` (the `JSException` catch), `:101` (`ToViewerTime`),
+   `:112-113` (`Format`), `:122-125` (`ResolveZone`) and `:16-17` (server-zone remark), replacing
+   the 2026-10-26 `:22`, `:36`, `:54-90`, `:81-88`, `:106`, `:118-119`, `:128-131` and `:15-16`;
+   ADC's `CurrentEventSelector.cs:67-87` (`GetLiveWindowUtc`) with the zone lookup at `:85` (were
+   `:66-76` and `:74`).
 
 ## Related
 [ADR-011](011-single-locale-i18n.md) (superseded), [ADR-013](013-result-pattern.md) (the `Error.Code`

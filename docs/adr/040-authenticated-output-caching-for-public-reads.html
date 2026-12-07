@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -300,30 +300,34 @@
           <code>[EvictOutputCache]</code> conventions; ADC has eleven public policies with ten passing the bypass
           audience, Store Catalog has three, and the Redis output-cache store is switched on by the composed
           host&#39;s <code>UseRedisOutputCaching</code> flag, whose registration a test now pins (see the Revision
-          (2026-11-23)).</p>
+          (2026-11-23)). Revised 2026-12-06: the Decision now records a fourth departure (the cache key varies
+          by the resolved API version, and an unreadable version is neither served nor stored), the
+          permission bypass is restated as the shared <code>HoldsPermission</code> extension, the non-existent twelfth
+          ADC policy <code>ConferenceCache</code> is dropped, the Redis output-cache store now rides the host&#39;s
+          <code>IConnectionMultiplexer</code>, and anchors are refreshed (see the Revision (2026-12-06)).</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s read-scaling design leans on ASP.NET Core output caching: anonymous-readable
           endpoints (<code>[AllowAnonymous]</code> GETs like event/session/speaker catalogs) carry named policies with
           tag-based eviction, primed by startup warmup and load-tested by k6. Five minutes is the usual TTL,
           but it is a default, not a rule: a payload that cannot wait five minutes takes a shorter one. Two
           of Store Catalog&#39;s three policies run five minutes
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:59-60</code>, <code>:68-69</code>), while
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:60-61</code>, <code>:69-70</code>), while
           <code>ProductsCache</code> runs 60 seconds because each variant&#39;s effective price moves on the clock when a
-          discount window opens or closes, with no mutation to evict on (<code>:64-65</code>, the reasoning at
-          <code>:62-63</code>). ADC runs two 60-second policies (<code>NowNextCache</code>, a clock-dependent now-and-next
+          discount window opens or closes, with no mutation to evict on (<code>:65-66</code>, the reasoning at
+          <code>:63-64</code>). ADC runs two 60-second policies (<code>NowNextCache</code>, a clock-dependent now-and-next
           snapshot, and <code>BookmarkCountsCache</code>, written by another service;
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:202,216</code>).</p>
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:200,214</code>).</p>
           <p>That design was silently inert for the traffic that matters. The shared UI HttpClient pipeline
           attaches the stored Bearer token to every outgoing API request: the main authenticated path,
           <code>AuthenticatedServiceBase.CreateAuthenticatedClientAsync</code>, sets it on the client&#39;s default
           <code>Authorization</code> header itself
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:67-77</code>,
-          the handler scope issue it avoids at <code>:61-66</code>), and <code>AuthDelegatingHandler</code> attaches it as the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:73-83</code>,
+          the handler scope issue it avoids at <code>:67-72</code>), and <code>AuthDelegatingHandler</code> attaches it as the
           fallback for any request still lacking one
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:192-198</code>; a
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:231-236</code>; a
           request that sets the <code>SkipBearer</code> option, which the token-refresh POST does, passes through
-          untouched, <code>:44</code>, checked at <code>:187</code>, and so does a request that already carries an
-          <code>Authorization</code> header, such as the forced-refresh replay, <code>:15-18</code>, <code>:192</code>). That covers reads of
+          untouched, <code>:45</code>, checked at <code>:226</code>, and so does a request that already carries an
+          <code>Authorization</code> header, such as the forced-refresh replay, <code>:16-19</code>, <code>:231</code>). That covers reads of
           public endpoints whose payload is identical for every caller. ASP.NET Core&#39;s
           built-in default output-cache policy refuses both cache lookup and cache storage for any request
           carrying an <code>Authorization</code> header (or an authenticated identity). The result: every logged-in
@@ -341,21 +345,33 @@
           authenticated caller (mobile hosts, cross-service calls, curl with a token) uncached.</p>
           <h2 id="decision">Decision</h2>
           <p><code>MMCA.Common.API</code> ships <code>PublicEndpointOutputCachePolicy</code>, an <code>IOutputCachePolicy</code> that mirrors
-          the built-in default policy with three deliberate departures: a relaxation, a tightening and no
-          request coalescing. The relaxation: it does not disable cache lookup or storage when the request
-          carries an <code>Authorization</code> header or an authenticated identity
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:106-116</code>). It
-          enforces the same response-side guards (GET/HEAD only; never store <code>Set-Cookie</code> responses or
-          non-200s), varies the cache key by every query-string parameter (<code>CacheVaryByRules.QueryKeys = &quot;*&quot;</code>, <code>:127</code>, the same rule as the default policy; a raw <code>IOutputCachePolicy</code> registration replaces
-          the whole default chain, so the policy must restate it), and takes the expiration and eviction tags
-          as constructor arguments. The tightening, which the default policy lacks: when a tenant has
-          been resolved for the request, the key varies by <code>ITenantContext.TenantId</code> under
-          <code>VaryByValues[&quot;t&quot;]</code>, so one tenant&#39;s rows are never served to another from the shared entry
-          (<code>PublicEndpointOutputCachePolicy.cs:129-137</code>,
-          the key constant at <code>:53</code>). An unresolved tenant (a single-tenant host, a background call) adds
+          the built-in default policy with four deliberate departures: a relaxation, two tightenings (tenant
+          and API version) and no request coalescing. The relaxation: it does not disable cache lookup or
+          storage when the request carries an <code>Authorization</code> header or an authenticated identity
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:123-129</code>). It
+          enforces the same response-side guards (GET/HEAD only, <code>:233-234</code>; never store <code>Set-Cookie</code>
+          responses or non-200s, <code>:170-183</code>), varies the cache key by every query-string parameter
+          (<code>CacheVaryByRules.QueryKeys = &quot;*&quot;</code>, <code>:140</code>, the same rule as the default policy; a raw
+          <code>IOutputCachePolicy</code> registration replaces the whole default chain, so the policy must restate
+          it), and takes the expiration and eviction tags as constructor arguments. The first tightening,
+          which the default policy lacks: when a tenant has been resolved for the request, the key varies by
+          <code>ITenantContext.TenantId</code> under <code>VaryByValues[&quot;t&quot;]</code>, so one tenant&#39;s rows are never served to
+          another from the shared entry (<code>PublicEndpointOutputCachePolicy.cs:142-150</code>,
+          the key constant at <code>:61</code>). An unresolved tenant (a single-tenant host, a background call) adds
           nothing, and the vary rule is a backstop, not a license: a caller-dependent payload still must not
-          use this policy (<code>:40-45</code>). The third departure: the policy sets <code>AllowLocking = false</code>
-          (<code>:118-122</code>), where the default policy enables locking. With locking on, concurrent misses for one
+          use this policy (<code>:42-46</code>). The second tightening: on a host that versions its API (an
+          <code>IApiVersionReader</code> is registered), the key also varies by the RESOLVED API version under
+          <code>VaryByValues[&quot;v&quot;]</code> (<code>:152-157</code>, the key constant at <code>:64</code>, the class doc at <code>:47-53</code>), so a v1
+          body is never replayed to a v2 request on the same path. The version is resolved and normalized,
+          not read raw: an absent header falls back to the configured default version, and <code>1</code> and <code>1.0</code>
+          normalize to one spelling, so all three share one entry (<code>TryResolveApiVersionKey</code>, <code>:194-222</code>;
+          <code>NormalizeApiVersion</code>, <code>:228-231</code>). A request whose version is named but unparseable, or
+          ambiguous, is neither served from nor stored into the cache (<code>:123-126</code>, <code>:208-217</code>). Both
+          consuming hosts get this rule, because the composed service host always calls
+          <code>AddCommonApiVersioning</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109</code>). The
+          fourth departure: the policy sets <code>AllowLocking = false</code> (<code>:131-135</code>), where the default policy
+          enables locking. With locking on, concurrent misses for one
           key wait on the first request&#39;s execution, which runs under that request&#39;s <code>RequestAborted</code> token,
           so one client disconnecting cancels the shared query and every waiter answers 500. The cost is that
           simultaneous misses each run the query once.</p>
@@ -386,23 +402,26 @@
           audience is two roles, <code>Organizer</code> and <code>ContentEditor</code>, who see unpublished rows per BR-108).
           Per-user payloads remain out of scope: bypass roles and bypass permissions handle role- and
           permission-shaped variance, not identity-shaped variance. Membership is checked with the framework&#39;s wide <code>HasRole</code> extension
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:76-78</code>, which reads
-          <code>ClaimTypes.Role</code> plus bare <code>role</code>/<code>roles</code> claims, <code>:60-68</code>, and compares the role value
-          case-insensitively, <code>:78</code>), not
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:110-112</code>, which reads
+          <code>ClaimTypes.Role</code> plus bare <code>role</code>/<code>roles</code> claims through <code>GetRoleValues</code>, <code>:61-66</code>, and its
+          <code>IsRoleClaim</code> predicate, <code>:86-102</code>, and compares the role value case-insensitively, <code>:112</code>), not
           the BCL <code>ClaimsPrincipal.IsInRole</code>, which matches only the identity&#39;s own role claim type: against an identity provider
           that emits bare <code>role</code>/<code>roles</code> claims, <code>IsInRole</code> would miss the bypass while the permission
           handler granted the elevated payload, and that response would be stored under the shared public
-          key (<code>PublicEndpointOutputCachePolicy.cs:168-189</code>, the <code>HasRole</code> call at <code>:175</code>).</p>
+          key (<code>PublicEndpointOutputCachePolicy.cs:236-257</code>, the <code>HasRole</code> call at <code>:243</code>).</p>
           <p>When the elevated payload is gated by a permission rather than a fixed role, the policy also takes
           bypass PERMISSIONS: its four-argument constructor accepts <code>bypassPermissions</code>
-          (<code>PublicEndpointOutputCachePolicy.cs:92</code>), checked after the roles through the registered
-          <code>IPermissionRegistry</code> and <code>PermissionAuthorizationHandler.Holds</code> (<code>:180-188</code>), the same evaluation
-          the permission handler grants the payload by, so a holder by claim, by role or by stored grant
+          (<code>PublicEndpointOutputCachePolicy.cs:103</code>), checked after the roles through the registered
+          <code>IPermissionRegistry</code> and the shared <code>HoldsPermission</code> extension (<code>:253-256</code>;
+          <code>ClaimsPrincipalExtensions.cs:154-160</code>, which requires an authenticated identity), the same
+          extension the permission handler grants the payload by
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:24</code>),
+          so a holder by claim, by role or by stored grant
           skips the cache the same way. The <code>AddPublicEndpointPolicy</code> extension has no permission overload
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheOptionsExtensions.cs:20</code>,
           <code>:34</code>), so a host registers that form directly with <code>AddPolicy(name, new PublicEndpointOutputCachePolicy(...))</code>. ADC&#39;s sessions policy does, passing
           <code>ConferencePermissions.SessionAssetsManage</code> beside the role audience
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:186-192</code>).</p>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:184-190</code>).</p>
           <p>That audience is declared ONCE and shared, never restated per policy. ADC keeps it in
           <code>ConferenceReadAudience.PrivilegedRoles</code>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferenceReadAudience.cs:34-38</code>)
@@ -412,15 +431,14 @@
           Two lists naming different roles would put a privileged payload in the shared public entries and
           serve it to everyone, so the single declaration is the guard, not a convention. Nor is the bypass a
           narrow exception in practice: ten of ADC&#39;s eleven public policies pass it
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:175-216</code>, the array at <code>:174</code>),
-          the exception being <code>NowNextCache</code> (<code>:202</code>), whose published-data payload is identical for every
-          role. ADC&#39;s twelfth named policy, <code>ConferenceCache</code>, stays on the built-in default semantics
-          (<code>:143-144</code>) because a <code>[HasPermission]</code>-gated controller also references it, and this policy must
-          never back a permission-gated endpoint. Breadth has a second driver that role-shaped variance does not cover: the admin surfaces read
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:173-214</code>, the array at <code>:172</code>),
+          the exception being <code>NowNextCache</code> (<code>:200</code>), whose published-data payload is identical for every
+          role. Those eleven are every named policy the host registers (<code>ConfigureOutputCache</code>, <code>:142-215</code>).
+          Breadth has a second driver that role-shaped variance does not cover: the admin surfaces read
           back right after mutating, and a write that never touches a controller (the BR-207 speaker
           auto-link, an Engagement bookmark) evicts only by publishing <code>OutputCacheEvictionRequested</code>, a
-          broker round trip that is prompt but not instant (<code>Program.cs:159-165</code>), so a cached stale row
-          version makes the next save throw <code>DbUpdateConcurrencyException</code> (<code>Program.cs:166-168</code>).</p>
+          broker round trip that is prompt but not instant (<code>Program.cs:157-163</code>), so a cached stale row
+          version makes the next save throw <code>DbUpdateConcurrencyException</code> (<code>Program.cs:164-166</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li>The response payload, not the request&#39;s auth state, is what determines cacheability. For a
@@ -443,8 +461,8 @@
           bounded staleness window.</strong> That acceptance did not survive contact with the deployed topology:
           ADC&#39;s Conference service and Store&#39;s Catalog service both run <code>minReplicas: 1</code> with an HTTP scale
           rule at 50 concurrent requests and a ceiling of at least two replicas (Store <code>maxReplicas: 2</code>,
-          <code>MMCA.Store/infra/main.bicep:2144</code>; ADC <code>conferenceScaledMaxReplicas</code>,
-          <code>MMCA.ADC/infra/main.bicep:2548</code>, which is 2 normally and 4 with <code>conferenceMode</code> on, <code>:214</code>), so
+          <code>MMCA.Store/infra/main.bicep:2668</code>; ADC <code>conferenceScaledMaxReplicas</code>,
+          <code>MMCA.ADC/infra/main.bicep:3045</code>, which is 2 normally and 4 with <code>conferenceMode</code> on, <code>:234</code>), so
           every <code>EvictByTagAsync</code> reached only the replica that handled the mutation and the others kept
           serving the pre-edit payload for the full 5-minute TTL.</p>
           <p><strong>Be precise about when this bites: it is a LATENT defect, not a continuously active one.</strong> Both
@@ -463,38 +481,43 @@
           <p>Both apps had Redis provisioned and already wired as <code>IDistributedCache</code>, so closing this was a
           registration rather than new infrastructure. Neither host calls the wrapper itself: each sets
           <code>UseRedisOutputCaching = true</code> on the composed service host
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:129</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:53</code>), which then calls the
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:135</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54</code>), which then calls the
           framework wrapper <code>AddRedisOutputCaching()</code> only when that flag is set
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:90-93</code>),
-          before <code>AddOutputCache</code> (<code>:110</code>, with its <code>NoCache</code> base policy at <code>:112</code>). The wrapper
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:103</code>) holds the
-          framework&#39;s single <code>AddStackExchangeRedisOutputCache</code> call (<code>:111</code>), puts the store on a
-          registered <code>RedisConfigurationOptionsPipeline</code> configurator when one exists (<code>:113-123</code>, the</p>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:92-94</code>,
+          after <code>AddRedisCaching</code> at <code>:91</code>), before <code>AddOutputCache</code> (<code>:112</code>, with its <code>NoCache</code> base
+          policy at <code>:114</code>). The wrapper
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:112</code>) holds the
+          framework&#39;s single <code>AddStackExchangeRedisOutputCache</code> call (<code>:124</code>) and opens no connection of
+          its own: it points <code>RedisOutputCacheOptions.ConnectionMultiplexerFactory</code> at the host&#39;s
+          <code>IConnectionMultiplexer</code> (<code>:125-128</code>), so a replica holds one Redis connection and a Redis
+          configurator that reaches the client reaches the store with it (<code>:94-100</code>). When no Redis client
+          is registered yet it registers one through <code>AddRedisClient</code> with the health check disabled
+          (<code>:119-122</code>), and it no-ops when the connection string is blank (<code>:114-117</code>). Precedence over the
+          built-in store leans on framework behavior that the comments state: <code>AddOutputCache</code> registers
+          its store with <code>TryAdd</code> (the ADC host comment, <code>Program.cs:126-127</code>, and the wrapper&#39;s own XML
+          doc, <code>RedisCachingExtensions.cs:89-91</code>, which adds that the explicit Redis store wins either way;
+          the Store comment, <code>Program.cs:52-53</code>, states neither). Read that as framework behavior per those
+          comments. Tests now pin the registration but not the resolution:
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs:304-313</code>
+          asserts a Redis <code>IOutputCacheStore</code> descriptor is registered when <code>UseRedisOutputCaching</code> is true
+          and <code>:289-300</code> that none is when it is false; the tests that call the wrapper directly
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs:65</code> and
+          <code>:94-100</code>, the health check and the no-op;
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs:52</code>,
+          the configurator connection path;
+          <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs:30</code>,
+          <code>:48</code> and <code>:59</code>, of which only the first builds a provider, resolving
+          <code>IOptions&lt;RedisOutputCacheOptions&gt;</code> to assert the shared multiplexer, <code>:32</code>, while the other two
+          count unkeyed <code>IConnectionMultiplexer</code> descriptors, <code>:64-65</code>) do not resolve the store either. No test resolves
+          <code>IOutputCacheStore</code> from a provider, so which store wins over the <code>TryAdd</code> memory store is still
+          unasserted; the other test references to it are doubles, Moq mocks such as
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:110</code>
+          or the hand-rolled recording store at <code>EvictOutputCacheAttributeTests.cs:500</code>.</p>
+          <p>A single-replica service may still use the in-memory store: with one replica there is no
+          propagation problem to solve. The rule is about replica count, not about environment.</p>
           </li>
-          </ul>
-          <p>assignment at <code>:121</code>), and
-            no-ops when the connection string is blank (<code>:106-109</code>). Precedence over the built-in store leans
-            on framework behavior that the comments state: <code>AddOutputCache</code> registers its store with <code>TryAdd</code>
-            (the ADC host comment, <code>Program.cs:120-121</code>, and the wrapper&#39;s own XML doc,
-            <code>RedisCachingExtensions.cs:88-90</code>, which adds that the explicit Redis store wins either way; the
-            Store comment, <code>Program.cs:51-52</code>, states neither). Read that as framework behavior per those
-            comments. Tests now pin the registration but not the resolution:
-            <code>MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs:304-313</code>
-            asserts a Redis <code>IOutputCacheStore</code> descriptor is registered when <code>UseRedisOutputCaching</code> is true
-            and <code>:289-300</code> that none is when it is false; the tests that call the wrapper directly
-            (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Health/RedisReadinessSafetyTests.cs:65</code> and
-            <code>:94-100</code>, the health check and the no-op;
-            <code>MMCA.Common/Tests/Hosting/MMCA.Common.Azure.Tests/Redis/RedisConfiguratorConnectionPathTests.cs:52</code>,
-            the configurator connection path) do not resolve the store either. No test resolves
-            <code>IOutputCacheStore</code> from a provider, so which store wins over the <code>TryAdd</code> memory store is still
-            unasserted; the other test references to it are doubles, Moq mocks such as
-            <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:110</code>
-            or the hand-rolled recording store at <code>EvictOutputCacheAttributeTests.cs:500</code>.</p>
-          <p>  A single-replica service may still use the in-memory store: with one replica there is no
-            propagation problem to solve. The rule is about replica count, not about environment.</p>
-          <ul>
-          <li>Tag eviction reaches directly only the caches the mutating process can address; crossing a
+          <li><p>Tag eviction reaches directly only the caches the mutating process can address; crossing a
           service boundary takes an explicit eviction event. Since <a href="026-caching-strategy.html">ADR-026</a>&#39;s
           Revision (2026-08-18), a mutation owned by a DIFFERENT service can request eviction through
           <code>OutputCacheEvictionRequested</code> over the existing outbox, broker and inbox path, best-effort and
@@ -506,19 +529,21 @@
           paced to at most one broadcast per 10-second <code>PacingWindow</code> per replica (<code>:46</code>) so a burst of
           stars cannot keep the tag permanently cold. The Conference host consumes it
           (<code>AddOutputCacheEvictionHandler()</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:279</code>, and
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:259</code>, and
           <code>RegisterOutputCacheEvictionConsumer()</code> at
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:37</code>, wired
-          through <code>AddBrokerMessaging</code> at <code>Program.cs:359</code>), keeping the short TTL as the backstop for a
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:36</code>, wired
+          through <code>AddBrokerMessaging</code> at <code>Program.cs:364</code>), keeping the short TTL as the backstop for a
           lost or late event rather than the only defense (<code>BookmarkCountsCache</code>, 60 seconds,
-          <code>Program.cs:216</code>). A payload that changes on the clock still has no mutation to evict on, so a
-          short TTL remains its whole answer (<code>NowNextCache</code>, 60 seconds, ADC <code>Program.cs:202</code>; Store&#39;s
-          <code>ProductsCache</code>, 60 seconds, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:64-65</code>, whose discount
+          <code>Program.cs:214</code>). A payload that changes on the clock still has no mutation to evict on, so a
+          short TTL remains its whole answer (<code>NowNextCache</code>, 60 seconds, ADC <code>Program.cs:200</code>; Store&#39;s
+          <code>ProductsCache</code>, 60 seconds, <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66</code>, whose discount
           edits still evict the <code>catalog:products</code> tag at once but whose discount windows open and close with
           no write at all). When adding a cached endpoint, check
-          which process owns every write that can change its payload, and whether time alone changes it.</li>
-          <li>Cache hit rate becomes meaningful for authenticated load tests; k6 scripts that log in now
-          exercise the same cache path as anonymous ones.</li>
+          which process owns every write that can change its payload, and whether time alone changes it.</p>
+          </li>
+          <li><p>Cache hit rate becomes meaningful for authenticated load tests; k6 scripts that log in now
+          exercise the same cache path as anonymous ones.</p>
+          </li>
           </ul>
           <h2 id="revision-2026-09-10">Revision (2026-09-10)</h2>
           <p><strong>Store now uses the cross-service eviction path too, and the first case is an Application-layer
@@ -833,6 +858,78 @@
           through <code>AddBrokerMessaging</code> at <code>Program.cs:110</code>, with <code>AddOutputCacheEvictionHandler()</code> at
           <code>Program.cs:86</code>. The earlier Revision sections keep the anchors they were written with.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the strict apply-only-to-identity-independent
+          contract, the relaxation, the tenant vary rule, the disabled request coalescing, the wide <code>HasRole</code>
+          bypass check, the eleven/ten ADC bypass count (only <code>NowNextCache</code> omits <code>adminBypassRoles</code>),
+          Store Catalog&#39;s three no-bypass policies, the three 60-second TTLs, both registered eviction halves
+          on each host and both replica ceilings are unchanged. What moved: the Decision now records a fourth
+          departure of the policy, the permission-bypass mechanism is restated, a non-existent ADC policy is
+          dropped, the Redis output-cache store&#39;s connection path changed, and anchors shifted.</p>
+          <ol>
+          <li><strong>The cache key varies by the resolved API version.</strong> On a host that registers an
+          <code>IApiVersionReader</code>, <code>PublicEndpointOutputCachePolicy</code> stamps the normalized resolved version
+          under <code>VaryByValues[&quot;v&quot;]</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:152-157</code>,
+          the key constant at <code>:64</code>, the class doc at <code>:47-53</code>). An absent header resolves to the default
+          version and <code>1</code> and <code>1.0</code> normalize alike, so they share one entry (<code>:194-222</code>, <code>:228-231</code>); a
+          named but unparseable or ambiguous version is neither served nor stored (<code>:123-126</code>,
+          <code>:208-217</code>). Both hosts are affected, since the composed host always calls
+          <code>AddCommonApiVersioning</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109</code>).
+          Decision updated: four departures, not three.</li>
+          <li><strong>The permission bypass runs through the <code>HoldsPermission</code> extension.</strong> No
+          <code>PermissionAuthorizationHandler.Holds</code> method exists; the policy calls
+          <code>user.HoldsPermission(registry, permission)</code> (<code>PublicEndpointOutputCachePolicy.cs:256</code>), the
+          extension at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160</code>, which
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:24</code>
+          also calls, so the &quot;same evaluation&quot; semantics hold. Decision updated.</li>
+          <li><strong>ADC has no twelfth <code>ConferenceCache</code> policy.</strong> Neither <code>ConferenceCache</code> nor
+          <code>ConferencePublicCache</code> appears in ADC <code>Source</code>; <code>ConfigureOutputCache</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142-215</code>) registers exactly
+          the eleven public policies, and <code>:143</code> is the lambda&#39;s opening brace and <code>:144</code> a comment. The sentence that described it is
+          removed from the Decision rather than re-anchored.</li>
+          <li><strong>The Redis output-cache store rides the host&#39;s connection.</strong> <code>AddRedisOutputCaching</code> no longer
+          applies a <code>RedisConfigurationOptionsPipeline</code> configurator: it sets
+          <code>RedisOutputCacheOptions.ConnectionMultiplexerFactory</code> to the registered
+          <code>IConnectionMultiplexer</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:125-128</code>), and
+          registers a client through <code>AddRedisClient</code>, health check disabled, when none exists
+          (<code>:119-122</code>). <code>RedisOutputCachingTests.cs</code> also calls the wrapper directly
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs:30</code>,
+          <code>:48</code>, <code>:59</code>) and asserts the shared multiplexer through the options (<code>:32</code>); like the other
+          wrapper tests it does not resolve <code>IOutputCacheStore</code>, so store precedence over the <code>TryAdd</code>
+          memory store is still unasserted. Trade-offs updated.</li>
+          <li>Anchors re-verified against current source: <code>PublicEndpointOutputCachePolicy.cs</code> (relaxed
+          lookup/storage <code>:123-129</code>, <code>AllowLocking = false</code> <code>:131-135</code>, <code>QueryKeys</code> <code>:140</code>, tenant vary
+          <code>:142-150</code>, tenant key constant <code>:61</code>, the tenancy note <code>:42-46</code>, the response guards
+          <code>:170-183</code>, GET/HEAD <code>:233-234</code>, the four-argument constructor <code>:103</code>, the bypass check
+          <code>:236-257</code> with <code>HasRole</code> at <code>:243</code> and the permission check at <code>:253-256</code>);
+          <code>ClaimsPrincipalExtensions.cs</code> (<code>HasRole</code> <code>:110-112</code>, <code>GetRoleValues</code> <code>:61-66</code>, <code>IsRoleClaim</code>
+          <code>:86-102</code> with the three claim types at <code>:93-95</code>); <code>AuthenticatedServiceBase.cs</code> (the scope
+          summary <code>:67-72</code>, <code>CreateAuthenticatedClientAsync</code> <code>:73</code> through the header <code>:82-83</code>);
+          <code>AuthDelegatingHandler.cs</code> (<code>SkipBearer</code> <code>:45</code>, checked <code>:226</code>, the header-null check <code>:231</code>, the
+          attach <code>:236</code>, the class doc on both pass-throughs <code>:16-19</code>); ADC Conference <code>Program.cs</code>
+          (<code>UseRedisOutputCaching</code> <code>:135</code> with its <code>TryAdd</code> comment <code>:126-127</code>, the broker-round-trip
+          reasoning <code>:157-163</code>, the <code>DbUpdateConcurrencyException</code> sentence <code>:164-166</code>, the
+          <code>adminBypassRoles</code> array <code>:172</code>, the eleven public policies <code>:173-214</code>, the sessions permission
+          policy <code>:184-190</code>, <code>NowNextCache</code> <code>:200</code>, <code>BookmarkCountsCache</code> <code>:214</code>,
+          <code>AddOutputCacheEvictionHandler()</code> <code>:259</code>, <code>AddBrokerMessaging</code> with
+          <code>ConferenceBrokerConsumers.Register</code> <code>:364</code>); <code>ConferenceBrokerConsumers.cs:36</code>; Store Catalog
+          <code>Program.cs</code> (<code>UseRedisOutputCaching</code> <code>:54</code> with its comment <code>:52-53</code>, <code>CategoriesCache</code>
+          <code>:60-61</code>, <code>ProductsCache</code> <code>:65-66</code> with reasoning <code>:63-64</code>, <code>ProductImagesCache</code> <code>:69-70</code>,
+          <code>AddOutputCacheEvictionHandler()</code> <code>:87</code>, <code>AddBrokerMessaging</code> <code>:111</code>);
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs:31</code>;
+          <code>ServiceHostBuilderExtensions.cs</code> (<code>AddRedisCaching</code> <code>:91</code>, the flag check <code>:92</code>, the wrapper
+          call <code>:94</code>, <code>AddOutputCache</code> <code>:112</code>, the <code>NoCache</code> base policy <code>:114</code>);
+          <code>RedisCachingExtensions.cs</code> (<code>AddRedisOutputCaching</code> <code>:112</code>, the blank-string no-op <code>:114-117</code>,
+          <code>AddStackExchangeRedisOutputCache</code> <code>:124</code>, the <code>TryAdd</code> doc <code>:89-91</code>, the one-connection doc
+          <code>:94-100</code>); <code>MMCA.ADC/infra/main.bicep</code> (<code>conferenceScaledMaxReplicas</code> <code>:234</code>, the Conference
+          scale rule <code>:3045</code> inside <code>conferenceApp</code> <code>:2890</code>); <code>MMCA.Store/infra/main.bicep</code> (Catalog scale
+          rule <code>:2668</code> inside <code>catalogApp</code> <code>:2542</code>). The earlier Revision sections keep the anchors they
+          were written with.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -857,6 +954,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

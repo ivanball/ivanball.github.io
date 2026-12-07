@@ -15,12 +15,12 @@ the OAuth custom-scheme returnUrl allowlist in `CompleteAsync`, the app-associat
 `MapAppAssociationEndpoints`
 (`Source/Presentation/MMCA.Common.API/Startup/Endpoints/AppAssociationEndpointExtensions.cs:35`, with
 `AppAssociationOptions` alongside), and the MAUI `MauiExternalAuthBroker`
-(`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:20`). The ADC
+(`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:31`). The ADC
 consumer's deep-link wave has shipped: `MMCA.ADC.UI.Web` serves the two well-known association
 documents through the shared helper
-(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:303`), the Identity service allow-lists the
-`atldevcon` scheme (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:89-91`, the
-entry at `:90`), and
+(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:136`), the Identity service allow-lists the
+`atldevcon` scheme (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:86-88`, the
+entry at `:87`), and
 the native heads register the callback: iOS carries both the custom-scheme URL type
 (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/Info.plist:16`) and the associated-domains
 entitlement (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/iOS/Entitlements.plist:11`), while
@@ -28,26 +28,34 @@ Android registers the custom-scheme `WebAuthenticatorCallbackActivity`
 (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/WebAuthenticatorCallbackActivity.cs:14`).
 Android's `AutoVerify` https App Links intent filter is in place too, declared as a C# attribute on
 `MainActivity` rather than in XML
-(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:29-35`, with the public web
-host constant at `:44` and the verified link reduced to path plus query at `:94`, shape-checked at
-`:108-111` and published to `IDeepLinkDispatcher` at `:113`). The filter claims only the deep-linkable
-path prefixes (`/conference/`, `/engage/`, `/happening-now`, `/feedback/`, `/auth/oauth-complete`, at `:34`),
-the same set the iOS `applinks` components declare, so any other page on the host stays in the
-browser. The checked-in
+(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:30-36`, with the public web
+host constant at `:45`, and the verified link handed to the framework's `PlatformDeepLinks.TryPublish`
+at `:71` on launch and `:93` on a new intent, which builds and shape-checks the route and publishes it
+to `IDeepLinkDispatcher`). The filter claims only the deep-linkable path prefixes (`/conference/`,
+`/engage/`, `/happening-now`, `/feedback/`, `/auth/oauth-complete`, `/auth/sign-in-link`, at `:35`),
+the same set the iOS `applinks` components declare (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:145`),
+so any other page on the host stays in the browser. The checked-in
 `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/AndroidManifest.xml` carries nine
-`uses-permission` entries (`:4-26`) above the package-visibility `queries` block (`:29-48`);
+`uses-permission` entries (`:6-28`) above the package-visibility `queries` block (`:31-50`);
 activities and their intent filters are attributes in code, which .NET for Android merges into the
 generated manifest at build time. The SERVED fingerprint has landed as well:
 `AppAssociation:AndroidCertFingerprints` now carries the production Play App Signing SHA-256
-fingerprint (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:92-94`, the single value at
-`:93`, inside the `AppAssociation` section at `:90-96`) in place of the former
+fingerprint (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:109-111`, the single value at
+`:110`, inside the `AppAssociation` section at `:107-113`) in place of the former
 `REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT` placeholder, and the helper copies that array
 verbatim into the document's `sha256_cert_fingerprints`
 (`Source/Presentation/MMCA.Common.API/Startup/Endpoints/AppAssociationEndpointExtensions.cs:63`), so the
 served `assetlinks.json` names a real certificate. No other setting of that key exists in the ADC
-repo. MMCA.Store does not adopt the wave, and it is not applicable there (user decision, 2026-10-06): Store
-has no external login ([ADR-036](036-external-oauth-login.md)) and no mobile deep links, so it needs no
-association endpoints, allowlist config, or platform callback registrations.
+repo. MMCA.Store adopts the app-link half of the decision (see the 2026-10-31 entry): its web head
+serves the association documents through the same helper
+(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:102`) and its Android head claims its own
+path prefixes
+(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs:38`). Store's app links
+do not verify yet, as far as its repo shows: `AndroidCertFingerprints` falls back to an empty array
+(`Program.cs:105`) and no Store configuration sets `AppAssociation:AndroidCertFingerprints` (the
+release script only instructs adding it, `MMCA.Store/publish-android-release.ps1:28`), so the served
+`assetlinks.json` names no certificate, and the `AppleAppId` fallback is still a `TODO-apple-team-id`
+literal (`Program.cs:106`). A value supplied outside the repo is not determinable from source.
 Revised 2026-09-07 (the dispatcher rejects any route that is not app-relative, so the guard is
 shape-based and covers an explicit intent that never passed an intent filter). Revised 2026-09-11
 (anchors re-pinned across MMCA.Common and MMCA.ADC after `Program.cs` and `AuthUIService.cs` grew,
@@ -74,6 +82,10 @@ Revised 2026-10-31: the route a head builds from a link moved into the framework
 (`PlatformDeepLinks.TryPublish`), and MMCA.Store adopts the decision; see Revision below.
 Revised 2026-12-04 (v1.332.0): the native exchange carries a proof key (RFC 7636, S256), and an exchange
 started without one still redeems, so already-installed app builds keep working; see Revision below.
+Revised 2026-12-06: the Status now records that MMCA.Store adopts the app-link half of the decision
+but serves no certificate fingerprint or Apple team id yet, the client flow and scheme-hijack trade-off name the proof key, the incoming-link bullet names the
+framework helper and the fragment, the link sets gain `/auth/sign-in-link`, and the hostname
+trade-off counts eight embedded values now guarded by an architecture test; see Revision below.
 ## Context
 Three mobile flows all need a URL to leave the web world and land inside the MAUI app:
 
@@ -100,30 +112,38 @@ single-use code and the UI exchanges it out-of-band via POST.
   `atldevcon://oauth-complete`), the completion redirect (and completion errors) target that URL
   instead of `OAuth:UIBaseUrl`, carrying the same single-use code plus the client's round-tripped
   `state` value when one was supplied (both targets get the same suffix:
-  `Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:209-215`, the state read
-  back from the challenge properties by `ReadChallengeState` at `:163`, the helper at `:199-200`). The redirect echoes the
+  `Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:280-286`, the state read
+  back from the challenge properties by `ReadChallengeState` at `:224`, the helper at `:270-271`).
+  The allowlist check and the URL building live in
+  `Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs` (`GetAllowedMobileReturnUrl`
+  at `:68`, the allowlist read at `:80`). The redirect echoes the
   client's `Uri.OriginalString` because URI normalization would append a trailing slash and native
-  callback matching can be exact. `http`/`https` schemes never match even if listed, so web
+  callback matching can be exact (`AppendQuery`, `OAuthReturnUrls.cs:88`, the echo at `:94`).
+  `http`/`https` schemes never match even if listed (`:71-72`), so web
   destinations always flow through the pinned base URL and the allowlist cannot become an open
   redirect. An empty allowlist reproduces the previous behavior byte for byte.
 - **Client flow.** The MAUI head calls
-  `WebAuthenticator` with `{gateway}/auth/oauth/{provider}?returnUrl={scheme}://oauth-complete&state=...`
-  and captures `code` (and the echoed `state`) from the custom-scheme callback. The `state` value
-  comes from `OAuthFlowStateStore.BeginAsync`
-  (`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:66`,
-  appended at `:67-71`), so the completion can be bound to an attempt this device started (the
-  `WebAuthenticator` call at `:75-81`, the `code` read out of `result.Properties` at `:84`, the
-  returned `state` at `:90`), then
-  hands both to the shared `/auth/oauth-complete` page by navigating to it (`:94-98`). That page
-  owns the rest, exactly as it does on web heads: it refuses the code when
-  `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt
-  (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:75`), and otherwise `:86` calls
-  `IAuthUIService.ExchangeOAuthCodeAsync`, which returns `Result<AuthenticationResponse>` so the
-  page branches on `result.IsFailure` (`:87`) rather than on an exception. The service's
-  `ExchangeOAuthCodeAsync`
-  (`Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:76`) POSTs the existing
-  anonymous `auth/oauth/exchange` through the shared `AuthenticateAsync` helper (`:84`, the helper
-  itself at `:294`), which stores the pair via `ITokenStorageService` (`:322`), so the
+  `WebAuthenticator` with
+  `{gateway}/auth/oauth/{provider}?returnUrl={scheme}://oauth-complete&state=...&code_challenge=...&code_challenge_method=S256`
+  and captures `code` (and the echoed `state`) from the custom-scheme callback. The broker creates
+  a proof-key verifier
+  (`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:90`,
+  `CreateCodeVerifier` at `:173`) and keeps it with the attempt through
+  `OAuthFlowStateStore.BeginWithCodeVerifierAsync` (`:91`), which returns the `state` value
+  (appended at `:92-94`, the S256 challenge at `:95`), so the completion can be bound to an attempt
+  this device started (the `WebAuthenticator` call at `:99-105`, the `code` read out of
+  `result.Properties` at `:139`, the returned `state` at `:145`), then
+  hands both to the shared `/auth/oauth-complete` page by navigating to it (`:152-153`). That page
+  owns the rest, exactly as it does on web heads: it reads the verifier kept for the returned
+  `state` (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:77`), refuses the code
+  when `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt (`:79`), and
+  otherwise `:90` calls `IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)`, which returns
+  `Result<AuthenticationResponse>` so the page branches on `result.IsFailure` (`:91`) rather than on
+  an exception. The service's `ExchangeOAuthCodeAsync`
+  (`Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:86`) POSTs the existing
+  anonymous `auth/oauth/exchange`, carrying the verifier as `CodeVerifier`, through the shared
+  `AuthenticateAsync` helper (`:94`, the helper itself at `:438`), which stores the pair via
+  `ITokenStorageService` (`:475`), so the
   single-use-code contract lives in exactly one place. This rides behind the `IExternalAuthBroker`
   contract
   (ADR-042); the default broker is unavailable, which keeps the shared Login page on its anchor
@@ -135,9 +155,15 @@ single-use code and the UI exchanges it out-of-band via POST.
   the shared route paths). Platform side: `AutoVerify` intent filters on Android, the
   associated-domains entitlement on iOS, plus the `WebAuthenticatorCallbackActivity` /
   `CFBundleURLTypes` scheme registrations.
-- **Incoming URIs reuse the ADR-042 dispatcher.** App-link and callback URIs are reduced to their
-  path and query and published to `IDeepLinkDispatcher`; because all heads share one Blazor route
-  table, no mapping layer exists.
+- **Incoming URIs reuse the ADR-042 dispatcher.** A head hands an app-link or callback URI to
+  `PlatformDeepLinks.TryPublish`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Navigation/PlatformDeepLinks.cs:30`
+  for an Android `Intent`, `:52` for an Apple `NSUrl`), which builds the route from the ENCODED
+  path, query and fragment through `DeepLinkDispatcher.TryComposeRoute` (`:37`, `:60`;
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Navigation/DeepLinkDispatcher.cs:161`,
+  applying `IsAppRelativeRoute` and `IsSafeOnceDecoded` at `:171`) and publishes it to
+  `IDeepLinkDispatcher` (`Publish` at `:228`, guarded at `:232`); because all heads share one
+  Blazor route table, no mapping layer exists.
 
 ## Rationale
 - Reusing the single-use-code exchange keeps the token-never-in-URL invariant identical across web
@@ -152,35 +178,44 @@ single-use code and the UI exchanges it out-of-band via POST.
   currently ride the Azure Container Apps default domain, which changes if the environment is ever
   recreated and would force store resubmissions. Three places in the ADC repo put the host string
   inside the app binary: `PublicSite:BaseUrl` in the MAUI head's
-  `appsettings.json` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json:33`, compiled in as an
-  `EmbeddedResource` per `MMCA.ADC.UI.csproj:139`), a raw literal in the iOS associated-domains
+  `appsettings.json` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json:43`, compiled in as an
+  `EmbeddedResource` per `MMCA.ADC.UI.csproj:190`), a raw literal in the iOS associated-domains
   array (`Platforms/iOS/Entitlements.plist:11`), and the `PublicWebHost` compile-time constant that
-  feeds the Android intent-filter attribute (`Platforms/Android/MainActivity.cs:44`). Only the first
+  feeds the Android intent-filter attribute (`Platforms/Android/MainActivity.cs:45`). Only the first
   is read through configuration; the two native manifests take literals, because neither an
   entitlement nor an attribute argument can read config. Moving the UI host alone (for example to a
-  custom domain) is therefore a three-spot edit plus a rebuild, not a setting change (the comment at
-  `MainActivity.cs:41-43` names the same three binary spots), plus the two verification commands in
+  custom domain) is therefore a three-spot edit plus a rebuild, not a setting change, and it also
+needs the parity test below changed, since that test requires the gateway to share the UI host's
+Container Apps environment domain (the comment at
+  `MainActivity.cs:42-44` names the same three binary spots), plus the two verification commands in
   `MMCA.ADC/Docs/MobileReleaseRunbook.md:48` and `:52`, which repeat the host but ship nothing.
   Recreating the environment touches more: the same embedded `appsettings.json` also carries the
-  gateway's default-domain host in `Legal:TermsUrl` (`:24`), `Legal:PrivacyUrl` (`:25`),
-  `Legal:DeleteAccountUrl` (`:27`) and `Api:ApiEndpoint` (`:30`), so an environment recreation is a
-  seven-value edit plus a rebuild. A custom domain for the UI host takes only the three UI-host
-  spots off the default domain; the gateway host stays in the binary either way. Part of this
-  cannot drift apart silently:
-  `MobileHostParityTests.PublicSiteAndAppLinkHosts_AreIdentical_AndTheApiSharesTheirEnvironment`
-  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/MobileHostParityTests.cs:25`)
-  asserts that the `PublicWebHost` constant and the iOS `applinks` host equal the
-  `PublicSite:BaseUrl` host, and that `Api:ApiEndpoint` sits in the same Container Apps environment
-  (`MobileHostParityTests.cs:45-49`), failing the architecture test tier that `MMCA.ADC.CI.slnf:59`
-  runs. It reads only `Api:ApiEndpoint` and `PublicSite:BaseUrl` from `appsettings.json`
-  (`MobileHostParityTests.cs:33-34`), so a cutover that misses one of the three `Legal` URLs still
-  passes.
+  gateway's default-domain host in `Legal:TermsUrl` (`:30`), `Legal:PrivacyUrl` (`:31`),
+  `Legal:DeleteAccountUrl` (`:33`), `Api:ApiEndpoint` (`:36`) and `Mcp:ServerUrl` (`:40`), so an
+  environment recreation is an eight-value edit plus a rebuild. A custom domain for the UI host
+  takes only the three UI-host spots off the default domain; the gateway host stays in the binary
+  either way. The values inside the binary cannot drift apart silently (the two runbook commands are
+  not checked by any test): in
+  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/MobileHostParityTests.cs`,
+  `PublicSiteAndAppLinkHosts_AreIdentical_AndTheApiSharesTheirEnvironment` (`:25-26`, reading
+  `Api:ApiEndpoint` and `PublicSite:BaseUrl` at `:34-35`) asserts that the `PublicWebHost` constant
+  and the iOS `applinks` host equal the `PublicSite:BaseUrl` host, and that `Api:ApiEndpoint` sits
+  in the same Container Apps environment (`:46-50`), and
+  `EveryAbsoluteUrlInTheEmbeddedSettings_NamesTheApiOrPublicSiteHost_OrAListedExternalHost`
+  (`:142-158`) fails on any embedded http(s) URL whose host is neither of those two nor an
+  `ExternalHosts` entry (`:78`), so a cutover that misses a `Legal` or `Mcp` URL fails too. Both
+  run in the architecture test tier that `MMCA.ADC.CI.slnf:62` builds. The same class also checks
+  that the OAuth callback scheme agrees across the MAUI config, the Android callback activity, the
+  iOS `Info.plist` and the Identity allowlist (`:85-109`), and that the Android App Links prefixes
+  equal the iOS `applinks` components (`:116-134`).
 - A custom-scheme URI's host and path are attacker-choosable on a device with a hostile app
   registered for the same scheme (scheme hijack). Accepted: the redirect carries only a two-minute
-  single-use code (`OAuthControllerBase.cs:75`) plus the client's own `state` value, the exchange is
+  single-use code (`OAuthControllerBase.cs:104`) plus the client's own `state` value, the exchange is
   one-shot, the completion page refuses a code that no attempt on this device started
-  (`OAuthComplete.razor:75`), and platform app-link verification does not exist for custom schemes
-  anywhere.
+  (`OAuthComplete.razor:79`), and platform app-link verification does not exist for custom schemes
+  anywhere. The main mitigation is the proof key: a native flow's token pair is stashed under a
+  cache key bound to its S256 challenge (`OAuthControllerBase.cs:258-262`, the key built at
+  `:380-383`), so a captured code redeems nothing without the verifier the app kept.
 - Completion failures that occur before authentication properties exist cannot know the native
   callback and still land on the web login page; the broker times out and the user retries.
 
@@ -612,3 +647,70 @@ app captured redeems nothing.
    rides as `OAuthCodeExchangeRequest.CodeVerifier`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/OAuthCodeExchangeRequest.cs:19`,
    sent at `.../Services/Auth/AuthUIService.cs:102`); a web flow passes `null`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the allowlist behavior, the two-minute single-use
+code, the per-attempt `state` round trip, the served real Play App Signing fingerprint and the
+path-scoped link sets are unchanged. Four live descriptions lagged the code, and MMCA.Common and
+MMCA.ADC anchors moved after the v1.332.0 to v1.338.0 releases.
+
+1. **MMCA.Store adopts the app-link half.** The Status still said Store did not adopt the wave,
+   which contradicted the 2026-10-31 entry. Store's web head maps the association documents
+   (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:102`) and its Android head claims its own
+   prefixes (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs:38`). Its
+   links do not verify on either platform as far as the repo shows: no Store setting supplies
+   `AppAssociation:AndroidCertFingerprints`, so the fallback is an empty array (`Program.cs:105`),
+   and the `AppleAppId` fallback is still a `TODO-apple-team-id` literal (`Program.cs:106`). The
+   Status now says so.
+2. **The client flow and the scheme-hijack trade-off name the proof key.** The Decision's URL shape
+   omitted `code_challenge`, and the broker no longer calls `BeginAsync`: it creates a verifier
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:90`)
+   and starts the attempt with `BeginWithCodeVerifierAsync` (`:91`), adding the S256 challenge at
+   `:95`. The trade-off now names the challenge-bound cache key
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:258-262`,
+   `:380-383`) as the main mitigation.
+3. **Incoming links go through the framework helper and keep the fragment.** The Decision said a URI
+   is reduced to path and query; `PlatformDeepLinks.TryPublish`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Navigation/PlatformDeepLinks.cs:30`,
+   `:52`) composes the route from the encoded path, query and fragment through
+   `DeepLinkDispatcher.TryComposeRoute` (`:37`, `:60`). ADC's `MainActivity` calls it at `:71` and
+   `:93`; it no longer reduces, shape-checks or publishes the route itself.
+4. **Both link sets claim `/auth/sign-in-link`.** The Android `DataPathPrefixes` lists six prefixes
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:35`) and the iOS
+   `AppleAppLinkComponents` six entries (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:145`).
+5. **The hostname trade-off is an eight-value edit and the binary values are guarded.** The MAUI head's embedded
+   `appsettings.json` also carries the gateway host in `Mcp:ServerUrl`
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json:40`). The trade-off said a missed `Legal`
+   URL still passes the parity test; it no longer does:
+   `EveryAbsoluteUrlInTheEmbeddedSettings_NamesTheApiOrPublicSiteHost_OrAListedExternalHost`
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/MobileHostParityTests.cs:142-158`)
+   fails on any embedded URL on another host. The runbook's two verification commands stay
+   unchecked, and because the parity test requires the gateway and the UI host to share one
+   Container Apps environment domain (`:48-50`), a custom domain for the UI host alone also needs
+   that test changed.
+6. **Anchors re-verified against current source:** in Common,
+   `Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs` (the logic that used to sit
+   in the controller): `GetAllowedMobileReturnUrl` `:68`, the http/https rejection `:71-72`, the
+   allowlist read `:80`, `AppendQuery` `:88` with the `OriginalString` echo `:94`;
+   `OAuthControllerBase.cs`: `OAuthExchangeCodeLifetime` `:104`, `ReadChallengeState` call `:224` and
+   helper `:270-271`, `BuildSuccessRedirectUrl` called `:264` and defined `:273`, `stateSuffix` and
+   both targets `:280-286`, `clientState` stashed by `ChallengeProvider` (`:469`) at `:481`;
+   `MauiExternalAuthBroker.cs`: class `:31`, `AuthenticateAsync` `:99-105`, `code` `:139`, `state`
+   `:145`, navigation `:152-153`, `CreateCodeVerifier` `:173`; `OAuthComplete.razor`:
+   `FindCodeVerifierAsync` `:77`, `TryCompleteAsync` `:79`, `ExchangeOAuthCodeAsync` `:90`,
+   `IsFailure` `:91`; `AuthUIService.cs`: `ExchangeOAuthCodeAsync` `:86`, its POST `:94`, the
+   `AuthenticateAsync` helper `:438`, `SetTokensAsync` `:475`; `IAuthUIService.cs` signature `:36`;
+   `DeepLinkDispatcher.cs`: `IsAppRelativeRoute` `:113`, `TryComposeRoute` `:161`, `Publish` `:228`
+   with its guard `:232`; the v1.332.0 entry in `MMCA.Common/CHANGELOG.md` at `:120` (proof key at
+   `:138`, the breaking parameter at `:130`). In ADC, `MMCA.ADC.UI.Web/Program.cs`: ADR-043 comment
+   `:129`, `GetSection("AppAssociation")` `:135`, `MapAppAssociationEndpoints` `:136`,
+   `AndroidPackageName` `:142`, `AndroidCertFingerprints` `:143`, `AppleAppId` `:144`,
+   `AppleAppLinkComponents` `:145`; `MMCA.ADC.UI.Web/appsettings.json` `AppAssociation` `:107-113`
+   with `AndroidCertFingerprints` `:109-111` and its value `:110`; Identity `appsettings.json` `OAuth`
+   `:86-88` with `atldevcon` `:87`; `MainActivity.cs` intent filter `:30-36`, cutover comment
+   `:42-44`, `PublicWebHost` `:45`; `AndroidManifest.xml` permissions `:6-28`, `queries` `:31-50`;
+   MAUI `appsettings.json` `Legal:TermsUrl` `:30`, `PrivacyUrl` `:31`, `DeleteAccountUrl` `:33`,
+   `Api:ApiEndpoint` `:36`, `PublicSite:BaseUrl` `:43`; `MMCA.ADC.UI.csproj` `EmbeddedResource`
+   `:190`; `MobileHostParityTests.cs` fact `:25`, asserts `:46-50`, reads `:34-35`;
+   `MMCA.ADC.CI.slnf:62`. Every live citation above is updated; the dated entries keep the values
+   they recorded.

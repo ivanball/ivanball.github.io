@@ -29,6 +29,8 @@ Revised 2026-12-03 (MMCA.Common v1.331.0): a command type can register a dead-le
 `IInternalCommandDeadLetterHandler<TCommand>`, run best-effort after the dead-letter stamp, and the
 push-notification page delivery uses it to mark its notification `Failed`; see Decision 5 and the
 Revision (2026-12-03).
+Revised 2026-12-06: live anchors refreshed after the MMCA.Common source and the ADC and Store
+`infra/main.bicep` edits that moved them; behavior, defaults and deployed intervals unchanged.
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -36,7 +38,7 @@ queue.
 
 The **transactional outbox** ([ADR-003](003-outbox-dual-dispatch.md)) carries *events*.
 `OutboxMessage`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:15`) is
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:14`) is
 written by the domain-event interceptor inside the same transaction as the aggregate change, and
 `OutboxProcessor`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:61`)
@@ -50,7 +52,7 @@ The **recurring scheduler** ([ADR-074](074-recurring-job-scheduler.md)) carries 
 `IScheduledJob`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IScheduledJob.cs:36`) plus
 `ScheduledJobEntry`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobEntry.cs:20`) hold one
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobEntry.cs:21`) hold one
 row per registered job in the `Default` source only, and a missed occurrence is deliberately not
 replayed. That is right for "sweep the audit trail nightly" and wrong for "send this one order its
 receipt", which is a single unit of work bound to a single aggregate, must not be lost, and must not
@@ -72,11 +74,11 @@ and executed later through the normal decorator pipeline.**
 Five parts carry that.
 
 **1. The contract is the one that already exists.** `IInternalCommand`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommand.cs:38`) is a
+(`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommand.cs:39`) is a
 marker deriving from `ICommand<Result>` and nothing else. A command that opts in keeps its ordinary
 `ICommandHandler<TCommand, Result>`; there is deliberately no second handler contract, because the
 whole point is that a deferred execution IS the inline execution, run later. `InternalCommandDispatcher`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:75`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:141`)
 resolves the CLOSED `ICommandHandler<TCommand, Result>` from the execution scope, so what comes back
 is already wrapped by Scrutor in the feature gate, the authorization check, logging, cache
 invalidation, validation, the timeout budget and the transaction
@@ -97,9 +99,9 @@ execution path saves it just before the commit
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:652`
 and defined at `:716`), and that flush refuses to commit, throwing so the unit rolls back, if
 anything other than added `InternalCommandMessage` rows is still unsaved. The explicit
-`CommitTransaction` (`:499`) performs no such flush. The unit of work releases the owed wake once,
-after a successful commit (`:508` and `:661`), and drops it on rollback (`EnrolledCommandWake.Drop`
-at `:892`, inside `DropDeferredWork` at `:889`, which `RollbackTransaction` calls at `:521`), with the wake
+`CommitTransaction` (`:498`) performs no such flush. The unit of work releases the owed wake once,
+after a successful commit (`:507` and `:661`), and drops it on rollback (`EnrolledCommandWake.Drop`
+at `:892`, inside `DropDeferredWork` at `:889`, which `RollbackTransaction` calls at `:520`), with the wake
 itself kept in
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/EnrolledCommandWake.cs:14`.
 With no transaction active it saves immediately (`:123`) and signals the processor whether or not the
@@ -108,22 +110,23 @@ row is due yet
 a due row runs on the wake, and a future-dated row re-arms the processor's smart wait until just
 after its `ScheduledOn` plus `ProcessingDelaySeconds` (a 50 ms readiness margin), capped at the
 polling interval; only a row already due but left for a later cycle waits the one-second floor
-(`InternalCommandProcessor.cs:112`, delegating to `PollingLoop.ComputeWaitTime` at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:117`, margin
-and floor at `:29` and `:21`). That is the
+(the processor hands its loop to `PollingLoop.RunAsync` at `InternalCommandProcessor.cs:87`, which
+calls `PollingLoop.ComputeWaitTime` at
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:94`, defined
+at `:117`, margin and floor at `:29` and `:21`). That is the
 outbox's atomicity guarantee applied to an instruction instead of an event: a transaction that
 aborts schedules nothing.
 
 **3. One table per relational source, mapped unconditionally.** `InternalCommandMessage`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:21`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:20`)
 is configured in `ApplicationDbContext.ConfigureInternalCommands`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:906`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:1024`)
 alongside the outbox and inbox, with three filtered indexes for the poll, the retention sweep and the
 dead-letter view. It takes the engine the model is being built for and runs its partial-index
 predicates through the same `QuoteColumn`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:767`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:864`)
 and `IncludeColumns`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:793`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:888`)
 helpers [ADR-113](113-postgresql-as-a-first-class-engine.md) introduced for the outbox, so PostgreSQL
 gets double-quoted identifiers while every other engine keeps the bracketed literal it has always
 produced. `PostgreSQLDbContext` calls `base.OnModelCreating`, so the fourth engine needs no
@@ -136,37 +139,37 @@ deployment decision.
 
 **4. Execution restores the caller's context.** The row captures the scheduling user id, roles,
 permission claims (`InternalCommandMessage.UserPermissions`,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:130`),
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:146`),
 tenant and correlation id. The processor does not restore that context itself: before the dispatcher
 runs it calls the shared `AmbientOrigin.Restore`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:254`, called at `InternalCommandProcessor.cs:545`), the same helper
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:254`, called at `InternalCommandProcessor.cs:532`), the same helper
 the other background hops use, so every hop restores the same shape. `Restore` sets the tenant
 first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim per stored role and one
 `AuthClaimTypes.Permission` claim per captured permission (`AmbientOrigin.BuildPrincipal`, same file
-`:179`, permissions added at `:203`; the processor passes `row.UserPermissions` at
-`InternalCommandProcessor.cs:549`) and hands it to `ScopedUserOverride`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ScopedUserOverride.cs:27`), a scoped
+`:178`, permissions added at `:202`; the processor passes `row.UserPermissions` at
+`InternalCommandProcessor.cs:536`) and hands it to `ScopedUserOverride`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ScopedUserOverride.cs:28`), a scoped
 carrier read by `ImpersonatingCurrentUserService`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ImpersonatingCurrentUserService.cs:20`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ImpersonatingCurrentUserService.cs:22`),
 which decorates whatever `ICurrentUserService` the host registered
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:285`). With no override
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:324`). With no override
 set every member reads straight through, so an HTTP request behaves exactly as before.
 
 **5. Failure policy: the outbox's, with one deliberate divergence.** `InternalCommandProcessor`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:44`)
 claims the due prefix of each batch with a lease token
-(`ClaimDueAsync`, `:333`), executes each row in a fresh DI scope, and stamps the outcome through a
-set-based update guarded by that token (`StampAsync`, `:675`) so a replica whose lease expired
+(`ClaimDueAsync`, `:314`), executes each row in a fresh DI scope, and stamps the outcome through a
+set-based update guarded by that token (`StampAsync`, `:729`) so a replica whose lease expired
 mid-execution silently drops its stale outcome. A `Result.Failure` and a thrown exception are the
 same operational fact and both consume an attempt; the backoff is
 `RetryBackoffBaseSeconds * 2^(attempts-1)` with jitter in `[0.8, 1.2]`, capped at
-`MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, `:701`, delegating at `:702` to the shared
+`MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, `:758`, delegating at `:759` to the shared
 `PollingLoop.ComputeRetryBackoffSeconds` at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:197`). A
 payload that no longer deserializes is dead-lettered on the first attempt as `payload_invalid`
-(`:427`), because retrying cannot change the stored bytes. The divergence: an unresolvable
-command type (`type_unresolvable`, `:440`) and a missing handler registration (`handler_missing`,
-`:462`) are terminal on the FIRST attempt, where the outbox
+(`:408`), because retrying cannot change the stored bytes. The divergence: an unresolvable
+command type (`type_unresolvable`, `:421`) and a missing handler registration (`handler_missing`,
+`:443`) are terminal on the FIRST attempt, where the outbox
 retries an unresolvable type once. An outbox row's type may live in an assembly that has simply not
 loaded yet; a queue row can only run on a host that registers a handler for it, and a host that
 cannot name the type has no such handler, so retrying would burn the attempt budget waiting for a
@@ -175,15 +178,15 @@ fact that will not change.
 Settings live under `InternalCommands`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:15`)
 and mirror `OutboxSettings` where the semantics match: `BatchSize` 50 (`:31`), `MaxAttempts` 5
-(`:39`), `ProcessingDelaySeconds` 0 (`:58`, the same default as the outbox's,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:45`),
-`LeaseSeconds` 300 (`:69`), `RetryBackoffBaseSeconds` 10 (`:78`), `RetentionDays` 7 (`:94`),
-`DeadLetterRetentionDays` 0, which falls back to `RetentionDays` (`:102`, mirroring
-`OutboxSettings.cs:118`), and `CleanupIntervalHours` 6 (`:109`). One value deliberately differs.
-`MaxRetryBackoffSeconds` (600, `:87`) is a separate ceiling rather than the lease, because a job
+(`:41`), `ProcessingDelaySeconds` 0 (`:60`, the same default as the outbox's,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:50`),
+`LeaseSeconds` 300 (`:71`), `RetryBackoffBaseSeconds` 10 (`:80`), `RetentionDays` 7 (`:96`),
+`DeadLetterRetentionDays` 0, which falls back to `RetentionDays` (`:104`, mirroring
+`OutboxSettings.cs:130`), and `CleanupIntervalHours` 6 (`:111`). One value deliberately differs.
+`MaxRetryBackoffSeconds` (600, `:89`) is a separate ceiling rather than the lease, because a job
 queue wants a long lease for slow handlers and a short ceiling on how long a transient failure parks
 a command, where the outbox caps its backoff at `LeaseSeconds` and gets one number for both
-(`OutboxProcessor.cs:1108`).
+(`OutboxProcessor.cs:1245`).
 
 `IInternalCommandAdministration`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandAdministration.cs:17`)
@@ -202,12 +205,12 @@ dead-letter counter is tagged with), the stored error and the attempt count
 after the dead-letter stamp matched under this replica's claim, and only for a row whose payload still
 deserializes, so a replica that lost its lease runs none and a `payload_invalid` or
 `type_unresolvable` row has no typed command to hand over
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:655-660`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:656-660`).
 They run in a fresh DI scope with the scheduling user, tenant and correlation id restored through
 `AmbientOrigin`, as the command itself ran, but not through the command pipeline and not in the
 stamp's transaction (`:681-713`). They are best-effort: a failing callback is logged and never
 retried, and one that throws does not stop the others (`:707-712`, the per-callback isolation at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:90-120`;
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:92-120`;
 `IInternalCommandDeadLetterHandler.cs:19-23`, `:29-32`), so a callback must be idempotent and cheap and must not schedule work to make up for the
 abandoned command. A requeue runs the command again and does not undo what a callback recorded; the
 command's own handler decides whether to restore the earlier state (`IInternalCommandDeadLetterHandler.cs:24-28`). The framework's one
@@ -216,7 +219,7 @@ adopter is the push-notification page delivery:
 dead-letters, so it does not stay `Pending` forever, and a requeue resumes the walk from the page's
 cursor while the notification stays `Failed`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs:8-25`,
-`:46-52`; registered at `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:88`).
+`:46-52`; registered at `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:93-94`).
 
 **Dedicated lanes.** The shared processor is not necessarily the only drainer: a command type can be
 drained by a dedicated lane instead of the shared loop. A lane is an `InternalCommandLaneProcessor`
@@ -231,11 +234,11 @@ the `InternalCommandLanes` registry and the lane hosted service only when `Webho
 (`InternalCommandLanes.cs:10`, `InternalCommandLane.cs:23`, `InternalCommandLaneProcessor.cs:51`,
 `WebhookDeliveryLane.cs:20`), so there is no public API through which an arbitrary command names a
 lane. The shared processor resolves the excluded type once, on its first cycle, from an optional
-`InternalCommandLanes` service (`InternalCommandProcessor.cs:315`, `:320`). In a host that registers
+`InternalCommandLanes` service (`InternalCommandProcessor.cs:296`, `:301`). In a host that registers
 no lane that lookup returns null and the shared loop's fetch and backlog count are the pending
-predicate alone (`:251`, `:293`), with the same claim order (`:263`); its behaviour, queries and
+predicate alone (`:235-237`, `:276-278`), with the same claim order (`:245-246`); its behaviour, queries and
 metrics are those described above. With a lane registered each of the two queries gains exactly one
-predicate, `CommandType != excluded` (`:259`, `:301`). A lane row is an ordinary
+predicate, `CommandType != excluded` (`:241`, `:282`). A lane row is an ordinary
 `InternalCommandMessage` row in the same table, so the lane brought no schema change and the
 unconditional mapping of Decision 3 stands. The lane reuses the shared row runner rather than a copy
 of it: it owns a not-started `InternalCommandProcessor` (`InternalCommandLaneProcessor.cs:52`,
@@ -243,20 +246,20 @@ constructed at `WebhookDeliveryLane.cs:74`), polls with the shared pending predi
 size (`InternalCommandLaneProcessor.cs:23`), and calls that processor's `ClaimDueAsync`,
 `RenewClaimAsync`, `ExecuteClaimedAsync` and `RecordFailedAttemptAsync`
 (`InternalCommandLaneProcessor.cs:276`, `:479`, `:486`, `:529`), which the processor exposes as
-internal members (`InternalCommandProcessor.cs:333`, `:381`, `:407`, `:489`) along with its
+internal members (`InternalCommandProcessor.cs:314`, `:362`, `:388`, `:475`) along with its
 `Settings` (`:72`). Retry, backoff, `MaxAttempts`, dead-lettering and requeue therefore run through
 the same code for a lane row as for a shared row. What differs is what counts as an attempt: while a
 receiver cools down the lane charges each of its due rows one failed attempt without running the
 handler (`InternalCommandLaneProcessor.cs:519-540`), so a lane row can reach `MaxAttempts` and
 dead-letter on fewer real sends than a shared row gets runs
 ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)). The one addition to the row runner is an optional observer on
-`ExecuteClaimedAsync` (`:413`), invoked just before a failed attempt is recorded, which the shared
+`ExecuteClaimedAsync` (`:394`), invoked just before a failed attempt is recorded, which the shared
 loop never passes and the lane uses to cool a failing receiver down (`ReceiverCooldowns.cs:10`). One
 `Signal()` wakes both loops: the framework signal keeps a second wake that exists only once a lane
 creates it (`InternalCommandSignal.cs:19`, `:28`, `:39`), so neither steals the other's permit. The
 lane reports on the same `MMCA.Common.InternalCommands` meter through its own
-`internal_commands.lane.*` instruments tagged by `lane` (`InternalCommandMetrics.cs:129`, `:138`,
-`:144`, `:153`, `:160`). The lane's own rules (concurrency, the per-receiver cooldown, the batch start
+`internal_commands.lane.*` instruments tagged by `lane` (`InternalCommandMetrics.cs:130`, `:139`,
+`:145`, `:154`, `:161`). The lane's own rules (concurrency, the per-receiver cooldown, the batch start
 budget) are recorded in [ADR-142](142-outbound-webhooks-and-delivery-lane.md).
 
 **Process timeouts are internal commands.** A process manager's timeout is an
@@ -267,8 +270,8 @@ injected clock's now plus the delay, refusing a delay that is not strictly posit
 (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutScheduler.cs:13`,
 `:29`, `:38`), and a consumer handles it with a subclass of `ProcessTimeoutHandlerBase`, an ordinary
 `ICommandHandler<TCommand, Result>`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:36`,
-`:40`). A timeout therefore rides this queue's scheduling, decorator pipeline and failure policy
+(`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:37`,
+`:41`). A timeout therefore rides this queue's scheduling, decorator pipeline and failure policy
 unchanged; the process manager primitive is [ADR-143](143-process-manager-primitive.md).
 
 ## Rationale
@@ -336,12 +339,12 @@ fallback.** The enrolled row raises no signal at enrollment, because a signal be
 buys a poll against a transaction that has not committed; the wake is owed instead and released once
 after the commit succeeds (Decision 2). Anything that wake does not reach is discovered by the next
 poll. `InternalCommands:PollingIntervalSeconds` ships at 2
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:50`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:52`),
 which is the same default `OutboxSettings` ships
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:31`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:36`),
 so the divergence is a deployment decision rather than a framework one: ADC and Store both run the
-queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2210`, `MMCA.Store/infra/main.bicep:1910`) while
-pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2204`, `MMCA.Store/infra/main.bicep:1903`).
+queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2674`, `MMCA.Store/infra/main.bicep:2407`) while
+pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2668`, `MMCA.Store/infra/main.bicep:2400`).
 A host that raises the interval to cut idle polling accepts that much latency on any
 transaction-scheduled work the post-commit wake does not reach.
 
@@ -350,7 +353,7 @@ side, each with its own signal instance so a burst of schedules cannot consume t
 pending wake-up. Both poll spans are suppressed from telemetry export by the same Aspire processor
 (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Telemetry/OutboxPollFilterProcessor.cs:63`), and the
 queue's metrics land on their own `MMCA.Common.InternalCommands` meter
-(`.../Persistence/InternalCommands/Processing/InternalCommandMetrics.cs:20`). A host that registers a
+(`.../Persistence/InternalCommands/Processing/InternalCommandMetrics.cs:21`). A host that registers a
 dedicated lane runs a third loop beside these two (see "Dedicated lanes" above and
 [ADR-142](142-outbound-webhooks-and-delivery-lane.md)).
 
@@ -527,6 +530,46 @@ with the origin restored, best-effort and never retried
 `:681-713`). Push-notification page delivery registers one that marks the notification `Failed`, so a
 dead-lettered page leaves a visible terminal status instead of a notification pending forever. The
 path where the stamp does not match (lease lost, callback skipped) is not covered by a test.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the five parts, the failure policy, every
+`InternalCommandsSettings` default (`BatchSize` 50, `MaxAttempts` 5, `PollingIntervalSeconds` 2,
+`ProcessingDelaySeconds` 0, `LeaseSeconds` 300, `RetryBackoffBaseSeconds` 10,
+`MaxRetryBackoffSeconds` 600, `RetentionDays` 7, `DeadLetterRetentionDays` 0,
+`CleanupIntervalHours` 6), the dedicated lane, the process timeouts, the dead-letter callbacks and
+the deployed 60-second queue and 300-second outbox intervals in ADC and Store are unchanged; only
+line anchors moved.
+
+1. Anchors re-verified against current source: `OutboxMessage` (`OutboxMessage.cs:14`),
+   `ScheduledJobEntry` (`ScheduledJobEntry.cs:21`), `IInternalCommand` (`IInternalCommand.cs:39`);
+   the closed-handler resolution (`InternalCommandDispatcher.cs:141`); `CommitTransaction`
+   (`DbContextFactory.cs:498`), the wake release (`:507` and `:661`) and the
+   `RollbackTransaction` call into `DropDeferredWork` (`:520`); the smart wait, now cited through
+   `PollingLoop.RunAsync` (`InternalCommandProcessor.cs:87`) and its `ComputeWaitTime` call
+   (`PollingLoop.cs:94`); `InternalCommandMessage` and `UserPermissions`
+   (`InternalCommandMessage.cs:20`, `:146`); `ConfigureInternalCommands`, `QuoteColumn` and
+   `IncludeColumns` (`ApplicationDbContext.cs:1024`, `:864`, `:888`); the `AmbientOrigin.Restore`
+   call and `row.UserPermissions` (`InternalCommandProcessor.cs:532`, `:536`), `BuildPrincipal`
+   and its permission claims (`AmbientOrigin.cs:178`, `:202`); `ScopedUserOverride`
+   (`ScopedUserOverride.cs:28`), `ImpersonatingCurrentUserService`
+   (`ImpersonatingCurrentUserService.cs:22`) and the `ICurrentUserService` decoration
+   (`DependencyInjection.cs:324`); `ClaimDueAsync`, `RenewClaimAsync`, `ExecuteClaimedAsync` and
+   `RecordFailedAttemptAsync` (`InternalCommandProcessor.cs:314`, `:362`, `:388`, `:475`), the
+   failed-attempt observer (`:394`), `StampAsync` (`:729`), `ComputeRetryBackoffSeconds` (`:758`,
+   delegating at `:759`), the `payload_invalid`, `type_unresolvable` and `handler_missing` dead
+   letters (`:408`, `:421`, `:443`), the dead-letter callback gate (`:656-660`); the lane exclusion
+   (`:296`, `:301`), the pending predicate (`:235-237`, `:276-278`), the claim order
+   (`:245-246`) and the lane predicate (`:241`, `:282`); the dispatcher's per-callback isolation
+   (`InternalCommandDispatcher.cs:92-120`) and the push dead-letter handler registration
+   (`Notifications/DependencyInjection.cs:93-94`); the `InternalCommandsSettings` members
+   (`:41`, `:52`, `:60`, `:71`, `:80`, `:89`, `:96`, `:104`, `:111`); the `OutboxSettings` members
+   (`OutboxSettings.cs:36`, `:50`, `:130`) and the outbox backoff cap (`OutboxProcessor.cs:1245`);
+   the `MMCA.Common.InternalCommands` meter and the lane instruments (`InternalCommandMetrics.cs:21`,
+   `:130`, `:139`, `:145`, `:154`, `:161`); `ProcessTimeoutHandlerBase`
+   (`ProcessTimeoutHandlerBase.cs:37`, `:41`); and the deployed polling settings
+   (`MMCA.ADC/infra/main.bicep:2674` for the queue and `:2668` for the outbox,
+   `MMCA.Store/infra/main.bicep:2407` and `:2400`). The earlier revisions keep their dated anchors
+   as written.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the claim-lease, backoff and dead-letter machinery this

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -267,7 +267,8 @@
           Revised 2026-10-21: webhook verification accepts either the runtime or the configured signing secret, and the startup reconcile runs under an ADR-108 distributed lock so, with Redis present as in production, one replica mints at a time.
           Revised 2026-10-26: anchors refreshed after the Store Sales, Gateway and <code>main.bicep</code> edits and the Common edge rate-limiting kit changes since 2026-10-21.
           Revised 2026-10-28: anchors refreshed after the Store Sales, Gateway and <code>main.bicep</code> edits and the Common caching registration changes since 2026-10-26.
-          Revised 2026-11-23: the handler also records refunds and disputes and registration subscribes six event types, adding missing ones to an existing endpoint; a host holding a live key with no usable webhook secret and no <code>WebhookBaseUrl</code> refuses to start, and the earlier text that registration skips an empty <code>SecretKey</code> (and that the Stripe settings stand outside ADR-070) was corrected, since <code>[Required]</code> with <code>ValidateOnStart</code> already refused that at startup; only a <code>whsec_</code>-prefixed value counts as a signing secret; and the shared secret is stored protected when the Data Protection key ring is shared.</p>
+          Revised 2026-11-23: the handler also records refunds and disputes and registration subscribes six event types, adding missing ones to an existing endpoint; a host holding a live key with no usable webhook secret and no <code>WebhookBaseUrl</code> refuses to start, and the earlier text that registration skips an empty <code>SecretKey</code> (and that the Stripe settings stand outside ADR-070) was corrected, since <code>[Required]</code> with <code>ValidateOnStart</code> already refused that at startup; only a <code>whsec_</code>-prefixed value counts as a signing secret; and the shared secret is stored protected when the Data Protection key ring is shared.
+          Revised 2026-12-06: an accepted refund or dispute event that arrives within an hour of its creation for a payment intent no order carries yet is answered 503 so Stripe redelivers it (the one failed result past acceptance the endpoint deliberately answers non-200), the Sales service itself now meters <code>/Payments</code> per replica on its anonymous hub partition (so a burst can draw a 429), and the remaining anchors were refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Four ADRs already cover how a message crosses a boundary in this workspace. ADR-003 decides how an
           event leaves a service (outbox, at-least-once). ADR-021 decides how a redelivered broker message is
@@ -279,46 +280,47 @@
           application user (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:16-17</code>),
           so the endpoint has to be anonymous. It does not send an <code>Idempotency-Key</code>, so ADR-017 does not apply,
           and the endpoint states that exemption in code with <code>[NonIdempotent(...)]</code> from
-          <code>MMCA.Common.API.Idempotency</code> (<code>PaymentsController.cs:58-65</code>, attribute at
+          <code>MMCA.Common.API.Idempotency</code> (<code>PaymentsController.cs:64-71</code>, attribute at
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/NonIdempotentAttribute.cs:23</code>): its
           justification names both the absent header and why caching a 200 would be wrong here, since the status
           code is the retry signal. It does not go through the broker, so ADR-021&#39;s inbox never sees it. And it
           treats the HTTP status code as a <strong>delivery protocol</strong>, not as an application result: a non-2xx response makes Stripe retry
           the event and, if failures persist, disable the endpoint entirely, which silently stops every payment
           status update for the whole store.</p>
-          <p>Two production incidents shaped this, and both are recorded in the source. Rejections were logged at
-          <code>Warning</code> for weeks while the configured signing secret did not match the live endpoint, so 100% of
-          deliveries returned 400 and nothing surfaced it (<code>PaymentsController.cs:105-110</code>). Separately, between
-          2026-06-12 and 2026-07-30 a disabled-but-still-present endpoint caused a second endpoint to be created
-          at the same URL with a brand-new signing secret, invalidating the configured one; 507 deliveries failed
-          in the final week alone (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:209-216</code>).
+          <p>Two production incidents shaped this, and the source records what each one taught. Rejections were
+          logged at <code>Warning</code> for weeks while the configured signing secret did not match the live endpoint, so
+          100% of deliveries returned 400 and nothing surfaced it (<code>PaymentsController.cs:113-117</code>). Separately,
+          between 2026-06-12 and 2026-07-30 a disabled-but-still-present endpoint caused a second endpoint to be
+          created at the same URL with a brand-new signing secret, invalidating the configured one; 507
+          deliveries failed in the final week alone. The mechanism is recorded on <code>IsStaleAutoRegistered</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookRegistrationService.cs:265-279</code>).
           Both were failures of the <em>ingress contract</em>, not of payment logic.</p>
           <h2 id="decision">Decision</h2>
           <p>Treat third-party webhook ingress as its own contract with two halves: <strong>an acceptance-coded endpoint</strong>
           and <strong>a self-registering, self-provisioning endpoint registration at startup</strong>.</p>
           <ul>
           <li><strong>One anonymous, raw-body endpoint.</strong> <code>POST /Payments/webhook</code> is <code>[AllowAnonymous]</code>
-          (<code>PaymentsController.cs:57,66</code>). The body is read straight off <code>HttpContext.Request.Body</code> with S6932
+          (<code>PaymentsController.cs:63,72</code>). The body is read straight off <code>HttpContext.Request.Body</code> with S6932
           suppressed, because signature verification needs the unmodified payload and model binding would
-          destroy it (<code>PaymentsController.cs:83-87</code>); the <code>Stripe-Signature</code> header is read alongside it
-          (<code>:86</code>). The Gateway forwards <code>/Payments/{**catch-all}</code> to Sales over plain HTTP/1.1: the route is
+          destroy it (<code>PaymentsController.cs:90-94</code>); the <code>Stripe-Signature</code> header is read alongside it
+          (<code>:93</code>). The Gateway forwards <code>/Payments/{**catch-all}</code> to Sales over plain HTTP/1.1: the route is
           declared in the Gateway&#39;s <code>ReverseProxy</code> configuration rather than in code
           (<a href="089-gateway-topology-owned-by-configuration.html">ADR-089</a>), as the <code>sales-payments</code> route
-          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:152-156</code>) on a <code>sales</code> cluster that
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:159-163</code>) on a <code>sales</code> cluster that
           carries no <code>HttpRequest</code> block at all, so <code>Version</code> and <code>VersionPolicy</code> stay unset
-          (<code>appsettings.json:182-186</code>), unlike <code>catalog</code> (<code>:164-172</code>) and <code>identity</code> (<code>:173-181</code>) which pin
-          <code>Version</code> 2 with <code>RequestVersionExact</code> (<code>:166-167</code>, <code>:175-176</code>); the reasoning is at
+          (<code>appsettings.json:189-193</code>), unlike <code>catalog</code> (<code>:171-179</code>) and <code>identity</code> (<code>:180-188</code>) which pin
+          <code>Version</code> 2 with <code>RequestVersionExact</code> (<code>:173-174</code>, <code>:182-183</code>); the reasoning is at
           <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:134-143</code>, which also notes that the shared
           cluster default deliberately carries no version pair so it can never reach the sales cluster and
           downgrade the webhook path. That is why Sales keeps the ADR-012 mixed-endpoint profile: its
           container app&#39;s ingress stays <code>transport: &#39;http&#39;</code> for REST plus this webhook
-          (<code>MMCA.Store/infra/main.bicep:2171</code>), with a TCP-passthrough <code>additionalPortMappings</code> entry carrying
-          the h2c gRPC port alongside it (<code>:2178-2184</code>).</li>
+          (<code>MMCA.Store/infra/main.bicep:2700</code>), with a TCP-passthrough <code>additionalPortMappings</code> entry carrying
+          the h2c gRPC port alongside it (<code>:2707-2713</code>).</li>
           <li><strong>The status code encodes ACCEPTED, not PROCESSED.</strong> Five error codes return 400, held in a
           <code>FrozenSet</code> named <code>RejectionCodes</code>: <code>SignatureVerificationFailed</code>, <code>ParseFailed</code>, <code>SecretMissing</code>,
           <code>PayloadMissing</code> and <code>SignatureMissing</code> (<code>PaymentsController.cs:39-46</code>, defined in
           <code>PaymentWebhookErrorCodes</code> at
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Interfaces/IPaymentService.cs:61,64,67,73,79</code>).
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Interfaces/IPaymentService.cs:68,71,74,80,86</code>).
           The last two are <strong>shape rejections raised one stage ahead of the handler</strong>:
           <code>ProcessPaymentWebhookCommandValidator</code> refuses a delivery that arrived with no body or no
           <code>Stripe-Signature</code> header and tags each rule with the matching code
@@ -331,121 +333,142 @@
           the set, a body-less or signature-less delivery gets a silent 200 instead of the 400 the caller has
           to see (<code>PaymentsController.cs:31-38</code>).
           Everything past acceptance returns 200, <strong>including an order that cannot be found</strong>, because
-          retrying those would fail identically forever (<code>PaymentsController.cs:48-56,100-116,118</code>).</li>
+          retrying those would fail identically forever (<code>PaymentsController.cs:48-53,107,131-134</code>), with
+          <strong>one exception</strong>: an accepted refund or dispute event that arrived ahead of its order fails with
+          <code>OrderNotYetKnown</code> (<code>IPaymentService.cs:88-96</code>), which the endpoint answers <strong>503</strong> so Stripe
+          redelivers it once the order has stored its payment intent (<code>PaymentsController.cs:53-56,124-129</code>,
+          declared with <code>[ProducesResponseType(503)]</code> at <code>:85</code>). That code sits outside <code>RejectionCodes</code>, so
+          it logs no <code>Critical</code> line. These are the coded outcomes: an exception thrown after acceptance
+          (a failed <code>SaveChangesAsync</code>, for example, <code>ProcessPaymentWebhookHandler.cs:138,201,232,251</code>) is
+          rethrown by the Logging decorator
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:71-89</code>)
+          and not caught by the action (<code>PaymentsController.cs:98-100</code>), so it surfaces as a 5xx that Stripe
+          also retries.</li>
           <li><strong>Verification and parsing are separate steps, so the three provider-side reasons stay distinguishable.</strong>
           <code>ParseWebhookEvent</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripePaymentService.cs:293</code>)
-          verifies the signature first (<code>:320</code>, <code>EventUtility.ValidateSignature</code> at <code>:602</code>) and returns
-          <code>SignatureVerificationFailed</code> when it fails (<code>:320-330</code>), then runs <code>EventUtility.ParseEvent</code> with
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripePaymentService.cs:292</code>)
+          verifies the signature first (<code>:319</code>, <code>EventUtility.ValidateSignature</code> at <code>:613</code>) and returns
+          <code>SignatureVerificationFailed</code> when it fails (<code>:319-329</code>), then runs <code>EventUtility.ParseEvent</code> with
           <code>throwOnApiVersionMismatch: false</code>, so an account whose API version rolled ahead of the pinned
-          library does not reject a correctly signed event (<code>:337</code>). A missing secret is named as its own
-          deployment gap rather than reported as a bad signature (<code>:307-318</code>). The method&#39;s remarks record
+          library does not reject a correctly signed event (<code>:336</code>). A missing secret is named as its own
+          deployment gap rather than reported as a bad signature (<code>:306-317</code>). The method&#39;s remarks record
           why one combined <code>ConstructEvent</code> call is not used: it reports an API-version mismatch or an
-          unparseable body as a signature failure (<code>:276-282</code>), and the controller names the missing secret
-          as the third cause that read the same way (<code>PaymentsController.cs:95-98</code>).</li>
+          unparseable body as a signature failure (<code>:275-281</code>), and the controller names the missing secret
+          as the third cause that read the same way (<code>PaymentsController.cs:102-106</code>).</li>
           <li><strong>A rejection logs at <code>Critical</code>, everything else at <code>Warning</code>.</strong> <code>LogWebhookRejected</code> is a
           source-generated <code>Critical</code> message that names the code, the message, and the operational
-          consequence (<code>PaymentsController.cs:111,122-126</code>). <code>Critical</code> is deliberate: it clears the production
+          consequence (<code>PaymentsController.cs:120,138-142</code>). <code>Critical</code> is deliberate: it clears the production
           Azure Monitor log floor (<code>Logging__OpenTelemetry__LogLevel__Default=Warning</code>) with room to spare
-          (<code>:109-110</code>). A post-acceptance failure logs <code>Warning</code> and still returns 200 (<code>:115,118</code>).</li>
+          (<code>:118-119</code>). A post-acceptance failure logs <code>Warning</code> and still returns 200 (<code>:131,134</code>); the
+          <code>OrderNotYetKnown</code> 503 returns before that line, but is not silent: the handler logs the event at
+          <code>Information</code>, and the Common Logging decorator, a standard step of the command pipeline Sales
+          boots through <code>AddMmcaServiceHost</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52</code>),
+          logs every failed <code>Result</code> at <code>Warning</code> with its error codes
+          (<code>LoggingCommandDecorator.cs:46-50,123-124</code>).</li>
           <li><strong>Processing idempotency lives in the handler, not in the transport.</strong> The handler routes six event
-          types (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:15-26,34-39,50-59</code>).
+          types (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:11-29,36-41,65-74</code>).
           Exactly two move an order through payment: <code>checkout.session.completed</code> pays it and
           <code>checkout.session.expired</code> fails it, while <code>payment_intent.payment_failed</code> is recorded and nothing
-          else (<code>:76-83</code>).
+          else (<code>:16-18,77-98</code>).
           An order that is <code>Paid</code> or later (<code>Paid</code>, <code>Shipped</code> or <code>Delivered</code>) short-circuits to success
-          (<code>:97-101</code>), logging for a refund when the event carries a different payment intent than the one
-          stored (<code>:93-96,99,133-143</code>), as does an already-failed or cancelled one (<code>:170-173</code>), and
+          (<code>:112-116</code>), logging for a refund when the event carries a different payment intent than the one
+          stored (<code>:108-111,114,148-158</code>), as does an already-failed or cancelled one (<code>:185-188</code>), and
           two contradictory transitions log an anomaly instead of erroring: a success for a cancelled or
-          failed order (<code>:104-108</code>) and an expiry for a <code>Paid</code> order (<code>:176-180</code>), messages at <code>:274-275</code> and
-          <code>:283-284</code>. The failure-side guard covers only <code>Paid</code>, so an expiry for a <code>Shipped</code> or <code>Delivered</code>
+          failed order (<code>:119-123</code>) and an expiry for a <code>Paid</code> order (<code>:191-195</code>), messages at <code>:311-312</code> and
+          <code>:320-321</code>. The failure-side guard covers only <code>Paid</code>, so an expiry for a <code>Shipped</code> or <code>Delivered</code>
           order reaches <code>MarkAsPaymentFailed</code> and its refusal is returned as a failure with no anomaly log
-          (<code>:182-184</code>).
+          (<code>:197-199</code>).
           A completed session is not by itself proof of payment:
           unless <code>PaymentProof.IsPaymentForOrder</code> confirms a paid session for this order&#39;s total and currency,
-          the event is acknowledged with success and the order is left unchanged for an operator (<code>:113-117</code>).
+          the event is acknowledged with success and the order is left unchanged for an operator (<code>:128-132</code>).
           The other three record what happened to the money after payment, and find the order by its stored
-          payment intent rather than by session (<code>:246-253</code>): <code>charge.refunded</code> records the refunded total
-          through <code>order.RecordRefund</code>, a full refund holding the order from shipping (<code>:21-23,194-222</code>; a
-          refund in a currency other than the order&#39;s is acknowledged and logged, not recorded, <code>:203-209</code>),
+          payment intent rather than by session (<code>:283-290</code>): <code>charge.refunded</code> records the refunded total
+          through <code>order.RecordRefund</code>, a full refund holding the order from shipping (<code>:21-23,210-235</code>; a
+          refund in a currency other than the order&#39;s is acknowledged and logged, not recorded, <code>:216-222</code>),
           and <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> record the dispute through
           <code>RecordDisputeOpened</code> and <code>RecordDisputeClosed</code>, a won dispute releasing the hold and a lost one
-          keeping it (<code>:23-24,228-244</code>). A refund or dispute event that matches no order is acknowledged with a
-          <code>Warning</code>, never retried (<code>:197-201,231-235,286-290</code>).
-          Unhandled event types return success (<code>:58</code>). The command is deliberately <strong>not</strong> <code>ITransactional</code>
+          keeping it (<code>:23-24,241-254</code>). A refund or dispute event that matches no order goes through
+          <code>UnmatchedEvent</code> (<code>:213-214,244-245,265-281</code>). While the event carries a payment intent and was
+          created no more than <code>UnmatchedEventRetryWindow</code> ago (one hour, <code>:43-54</code>), it fails with
+          <code>OrderNotYetKnown</code> and logs at <code>Information</code> (<code>:268-277,331-332</code>; the pipeline&#39;s failed-command
+          line adds a <code>Warning</code>, see above), so the endpoint answers 503 and
+          Stripe redelivers it after <code>checkout.session.completed</code> has stored the intent (a dispute can open
+          seconds after the charge). Past the window, or with no creation time or no intent, it is
+          acknowledged with a <code>Warning</code> and never retried (<code>:279-280,326-327</code>).
+          Unhandled event types return success (<code>:73</code>). The command is deliberately <strong>not</strong> <code>ITransactional</code>
           (<code>ProcessPaymentWebhookCommand.cs:8-17</code>).</li>
           <li><strong>The provider-side endpoint registers itself at startup.</strong> <code>StripeWebhookRegistrationService</code> is a
           <code>BackgroundService</code> (<code>StripeWebhookRegistrationService.cs:47-54</code>) registered by
           <code>AddModuleSalesInfrastructure</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/DependencyInjection.cs:51</code>). It
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/DependencyInjection.cs:52</code>). It
           skips entirely when <code>WebhookBaseUrl</code> is empty, which is the local-development path where the Stripe
-          CLI forwards instead (<code>:102-106</code>, logged at <code>Debug</code>, <code>:366-367</code>). It has no <code>SecretKey</code> skip: an
+          CLI forwards instead (<code>:102-106</code>, logged at <code>Debug</code>, <code>:362-363</code>). It has no <code>SecretKey</code> skip: an
           empty <code>SecretKey</code> never reaches it, because <code>StripeSettings.SecretKey</code> is <code>[Required]</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeSettings.cs:24-25</code>)
           and the settings are bound with <code>ValidateDataAnnotations().ValidateOnStart()</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:53-56</code>), so the host refuses to
-          start. <code>StripeSettingsValidator</code> (registered at <code>SalesModule.cs:58-60</code>) also refuses to start a host
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:43-46</code>), so the host refuses to
+          start. <code>StripeSettingsValidator</code> (registered at <code>SalesModule.cs:48-50</code>) also refuses to start a host
           holding a live key when <code>Stripe:WebhookSecret</code> is not a usable signing secret and <code>WebhookBaseUrl</code>
           is empty, since no webhook could then ever be verified
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeSettingsValidator.cs:33-41</code>).
           The expected URL is <code>WebhookBaseUrl</code> plus the constant <code>/Payments/webhook</code> (<code>:56,134</code>); production
-          injects <code>Stripe__WebhookBaseUrl</code> as the Gateway FQDN (<code>main.bicep:2279</code>), so the registered endpoint
+          injects <code>Stripe__WebhookBaseUrl</code> as the Gateway FQDN (<code>main.bicep:2813</code>), so the registered endpoint
           is the Gateway route above. It subscribes six event types: the three that drive payment plus
           <code>charge.refunded</code>, <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> (<code>:78-91</code>). An existing
           endpoint missing any of them is updated to the union of what it already has and what is missing,
           which leaves its signing secret unchanged, while a wildcard endpoint is left alone
-          (<code>EnsureEventTypesAsync</code>, <code>:329-363</code>, called at <code>:193</code>). The addition logs at <code>Information</code>
-          (<code>:357,399-400</code>); only an update that fails with a <code>StripeException</code> logs the <code>Warning</code> naming the
-          missing types (<code>:359-361</code>, declared at <code>:396-397</code>).</li>
+          (<code>EnsureEventTypesAsync</code>, <code>:330-359</code>, called at <code>:193</code>). The addition logs at <code>Information</code>
+          (<code>:353,395-396</code>); only an update that fails with a <code>StripeException</code> logs the <code>Warning</code> naming the
+          missing types (<code>:355-358</code>, declared at <code>:392-393</code>).</li>
           <li><strong>One replica reconciles at a time.</strong> Listing, deleting and creating endpoints is check-then-act on
           Stripe&#39;s state, so two replicas booting together with no shared secret could each mint a different
           secret. The reconcile therefore runs under the <code>IDistributedLock</code> primitive of
           <a href="108-distributed-lock-primitive.html">ADR-108</a> (<code>:37-45,52</code>), keyed <code>stripe:webhook-registration:</code>
-          plus the expected URL (<code>:147-149,252</code>), with a 2-minute time to live as a crash guard (<code>:69</code>) and a
+          plus the expected URL (<code>:147-149,248</code>), with a 2-minute time to live as a crash guard (<code>:69</code>) and a
           30-second wait (<code>:76</code>). Once the lock is held the shared store is read again, so a replica that
           waited behind a sibling&#39;s mint adopts that secret instead of minting another (<code>:164</code>). A replica
           that cannot take the lock within the wait reads the shared store once more, logs
-          <code>LogRegistrationNotClaimed</code> and leaves Stripe alone (<code>:151-158</code>, declared at <code>:382-383</code>). The lock
+          <code>LogRegistrationNotClaimed</code> and leaves Stripe alone (<code>:151-158</code>, declared at <code>:378-379</code>). The lock
           spans replicas only when Redis is present: Common registers <code>RedisDistributedLock</code> when an
           <code>IConnectionMultiplexer</code> is registered and a process-local <code>InProcessDistributedLock</code> otherwise
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:101-123</code>).
-          Production Sales is given <code>ConnectionStrings__redis</code> (<code>MMCA.Store/infra/main.bicep:2241</code>); without
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:107-132</code>).
+          Production Sales is given <code>ConnectionStrings__redis</code> (<code>MMCA.Store/infra/main.bicep:2771</code>); without
           it, two replicas booting together can still each mint.</li>
           <li><strong>It deletes only endpoints it created itself.</strong> Every auto-created endpoint carries the description
-          prefix <code>Auto-registered by MMCA</code> (<code>:63,229-233</code>). <code>IsStaleAutoRegistered</code> returns <code>false</code> for any
-          endpoint without that prefix, so an operator-created endpoint is never touched (<code>:286-290</code>), and
+          prefix <code>Auto-registered by MMCA</code> (<code>:63,225-229</code>). <code>IsStaleAutoRegistered</code> returns <code>false</code> for any
+          endpoint without that prefix, so an operator-created endpoint is never touched (<code>:282-286</code>), and
           <code>true</code> for an auto-registered one whose URL no longer matches or whose status is not <code>enabled</code>
-          (<code>:292-293</code>), which is what collapses the disabled same-URL duplicate that caused the 2026 incident
-          (<code>:269-283</code>). Cleanup is best-effort and per-endpoint isolated: a failed delete is logged and never
-          aborts the others or the reconcile (<code>:174-179,302-327</code>, per-endpoint <code>try</code>/<code>catch</code> at <code>:314-325</code>).</li>
+          (<code>:288-289</code>), which is what collapses the disabled same-URL duplicate that caused the 2026 incident
+          (<code>:265-279</code>). Cleanup is best-effort and per-endpoint isolated: a failed delete is logged and never
+          aborts the others or the reconcile (<code>:174-179,298-323</code>, per-endpoint <code>try</code>/<code>catch</code> at <code>:310-321</code>).</li>
           <li><strong>The signing secret is minted once, shared across replicas, and never printed.</strong>
           Before anything else the service adopts a secret already minted for the same URL from the shared
-          <code>IStripeWebhookSecretStore</code> (<code>:143</code>, implemented at <code>:258-267</code>). Stripe returns a signing secret
-          only at creation time (<code>:239-245</code>), so the created value is written first to that shared store
-          (<code>:246</code>) and then to the singleton <code>StripeWebhookSecretProvider</code> (<code>:247</code>), a volatile-backed holder
+          <code>IStripeWebhookSecretStore</code> (<code>:143</code>, implemented at <code>:254-263</code>). Stripe returns a signing secret
+          only at creation time (<code>:235-241</code>), so the created value is written first to that shared store
+          (<code>:242</code>) and then to the singleton <code>StripeWebhookSecretProvider</code> (<code>:243</code>), a volatile-backed holder
           (<code>StripeWebhookSecretProvider.cs:16-26</code>). The shared entry is stored protected under its own Data
           Protection purpose when the host registers <code>SharedDataProtectionKeyRing</code>
           (<a href="069-shared-data-protection-key-ring.html">ADR-069</a>), and as the plain secret otherwise, with one
           <code>Information</code> line saying so; an entry this host cannot unprotect is treated as absent with a
           <code>Warning</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/SharedCacheStripeWebhookSecretStore.cs:37-43,57,133,153-169,172-183</code>;
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/SharedCacheStripeWebhookSecretStore.cs:37-43,56,135,151-178,180-187</code>;
           <code>AddDataProtection</code> at <code>DependencyInjection.cs:36</code>). On every incoming event <code>StripePaymentService</code>
           builds its candidate secrets from the runtime value and then the configured <code>Stripe:WebhookSecret</code>,
           keeping the distinct ones that are usable signing secrets, meaning non-blank and carrying the
           <code>whsec_</code> prefix, so the committed <code>SET-VIA-USER-SECRETS</code> placeholder counts as no secret
-          (<code>StripeSettings.cs:62-63</code>, applied at <code>StripePaymentService.cs:299-305</code>), and accepts the signature
-          when EITHER candidate validates (<code>:320</code>, loop at <code>:591-613</code>); <code>SecretMissing</code> is returned only when
-          no candidate is usable (<code>:307-318</code>). The creation is announced at <code>Critical</code> with the endpoint id
-          only (<code>StripeWebhookRegistrationService.cs:249,393-394</code>), and that message tells the operator to
+          (<code>StripeSettings.cs:62-63</code>, applied at <code>StripePaymentService.cs:298-304</code>), and accepts the signature
+          when EITHER candidate validates (<code>:319</code>, loop at <code>:602-624</code>); <code>SecretMissing</code> is returned only when
+          no candidate is usable (<code>:306-317</code>). The creation is announced at <code>Critical</code> with the endpoint id
+          only (<code>StripeWebhookRegistrationService.cs:245,389-390</code>), and that message tells the operator to
           reveal the endpoint&#39;s signing secret in the Stripe Dashboard and save it in <code>Stripe:WebhookSecret</code>;
-          the secret itself is never written to a log or a console stream (<code>:21-25,244-245</code>). When a usable
+          the secret itself is never written to a log or a console stream (<code>:21-25,240-241</code>). When a usable
           secret is <em>already</em> configured and a new endpoint still has to be created, a second <code>Critical</code>
-          states that the configured value is now provably stale (<code>:218-221,408-409</code>).</li>
+          states that the configured value is now provably stale (<code>:214-217,404-405</code>).</li>
           <li><strong>An existing enabled endpoint plus a known secret is trusted without validation.</strong> When either the
           adopted shared secret or the configured secret is a usable signing secret (<code>:190</code>), that path only
           ensures event types and returns (<code>:185-195</code>), and its log deliberately does not say &quot;verified&quot;,
           because Stripe never re-reveals a secret and a stale one is undetectable here: it surfaces only as
-          the <code>Critical</code> rejection on the first delivery (<code>:372-376</code>). When the endpoint exists but no usable
+          the <code>Critical</code> rejection on the first delivery (<code>:368-372</code>). When the endpoint exists but no usable
           secret is known anywhere, the endpoint is deleted and recreated to obtain a fresh one (<code>:197-204</code>).</li>
           </ul>
           <p>Adoption is <strong>Store Sales only</strong>. It is the workspace&#39;s single inbound third-party webhook, and nothing
@@ -455,8 +478,9 @@
           two <code>[Theory]</code> methods covering five cases, one pinning the 200 after acceptance whether the handler
           succeeds or fails and one pinning the 400 for <code>SignatureVerificationFailed</code> and both shape rejections
           (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/PaymentsControllerTests.cs:38-50,59-72</code>;
-          no case pins the 400 for <code>ParseFailed</code> or <code>SecretMissing</code>), plus a third method that pins the action&#39;s
-          request size limit (<code>:80-94</code>), and the deletion predicate in two <code>[Theory]</code> methods with six rows,
+          no case pins the 400 for <code>ParseFailed</code> or <code>SecretMissing</code>), a <code>[Fact]</code> that pins the 503 for
+          <code>OrderNotYetKnown</code> with no <code>Critical</code> log (<code>:78-92</code>), a fourth method that pins the action&#39;s
+          request size limit (<code>:100-114</code>), and the deletion predicate in two <code>[Theory]</code> methods with six rows,
           including the operator-created endpoint that must never be stale
           (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.Infrastructure.Tests/Services/StripeWebhookRegistrationServiceTests.cs:358-371</code>).
           Three more methods in that class pin the shared-secret and lock contract: the shared secret is adopted
@@ -472,98 +496,111 @@
           retrying&quot; or &quot;stop&quot;, not as &quot;this succeeded&quot; or &quot;this failed&quot;. Mapping every application failure to
           400 would be locally honest and globally catastrophic: it costs the endpoint, and with it every
           payment status update. Encoding acceptance is the only mapping that keeps the caller&#39;s retry machine
-          pointed at the cases a retry can actually fix.</li>
+          pointed at the cases a retry can actually fix. The <code>OrderNotYetKnown</code> 503 is the one failed
+          result past acceptance coded that way (a thrown exception also surfaces as a 5xx): a refund or dispute that outran its order is recorded by a
+          later delivery, while acknowledging it would lose it for good, since Stripe never sends it again
+          (<code>ProcessPaymentWebhookHandler.cs:43-54</code>).</li>
           <li><strong>Three named rejection reasons beat one.</strong> A tampered payload, an unparseable body and a missing
           signing secret need three different responses from a human, and the collapsed version sent on-call
-          after the wrong thing (<code>StripePaymentService.cs:276-282</code>, <code>PaymentsController.cs:95-98</code>).</li>
+          after the wrong thing (<code>StripePaymentService.cs:275-281</code>, <code>PaymentsController.cs:102-106</code>).</li>
           <li><strong><code>Critical</code> is the level this environment can see.</strong> The production log floor is <code>Warning</code>
-          (<code>PaymentsController.cs:109-110</code>), and a total payment-status outage that logs at <code>Warning</code> is
+          (<code>PaymentsController.cs:118-119</code>), and a total payment-status outage that logs at <code>Warning</code> is
           indistinguishable from noise: that is exactly how it went unnoticed for weeks.</li>
           <li><strong>Self-registration removes a manual step the platform keeps invalidating.</strong> The public URL is a
           Container Apps default domain, so it changes on a region move; a hand-registered endpoint drifts and
           a dead one keeps firing failing-webhook alerts (<code>StripeWebhookRegistrationService.cs:174-177</code>).</li>
           <li><strong>Marker-scoped deletion is what makes automated deletion acceptable.</strong> The service is allowed to
           delete only endpoints it can prove it created, so the worst case of a buggy predicate is a
-          re-registration, never the removal of an operator&#39;s endpoint (<code>:281-282,286-290</code>).</li>
+          re-registration, never the removal of an operator&#39;s endpoint (<code>:277-278,282-286</code>).</li>
           <li><strong>The runtime secret provider keeps the very first boot working.</strong> Without it, an auto-created
           endpoint would reject every delivery until a human copied the secret into configuration and
-          redeployed (<code>:239-247</code>, <code>StripePaymentService.cs:299-305</code>).</li>
+          redeployed (<code>:235-243</code>, <code>StripePaymentService.cs:298-304</code>).</li>
           <li><strong>Accepting either candidate secret keeps an operator&#39;s roll from breaking delivery.</strong> The shared
           entry outranks configuration only for a secret this service minted, and it lives 365 days, so after
           an operator rolls the signing secret in Stripe or re-creates the endpoint by hand and updates the
           configuration, the adopted value is stale while the configured one is current. Trying both keeps
           deliveries verifying through that window, and widens nothing, since each candidate is a secret this
-          deployment trusts (<code>StripePaymentService.cs:284-290</code>).</li>
+          deployment trusts (<code>StripePaymentService.cs:283-289</code>).</li>
           <li><strong>The lock makes the shared secret hold under a simultaneous scale-out.</strong> Sharing the minted secret
           only helps a replica that reads it after the mint; two replicas reconciling at once could both mint.
           Serializing the reconcile and re-reading the store under the lock turns the second replica into an
           adopter (<code>StripeWebhookRegistrationService.cs:37-45,161-164</code>), provided the lock is the Redis one
-          (<code>DependencyInjection.Caching.cs:101-123</code>) and the holder publishes within the 30-second wait
+          (<code>DependencyInjection.Caching.cs:107-132</code>) and the holder publishes within the 30-second wait
           (<code>StripeWebhookRegistrationService.cs:76</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>A startup service that writes to a live third-party account.</strong> Booting a Sales replica creates and
           deletes webhook endpoints in the real Stripe account, and updates the event types of an existing one
-          (<code>StripeWebhookRegistrationService.cs:203-204,236-237,317-318,353-356</code>).
+          (<code>StripeWebhookRegistrationService.cs:203-204,232-233,313-314,349-352</code>).
           The blast radius is bounded by the description marker and by the <code>WebhookBaseUrl</code> guard
           (<code>:102-106</code>), with an empty <code>SecretKey</code> refused at startup before the service runs
-          (<code>SalesModule.cs:53-56</code>), but this is still automated mutation of an external system at boot, and a
+          (<code>SalesModule.cs:43-46</code>), but this is still automated mutation of an external system at boot, and a
           misconfigured <code>WebhookBaseUrl</code> registers a wrong endpoint rather than failing. Nor does a
           placeholder key fail fast: the committed <code>SET-VIA-USER-SECRETS</code> <code>SecretKey</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:105</code>) satisfies <code>[Required]</code>,
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:107</code>) satisfies <code>[Required]</code>,
           and <code>StripeSettingsValidator</code> checks only live keys
           (<code>StripeSettingsValidator.cs:33-37</code>), so with a <code>WebhookBaseUrl</code> set the host starts and the
           registration call fails against Stripe, caught and logged at <code>Error</code>
-          (<code>StripeWebhookRegistrationService.cs:112-114,369-370</code>).</li>
+          (<code>StripeWebhookRegistrationService.cs:112-114,365-366</code>).</li>
           <li><strong>A replica that loses the lock race does not reconcile.</strong> It adopts whatever the shared store holds
           and leaves Stripe alone (<code>:151-158</code>), so if the holder fails mid-reconcile, the endpoint is checked
           again only on a later start; the 2-minute time to live bounds how long a dead holder blocks the key
           (<code>:65-69</code>). Nor does it look at the shared store again: the store is read only during
           registration (<code>:143,156,164</code>), and verification reads only the in-process provider and the
-          configured value (<code>StripePaymentService.cs:299-305</code>). A replica that gives up before the holder
+          configured value (<code>StripePaymentService.cs:298-304</code>). A replica that gives up before the holder
           publishes (the holder outlasts the 30-second wait at <code>:76</code>, or crashes) therefore runs on the
           configured value alone until it restarts, answering <code>SecretMissing</code> when that value is not a usable
-          secret (<code>StripePaymentService.cs:307-318</code>) or rejecting signatures when it is stale.</li>
+          secret (<code>StripePaymentService.cs:306-317</code>) or rejecting signatures when it is stale.</li>
           <li><strong>Persisting a minted secret takes an operator trip to the Stripe Dashboard.</strong> The secret is never
           written to a log or a console stream, because container stdout and stderr land in Log Analytics
           (<code>:21-25</code>); the <code>Critical</code> creation log names only the endpoint id and tells the operator to reveal
-          that endpoint&#39;s secret in the Dashboard (<code>:393</code>). Zero-touch provisioning still holds for the
+          that endpoint&#39;s secret in the Dashboard (<code>:389</code>). Zero-touch provisioning still holds for the
           running deployment through the shared store and the runtime provider: a replica already running
           keeps its in-memory secret (<code>StripeWebhookSecretProvider.cs:18</code>), and a restart with no usable
           configured value and no shared entry deletes the endpoint and mints again
-          (<code>StripeWebhookRegistrationService.cs:197-204,236-247</code>). The lasting gap is a stale configured
+          (<code>StripeWebhookRegistrationService.cs:197-204,232-245</code>). The lasting gap is a stale configured
           value: until a human saves the revealed value into <code>Stripe:WebhookSecret</code>, a restart whose shared
           entry is gone takes the trusted path on that stale value (<code>:190</code>) and rejects every delivery.</li>
           <li><strong>A stale shared entry is tolerated, not evicted.</strong> After an operator rolls the secret or
           re-creates the endpoint by hand, the shared entry can hold a superseded secret for up to its 365-day
           lifetime; verification still succeeds against the configured value because either candidate is
-          accepted (<code>StripePaymentService.cs:284-290,320</code>). Nothing removes the stale entry automatically: the
+          accepted (<code>StripePaymentService.cs:283-289,319</code>). Nothing removes the stale entry automatically: the
           <code>Critical</code> rejection log tells the operator that both candidates were tried and to evict the shared
           entry and restart when the configured value is right
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:125</code>). The
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:141</code>). The
           registration service still adopts the stale shared value as its runtime secret at startup
-          (<code>StripeWebhookRegistrationService.cs:258-267</code>).</li>
+          (<code>StripeWebhookRegistrationService.cs:254-263</code>).</li>
           <li><strong>200 hides processing failures from Stripe by design.</strong> A post-acceptance failure is invisible in
           the Stripe dashboard&#39;s delivery view, so it has to surface through our own telemetry: the <code>Warning</code>
-          log (<code>PaymentsController.cs:115</code>) and, for an order left stuck because no webhook ever completed the
+          log (<code>PaymentsController.cs:131</code>) and, for an order left stuck because no webhook ever completed the
           work, the ADR-054 reconciliation sweep (<code>PaymentReconciliationService</code>,
-          <code>DependencyInjection.cs:52-54</code>). The 200 for a post-acceptance failure is itself pinned by test
+          <code>DependencyInjection.cs:53-55</code>). The 200 for a post-acceptance failure is itself pinned by test
           (<code>PaymentsControllerTests.cs:38-50</code>).</li>
           <li><strong>A configured secret is trusted, never validated.</strong> A stale <code>Stripe:WebhookSecret</code> cannot be
           detected at startup and is discovered only on the first rejected delivery
-          (<code>StripeWebhookRegistrationService.cs:372-376</code>). This is a
+          (<code>StripeWebhookRegistrationService.cs:368-372</code>). This is a
           provider constraint (the secret is never re-revealed), not a choice, but it means startup can log a
           reassuring &quot;endpoint found&quot; line while the deployment is already broken.</li>
           <li><strong>Losing the shared secret costs one re-mint.</strong> A restart adopts the shared secret and takes the
           trusted path (<code>StripeWebhookRegistrationService.cs:143,190</code>), so it does not mint again. The
           no-secret path deletes and recreates the endpoint to mint a fresh one (<code>:197-204</code>) only when the
           shared entry is gone: a cache flush or replacement, or the 365-day entry lifetime
-          (<code>SharedCacheStripeWebhookSecretStore.cs:26-35,72</code>). With no distributed cache configured, the
+          (<code>SharedCacheStripeWebhookSecretStore.cs:26-35,74</code>). With no distributed cache configured, the
           in-memory fallback degrades to per-process behavior (<code>:32-34</code>), so a restart there mints a new
           secret that supersedes the previous one until a human saves a value into configuration.</li>
+          <li><strong>A refund or dispute ahead of its order is answered non-2xx for up to an hour.</strong> Inside the
+          retry window every delivery of such an event is a 503
+          (<code>ProcessPaymentWebhookHandler.cs:54,265-277</code>, <code>PaymentsController.cs:124-129</code>), the kind of
+          response that, if failures persist, leads Stripe to disable the endpoint, so the window is kept
+          short. The handler&#39;s own line is only <code>Information</code> (<code>ProcessPaymentWebhookHandler.cs:331-332</code>),
+          below the production <code>Warning</code> floor; what clears that floor on each delivery is the pipeline&#39;s
+          generic failed-command <code>Warning</code>, which names the command and the
+          <code>Order.PaymentEvent.NotYetKnown</code> code
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:46-50,123-124</code>),
+          and, past the window, the handler&#39;s unmatched-event <code>Warning</code> (<code>:326-327</code>).</li>
           <li><strong>The endpoint is anonymous, internet-reachable and exempt from the edge rate limiter.</strong> Signature
-          verification is the only authentication (<code>StripePaymentService.cs:293-330</code>); an unsigned or wrongly
+          verification is the only authentication (<code>StripePaymentService.cs:292-329</code>); an unsigned or wrongly
           signed request reaches the handler pipeline before it is rejected, and each rejection emits a
           <code>Critical</code> log, so a hostile caller can generate <code>Critical</code> volume. Nothing meters that at the
           Gateway: <code>GatewayRateLimiting.BypassPathPrefixes</code> lists <code>/Payments</code>
@@ -573,8 +610,25 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:109,121-130,222-225,270-273,343-352,412-416</code>).
           The exemption is deliberate and stated where the kit is wired up
           (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:89-96</code>): a 429 is a non-2xx, so throttling
-          Stripe buys the retry storm and the disabled endpoint this whole ADR exists to avoid. The price is
-          that the rejection-log amplification path is bounded only by the caller&#39;s own sending rate.</li>
+          Stripe buys the retry storm and the disabled endpoint this whole ADR exists to avoid. The meter
+          moved one hop in instead: the Sales service lists <code>/Payments</code> in <code>RateLimiting:HubPathPrefixes</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:101</code>, reasoning at <code>:93-99</code>),
+          so an anonymous request there takes the framework&#39;s anonymous hub partition, a fixed window keyed
+          by <code>ClientAddressKey.For(httpContext.Connection.RemoteIpAddress)</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:88-98,108-118</code>,
+          key at <code>:92</code>) at <code>AnonymousHubPermitLimit</code>, default 60
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:96</code>), which
+          Sales does not override. The window is per replica: Sales leaves <code>Distributed</code> off
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:99</code>, matched by the AppHost
+          at <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:389-396</code>). Whether that address is
+          Stripe&#39;s (or an attacker&#39;s) or a proxy hop is not settled by the code alone: Sales is reached
+          through the Gateway and the internal ingress, and the framework&#39;s forwarded-headers options clear
+          the known proxies but leave <code>ForwardLimit</code> at its default of one
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:42-53</code>), so the
+          partition may in practice be one bucket shared by all webhook traffic. That bounds the rejection-log amplification path, at a price: a genuine
+          Stripe burst above the limit draws a 429, the same non-2xx the Gateway exemption avoids, accepted
+          because Stripe retries it and <code>PaymentReconciliationService</code> backstops any status it never delivers
+          (<code>appsettings.json:96-98</code>).</li>
           <li><strong>Single-module adoption.</strong> None of this lives in MMCA.Common, so a second inbound webhook (in this
           or another repo) starts from a copy of <code>PaymentsController</code> and <code>StripeWebhookRegistrationService</code>
           rather than from a framework contract.</li>
@@ -895,6 +949,88 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The ingress contract is otherwise unchanged: the same five
+          rejection codes answer 400 and log <code>Critical</code>, the endpoint stays anonymous and raw-body,
+          verification still precedes parsing with either candidate secret accepted, deletion stays
+          marker-scoped, and the reconcile stays under the ADR-108 lock. Two behaviors moved (items 1 and 2),
+          the test description gained the new case (item 3), and Context, Decision, Rationale and Trade-offs
+          were corrected or re-anchored in place; the anchors inside the earlier dated revisions stay as
+          written.</p>
+          <ol>
+          <li><strong>A refund or dispute ahead of its order is answered 503.</strong> The Decision sentence that every
+          post-acceptance outcome returns 200, and the one that an unmatched refund or dispute is never
+          retried, were no longer true. <code>UnmatchedEvent</code> fails an event that carries a payment intent and
+          was created within <code>UnmatchedEventRetryWindow</code> (one hour) with <code>OrderNotYetKnown</code>, logging at
+          <code>Information</code> (the Common Logging decorator adds its failed-command <code>Warning</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:46-50,123-124</code>);
+          older events, or ones with no creation time or intent, are still acknowledged with
+          a <code>Warning</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:43-54,265-281,326-332</code>).
+          The code is defined at
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Interfaces/IPaymentService.cs:88-96</code>,
+          and the controller answers it 503 outside <code>RejectionCodes</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:85,124-129</code>).
+          A Rationale sentence and a trade-off (an hour of non-2xx answers, visible in production only
+          through the generic failed-command <code>Warning</code>) were added. The Decision also notes that an
+          exception thrown after acceptance is not mapped and surfaces as a 5xx (<code>:71-89</code>,
+          <code>PaymentsController.cs:98-100</code>).</li>
+          <li><strong>The Sales service meters <code>/Payments</code>.</strong> The trade-off that the rejection-log path is bounded
+          only by the caller&#39;s sending rate was replaced: <code>RateLimiting:HubPathPrefixes</code> lists <code>/Payments</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:93-101</code>), so the
+          anonymous hub partition meters it, per replica since <code>Distributed</code> stays off (<code>:99</code>), on a key
+          taken from the connection&#39;s remote address (which may be a proxy hop rather than the caller,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:42-53</code>), at
+          <code>AnonymousHubPermitLimit</code> (default 60,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:96</code>;
+          partition at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:88-98,108-118</code>),
+          and a genuine burst above it draws a 429. The Gateway bypass is unchanged
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:16-21</code>, <code>Program.cs:89-97</code>).</li>
+          <li><strong>The controller tests pin the 503.</strong> The two <code>[Theory]</code> methods are unchanged (<code>:38-50</code>, two
+          cases; <code>:59-72</code>, three cases; still none for <code>ParseFailed</code> or <code>SecretMissing</code>); a new <code>[Fact]</code>
+          pins the 503 with no <code>Critical</code> log
+          (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/PaymentsControllerTests.cs:78-92</code>),
+          and the size-limit <code>[Fact]</code> is at <code>:100-114</code>.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>PaymentsController.cs</code>: <code>[HttpPost]</code> at <code>:63</code>, <code>[NonIdempotent]</code> at <code>:64-71</code>,
+          <code>[AllowAnonymous]</code> at <code>:72</code>, size-limit reasoning at <code>:73-81</code> (Kestrel transport note
+          <code>:78-79</code>), <code>[RequestSizeLimit(1_000_000)]</code> at <code>:82</code>, raw body read at <code>:90-94</code> (signature
+          <code>:93</code>), rejection block at <code>:111-122</code> inside the failure block <code>:108-132</code> (<code>LogWebhookRejected</code> call <code>:120</code>, declared at
+          <code>:138-142</code>), the post-acceptance <code>Warning</code> at <code>:131</code> and <code>Ok</code> at <code>:134</code>.</li>
+          <li><code>PaymentWebhookErrorCodes</code> (class at <code>IPaymentService.cs:65</code>): <code>:68,71,74,80,86,96</code>.</li>
+          <li><code>ProcessPaymentWebhookHandler.cs</code>: remarks <code>:11-29</code>, constants <code>:36-41</code>, switch <code>:65-74</code>
+          (unhandled default <code>:73</code>), decline <code>:77-98</code>, paid short-circuit <code>:112-116</code>, terminal anomaly
+          <code>:119-123</code>, <code>PaymentProof</code> gate <code>:128-132</code>, <code>LogIfPaidByAnotherIntent</code> <code>:148-158</code>,
+          failed/cancelled skip <code>:185-188</code>, <code>Paid</code>-expiry anomaly <code>:191-195</code>, <code>MarkAsPaymentFailed</code>
+          refusal <code>:197-199</code>, <code>HandleRefundAsync</code> <code>:210-235</code>, <code>HandleDisputeAsync</code> <code>:241-254</code>,
+          find-by-intent <code>:283-290</code>.</li>
+          <li><code>StripeWebhookRegistrationService.cs</code>: stale-configuration check <code>:214-217</code>, description
+          <code>:225-229</code>, create and share <code>:232-245</code> (shared-store write <code>:242</code>, provider <code>:243</code>, creation
+          log <code>:245</code>), lock key <code>:248</code>, <code>AdoptSharedSecretAsync</code> <code>:254-263</code>, <code>IsStaleAutoRegistered</code>
+          <code>:280-290</code> (remarks <code>:265-279</code>), <code>RemoveStaleEndpointsAsync</code> <code>:298-323</code>,
+          <code>EnsureEventTypesAsync</code> <code>:330-359</code>, log declarations <code>:362-408</code>. The Context incident dates
+          and delivery count no longer appear in this file; the Context now cites the mechanism remarks.</li>
+          <li><code>StripePaymentService.cs</code>: <code>ParseWebhookEvent</code> at <code>:292</code> (remarks <code>:274-291</code>), candidates
+          <code>:298-304</code>, missing-secret branch <code>:306-317</code>, verification <code>:319-329</code>, <code>ParseEvent</code> at <code>:336</code>,
+          <code>TryValidateSignature</code> at <code>:602-624</code> with <code>EventUtility.ValidateSignature</code> at <code>:613</code>.</li>
+          <li><code>SharedCacheStripeWebhookSecretStore.cs</code>: class at <code>:56</code>, key prefix at <code>:66</code>, 365-day
+          lifetime at <code>:74</code>, protect-on-write at <code>:135</code>, read path at <code>:151-178</code>.</li>
+          <li><code>SalesModule.cs</code>: <code>StripeSettings</code> binding at <code>:43-46</code>, <code>StripeSettingsValidator</code> at <code>:48-50</code>.</li>
+          <li><code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/DependencyInjection.cs</code>:
+          registration service at <code>:52</code>, reconciliation comment and registration at <code>:53-55</code>;
+          <code>AddDataProtection</code> still at <code>:36</code>.</li>
+          <li><code>DependencyInjection.Caching.cs</code>: the <code>IDistributedLock</code> registration at <code>:107-132</code> (Redis
+          branch <code>:120-127</code>, in-process fallback <code>:129-131</code>).</li>
+          <li>Gateway <code>appsettings.json</code>: <code>sales-payments</code> at <code>:159-163</code>, <code>catalog</code> <code>:171-179</code>, <code>identity</code>
+          <code>:180-188</code>, <code>sales</code> <code>:189-193</code>; <code>Program.cs:134-143</code> still holds.</li>
+          <li><code>MMCA.Store/infra/main.bicep</code> (inside <code>salesApp</code>, <code>:2676</code>): ingress <code>transport: &#39;http&#39;</code> at
+          <code>:2700</code>, <code>additionalPortMappings</code> at <code>:2707-2713</code>, <code>ConnectionStrings__redis</code> at <code>:2771</code>,
+          <code>Stripe__WebhookBaseUrl</code> at <code>:2813</code>.</li>
+          <li><code>Sales.Service/appsettings.json</code>: <code>SecretKey</code> at <code>:107</code>, <code>WebhookSecret</code> at <code>:108</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (outbound at-least-once delivery, the other end of the same family), ADR-021 (broker-side
           inbound dedup, which never sees a webhook), ADR-017 (client-supplied idempotency keys, which a third
@@ -928,6 +1064,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -267,7 +267,10 @@
           Revised 2026-10-26: linked ADR-135 as the owner of the application namespace behind the backplane
           prefix; anchors refreshed after the connection-cap, backplane-prefix and poll-read-scope code moved.
           Revised 2026-11-23: anchors refreshed after the backplane-prefix registration, the application
-          namespace resolver and the ADC live poll manage endpoint moved.</p>
+          namespace resolver and the ADC live poll manage endpoint moved.
+          Revised 2026-12-06: a channel join now fails closed when no <code>IChannelJoinAuthorizer</code> is registered,
+          the hub bounds channels per connection and join attempts per connection, and the default channel-key
+          pattern ends in <code>\z</code>.</p>
           <h2 id="context">Context</h2>
           <p>Conference-day features (live polls, session Q&amp;A, live result counters) need sub-second fan-out of
           small events to whoever is looking at a page right now. The existing notification pipeline
@@ -284,8 +287,14 @@
           <li><code>NotificationHub</code> stays the single hub and gains its first client-invokable methods:
           <code>JoinChannel</code> / <code>LeaveChannel</code> map the calling connection into a SignalR group named by a channel
           key (<code>event:1</code>, <code>session:123</code>). Keys are validated against
-          <code>PushNotificationSettings.ChannelKeyPattern</code> (default <code>^(event|session):[0-9]+$</code>); invalid keys
-          throw <code>HubException</code>, so clients cannot join arbitrary group names.</li>
+          <code>PushNotificationSettings.ChannelKeyPattern</code> (default <code>NotificationScopeKey.Pattern</code>,
+          <code>^(event|session):[0-9]+\z</code>); invalid keys throw <code>HubException</code>, so clients cannot join arbitrary
+          group names.</li>
+          <li>A valid key shape is not entitlement. A join is allowed only when the host&#39;s
+          <code>IChannelJoinAuthorizer</code> says so; with no authorizer registered the hub refuses every join (fail
+          closed) and a startup Warning names the missing interface. By default each connection also holds a
+          bounded number of channels and spends a per-connection join budget before any other check (a
+          setting of <code>0</code> turns either bound off).</li>
           <li>A new <code>ILiveChannelPublisher</code> abstraction in Application
           (<code>PublishAsync(channelKey, eventName, payloadJson)</code>) sits beside <code>IPushNotificationSender</code>.
           Payloads are pre-serialized JSON strings: one serialization point at the publishing edge, and the
@@ -469,6 +478,57 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The channel model, the per-user connection cap and its default
+          of 20, the per-application backplane prefix and the ADC live poll read scope are unchanged. What
+          moved is the join path: the authorizer recorded as optional on 2026-09-07 is now required for any
+          join to succeed, and two further per-connection bounds sit in front of it.</p>
+          <ol>
+          <li><strong>Joins fail closed without an authorizer.</strong> The <code>IChannelJoinAuthorizer</code> constructor parameter
+          is still optional
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:38</code>), but
+          with none registered <code>EnsureAuthorizedForChannelAsync</code> refuses the join with
+          <code>HubException(&quot;Not authorized for this channel.&quot;)</code> (<code>NotificationHub.cs:215-221</code>). A host whose
+          channels are event-wide announcements therefore registers an authorizer too (ADC registers
+          <code>LiveChannelJoinAuthorizer</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:132</code>). <code>AddPushNotifications</code>
+          adds <code>ChannelJoinAuthorizerMissingWarningService</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:107</code>),
+          which logs one startup Warning when no authorizer is registered
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs:25-28</code>).
+          This supersedes the &quot;a host whose channels are event-wide announcements does not&quot; sentence in
+          item 1 of the 2026-09-07 revision.</li>
+          <li><strong>Channels per connection and join attempts are bounded.</strong> <code>JoinChannelAsync</code> spends a
+          per-connection token bucket first (<code>NotificationHub.cs:153</code>), so a refused join costs the same as
+          an accepted one, then validates the key (<code>:158</code>), then reserves a slot against
+          <code>MaxChannelsPerConnection</code> (<code>:162</code>) before the authorizer runs. Defaults in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs</code>:
+          <code>MaxChannelsPerConnection</code> 32 (<code>:63</code>), <code>ChannelJoinsPerMinute</code> 60 (<code>:76</code>), <code>ChannelJoinBurst</code> 32
+          (<code>:85</code>).</li>
+          <li><strong>Default channel-key pattern.</strong> <code>ChannelKeyPattern</code> defaults to <code>NotificationScopeKey.Pattern</code>
+          (<code>PushNotificationSettings.cs:37</code>), declared as <code>^(event|session):[0-9]+\z</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36</code>); <code>\z</code>
+          rejects a trailing newline that <code>$</code> would accept. The Decision text now states it.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>The refusal of a connection past the cap is in <code>NotificationHub.OnConnectedAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:76</code>),
+          which reads the cap at <code>:78</code>, compares at <code>:84</code> and throws <code>HubException</code> at <code>:89</code>; the
+          <code>MaxConnectionsPerUser</code> default of 20 is at <code>PushNotificationSettings.cs:50</code>.</li>
+          <li>The Redis backplane prefix is resolved through <code>ApplicationNamespace.Resolve</code> at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80</code>
+          and applied as the channel prefix at <code>:81-82</code>.</li>
+          <li>The resolver <code>ApplicationNamespace.Resolve(IConfiguration?, IHostEnvironment?)</code> is declared at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60</code>.</li>
+          <li><code>GetPollResultsHandler</code> defines audience-readable at
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/LivePolls/UseCases/GetPollResults/GetPollResultsHandler.cs:66-67</code>
+          and applies it at <code>:107</code> (session) and <code>:120</code> (event).</li>
+          <li>The manage endpoint (<code>GET /LivePolls/manage</code>: controller route <code>[Route(&quot;[controller]&quot;)]</code> at
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:37</code>,
+          no <code>/api</code> prefix) carries its action route attribute at <code>:179</code>, with
+          <code>GetSessionManagePollsAsync</code> declared at <code>:183</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="024-push-notifications.html">ADR-024</a>: the durable push notification pipeline and hub this ADR extends.</li>
@@ -496,6 +556,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

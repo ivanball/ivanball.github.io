@@ -34,7 +34,8 @@ does not accept interactive routing; the gallery keeps its literal `InteractiveS
 page persistence is held to a per-key and a page-wide JSON byte budget, Store hand-rolls the persist
 pattern on three pages rather than one, the sponsor-visit and room check-in pages post only on the
 attendee's tap (the room guard keys on the check-in code too), ADC bounds its prerender events lookup,
-and Helpdesk resolves its mode through a property; citations re-anchored to current source.
+and Helpdesk resolves its mode through a property; citations re-anchored to current source. Revised
+2026-12-06: anchors refreshed after the v1.337.0 release.
 
 ## Context
 Both web applications are Blazor Web Apps: a static server-rendered (SSR) prerender pass produces the
@@ -45,14 +46,14 @@ authentication, localization, theming, data fetching, and the test suite.
 
 Four accepted ADRs already reason about that transition and each treats it as **given context** rather
 than deciding it: ADR-022 solves `[Authorize]` on fresh GETs by reading an HttpOnly cookie "during SSR
-prerender" (`022-browser-session-cookie-auth.md:32-33`); ADR-027 states that its hard part is flowing one
+prerender" (`022-browser-session-cookie-auth.md:35-36`); ADR-027 states that its hard part is flowing one
 culture decision through "a Blazor `InteractiveAuto` app (SSR prerender -> InteractiveServer circuit ->
 InteractiveWebAssembly client)" (`027-multi-locale-i18n.md:13-16`); ADR-028 repeats the same three-phase
 premise for the theme and records that "there is no free no-flash for InteractiveAuto"
-(`028-dark-theme-mode.md:18-20`, `028-dark-theme-mode.md:178`); ADR-051 builds the whole client token
+(`028-dark-theme-mode.md:19-21`, `028-dark-theme-mode.md:188`); ADR-051 builds the whole client token
 lifecycle around three heads with three storage stories and ends with "the UI code above them never
-branches on render mode" (`051-client-auth-token-lifecycle.md:35-44`,
-`051-client-auth-token-lifecycle.md:57`). ADR-042 covers the MAUI head and never mentions render modes at
+branches on render mode" (`051-client-auth-token-lifecycle.md:48-56`,
+`051-client-auth-token-lifecycle.md:70`). ADR-042 covers the MAUI head and never mentions render modes at
 all. So four decisions depend on a render-mode policy that no ADR states, and the policy itself is only
 discoverable by reading two `App.razor` files, two AppHosts, two CI workflows, and one framework base
 class. This ADR states it.
@@ -79,11 +80,11 @@ opts out of interactive routing and renders as static SSR.
   Store and Helpdesk root mode expressions return `null` (static SSR) for a request that does not accept
   interactive routing, so the page renders statically instead of being handed to an interactive router
   that does not know it (`E2eRenderMode.cs:49-66`; Helpdesk's own expression does the same,
-  `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:39-40`). The framework
+  `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:41-42`). The framework
   gallery is the exception: it applies the literal `InteractiveServer` with no `null` branch and does
   not add the `MMCA.Common.UI.Web` assembly, so it does not route `/Error` at all
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Components/App.razor:21`, `App.razor:25`,
-  `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:167-169`).
+  `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:180-182`).
 - **`InteractiveAuto` is the default for both web heads.** ADC's `App.razor` resolves a `PageRenderMode`
   property and Store's an `AppRenderMode` property through the framework's
   `E2eRenderMode.Resolve(IConfiguration, HttpContext)`, passing the cascading `HttpContext`
@@ -94,11 +95,11 @@ opts out of interactive routing and renders as static SSR.
   hosts register both runtimes on both sides of the pipeline: `AddInteractiveServerComponents()` inside
   the composed `AddMmcaBlazorWebHost` call (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:91-92`),
   `AddInteractiveWebAssemblyComponents()` passed by each head through that call's `ConfigureRazorComponents`
-  callback (`BlazorWebHostExtensions.cs:93`; `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:54`,
+  callback (`BlazorWebHostExtensions.cs:93`; `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:55`,
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:54`), and `AddInteractiveServerRenderMode()` +
   `AddInteractiveWebAssemblyRenderMode()` on each head's own `MapRazorComponents<App>()` chain
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:162-165`;
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:121-124`).
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:154-157`;
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:115-118`).
 - **The shared web-host registrations and pipeline are one composed call; render-mode registration stays
   per head.** `MMCA.Common.UI.Web` carries
   `AddMmcaBlazorWebHost` and `UseMmcaBlazorWebPipeline`
@@ -111,12 +112,12 @@ opts out of interactive routing and renders as static SSR.
   (`BlazorWebHostExtensions.cs:185-213`). Which render modes a head adds stays the head's own code or a
   head callback: the WebAssembly components arrive through `ConfigureRazorComponents`, WebAssembly
   debugging through `DevelopmentPipeline` (`BlazorWebHostExtensions.cs:189-192`;
-  `MMCA.Store/.../Program.cs:94`; ADC passes it only on its `net10.0` line and none on `net11.0`,
-  `MMCA.ADC/.../Program.cs:125-135`), and the head maps its own `MapRazorComponents<App>()` chain after
+  `MMCA.Store/.../Program.cs:88`; ADC passes it only on its `net10.0` line and none on `net11.0`,
+  `MMCA.ADC/.../Program.cs:117-127`), and the head maps its own `MapRazorComponents<App>()` chain after
   the pipeline call, passing `GetMmcaRazorComponentAssemblies` as the additional assemblies
   (`BlazorWebHostExtensions.cs:175-176`, `BlazorWebHostExtensions.cs:225-243`). The type's summary
   records that split and that it keeps the package free of a WebAssembly server dependency
-  (`BlazorWebHostExtensions.cs:32-39`). Both web heads adopt it (`MMCA.ADC/.../Program.cs:26`,
+  (`BlazorWebHostExtensions.cs:32-39`). Both web heads adopt it (`MMCA.ADC/.../Program.cs:27`,
   `MMCA.Store/.../Program.cs:30`).
 - **Prerendering stays enabled.** No host anywhere in the workspace passes `prerender: false` or
   constructs a render mode with prerendering disabled; every render mode in use is the stock static
@@ -125,25 +126,25 @@ opts out of interactive routing and renders as static SSR.
 - **The SSR/interactive double fetch is removed once, in the shared list-page base.**
   `DataGridListPageBase<TDto>` injects `PersistentComponentState`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:33`), restores a
-  per-page-type key `grid:{TypeFullName}` in `OnInitialized` (`DataGridListPageBase.cs:231-235`), and
+  per-page-type key `grid:{TypeFullName}` in `OnInitialized` (`DataGridListPageBase.cs:258-262`), and
   registers a persist callback so the prerender pass hands its rows forward
-  (`DataGridListPageBase.cs:244-257`). The callback persists only within the framework's prerender
+  (`DataGridListPageBase.cs:271-284`). The callback persists only within the framework's prerender
   state budget (`TryPersistAsJsonWithinBudget`, default `PrerenderStateBudget.MaxJsonBytes` = 14 KB;
-  `DataGridListPageBase.cs:252`,
+  `DataGridListPageBase.cs:279`,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/PrerenderStateBudget.cs:30`, `:71-75`), plus a
   page-wide running total, `MaxTotalJsonBytes` = 16 KB, across every key persisted through that method
   into one `PersistentComponentState`, so a key under 14 KB is still skipped when it would push the page
   past 16 KB, for example a catalog page and a grid beside it (`PrerenderStateBudget.cs:45`, `:85-91`).
   Over either budget nothing is persisted and the first interactive load fetches
-  (`DataGridListPageBase.cs:247-249`).
+  (`DataGridListPageBase.cs:274-280`).
   The first interactive `ServerData` call returns that snapshot and clears it instead of issuing a
-  redundant API round-trip (`DataGridListPageBase.cs:1023-1029`), which the base's own comment records
+  redundant API round-trip (`DataGridListPageBase.cs:1158-1161`), which the base's own comment records
   as the fix for the visible cancel-retry cycle caused by the SSR to Server to WASM transition
-  (`DataGridListPageBase.cs:227-230`). The payload is a `PersistedGridState` record of items plus total
-  (`DataGridListPageBase.cs:1907`). **Twenty types
+  (`DataGridListPageBase.cs:254-257`). The payload is a `PersistedGridState` record of items plus total
+  (`DataGridListPageBase.cs:2067`). **Twenty types
   inherit this base** (thirteen in ADC, seven in Store), nineteen of them routable list pages plus ADC's
   non-routable Engagement `AttendeeSearchPanel`
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs:16`),
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs:18`),
   so the policy is written once and adopted by inheritance. The framework's own non-routable
   `UserAdminList<TUser>` inherits it too
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/UserAdminList.razor:4`), and both
@@ -153,27 +154,27 @@ opts out of interactive routing and renders as static SSR.
   the same policy reaches those two pages by composition.
 - **The persist callback declares `InteractiveAuto` explicitly.** The base passes
   `RenderMode.InteractiveAuto` as the second argument to `RegisterOnPersisting`
-  (`DataGridListPageBase.cs:257`) because a page that inherits its mode from
+  (`DataGridListPageBase.cs:284`) because a page that inherits its mode from
   `<Routes @rendermode="...">` declares none of its own, and the callback would otherwise fail render-mode
   inference during the static prerender pass; the reasoning is recorded inline
-  (`DataGridListPageBase.cs:237-243`).
+  (`DataGridListPageBase.cs:264-270`).
 - **The list-page prerender fetch is time-bounded so a cold backend cannot block the page.**
   `CreateFetchCts` links to the request token and, when `RendererInfo.IsInteractive` is false, cancels
-  after `PrerenderFetchTimeoutMs` (5000 ms) (`DataGridListPageBase.cs:113`,
-  `DataGridListPageBase.cs:1427-1438`). On timeout the page returns an empty grid that the first
-  interactive call refills (`DataGridListPageBase.cs:109-112`, `DataGridListPageBase.cs:1113`,
-  `DataGridListPageBase.cs:1351-1358`). ADC applies a separate 5-second bound to the prerender events
+  after `PrerenderFetchTimeoutMs` (5000 ms) (`DataGridListPageBase.cs:128`,
+  `DataGridListPageBase.cs:1560-1571`). On timeout the page returns an empty grid that the first
+  interactive call refills (`DataGridListPageBase.cs:124-127`, `DataGridListPageBase.cs:1246`,
+  `DataGridListPageBase.cs:1471-1484`). ADC applies a separate 5-second bound to the prerender events
   lookup of its event-filtered list pages and its public session catalog
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/PrerenderLookupBudget.cs:17`,
   `.../Pages/Common/EventFilteredListPageBase.cs:165`,
-  `.../Pages/Public/Sessions/PublicSessionEventCatalog.cs:75`); the detail-page prerender fetches below
+  `.../Pages/Public/Sessions/PublicSessionEventCatalog.cs:82`); the detail-page prerender fetches below
   carry no prerender timeout.
 - **Most detail and dashboard pages skip the prerender fetch entirely.** A
   `RendererInfo.IsInteractive` check in `OnParametersSetAsync` / `OnInitializedAsync` (an early return,
   or in `SpeakerDashboard` a ternary that returns a completed task) appears across both apps, with four
   different stated reasons. Most of them avoid the doubled reads under `InteractiveAuto`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:96`,
-  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.razor.cs:87`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:100`,
+  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.razor.cs:89`,
   `.../Pages/SessionLive/PresenterView.razor.cs:74`;
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/ShoppingCarts/ShoppingCartDetail.razor.cs:60`).
   ADC's public session and speaker detail pages split the difference: the prerender branch fetches only
@@ -188,14 +189,14 @@ opts out of interactive routing and renders as static SSR.
   last armed (the sponsor id; the room id together with the check-in code). A new scan only resets the
   page to its Confirm state with a fresh attempt key, nothing is posted until the attendee taps the
   button (`ConfirmAsync`), and a re-render of the same scan changes nothing
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/Sponsors/SponsorVisit.razor.cs:67-82`,
-  `SponsorVisit.razor.cs:86`, `.../Pages/CheckIns/Rooms/RoomCheckIn.razor.cs:75-92`, `RoomCheckIn.razor.cs:96`),
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/Sponsors/SponsorVisit.razor.cs:64-84`,
+  `SponsorVisit.razor.cs:87`, `.../Pages/CheckIns/Rooms/RoomCheckIn.razor.cs:69-94`, `RoomCheckIn.razor.cs:97`),
   and `HappeningNow` gates its SignalR join on the same
   flag, in `OnAfterRenderAsync` rather than an initialization method
-  (`.../Pages/HappeningNow/HappeningNow.razor.cs:138`, `:144`). The fourth is that an un-timed call to a cold or
+  (`.../Pages/HappeningNow/HappeningNow.razor.cs:142`, `:148`). The fourth is that an un-timed call to a cold or
   unreachable backend would block the prerender, and with it the page load and the post-login navigation:
   ADC's home page skips its event fetch and countdown timer at prerender for that reason
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:146-151`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:147-152`).
 - **Three ADC public detail pages persist their prerendered DTO declaratively.** `PublicEventDetail`,
   `PublicSessionDetail` and `PublicSpeakerDetail` each carry a pair of .NET 10 `[PersistentState]`
   properties, the DTO plus the route id it was fetched for, which the interactive instance reads at most
@@ -238,17 +239,17 @@ opts out of interactive routing and renders as static SSR.
   client `Program.cs` mirrors its server host's registrations (MudBlazor, `AddUIShared`, browser device
   capabilities, the auth trio, the same conditional per-module UI registrations), which on the server
   side come from the composed call plus the head's own module registrations
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:33-68` against
-  `BlazorWebHostExtensions.cs:98-109` and `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:86-104`;
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:32-66` against
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:63-81`), and each client bootstraps its thread
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:32-62` against
+  `BlazorWebHostExtensions.cs:98-109` and `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:79-95`;
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:32-62` against
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:57-75`), and each client bootstraps its thread
   culture from the same cookie before running so hydration does not disagree with the prerender
-  (`MMCA.ADC/.../MMCA.ADC.UI.Web.Client/Program.cs:86`,
-  `MMCA.Store/.../MMCA.Store.UI.Web.Client/Program.cs:78`, ADR-027).
+  (`MMCA.ADC/.../MMCA.ADC.UI.Web.Client/Program.cs:69`,
+  `MMCA.Store/.../MMCA.Store.UI.Web.Client/Program.cs:69`, ADR-027).
 - **A build-time layer rule is what keeps the shared UI package runnable in the browser.**
   `MMCA.Common.UI` may not reference Domain, Application, Infrastructure or API, and the enforcement
   target says so in its failure text: "UI depends only on Shared for Blazor WASM compatibility"
-  (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:185-196`). Server-only components are
+  (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:208-221`). Server-only components are
   hoisted out into `MMCA.Common.UI.Web` for exactly that reason, for example the shared `/Error` page,
   whose `HttpContext` cascading parameter cannot exist in the WASM-safe package
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Components/Pages/Error.razor:19-20`, `Error.razor:58`).
@@ -262,12 +263,12 @@ opts out of interactive routing and renders as static SSR.
   present: the shared `WithE2eForceWebAssembly` forwards `E2E__ForceWebAssembly` only when
   `E2E_FORCE_WASM` is true, and `WithE2eForceServer` forwards `E2E__ForceServer` only when
   `E2E_FORCE_SERVER` is true and `E2E_FORCE_WASM` is not, so the AppHost applies the same precedence
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:513-520`, `Extensions.cs:489-498`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:514-521`, `Extensions.cs:490-499`).
   Both AppHosts call both extensions unconditionally
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:406`, `Program.cs:414`;
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:412`, `Program.cs:420`;
   `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:405`, `Program.cs:410`). In CI only
   `E2E_FORCE_SERVER` is exported (`MMCA.ADC/.github/workflows/e2e.yml:282`,
-  `MMCA.Store/.github/workflows/e2e.yml:290`); ADC's workflow deliberately does **not** set
+  `MMCA.Store/.github/workflows/e2e.yml:298`); ADC's workflow deliberately does **not** set
   `E2E_FORCE_WASM` and records why (`MMCA.ADC/.github/workflows/e2e.yml:267-274`). The
   `WithE2eForceServer` summary records the reason for the pin: under `InteractiveAuto` the post-login second
   page load switches to the background-downloaded WASM runtime, whose boot on a shared 2-core CI runner
@@ -275,24 +276,24 @@ opts out of interactive routing and renders as static SSR.
 - **Adoption is not uniform: two hosts are `InteractiveServer`-only.** MMCA.Helpdesk applies a
   `PageRenderMode` property to `HeadOutlet` and `Routes` that returns `InteractiveServer`, or `null`
   for a request that does not accept interactive routing, without calling `E2eRenderMode`
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:23`, `App.razor:27`,
-  `App.razor:39-40`), and registers only the server render mode
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:17-18`, `Program.cs:85-86`). It has **no `.Client` project at
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:25`, `App.razor:29`,
+  `App.razor:41-42`), and registers only the server render mode
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:31-32`, `Program.cs:114-115`). It has **no `.Client` project at
   all**, so `InteractiveAuto` is not available to it, and neither of its two ticket pages uses the shared
   list-page base: the list page renders a `MudTable` directly
   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:50-90`) and the
   detail page is a plain MudBlazor form, so none of the persistence machinery above applies there. The framework's own component gallery is likewise
   `InteractiveServer`-only (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Components/App.razor:21`,
-  `App.razor:25`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:55-56`, `GalleryHost.cs:167-168`). ADR-028
+  `App.razor:25`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:69-70`, `GalleryHost.cs:180-181`). ADR-028
   already noted Helpdesk's status ("As an `InteractiveServer`-only host it has no WASM boundary",
-  `028-dark-theme-mode.md:154`); this ADR makes it part of the record rather than an aside.
+  `028-dark-theme-mode.md:160`); this ADR makes it part of the record rather than an aside.
 
 ## Rationale
 - **`InteractiveAuto` gets both halves without asking page authors to choose.** The first visit gets the
   Server circuit's immediate interactivity while the WASM bundle downloads in the background; return
   visits run client-side and stop consuming a server circuit. Because the mode is applied at the root
   router, no page has to opt in or know which runtime it is in, which is the same posture ADR-051 takes
-  for tokens (`051-client-auth-token-lifecycle.md:57`).
+  for tokens (`051-client-auth-token-lifecycle.md:70`).
 - **Keeping prerender is not negotiable, so the double fetch had to be fixed instead.** Prerender is the
   entire reason ADR-022's SSR cookie scheme exists, and it is what makes public browse pages render
   without waiting on a runtime boot. Disabling it would have removed the duplicate fetch by removing the
@@ -318,14 +319,14 @@ opts out of interactive routing and renders as static SSR.
   Because the selector is one framework type, both web heads that call it resolve the flags with the
   same precedence (`E2eRenderMode.cs:9-13`); Helpdesk does not call it and resolves `InteractiveServer`
   (or static SSR for a page excluded from interactive routing) in its own `App.razor`
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:39-40`).
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:41-42`).
 
 ## Trade-offs
 - **Everything shared has to run in both runtimes.** The WASM-compatibility layer rule
-  (`MMCA.Common.LayerEnforcement.targets:185-196`) forbids the shared UI package from touching Domain,
+  (`MMCA.Common.LayerEnforcement.targets:208-221`) forbids the shared UI package from touching Domain,
   Application, Infrastructure or API, so anything server-only needs a second package
   (`MMCA.Common.UI.Web`) and an explicit `AddAdditionalAssemblies` entry in every app host (the
-  component gallery adds only `MMCA.Common.UI`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:169`).
+  component gallery adds only `MMCA.Common.UI`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:182`).
 - **Service registration is duplicated per head and can drift.** The WASM client registers MudBlazor,
   `AddUIShared`, capability and per-module services in its own `Program.cs`, while the server host takes
   the shared ones from the composed call (`BlazorWebHostExtensions.cs:98-109`) and the per-module ones from
@@ -345,8 +346,8 @@ opts out of interactive routing and renders as static SSR.
 - **Persisting grid rows inflates the prerendered HTML, up to a budget.** The page of DTOs is serialized
   into the response so the interactive pass can reuse it, trading response size for one fewer API
   round-trip, but only when it fits the prerender state budget, both the 14 KB per key and the 16 KB
-  page-wide total (`DataGridListPageBase.cs:252`, `PrerenderStateBudget.cs:30`, `:45`); a grid that
-  outgrows either persists nothing and pays the second fetch instead (`DataGridListPageBase.cs:247-249`).
+  page-wide total (`DataGridListPageBase.cs:279`, `PrerenderStateBudget.cs:30`, `:45`); a grid that
+  outgrows either persists nothing and pays the second fetch instead (`DataGridListPageBase.cs:274-280`).
 - **The deploy-gating E2E suite measures a mode production does not run.** Because CI pins
   `InteractiveServer`, the chromium e2e-gate never exercises the `InteractiveAuto` transition it was pinned
   away from, so a regression specific to the WASM handover cannot be caught by that gate. The Core Web
@@ -361,7 +362,7 @@ opts out of interactive routing and renders as static SSR.
   (deliberately), and a fourth host could differ by accident.
 - **A first-paint flash remains for anything restored after hydration.** ADR-028's theme read runs in
   `OnAfterRenderAsync` and deliberately not during prerender, so `InteractiveAuto` still permits a brief
-  wrong-theme paint (`028-dark-theme-mode.md:46-49`, `028-dark-theme-mode.md:178`); the render-mode
+  wrong-theme paint (`028-dark-theme-mode.md:46-51`, `028-dark-theme-mode.md:188`); the render-mode
   choice does not close that gap, it defines it.
 
 ## Revision (2026-10-01)
@@ -541,6 +542,33 @@ write and the hand-rolled page count moved.
    Helpdesk host (`Program.cs:17-18`, `:85-86`), the gallery host (`GalleryHost.cs:55-56`, `:167-169`),
    and the cross-ADR quotes in ADR-022 (`022-browser-session-cookie-auth.md:32-33`) and ADR-028
    (`028-dark-theme-mode.md:18-20`, `:46-49`, `:154`, `:178`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The `InteractiveAuto` default, kept prerendering, the static
+`/Error` exception, the E2E pin and its precedence, the list-page base's budgeted persist/restore and
+5000 ms prerender bound, the four stated guard reasons, the `[PersistentState]` pages, the WASM client
+mirroring and the Helpdesk and gallery `InteractiveServer`-only adoption are unchanged; only anchors
+moved. The 2026-11-23 entry's anchors stand as recorded on that date.
+
+1. Anchors re-verified against current source: the head `Program.cs` files (ADC `AddMmcaBlazorWebHost`
+   `:27`, `ConfigureRazorComponents` `:55`, own registrations `:79-95`, the `#if NET11_0_OR_GREATER`
+   pipeline block `:117-127`, `MapRazorComponents<App>()` chain `:154-157`; Store `:30`, `:54`, own
+   registrations `:57-75`, `DevelopmentPipeline` `:88`, chain `:115-118`), the WASM clients (ADC and
+   Store registrations `:32-62`, culture bootstrap `:69` in both), `DataGridListPageBase.cs` (`:33`,
+   timeout comment `:124-127`, `PrerenderFetchTimeoutMs` `:128`, restore `:254-257` and `:258-262`,
+   explicit-render-mode comment `:264-270`, `RegisterOnPersisting` `:271-284` with the budget guard
+   `:274-280`, `TryPersistAsJsonWithinBudget` `:279` and `InteractiveAuto` `:284`, persisted-data reuse
+   `:1158-1161`, `onCancelled: EmptyGridData` `:1246`, the cancellation catch `:1471-1484`,
+   `CreateFetchCts` `:1560-1571`, `PersistedGridState` `:2067`), `AttendeeSearchPanel.razor.cs:18`,
+   `PublicSessionEventCatalog.cs:82`, the guards (`SpeakerDashboard.razor.cs:100`,
+   `SessionLive.razor.cs:89`, `HappeningNow.razor.cs:142`, `:148`, `ADCHome.razor.cs:147-152`,
+   `SponsorVisit.razor.cs:64-84`, `:87`, `RoomCheckIn.razor.cs:69-94`, `:97`), the layer target
+   (`MMCA.Common.LayerEnforcement.targets:208-221`), `Extensions.cs` (`:490-499`, `:514-521`), the ADC
+   AppHost (`Program.cs:412`, `:420`), the Store workflow (`e2e.yml:298`), the Helpdesk host
+   (`App.razor:25`, `:29`, `:41-42`; `Program.cs:31-32`, `:114-115`), the gallery host
+   (`GalleryHost.cs:69-70`, `:180-182`), and the cross-ADR quotes in ADR-022
+   (`022-browser-session-cookie-auth.md:35-36`), ADR-028 (`028-dark-theme-mode.md:19-21`, `:46-51`,
+   `:160`, `:188`) and ADR-051 (`051-client-auth-token-lifecycle.md:48-56`, `:70`).
 
 ## Related
 ADR-022 (reads the HttpOnly session cookie during the SSR prerender pass this decision keeps enabled),

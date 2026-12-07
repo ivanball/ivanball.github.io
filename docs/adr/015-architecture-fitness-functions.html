@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html" aria-current="page">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -327,7 +327,14 @@
           Revised 2026-12-05 (MMCA.Common v1.335.0): four shipped bases tighten (the domain-event-handler save
           walk enters framework helpers, raw-queryable exemptions are repo-relative paths, the error catalog
           reads module API and Infrastructure assemblies, the cryptography rule scans module layers and fails a
-          stale entry), and the hub exemption names the full type. See Revision (2026-12-05) at the end.</p>
+          stale entry), and the hub exemption names the full type. See Revision (2026-12-05) at the end.
+          Revised 2026-12-06: the Decision names four enforcement layers in place (the framework build guard,
+          the consumer build guard in <code>MMCA.Common.Shared.targets</code>, the runtime suite on the package&#39;s own
+          <code>ArchitectureTypes</code> engine, and the public API gate) instead of &quot;two layers&quot; plus addenda; the
+          ADR-115 rule and <code>SubstitutabilityTestsBase</code> run in all four repos, Helpdesk included, superseding
+          &quot;not MMCA.Helpdesk&quot; (2026-09-09) and &quot;three of the four repos&quot; (2026-10-06); <code>WebAssetsRestoreTestsBase</code>
+          joins the library and the error catalog treats a <code>RequireUserId</code> code as shared (v1.336.0); anchors
+          are refreshed after v1.338.0. See Revision (2026-12-06) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -337,13 +344,21 @@
           &quot;Remember the rule&quot; does not survive a growing change history. Several existing ADRs already rely on
           &quot;a fitness function enforces this&quot; without an ADR that establishes the approach itself.</p>
           <h2 id="decision">Decision</h2>
-          <p>Enforce architectural invariants as <strong>automated checks that gate the build</strong>, in two layers
-          (<strong>a third joined them on 2026-08-18</strong>: see the Revision at the end).</p>
+          <p>Enforce architectural invariants as <strong>automated checks that gate the build</strong>, in four layers: a
+          compile-time guard over the framework&#39;s own projects, the same layer rules shipped to consumer
+          projects, runtime fitness functions, and a compile-time public API surface gate.</p>
           <ol>
           <li><strong>Compile-time guard.</strong> <code>MMCA.Common.LayerEnforcement.targets</code> (imported for every <code>Source/</code> project)
           inspects <code>ProjectReference</code>s in a pre-build step and <strong>fails the build</strong> before tests run if a layer
           references a forbidden upstream layer. This catches the most common mistake (a bad project reference)
-          with the fastest possible feedback.</li>
+          with the fastest possible feedback. The file holds fourteen targets: the four layer guards
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:20</code>, <code>:38</code>, <code>:53</code>, <code>:67</code>), the
+          core transport guard (<code>:83</code>), the language-model guard (<code>:108</code>), the cloud vendor guard (<code>:155</code>)
+          and seven per-package guards (<code>:191</code> to <code>:327</code>).</li>
+          <li><strong>Consumer compile-time guard.</strong> <code>MMCA.Common.Shared.targets</code>, shipped in the Shared package&#39;s
+          <code>buildTransitive/</code>, applies the layer rules to every <code>{App}.{Module}.{Layer}</code> consumer project
+          through its <code>MmcaEnforceConsumerLayerBoundaries</code> target
+          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:91</code>).</li>
           <li><strong>Runtime fitness functions.</strong> A shared <code>MMCA.Common.Testing.Architecture</code> package
           holds the rule bodies once: an <code>ArchitectureRules.*</code> library (layers, modules, transport, events,
           entities, handlers, naming, controllers, immutability, governance, purity, specifications, slices,
@@ -356,24 +371,31 @@
           map, <code>FrameworkModuleArchitectureMap</code>, that registers its own Shared, Domain and Application
           assemblies as one module named <code>Framework</code> so the module-scoped DDD rules run over the aggregates
           the framework ships (see the Revision (2026-10-07) at the end). The same rules run identically
-          everywhere via NetArchTest over the compiled assemblies.</li>
+          everywhere on the package&#39;s own metadata engine, <code>ArchitectureTypes</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs:37</code>), over the
+          compiled assemblies (see the Amendment (2026-11-24) at the end).</li>
+          <li><strong>Public API surface gate.</strong> Every packable <code>Source/</code> project except <code>MMCA.Common.UI.Maui</code> runs
+          <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> against committed <code>PublicAPI.Shipped.txt</code> /
+          <code>PublicAPI.Unshipped.txt</code> baselines, so widening or breaking a package&#39;s public surface fails the
+          build until the baseline diff is committed (<code>MMCA.Common/Directory.Build.props:124-140</code>; see the
+          Revision (2026-08-18) at the end).</li>
           </ol>
-          <p>The language-model boundary is held by one pair across both layers. The <code>EnforceAiLayerBoundary</code>
-          target (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:86</code>) fails the build when
-          <code>MMCA.Common.AI</code> or an <code>MMCA.Common.AI.*</code> adapter references Domain, Application, Infrastructure, API,
-          Grpc or UI (<code>:88-99</code>). <code>AiDependencyIsolationTestsBase</code>
+          <p>The language-model boundary is held by one pair across the build and runtime layers. The
+          <code>EnforceAiLayerBoundary</code> target (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108</code>,
+          condition at <code>:110</code>) fails the build when <code>MMCA.Common.AI</code> or an <code>MMCA.Common.AI.*</code> adapter references
+          Domain, Application, Infrastructure, API, Grpc or UI (<code>:112-118</code>, error at <code>:120-121</code>). <code>AiDependencyIsolationTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/AiDependencyIsolationTestsBase.cs:19</code>)
           holds the other direction with two facts: language-model SDKs stay at the model boundary (<code>:23</code>) and
           the governed package stays behind Infrastructure (<code>:27</code>). All four repos subclass it:
           MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
           MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
           MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:15</code>)
-          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:200</code>). The
+          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:217</code>). The
           boundary itself is recorded in <a href="120-governed-chat-client-boundary.html">ADR-120</a>.</p>
           <p>These tests run inside the normal <code>dotnet test</code> / CI tier, so a violated invariant fails CI like any
           other test (the whole-solution run that carries them runs once per target framework, the
-          <code>build-and-test-tfm</code> matrix over <code>net10.0</code> and <code>net11.0</code> (<code>.github/workflows/ci.yml:110</code>), and each
-          leg is additionally floored at <code>--minimum-expected-tests 11250</code> (<code>:177</code>), so a discovery or filter
+          <code>build-and-test-tfm</code> matrix over <code>net10.0</code> and <code>net11.0</code> (<code>.github/workflows/ci.yml:104</code>, matrix at <code>:114</code>), and
+          each leg is additionally floored at <code>--minimum-expected-tests 11250</code> (<code>:193</code>), so a discovery or filter
           regression that silently drops the suite fails the leg instead of passing green on a handful of
           tests). Centralizing the rules in a package, rather than copying them per repo, means a new
           invariant is written once and inherited by every consumer.</p>
@@ -384,8 +406,10 @@
           event-version gate (ADR-010), and the MassTransit pin (ADR-016).</li>
           <li><strong>Write once, run everywhere.</strong> The <code>IArchitectureMap</code> extension point keeps the four repos&#39; rules in lockstep
           with zero duplication; a rule change lands for all consumers at once.</li>
-          <li><strong>Two layers, two speeds.</strong> The MSBuild guard fails at compile time on the common case; the
-          NetArchTest suite catches the subtler assembly-level violations a project-reference check cannot see.</li>
+          <li><strong>Layers at different speeds.</strong> The MSBuild guards fail at compile time on the common case, in the
+          framework and in every consumer; the runtime suite on <code>ArchitectureTypes</code> catches the subtler
+          assembly-level violations a project-reference check cannot see; the public API gate turns a surface
+          change into a reviewable baseline diff at compile time.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -1312,6 +1336,66 @@
           wording in the 2026-08-18 and 2026-10-01 entries describes the consumer-supplied list, which keeps
           that form (<code>:43-50</code>).</li>
           </ul>
+          <h2 id="revision-2026-12-06-four-layers-in-the-decision-helpdesks-two-subclasses-moved-anchors">Revision (2026-12-06): four layers in the Decision, Helpdesk&#39;s two subclasses, moved anchors</h2>
+          <p>Re-verified against current source. Since the 2026-12-05 entry the rule library gained one base and
+          one rule, and the error-catalog rule&#39;s verdict changed (both v1.336.0, item 6); v1.338.0 changed
+          only doc comments in the architecture bases. The rest of what moved is the Decision&#39;s framing, two
+          adoption statements, and anchors shifted by the releases through v1.338.0.</p>
+          <ol>
+          <li><strong>The Decision names four layers in place.</strong> It used to say &quot;two layers&quot; with a parenthetical
+          pointing at a third. It now lists the framework build guard
+          (<code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets</code>, fourteen targets, the core
+          transport guard <code>EnforceCoreTransportBoundary</code> at <code>:83</code> among them, error at <code>:96</code>; it was added
+          after the file the 2026-11-23 enumeration was anchored against, by the native broker transport
+          change of the same day, which is also what moved the later targets), the consumer build guard
+          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:91</code>), the runtime
+          suite, and the public API gate (<code>MMCA.Common/Directory.Build.props:134</code>). The Rationale&#39;s &quot;Two
+          layers, two speeds&quot; bullet is rewritten to match.</li>
+          <li><strong>The runtime engine is named in the live text.</strong> The Decision and Rationale now say
+          <code>ArchitectureTypes</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureTypes.cs:37</code>)
+          instead of NetArchTest, carrying the Amendment (2026-11-24) into the body; the package references
+          only AwesomeAssertions and the xUnit extensibility core (<code>MMCA.Common.Testing.Architecture.csproj:16-17</code>),
+          and no MMCA.Common project, props or targets file references NetArchTest or Mono.Cecil.</li>
+          <li><strong>The ADR-115 rule runs in all four repos.</strong> MMCA.Helpdesk subclasses <code>StronglyTypedIdTestsBase</code>
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:248</code>), so
+          the Status sentences of 2026-09-09 and 2026-10-06 (&quot;not MMCA.Helpdesk&quot;, &quot;three of the four repos&quot;)
+          no longer describe the code.</li>
+          <li><strong><code>SubstitutabilityTestsBase</code> has a fourth subclass.</strong> MMCA.Helpdesk subclasses it
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/SubstitutabilityTests.cs:11</code>),
+          in addition to the MMCA.Common, MMCA.ADC and MMCA.Store subclasses the 2026-10-21 entry lists.</li>
+          <li><strong>Five bases, not four.</strong> The 2026-12-05 entry changes five shipped bases: the four the
+          <code>[1.335.0]</code> Breaking (Testing.Architecture) bullet lists (<code>MMCA.Common/CHANGELOG.md:71</code>) plus
+          <code>CancellationTokenConventionTestsBase</code>, whose <code>FrameworkExemptMethods</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CancellationTokenConventionTestsBase.cs:35-39</code>)
+          lists <code>MMCA.Common.Infrastructure.Notifications.NotificationHub.JoinChannelAsync</code> and
+          <code>.LeaveChannelAsync</code> (<code>:37-38</code>), merged with the consumer list (<code>:50</code>) at <code>:54</code>. The Status
+          sentence&#39;s &quot;four shipped bases ... and the hub exemption&quot; counts the same five changes.</li>
+          <li><strong>v1.336.0 adds a deployment gate and narrows the error catalog&#39;s uniqueness check</strong>
+          (<code>MMCA.Common/CHANGELOG.md:54-55</code>). <code>WebAssetsRestoreTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Deployment/WebAssetsRestoreTestsBase.cs:12</code>,
+          fact <code>:20</code>) runs <code>ArchitectureRules.LockedBlazorProjectsStateWebAssets</code>
+          (<code>Rules/Governance/Deployment/ArchitectureRules.WebAssetsRestore.cs:30</code>): a Web or
+          BlazorWebAssembly project with <code>.razor</code> files and a committed <code>packages.lock.json</code> must state
+          <code>&lt;RequiresAspNetWebAssets&gt;true&lt;/RequiresAspNetWebAssets&gt;</code>, so a Docker <code>--locked-mode</code> restore
+          does not fail with NU1004. The error catalog scan reads the code passed to
+          <code>ICurrentUserService.RequireUserId</code> and treats it as shared by design, so a module&#39;s caller refusal
+          counts without failing uniqueness (<code>Rules/Contracts/ArchitectureRules.ErrorCatalog.cs:31</code>,
+          <code>:86</code>, <code>:114</code>).</li>
+          <li>Anchors re-verified against current source: <code>EnforceAiLayerBoundary</code>
+          <code>MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108</code> (was <code>:86</code>; condition <code>:110</code>,
+          forbidden list <code>:112-118</code>, error <code>:120-121</code>), <code>EnforceCloudVendorBoundary</code> <code>:155</code> (was <code>:131</code>,
+          errors <code>:176</code> and <code>:178</code>), the per-package targets <code>:191</code>, <code>:209</code>, <code>:227</code>, <code>:245</code>, <code>:272</code>,
+          <code>:303</code>, <code>:327</code>; Helpdesk&#39;s <code>AiDependencyIsolationTests</code>
+          <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:217</code> (was
+          <code>:200</code>); the <code>build-and-test-tfm</code> job <code>MMCA.Common/.github/workflows/ci.yml:104</code> (was <code>:110</code>),
+          matrix <code>:114</code>, per-leg floor <code>--minimum-expected-tests 11250</code> at <code>:193</code> (was <code>:177</code>); the public
+          API gate in <code>MMCA.Common/Directory.Build.props</code> (comment <code>:124-133</code>, item group <code>:134</code>,
+          <code>PackageReference</code> <code>:135-138</code>, <code>AdditionalFiles</code> <code>:139-140</code>, previously <code>:138-154</code>); the
+          architecture counts in <code>MMCA.Common/FACTS.md:98</code> and <code>:101</code> (the Status pointers <code>:51</code> / <code>:54</code>
+          now land elsewhere in that file); the <code>[1.335.0]</code> entry <code>MMCA.Common/CHANGELOG.md:63</code> (the
+          2026-12-05 cite <code>:15</code> now falls inside <code>[1.338.0]</code>). Anchors inside earlier dated sections stay as
+          recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1355,6 +1439,7 @@
             <li><a href="#revision-2026-11-23-per-framework-test-floor-29-baseline-pairs-the-fifth-cloud-adapter">Revision (2026-11-23): per-framework test floor, 29 baseline pairs, the fifth cloud adapter</a></li>
             <li><a href="#amendment-2026-11-24-the-packages-own-rule-engine">Amendment (2026-11-24): the package&#39;s own rule engine</a></li>
             <li><a href="#revision-2026-12-05-five-bases-tighten">Revision (2026-12-05): five bases tighten</a></li>
+            <li><a href="#revision-2026-12-06-four-layers-in-the-decision-helpdesks-two-subclasses-moved-anchors">Revision (2026-12-06): four layers in the Decision, Helpdesk&#39;s two subclasses, moved anchors</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-001-manual-dto-mapping-over-automapper">ADR-001: Manual DTO Mapping over AutoMapper</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted. <em>Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged.</em> <em>Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC.</em> <em>Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store).</em> <em>Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added <code>PartnerDTOMapper</code> and <code>SessionAssetDTOMapper</code>.</em> <em>Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written <code>UserListDTOMapper</code>, the one mapper that is not Mapperly-generated.</em> <em>Revised 2026-10-28: anchors refreshed after the <code>SpeakerDTOMapper</code> wrapper lines moved.</em></p>
+          <p>Accepted. <em>Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged.</em> <em>Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC.</em> <em>Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store).</em> <em>Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added <code>PartnerDTOMapper</code> and <code>SessionAssetDTOMapper</code>.</em> <em>Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written <code>UserListDTOMapper</code>, the one mapper that is not Mapperly-generated.</em> <em>Revised 2026-10-28: anchors refreshed after the <code>SpeakerDTOMapper</code> wrapper lines moved.</em> <em>Revised 2026-12-06: recount to 34 DTO mappers across Store + ADC (21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store), and the Decision now names the framework&#39;s own <code>AddAssignableTypes</code> scan as the registration mechanism instead of Scrutor.</em></p>
           <h2 id="context">Context</h2>
           <p>Domain entities must be mapped to DTOs for API responses. The two common approaches are:</p>
           <ol>
@@ -265,7 +265,7 @@
           <li>Convention-based reflection mapping (AutoMapper, Mapster)</li>
           </ol>
           <h2 id="decision">Decision</h2>
-          <p>Use explicit, per-entity DTO mappers registered via Scrutor assembly scanning, rather than a runtime convention/reflection mapper. All but one are Riok.Mapperly <code>[Mapper] partial class</code>es whose mapping body is source-generated at compile time. The <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code> interface in MMCA.Common supplies the invariant <code>MapToDTOs</code> batch method as a <strong>default interface method</strong> (it just projects each item through <code>MapToDTO</code>); most concrete mappers declare the <code>partial MapToDTO</code> that Mapperly generates (in practice every mapper also re-declares the one-line <code>MapToDTOs</code> projection, and a few add <code>[UserMapping]</code>/<code>[UseMapper]</code> helpers). Two Mapperly mappers instead hand-write their public <code>MapToDTO</code> to wrap a private generated <code>MapToDTOGenerated</code>: <code>SpeakerDTOMapper</code>, so its PII-redaction rule can run, and <code>EventDTOMapper</code>, to convert <code>LastSessionizeRefreshBy</code> to a string, which Mapperly cannot express. One mapper is fully hand-written: ADC&#39;s <code>UserListDTOMapper</code> is a plain <code>sealed class</code> implementing <code>IEntityDTOMapper&lt;User, UserListDTO, UserIdentifierType&gt;</code> with no <code>[Mapper]</code> attribute, projecting the roster row field by field. A parallel <code>IEntityRequestMapper&lt;TEntity, TCreateRequest, TIdentifierType&gt;</code> maps incoming create requests to entities via the entity factory, returning <code>Result&lt;T&gt;</code>.</p>
+          <p>Use explicit, per-entity DTO mappers registered by MMCA.Common&#39;s own assembly scan (<code>AddAssignableTypes</code> in <code>ScanModuleApplicationServices</code>, Scoped, as self and interfaces), rather than a runtime convention/reflection mapper. All but one are Riok.Mapperly <code>[Mapper] partial class</code>es whose mapping body is source-generated at compile time. The <code>IEntityDTOMapper&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code> interface in MMCA.Common supplies the invariant <code>MapToDTOs</code> batch method as a <strong>default interface method</strong> (it just projects each item through <code>MapToDTO</code>); most concrete mappers declare the <code>partial MapToDTO</code> that Mapperly generates (in practice every mapper also re-declares the one-line <code>MapToDTOs</code> projection, and a few add <code>[UserMapping]</code>/<code>[UseMapper]</code> helpers). Two Mapperly mappers instead hand-write their public <code>MapToDTO</code> to wrap a private generated <code>MapToDTOGenerated</code>: <code>SpeakerDTOMapper</code>, so its PII-redaction rule can run, and <code>EventDTOMapper</code>, to convert <code>LastSessionizeRefreshBy</code> to a string, which Mapperly cannot express. One mapper is fully hand-written: ADC&#39;s <code>UserListDTOMapper</code> is a plain <code>sealed class</code> implementing <code>IEntityDTOMapper&lt;User, UserListDTO, UserIdentifierType&gt;</code> with no <code>[Mapper]</code> attribute, projecting the roster row field by field. A parallel <code>IEntityRequestMapper&lt;TEntity, TCreateRequest, TIdentifierType&gt;</code> maps incoming create requests to entities via the entity factory, returning <code>Result&lt;T&gt;</code>.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Compile-time safety</strong>: Mapping errors surface at build time, not runtime. Property renames break the build rather than silently mapping <code>null</code>.</li>
@@ -276,7 +276,7 @@
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li>More files (36 DTO mappers across Store + ADC: 23 in ADC, of which 22 are Mapperly and 1 hand-written, and 13 in Store, all Mapperly, plus the parallel <code>IEntityRequestMapper</code> classes). The interface&#39;s default <code>MapToDTOs</code> implementation is available to remove the batch-mapping boilerplate, though in practice each concrete mapper re-declares the identical one-line projection rather than relying on the default.</li>
+          <li>More files (34 DTO mappers across Store + ADC: 21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store, all Mapperly, plus the parallel <code>IEntityRequestMapper</code> classes). The interface&#39;s default <code>MapToDTOs</code> implementation is available to remove the batch-mapping boilerplate, though in practice each concrete mapper re-declares the identical one-line projection rather than relying on the default.</li>
           <li>Adding a new entity requires creating a mapper class. This is consistent with the project&#39;s explicit-over-implicit philosophy.</li>
           </ul>
           <h2 id="revision-2026-10-21">Revision (2026-10-21)</h2>
@@ -299,6 +299,29 @@
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/DTOs/EventDTOMapper.cs:31</code>,
           wrapping <code>:52</code>. The <code>[Mapper]</code> lines stay at <code>SpeakerDTOMapper.cs:16</code> and <code>EventDTOMapper.cs:14</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision (explicit per-entity mappers, no runtime
+          convention or reflection mapper), the one hand-written exception and the two wrapper mappers are
+          unchanged; the mapper count moved and the registration mechanism is the framework&#39;s own scan, not
+          Scrutor.</p>
+          <ol>
+          <li>ADC now has 21 <code>*DTOMapper</code> classes, down from 23: 20 carry a line-start <code>[Mapper]</code> and
+          <code>UserListDTOMapper</code> (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/DTOs/UserListDTOMapper.cs:14</code>)
+          is still the one hand-written class. Store is unchanged at 13, all Mapperly. Total: 34 DTO
+          mappers (21 ADC, 13 Store). The Status and Trade-offs carry the new figures; the counts in the
+          2026-10-21 and 2026-10-28 revisions stay as recorded then.</li>
+          <li>Mappers are registered by
+          <code>services.AddAssignableTypes(moduleAssembly, typeof(IEntityDTOMapper&lt;,,&gt;), ScanRegistration.SelfWithInterfaces, ServiceLifetime.Scoped)</code>
+          at <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:60</code>,
+          and <code>IEntityRequestMapper&lt;,,&gt;</code> the same way at <code>:67</code>. <code>AddAssignableTypes</code> is the framework&#39;s
+          own helper (<code>MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59</code>). No
+          ADC or Store project references Scrutor; the only <code>PackageReference</code> to it is the test project
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj:14</code>
+          (pinned at <code>MMCA.Common/Directory.Packages.props:94</code>). The Decision now says so.</li>
+          <li>Anchors re-verified against current source: <code>UserListDTOMapper.cs:14</code> (class), <code>:17</code>
+          (<code>MapToDTO</code>) and <code>:34</code> (<code>MapToDTOs</code>); the wrapper mappers&#39; class declarations at
+          <code>EventDTOMapper.cs:15</code> and <code>SpeakerDTOMapper.cs:17</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -316,6 +339,7 @@
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

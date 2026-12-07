@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -282,7 +282,10 @@
           Revised 2026-10-28: anchors refreshed after ADC #300 moved the Blazor host&#39;s pipeline lines.
           Revised 2026-11-23: the UI hosts no longer wire the security headers themselves; both get the Blazor
           CSP, the security headers and the pipeline order from the framework&#39;s <code>AddMmcaBlazorWebHost</code> and
-          <code>UseMmcaBlazorWebPipeline</code>, while the Gateways still wire them directly.</p>
+          <code>UseMmcaBlazorWebPipeline</code>, while the Gateways still wire them directly.
+          Revised 2026-12-06: a host composed through <code>AddMmcaBlazorWebHost</code> registers a custom CSP provider
+          after that call (the composed call&#39;s own plain <code>AddSingleton</code> would otherwise win), not before
+          <code>AddCommonSecurityHeaders</code>; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Every client-facing host (the YARP Gateway and the Blazor UI web host in each app) must stamp the same
           hardened HTTP response headers: <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code>,
@@ -373,16 +376,25 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code>), so a custom
           <code>ICspPolicyProvider</code> registered <em>before</em> <code>AddCommonSecurityHeaders</code> suppresses it. A custom provider
           added afterwards with plain <code>AddSingleton</code> (as <code>AddCommonBlazorCsp</code> does,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:77</code>) still wins, because
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:85</code>) still wins, because
           a single-service resolve returns the last registration; the static default wins silently only when
           the late custom provider is itself added with <code>TryAdd</code>. Registering first remains the documented
-          convention (<code>SecurityHeaders.cs:265-266</code> and the interface summary at <code>:83-84</code>,
-          <code>DependencyInjection.cs:56-58</code>).</li>
+          convention for a host that calls <code>AddCommonSecurityHeaders</code> directly (<code>SecurityHeaders.cs:265-266</code>
+          and the interface summary at <code>:83-84</code>, <code>DependencyInjection.cs:64-66</code>). It does not hold for a host
+          composed through <code>AddMmcaBlazorWebHost</code>, which never makes that call itself (see the next bullet);
+          the interface summary does not mention that path.</li>
           <li><strong>A shared Blazor CSP provider constrains per-host divergence.</strong> <code>BlazorCspPolicyProvider</code> now lives
           once in <code>MMCA.Common.UI.Web</code>, over the shared <code>ApiSettings</code> type, and both apps get it through
           <code>AddCommonBlazorCsp</code> (called by <code>AddMmcaBlazorWebHost</code>), so the connect-src/origin logic is no longer copied per app. The remaining
           trade-off is that a host needing genuinely different CSP logic cannot edit an app-local class: it must
-          supply its own <code>ICspPolicyProvider</code> (registered before <code>AddCommonSecurityHeaders</code>) instead.</li>
+          supply its own <code>ICspPolicyProvider</code> instead. Neither app&#39;s UI host does so today; a host composed
+          through <code>AddMmcaBlazorWebHost</code> (as both are) would register it after that call with plain
+          <code>AddSingleton</code>: the composed call always
+          runs <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:156</code>),
+          whose own plain <code>AddSingleton</code> would otherwise be the last registration and win, and it offers no
+          option to skip that step. Only a host that calls <code>AddCommonSecurityHeaders</code> itself can register its
+          provider before it instead.</li>
           <li><strong>Failing closed moves the pain onto a running app.</strong> A Blazor host whose <code>ApiSettings</code> endpoint is
           wrong still serves pages, but the enforced <code>connect-src &#39;self&#39;</code> blocks every cross-origin API call and
           the SignalR notification hub. That loud signal is the point (a security header that quietly stops
@@ -657,6 +669,43 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:67</code>) still
           registers with plain <code>AddSingleton</code> at <code>:77</code>, with its call-before comment at <code>:56-58</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The headers, the emitted policies, the fail-closed behavior, the
+          pipeline ordering and who registers what are unchanged. One Trade-offs statement was wrong for the
+          composed UI hosts, and the framework and host anchors moved.</p>
+          <ol>
+          <li><strong>A composed host registers its custom provider after <code>AddMmcaBlazorWebHost</code>, not before
+          <code>AddCommonSecurityHeaders</code>.</strong> The Trade-offs bullet said a host needing different CSP logic
+          registers its own <code>ICspPolicyProvider</code> before <code>AddCommonSecurityHeaders</code>. Both UI hosts reach
+          that call only through <code>AddMmcaBlazorWebHost</code>, which always runs <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:156</code>,
+          the only CSP call in that folder, and <code>MmcaBlazorWebHostOptions</code> has no CSP member, so no
+          option skips it), and <code>AddCommonBlazorCsp</code>
+          registers with plain <code>AddSingleton</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:85</code>). A provider
+          registered earlier is therefore not the last registration and loses; per the registration-order
+          bullet, a composed host adds its own with plain <code>AddSingleton</code> after the composed call. The
+          Trade-offs bullet now says so.</li>
+          <li>Anchors re-verified against current source: <code>AddCommonBlazorCsp</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:75</code>) calls
+          <code>ValidateOnStart</code> at <code>:79</code>, adds the validator with <code>TryAddEnumerable</code> at <code>:82-83</code> and registers
+          with plain <code>AddSingleton</code> at <code>:85</code>, with its call-before comment at <code>:64-66</code>.
+          <code>AddMmcaBlazorWebHost</code> registers <code>AddCommonBlazorCsp</code> and then <code>AddCommonSecurityHeaders</code>
+          (<code>.../Hosting/BlazorWebHostExtensions.cs:156-157</code>, comment <code>:155</code>); <code>UseMmcaBlazorWebPipeline</code>
+          (<code>:181</code>) still runs <code>UseCommonUiForwardedHeaders()</code> (<code>:185</code>), <code>UseCommonSecurityHeaders()</code>
+          (<code>:186</code>), <code>UseUiRateLimiting()</code> (<code>:187</code>) and <code>UseHttpsRedirection()</code> (<code>:200</code>). The ADC UI host
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs</code>) calls <code>AddMmcaBlazorWebHost</code> at <code>:27</code>
+          and <code>UseMmcaBlazorWebPipeline</code> at <code>:120</code> on the net11.0 line (<code>#if</code> at <code>:117</code>) and <code>:122</code> on the
+          <code>#else</code> net10.0 line, with its rationale comments at <code>:68-78</code> (CSP and per-origin HSTS) and
+          <code>:99-106</code> (pipeline order, no <code>UseHsts</code>). The Store UI host
+          (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs</code>) calls them at <code>:30</code> and <code>:86</code>. The
+          Gateways wire the middleware at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:135</code>, <code>:193</code>
+          and <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:81</code>, <code>:179</code>. The static default&#39;s
+          <code>TryAddSingleton</code> is still
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288</code> (register-first
+          guidance <code>:265</code>, interface summary <code>:83</code>, interface <code>:86</code>), and the ADC UI host test project
+          still sits in the no-database CI filter at <code>MMCA.ADC/MMCA.ADC.CI.slnf:64</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-019 (rate limiting, the other always-on edge protection living in the same Aspire layer), ADR-022
           (browser session-cookie auth, the other browser-edge security control), ADR-008 (the gateway topology
@@ -686,6 +735,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

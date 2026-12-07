@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -291,7 +291,10 @@
           <code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs:55</code>).
           Revised 2026-11-23: the outage-test <code>/alive</code> assertion is scoped precisely (the baseline <code>/alive</code> check
           is polled until it answers 200; only the during-outage read is a single unpolled read), and anchors
-          refreshed against current source.</p>
+          refreshed against current source. Revised 2026-12-06: the authority&#39;s discovery endpoint is recorded as
+          keeping a serialized-document copy (rebuilt only when <code>Jwt:Issuer</code> changes) and advertising a 5-minute
+          HTTP cache, so the OIDC task warms the route and the process and fills that copy only when it is the
+          authority&#39;s first discovery request; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>On the Azure Container Apps Consumption plan a replica that has been idle is CPU-throttled, and a
           scale-from-zero or scaled-out replica starts cold. The first authenticated request on such a replica
@@ -327,11 +330,13 @@
           <code>MapHealthChecks</code> renders (the status name as <code>text/plain</code>, <code>503</code> only when unhealthy) but answers from
           <code>CachedHealthReportProvider</code>, keyed by path so two endpoints never share a report, and runs the
           dependency probes at most once per cache window (<code>Extensions.Health.cs:174</code>, helper at <code>:192</code>,
-          <code>Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs:52</code>). The window is
+          <code>Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs:32</code>, <code>GetReportAsync</code> at <code>:62</code>). The window is
           <code>HealthChecks:CacheSeconds</code>, 5 seconds by default and <code>0</code> to restore probe-per-request behaviour
-          (<code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs:45</code>, bypass at <code>CachedHealthReportProvider.cs:60</code>), and refreshes are
-          single-flight: a caller that cannot take the refresh slot is served the stale report instead of
-          queueing behind a slow dependency (<code>CachedHealthReportProvider.cs:75</code>). The cache therefore adds up to
+          (<code>Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs:45</code>, bypass at <code>CachedHealthReportProvider.cs:70-73</code>), and refreshes are
+          single-flight: while a round is in progress a caller is served the stale report instead of
+          queueing behind a slow dependency, and only a caller with nothing cached yet waits for the round
+          (<code>CachedHealthReportProvider.cs:84-92</code>). The round belongs to the provider, not to the caller that
+          started it: a caller&#39;s token only stops that caller waiting (<code>:22-27</code>, <code>:102</code>). The cache therefore adds up to
           one window of lag in both directions: readiness can still report not-ready just after the gate opens,
           and a dependency that has just failed stays invisible to the probe for the same window. (<code>/alive</code> maps
           only the <code>live</code>-tagged self check and is
@@ -351,8 +356,8 @@
           <code>AddRedisCaching</code> in <code>MMCA.Common.Aspire</code> registers the client and the distributed cache with the
           health checks that the Aspire client integrations add automatically switched off, because those
           arrive untagged and therefore gate readiness
-          (<code>Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:69</code>, switched off at
-          <code>:76-77</code>). The framework&#39;s own <code>redis</code> check takes their place, tagged <code>optional</code> and performing a
+          (<code>Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:70</code>, switched off at
+          <code>:77-78</code>). The framework&#39;s own <code>redis</code> check takes their place, tagged <code>optional</code> and performing a
           <code>PING</code> only, but it is registered separately, by <code>AddInfrastructureHealthChecks</code>
           (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:92-100</code>;
           <code>Source/Hosting/MMCA.Common.Aspire/Health/RedisPingHealthCheck.cs:27</code>, the <code>PING</code> at <code>:53</code>), and only
@@ -361,7 +366,7 @@
           no <code>redis</code> connection string gets the cache with no Redis health check at all. When a <code>redis</code> string
           is also configured the check exists, but <code>RedisPingHealthCheck</code> pings the <code>IConnectionMultiplexer</code>
           from DI first (<code>RedisPingHealthCheck.cs:48</code>), which is the client <code>AddRedisCaching</code> registered under
-          the other name (<code>RedisCachingExtensions.cs:77</code>), so the check is keyed off a different connection
+          the other name (<code>RedisCachingExtensions.cs:78</code>), so the check is keyed off a different connection
           string than the one it probes. A host that reaches for an Aspire client integration directly puts
           the untagged check back and defeats both rules at once.</li>
           <li><strong>A background runner that opens the gate once warm-up has had its chance.</strong> <code>WarmupHostedService</code>
@@ -376,17 +381,18 @@
           <code>WarmupHostedService.cs:84-88</code>, <code>:95-97</code>), so the missed warm-up simply happens on the first real
           request. The Polly pipeline (ADR-009) wraps only <code>IHttpClientFactory</code> clients, since the standard
           resilience handler is attached through <code>ConfigureHttpClientDefaults</code>
-          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57-93</code>), so on the warming host&#39;s own hop it covers a
+          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>, the resilience handler at <code>:69-100</code>), so on the warming host&#39;s own hop it covers a
           lazy retry only for a dependency called through such a client. Neither lazy path on that hop goes
           through one: the JwtBearer middleware&#39;s discovery re-fetch runs over its own default backchannel
           <code>HttpClient</code> (see the OIDC task below), and a missed self-request warm-up is paid by the first inbound
           request (a <code>SelfHttpWarmupTaskBase</code> task builds a plain <code>HttpClient</code> over its own
           <code>SocketsHttpHandler</code>, <code>Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs:111-112</code>).
           That inbound request normally arrives from an MMCA caller&#39;s factory-built client, such as the UI&#39;s
-          <code>APIClient</code> (<code>Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:150</code>) or a gRPC typed client
-          with its own resilience handler (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:142</code>),
+          <code>APIClient</code> (<code>Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:159</code>) or a gRPC typed client
+          with its own resilience handler (<code>Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:115</code>,
+          handler at <code>:190</code>),
           so the caller&#39;s pipeline does see a slow first request, whatever its cause, and the standard handler
-          retries it once for idempotent verbs (POST and PATCH are excluded, <code>Extensions.cs:82</code>). A task that
+          retries it once for idempotent verbs (POST and PATCH are excluded, <code>Extensions.cs:85</code>). A task that
           trips the 120-second ceiling takes the same route: the <code>TimeoutException</code> is caught and logged at
           warning level (<code>WarmupHostedService.cs:77-82</code>, <code>:103-105</code>), the abandoned task keeps running detached,
           and the dependency is retried lazily on first use. The one exception that is rethrown is an
@@ -397,18 +403,23 @@
           <code>IHttpClientFactory</code> (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:49-50</code>),
           which wakes and JIT-warms the authority&#39;s discovery route (the gateway, or Identity when there is no
           gateway, as the AppHost wires it at
-          <code>Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:392-395</code>). The authority keeps no discovery cache to warm: it rebuilds the document from configuration
-          on every request
-          (<code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:56-82</code>).
+          <code>Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396</code>). What it warms is mainly the
+          route and the process: the authority keeps the serialized document for the last issuer it built
+          it for and rebuilds it only when <code>Jwt:Issuer</code> changes, so after its first request it serves that
+          copy with <code>Cache-Control: public, max-age=300</code>
+          (<code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:63</code>,
+          served at <code>:73-76</code>, the cache class at <code>:89-154</code>, its rebuild-on-issuer-change logic at <code>:93-106</code>;
+          <code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:28</code>). The warm-up
+          fetch fills that in-process copy when it is the authority&#39;s first discovery request.
           The connection the task opens lives only in its own named-client pool, and nothing else reuses it.
           It no-ops when no <code>Authentication:JwtBearer:Authority</code> is configured (<code>:34-38</code>). The JwtBearer
           middleware&#39;s <code>ConfigurationManager</code> caches discovery separately and fetches through its own default
           backchannel <code>HttpClient</code> (no <code>Backchannel</code> or <code>BackchannelHttpHandler</code> is configured anywhere in
           source), so its first fetch still runs, with its own handshakes over a connection of its own: what it
-          gains is an authority that is already awake, not a shared warm connection (remarks at <code>:14-24</code>).</li>
+          gains is an authority that is already awake, not a shared warm connection (remarks at <code>:19-23</code>).</li>
           <li><strong>A shipped base class for warming the host&#39;s own request path.</strong> <code>SelfHttpWarmupTaskBase</code>
           (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs:28</code>, public API at
-          <code>Source/Hosting/MMCA.Common.Aspire/PublicAPI.Shipped.txt:134-136</code>, <code>:140-141</code>, <code>:168</code>, <code>:203-205</code>) is the second warm-up family: where the
+          <code>Source/Hosting/MMCA.Common.Aspire/PublicAPI.Shipped.txt:134-136</code>, <code>:140-141</code>, <code>:168</code>, <code>:205-207</code>) is the second warm-up family: where the
           OIDC task wakes one remote dependency (the authority), this replays a short list of hot read paths against the host&#39;s
           own Kestrel endpoint, so the cost paid down is the full inbound path (ingress connection, Kestrel,
           output cache, routing, authentication, handler, EF Core, SQL) rather than a single dependency
@@ -426,13 +437,13 @@
           the rest of the subsystem: caught, logged at warning level, never fatal (<code>:141-146</code>, <code>:205-207</code>). Both
           production apps subclass and register it: ADC in Conference
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:22</code>, registered
-          at <code>Program.cs:286</code>), Engagement (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:23</code>,
-          <code>Program.cs:114</code>) and Identity (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs:25</code>,
-          <code>Program.cs:138</code>); Store in Catalog
+          at <code>Program.cs:266</code>), Engagement (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:23</code>,
+          <code>Program.cs:121</code>) and Identity (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs:25</code>,
+          <code>Program.cs:132</code>); Store in Catalog
           (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/SelfHttpOutputCacheWarmupTask.cs:23</code>,
-          <code>Program.cs:89</code>), Identity (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/SelfHttpOutputCacheWarmupTask.cs:25</code>,
-          <code>Program.cs:80</code>) and Sales (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SelfHttpOutputCacheWarmupTask.cs:26</code>,
-          <code>Program.cs:100</code>).</li>
+          <code>Program.cs:90</code>), Identity (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/SelfHttpOutputCacheWarmupTask.cs:25</code>,
+          <code>Program.cs:81</code>) and Sales (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SelfHttpOutputCacheWarmupTask.cs:26</code>,
+          <code>Program.cs:101</code>).</li>
           <li><strong>Extensible per host.</strong> <code>AddWarmupReadiness()</code> registers the gate, the runner, the readiness health
           check, and the built-in OIDC task; a host adds its own pre-fetches (output cache, reference data) with
           <code>AddWarmupTask&lt;T&gt;()</code>, which is also how a <code>SelfHttpWarmupTaskBase</code> subclass enters the run.</li>
@@ -463,7 +474,7 @@
           <li><strong>Free for every host, cheap for the ones that do not need it.</strong> Putting it in <code>AddServiceDefaults</code>
           makes it the default posture; the built-in task self-disables when there is no authority, so a host
           without JwtBearer pays only for the runner and the gate (<code>AddWarmupReadiness</code> is called
-          unconditionally, <code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:39</code>; see Trade-offs).</li>
+          unconditionally, <code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:40</code>; see Trade-offs).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -474,7 +485,7 @@
           and its first request pays the lazy cost. Every host-registered task in ADC and Store is a
           <code>SelfHttpWarmupTaskBase</code> subclass, whose missed warm-up the warming host&#39;s own pipeline does not
           cover; the mitigation is at the caller hop, where an MMCA caller&#39;s factory-built client retries the
-          slow first request once for idempotent verbs (<code>Extensions.cs:82</code>), and it never eliminates the cost.
+          slow first request once for idempotent verbs (<code>Extensions.cs:85</code>), and it never eliminates the cost.
           This is deliberate (availability over warmth) but means the gate is a best-effort warm-up signal,
           not a guarantee.</li>
           <li><strong>The per-task ceiling is a backstop, not a latency budget.</strong> The gap recorded on 2026-07-28 (an
@@ -483,7 +494,7 @@
           ceiling (<code>WarmupHostedService.cs:42</code>, applied at <code>:69</code>), and a task that trips it surfaces as a
           <code>TimeoutException</code>, is logged, and lets the gate open (<code>:77-82</code>). The number deliberately sits above the
           90-second shared Polly total-request timeout that already bounds the built-in OIDC task&#39;s HTTP call
-          (<code>Extensions.cs:72</code>, <code>Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>), so a
+          (<code>Extensions.cs:73</code>, <code>Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>), so a
           host-registered task doing non-HTTP work, which previously had no bound at all, now inherits the same backstop. Two costs follow. A replica whose
           warm-up hangs stays out of rotation for the full two minutes before it is admitted, so the ceiling
           bounds the damage rather than making it cheap. And <code>WaitAsync</code> abandons rather than cancels, so the
@@ -506,7 +517,7 @@
           <li><strong>Middleware cache and connection are separate.</strong> The warm-up wakes the authority&#39;s discovery route,
           not the JwtBearer <code>ConfigurationManager</code>&#39;s discovery cache and not its backchannel connection, so
           the very first authenticated request still triggers the middleware&#39;s own fetch over a connection of its
-          own (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:14-24</code>). How much
+          own (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:19-23</code>). How much
           faster that fetch runs against an already-awake authority is not measured or gated anywhere in the repo.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -650,6 +661,50 @@
           unchanged and re-checked: <code>CachedHealthReportProvider.cs:52</code> and <code>:75</code>,
           <code>HealthReportCacheOptions.cs:55</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The readiness gate, the cached <code>/health/ready</code> predicate
+          (excluding <code>live</code> and <code>optional</code>), the uncached <code>/alive</code> mapping, the 5-second report cache window,
+          the 5-second per-check timeout, the 120-second per-task ceiling, the 90-second total-request timeout,
+          the PING-class rule and the six production <code>SelfHttpWarmupTaskBase</code> subclasses (one <code>AddWarmupTask</code>
+          per host) are unchanged. What moved is the account of what the authority does with the discovery
+          document, plus anchors.</p>
+          <ol>
+          <li>The record no longer says the authority keeps no discovery cache and rebuilds the document on every
+          request. <code>MapOidcDiscoveryEndpoint</code> creates a <code>SerializedDocumentCache</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:63</code>)
+          that keeps the serialized document for the last issuer and rebuilds it only when <code>Jwt:Issuer</code>
+          changes (class at <code>:89-154</code>, rebuild logic at <code>:93-106</code>), and the handler serves that copy (<code>:75</code>) with
+          <code>Cache-Control: public, max-age=300</code> (<code>:73</code>,
+          <code>Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:28</code>). The OIDC
+          task still wakes and JIT-warms the authority&#39;s discovery route, and fills that copy when it is the authority&#39;s first discovery request.
+          The Decision bullet now says so. The task&#39;s own remarks still say the authority builds the
+          document on every request (<code>Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:15-16</code>);
+          that comment is stale, so the Decision bullet and the &quot;Middleware cache and connection are
+          separate&quot; trade-off now cite only the backchannel remarks (<code>:19-23</code>, was <code>:14-24</code>).</li>
+          <li>The report cache&#39;s single-flight is recorded as current source has it: there is no refresh slot;
+          while a round is in progress a caller is served the stale report, only a caller with nothing
+          cached waits (<code>CachedHealthReportProvider.cs:84-92</code>), and the round belongs to the provider, so a
+          caller&#39;s token only stops that caller waiting (<code>:22-27</code>, <code>:102</code>).</li>
+          <li>Anchors re-verified against current source: <code>CachedHealthReportProvider.cs:32</code> (class, newly cited),
+          <code>GetReportAsync</code> at <code>:62</code> (was <code>:52</code>, before the provider was reworked on 2026-12-01), the
+          zero-window bypass at <code>:70-73</code> (was <code>:60</code>), the single-flight stale serve at <code>:84-92</code> (was <code>:75</code>); <code>RedisCachingExtensions.cs:70</code> (<code>AddRedisCaching</code>, was <code>:69</code>),
+          <code>:77-78</code> (checks switched off, was <code>:76-77</code>), <code>:78</code> (the client registration, was <code>:77</code>); Aspire
+          <code>Extensions.cs:40</code> (<code>AddWarmupReadiness</code>, was <code>:39</code>), <code>:58-125</code> (<code>ConfigureHttpClientDefaults</code>,
+          was <code>:57-93</code>, with the resilience handler at <code>:69-100</code>), <code>:73</code> (total-request timeout assignment,
+          was <code>:72</code>), <code>:85</code> (POST and PATCH retry exclusion, was <code>:82</code>); UI <code>DependencyInjection.cs:159</code>
+          (<code>APIClient</code>, was <code>:150</code>); Grpc <code>DependencyInjection.cs:115</code> (<code>AddTypedGrpcClient</code>, was <code>:142</code>)
+          with its own resilience handler at <code>:190</code>; Aspire.Hosting <code>Extensions.cs:393-396</code> (the
+          gateway-or-Identity ternary and the <code>Authentication__JwtBearer__Authority</code> assignment inside
+          <code>WithJwksDiscovery</code>, was <code>:392-395</code>); <code>PublicAPI.Shipped.txt:205-207</code> (virtual members, was
+          <code>:203-205</code>); ADC Conference <code>Program.cs:266</code> (was <code>:286</code>), Engagement <code>:121</code> (was <code>:114</code>),
+          Identity <code>:132</code> (was <code>:138</code>), Store Catalog <code>Program.cs:90</code> (was <code>:89</code>), Identity <code>:81</code> (was
+          <code>:80</code>), Sales <code>:101</code> (was <code>:100</code>); the <code>HealthChecks:CheckTimeoutSeconds</code> remarks the Status cites
+          now sit at <code>Extensions.Health.cs:51-54</code> (the earlier 2026-11-12 Status sentence, which is not rewritten, keeps <code>:50-53</code>), with range
+          validation in <code>CheckTimeout</code> at <code>:294-303</code>; unchanged and re-checked: <code>PublicAPI.Shipped.txt:134-136</code>,
+          <code>:140-141</code>, <code>:168</code>, <code>HealthReportCacheOptions.cs:44</code>, <code>:45</code>, <code>:55</code>,
+          <code>HttpResilienceDefaults.cs:21</code>, <code>Extensions.Health.cs:83-84</code>, <code>:92-100</code>, <code>:158-161</code>, <code>:174-176</code>,
+          <code>:192</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the OIDC discovery document the built-in task pre-fetches, and the auth-side view of the same
           cold-start), ADR-009 (the Polly resilience pipeline that absorbs the lazy retry when the gate opens
@@ -679,6 +734,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

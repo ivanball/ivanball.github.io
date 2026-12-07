@@ -23,6 +23,9 @@ package-consumption CI and consumer-check anchors refreshed.
 Revised 2026-11-24: the version is the release tag passed to the pack, with MinVer gone from the build
 (MMCA.Common 1.318.0, [ADR-016](016-lockstep-versioning-masstransit-pin.md) Amendment (2026-11-24));
 Decision 3 is corrected in place.
+Revised 2026-12-06: Decision 4 and Related no longer call the metapackage a `net10.0` package (it
+builds for both framework lines, ADR-141); metapackage, package-consumption CI and consumer pin
+anchors refreshed.
 
 ## Context
 ADR-053 made the install path credential-free: `dotnet add package MMCA.Common.API` works for anyone,
@@ -47,9 +50,9 @@ time.
 Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
 
 1. **It bundles the Core 6, in layer order.**
-   `Source/MMCA.Common/MMCA.Common.csproj:26-31` references Shared, Domain, Application,
+   `Source/MMCA.Common/MMCA.Common.csproj:22-27` references Shared, Domain, Application,
    Infrastructure, API and Aspire, ordered so the bundle reads as the architecture it installs
-   (`:23-25`). One `PackageReference` replaces six.
+   (`:19-21`). One `PackageReference` replaces six.
 
 2. **It ships no assembly.** `IncludeBuildOutput` is `false` (`:9`) because a metapackage ships
    dependencies, not code: the project has no compile items of its own, and packing its empty
@@ -59,7 +62,7 @@ Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
    `TreatWarningsAsErrors` would otherwise turn it into a pack failure (`:10-14`).
 
 3. **It is an ordinary packable project in every other respect.** Version is the same release tag, packaging metadata from `Directory.Build.props`, and the repository README is packed
-   with it (`:34`). It therefore publishes to both registries in the same release run with no
+   with it (`:30`). It therefore publishes to both registries in the same release run with no
    workflow change (ADR-053).
 
 4. **UI, Gateway, Grpc, Aspire.Hosting and the Testing packages stay out.** The bundle is what a
@@ -67,8 +70,13 @@ Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
    takes `MMCA.Common.Gateway`, a service exposing gRPC takes `MMCA.Common.Grpc`, an AppHost takes
    `MMCA.Common.Aspire.Hosting`, and test projects take the `Testing.*` set. Each of those belongs to
    a specific project in the solution rather than to every host, and `MMCA.Common.UI.Maui` could not
-   be included in any case: it is the one MAUI-TFM package, built outside the solution by dedicated
-   Windows jobs (ADR-042), so a `net10.0` metapackage cannot reference it.
+   be included in any case: it is the one MAUI-TFM package (ADR-042), targeting only the
+   `-android`, `-ios`, `-maccatalyst` and `-windows10.0.19041.0` platform frameworks of each line
+   and no plain one
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:15`, `:18`), so
+   the metapackage, built for the plain `net10.0` and `net11.0` frameworks
+   (`MMCA.Common/build/Frameworks.props:23`, [ADR-141](141-two-framework-lines-from-one-tree.md)),
+   cannot reference it.
 
 5. **The name is the bare prefix, deliberately.** `MMCA.Common` was the one unused id in the family
    and it is the one a reader guesses first. It carries the ADR-016 lockstep contract like every
@@ -121,7 +129,7 @@ Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
   justified in place, but it is a warning switched off, and a future genuine packaging problem in
   this project would have to be caught by the pack output rather than by the build.
 - **No consumer exercises it.** The package-consumption CI job
-  (`MMCA.Common/.github/workflows/ci.yml:924`, stage steps `:962-987`) runs its stages through
+  (`MMCA.Common/.github/workflows/ci.yml:946`, stage steps `:983-1008`) runs its stages through
   `MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1`, whose pack stage packs every package
   in `MMCA.Common.slnx` (`:143-147`), the metapackage included, so a pack break is caught, but it
   never restores the metapackage: its throwaway consumer references only `MMCA.Common.API`,
@@ -281,13 +289,59 @@ One Rationale statement about the gateway hosts is corrected, and the CI and scr
    `MMCA.ADC/Directory.Packages.props:148-151` and `:161-162`, and
    `MMCA.Store/Directory.Packages.props:28-33`.
 
+## Revision (2026-12-06)
+Re-verified against current source. The bundle's contents, the Rationale, the Trade-offs and the
+"No consumer exercises it" statement are unchanged: the metapackage still bundles the six in layer
+order, still ships no assembly (`MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:9`) with NU5128 suppressed in
+this project alone (`:14`), and the package-consumption check still packs it without restoring it.
+One Decision 4 statement about the target framework is corrected in place, and anchors moved.
+
+1. **The metapackage is not a `net10.0`-only package.** Common builds every library for
+   `$(MmcaNetVersions)` (`MMCA.Common/Directory.Build.props:6-8`), which is `net10.0;net11.0`
+   (`MMCA.Common/build/Frameworks.props:23`, ADR-141), and `MMCA.Common.csproj` sets no target
+   framework of its own and is not in either single-target list, so it builds for both lines.
+   `MMCA.Common.UI.Maui` stays out because it targets only the four MAUI platform frameworks of
+   each line and no plain one
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:15`, `:18`,
+   ADR-042), so the plain-TFM bundle cannot reference it; Decision 4 and the ADR-042 entry under
+   Related now give that reason and no longer call the bundle a `net10.0` package.
+2. Anchors re-verified against current source: the six `ProjectReference` items are
+   `MMCA.Common/Source/MMCA.Common/MMCA.Common.csproj:22-27` with the ordering comment at `:19-21`,
+   the packed README is `:30`, and `IncludeBuildOutput` (`:9`), its comment (`:5-8`) and the NU5128
+   suppression (`:14`) are unchanged; the NU5128 comment (`:10-13`) still says the nuspec declares a
+   `net10.0` dependency group, which predates the second framework line (with both lines the pack
+   emits a group per framework), so Decision 2 states the warning without naming a framework.
+   Decisions 1 and 3 are re-anchored in place. The
+   package-consumption job header is `MMCA.Common/.github/workflows/ci.yml:946` and its four stage
+   steps, each calling `Invoke-ConsumerCheck.ps1` with one `-Stage`, run `:983-1008` (Pack `:986`,
+   Scaffold `:993`, Build `:998`, Probes `:1008`); the Trade-offs bullet is re-anchored in place. The
+   script stages are unchanged at `MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147`,
+   `:168`, `:171`, `:185-187` and `:262-278`. The ADC and Store Blazor web hosts reference Aspire,
+   Azure and API at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC.UI.Web.csproj:17-19` and
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/MMCA.Store.UI.Web.csproj:19-21`. Aspire's only
+   project reference is Shared
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:67`), Azure.Startup's
+   only one is Aspire
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/MMCA.Common.Azure.Startup.csproj:33`), and
+   `MMCA.Common.Azure` references Infrastructure, Aspire and Azure.Startup
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:37-39`). The API
+   package's Application and Infrastructure floors are
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/MMCA.Common.API.csproj:25-26`. Each gateway lock
+   file resolves `MMCA.Common.Aspire` directly
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/packages.lock.json:28`) and Shared as the only layer
+   below it (`:645`; `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/packages.lock.json:644`). The six
+   core `PackageVersion` pins are `MMCA.Helpdesk/Directory.Packages.props:84-89`,
+   `MMCA.ADC/Directory.Packages.props:146-149` and `:159-160`, and
+   `MMCA.Store/Directory.Packages.props:28-33`.
+
 ## Related
 [ADR-053](053-dual-registry-package-publishing.md) (dual-registry publishing, which the metapackage
 joins with no workflow change),
 [ADR-016](016-lockstep-versioning-masstransit-pin.md) (one version for every package, one sweep per
 consumer: the property that makes bundling safe),
-[ADR-042](042-device-capability-abstraction.md) (`MMCA.Common.UI.Maui`, the MAUI-TFM package built
-outside the solution and therefore unreferenceable from a `net10.0` bundle),
+[ADR-042](042-device-capability-abstraction.md) (`MMCA.Common.UI.Maui`, the MAUI-TFM package that
+targets platform frameworks only and is therefore unreferenceable from the plain-TFM
+(`net10.0;net11.0`) bundle),
 [ADR-015](015-architecture-fitness-functions.md) (the layer rules and the public-API surface gate that
 keep operating on the individual packages the bundle points at),
 [ADR-065](065-scaffolding-templates.md) (the scaffold, which is the other answer to the same

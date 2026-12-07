@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -263,12 +263,16 @@
           applies it to both its entry keys and its generation keys. See the Revision (2026-11-04). Revised
           2026-11-23: cross-service cache keys take a second namespace (<code>Cache:CrossServiceKeyPrefix</code>, else
           <code>Jwt:Audience</code>, else the host namespace), the one exception to &quot;one name&quot;, and the output-cache
-          store is adopted through the composed service host; anchors refreshed.</p>
+          store is adopted through the composed service host; anchors refreshed. Revised 2026-12-06: the
+          broker keyspace is now the topic prefix (queues are not namespaced), a broker host must set
+          <code>Application:Namespace</code> explicitly and fails at startup without it, the endpoint-prefix keys are gone,
+          ADC and Store share one namespace across their services, and the Redis counter store is recorded as
+          a namespaced keyspace; anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Several framework subsystems write into infrastructure that more than one deployed application can
-          point at: Redis (distributed cache entries, distributed-lock keys, distributed rate-limit counters,
-          output-cache entries and tag sets, the SignalR backplane) and the message broker (consumer queue
-          and endpoint names). A keyspace that is shared by accident is a correctness and a security
+          point at: Redis (distributed cache entries, distributed-lock keys, fixed-window counters,
+          distributed rate-limit counters, output-cache entries and tag sets, the SignalR backplane) and the message broker (topic names). A
+          keyspace that is shared by accident is a correctness and a security
           problem, not a tidiness one, and nothing in the infrastructure itself warns when two applications
           collide in it.</p>
           <p>The resolver&#39;s own remarks record the failure this decision closes (SEC-Common-53,
@@ -278,116 +282,135 @@
           backplane had no prefix knob. Because <code>NotificationHub</code> ships in the framework, its backplane channel
           name is identical in every consumer, so a user-targeted push or a live-channel event published in one
           application reached the other application&#39;s clients holding the same numeric user id
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:53-58</code>).
-          The same shape put two applications&#39; consumers on the same queue names
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:90-93</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:74-79</code>).
+          On one broker the same shape puts two applications&#39; publishers and consumers on the same topics,
+          which is why every topic carries the namespace
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:86-88</code>).</p>
           <p>Until now the decision lived only as revision lines spread across the ADRs that own each keyspace
           (see Related). This record states it once.</p>
           <h2 id="decision">Decision</h2>
           <p>One resolver, <code>ApplicationNamespace</code>, names the shared-infrastructure keyspaces of five subsystems
-          (distributed cache and lock keys, distributed rate-limit counters, the Redis output-cache store, the
-          SignalR backplane, broker endpoint names), and isolation is the default rather than an opt-in. The
-          one exception is the cross-service cache keys, which follow the token audience when one is
-          configured (see the bullet below).</p>
+          (distributed cache, lock and counter-store keys, distributed rate-limit counters, the Redis output-cache store, the
+          SignalR backplane, broker topic names). For the Redis keyspaces and the backplane, isolation is the
+          default rather than an opt-in. There are two exceptions: the cross-service cache keys follow the
+          token audience when one is configured, and a broker host must set the namespace explicitly (see the
+          bullets below).</p>
           <ul>
           <li><strong>One resolver, one precedence.</strong> <code>ApplicationNamespace.Resolve</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:54</code>)
-          returns the explicit <code>Application:Namespace</code> value when set (<code>:32</code>, <code>:56-60</code>), otherwise the host
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60</code>)
+          returns the explicit <code>Application:Namespace</code> value when set (<code>:38</code>, <code>:62-66</code>), otherwise the host
           application name from <code>IHostEnvironment.ApplicationName</code> or, when no environment is passed or its
-          name is blank, the <code>applicationName</code> configuration key (<code>:41</code>, <code>:62-66</code>), otherwise the constant
-          <code>app</code> (<code>:35</code>, <code>:68</code>).</li>
+          name is blank, the <code>applicationName</code> configuration key (<code>:47</code>, <code>:68-72</code>), otherwise the constant
+          <code>app</code> (<code>:41</code>, <code>:74</code>).</li>
           <li><strong>The value is sanitized for every consumer at once.</strong> <code>Sanitize</code> replaces each run of characters
           outside <code>[a-zA-Z0-9_-]</code> with <code>-</code>, trims leading and trailing dashes, and returns <code>app</code> when nothing
-          survives (<code>ApplicationNamespace.cs:43-44</code>, <code>:78-84</code>), so one value is legal as a Redis key part, a
-          SignalR channel prefix and a MassTransit queue name.</li>
-          <li><strong>Never empty.</strong> Every branch of <code>Resolve</code> yields a non-empty string (<code>ApplicationNamespace.cs:47-49</code>,
-          <code>:68</code>), so a host that configures nothing still gets its own keyspace.</li>
+          survives (<code>ApplicationNamespace.cs:49-50</code>, <code>:84-90</code>), so one value is legal as a Redis key part, a
+          SignalR channel prefix and a broker topic name (<code>:78-80</code>).</li>
+          <li><strong>Never empty.</strong> Every branch of <code>Resolve</code> yields a non-empty string (<code>ApplicationNamespace.cs:52-56</code>,
+          <code>:74</code>), so a Redis or backplane host that configures nothing still gets its own keyspace. A broker
+          host is the exception: it never reaches the fallback (see the broker bullet).</li>
           <li><strong>Distributed cache and distributed lock keys.</strong> <code>CacheKeyNamespace.From(IServiceProvider)</code> uses an
           explicit <code>Cache:KeyPrefix</code> when set and otherwise <code>&quot;{namespace}:&quot;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:85-100</code>, the
-          <code>Resolve</code> call at <code>:95-97</code>). That one namespace is passed to <code>HybridCacheService</code>, the shared-store
-          cache (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:194</code>,
-          <code>:198-204</code>), which qualifies both its <code>hc:</code> entry keys (other than the cross-service keys below) and
-          its <code>hcg:</code> prefix-invalidation generation keys with it (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:448</code>,
-          <code>CachePrefixGenerations.cs:281</code>), and to <code>RedisDistributedLock</code> (<code>DependencyInjection.Caching.cs:116-117</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:116-131</code>, the
+          <code>Resolve</code> call at <code>:126-128</code>). A set prefix must end in <code>:</code>, since it is concatenated verbatim;
+          <code>CacheKeyPrefixOptionsValidator</code> refuses one that does not at startup (<code>CacheKeyPrefix.cs:58-86</code>,
+          registered at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:50-51</code>).
+          That one namespace is passed to <code>HybridCacheService</code>, the shared-store cache
+          (<code>DependencyInjection.Caching.cs:232</code>, <code>:236-242</code>), which qualifies both its <code>hc:</code> entry keys
+          (other than the cross-service keys below) and its <code>hcg:</code> prefix-invalidation generation keys with
+          it (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:401</code>,
+          <code>CachePrefixGenerations.cs:284</code>), to <code>RedisDistributedLock</code> (<code>DependencyInjection.Caching.cs:125-126</code>),
+          and to <code>RedisCounterStore</code>, the Redis <code>ICounterStore</code> for fixed-window counters such as brute-force
+          throttles (<code>DependencyInjection.Caching.cs:134-149</code>, the namespace at <code>:145</code>), which qualifies each
+          counter as <code>{prefix}ctr:{key}</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:39</code>, <code>:165</code>).
           The in-process <code>MemoryCacheService</code> takes no prefix, because its keyspace is private to the
-          process (<code>:95-98</code>).</li>
-          <li><strong>Cross-service cache keys (the one exception).</strong> The keys one service writes and another reads
+          process (<code>:100-104</code>).</li>
+          <li><strong>Cross-service cache keys (the cache exception).</strong> The keys one service writes and another reads
           (<code>CrossServiceCacheKeys</code>, such as the soft-deleted-user marker) take a second namespace,
           <code>CacheKeyNamespace.CrossServiceFrom</code>: an explicit <code>Cache:CrossServiceKeyPrefix</code> when set, otherwise
           the sanitized <code>Jwt:Audience</code> plus <code>:</code>, otherwise the host namespace from <code>From(IServiceProvider)</code>
-          (<code>CacheKeyPrefix.cs:55</code>, <code>:116-130</code>). It is passed to <code>HybridCacheService</code> alongside the host
-          namespace (<code>DependencyInjection.Caching.cs:204</code>), which qualifies a cross-service key with it and
+          (<code>CacheKeyPrefix.cs:55</code>, <code>:147-161</code>). It is passed to <code>HybridCacheService</code> alongside the host
+          namespace (<code>DependencyInjection.Caching.cs:242</code>), which qualifies a cross-service key with it and
           adds no generation suffix, so every service of one deployment resolves the same stored key
-          (<code>HybridCacheService.cs:442-445</code>). With an audience configured, these keys follow <code>Jwt:Audience</code>
+          (<code>HybridCacheService.cs:395-398</code>). With an audience configured, these keys follow <code>Jwt:Audience</code>
           rather than <code>Application:Namespace</code> or <code>Cache:KeyPrefix</code>; two applications stay apart because they
-          accept different audiences (<code>CacheKeyPrefix.cs:110-115</code>). <code>CrossServiceCacheKeyTests</code> pins the
+          accept different audiences (<code>CacheKeyPrefix.cs:145</code>). <code>CrossServiceCacheKeyTests</code> pins the
           shared read across services, the survival of a prefix wipe, ordinary keys staying per service,
           separation from another application and the explicit override
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Caching/CrossServiceCacheKeyTests.cs:25</code>,
           <code>:53</code>, <code>:67</code>, <code>:79</code>, <code>:91</code>).</li>
           <li><strong>Redis output-cache store.</strong> <code>AddCaching</code> post-configures <code>RedisOutputCacheOptions.InstanceName</code>
           to the same <code>CacheKeyNamespace</code> prefix when the host left it empty, and keeps an <code>InstanceName</code> a
-          host set explicitly (<code>DependencyInjection.Caching.cs:70-77</code>, the keep-explicit check at <code>:73</code>).
+          host set explicitly (<code>DependencyInjection.Caching.cs:75-82</code>, the keep-explicit check at <code>:78</code>).
           The registration comment records that the store prefixes both its value keys and its tag keys
-          with that name, so tag eviction sees the same key shape (<code>:64-69</code>); no test pins that key shape. <code>AddInfrastructure</code> calls <code>AddCaching</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:141</code>), so no consumer
-          change is needed: <code>AddRedisOutputCaching</code> registers the store with the connection string, or
-          with the options a registered Redis configurator builds from it, and sets no <code>InstanceName</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:111</code>, <code>:113-123</code>),
+          with that name, so tag eviction sees the same key shape (<code>:69-74</code>); no test pins that key shape. <code>AddInfrastructure</code> calls <code>AddCaching</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147</code>), so no consumer
+          change is needed: <code>AddRedisOutputCaching</code> registers the store, adds a Redis client when none is
+          registered yet, points the store at the shared <code>IConnectionMultiplexer</code> through
+          <code>ConnectionMultiplexerFactory</code>, and sets no <code>InstanceName</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:112</code>, <code>:119-128</code>),
           so the isolation is applied downstream. The registration is inert when no store is registered.
           <code>OutputCacheNamespaceTests</code> pins the namespace default, the <code>Cache:KeyPrefix</code> override and the
           kept explicit value
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Caching/OutputCacheNamespaceTests.cs:41</code>,
           <code>:51</code>, <code>:61</code>). The store is adopted through the composed service host: <code>UseRedisOutputCaching = true</code>
-          in <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:129</code> and
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:53</code> makes
-          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:90-93</code> call
+          in <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:135</code> and
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54</code> makes
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:92-95</code> call
           <code>AddRedisOutputCaching</code>; neither consumer calls it directly.</li>
           <li><strong>Distributed rate-limit counters.</strong> <code>RateLimitKeyNamespace</code> uses <code>Cache:KeyPrefix</code> without its
           trailing colon when set, otherwise the resolved namespace
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:233-239</code>,
-          the <code>Resolve</code> call at <code>:237</code>), and qualifies each Redis counter key as
-          <code>{namespace}:{scope}:{key}</code> (<code>:288</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:221-227</code>,
+          the <code>Resolve</code> call at <code>:225</code>), and qualifies each Redis counter key as
+          <code>{namespace}:{scope}:{key}</code> (<code>:309</code>).</li>
           <li><strong>SignalR Redis backplane.</strong> When a <code>redis</code> connection string is present, the backplane
           <code>ChannelPrefix</code> is the resolved namespace
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:59-61</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80-82</code>).
           There is no subsystem-specific override here: <code>Application:Namespace</code> is the only knob.</li>
-          <li><strong>Broker endpoint names.</strong> Unless <code>MessageBus:PreserveDefaultEndpointNames</code> is set, the endpoint
-          name formatter takes <code>MessageBus:EndpointPrefix</code> when set and otherwise the resolved namespace
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:98-105</code>, the
-          <code>Resolve</code> call at <code>:101</code>; the settings at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:80</code>, <code>:90</code>).</li>
-          <li><strong>When to set the override.</strong> Set <code>Application:Namespace</code> only when two hosts of the SAME
-          application must share a keyspace (a web head and a worker draining one backplane), and keep it
-          different everywhere else (<code>ApplicationNamespace.cs:23-26</code>). The subsystem keys remain for
-          pinning narrower scopes: <code>MessageBus:EndpointPrefix</code> pins the broker endpoints alone, while
-          <code>Cache:KeyPrefix</code> (<code>CacheKeyPrefix.cs:35-45</code>) pins four Redis keyspaces together, the cache and
-          lock keys (<code>CacheKeyPrefix.cs:89-93</code>), the rate-limit counters
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:235-238</code>) and the output-cache <code>InstanceName</code>
-          (<code>DependencyInjection.Caching.cs:75</code>). With no <code>Jwt:Audience</code> configured it pins the cross-service
-          cache keys as well, since they fall back to the same namespace (<code>CacheKeyPrefix.cs:127-128</code>). It
+          <li><strong>Broker topic names (the broker exception).</strong> Every topic is <code>{namespace}-{event name}</code> in kebab
+          case (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-42</code>),
+          built from the namespace <code>AddBrokerMessaging</code> resolves and passes to <code>BrokerTopology</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:90</code>,
+          <code>:94-97</code>). For a broker transport the namespace must be explicit: <code>EnsureApplicationNamespaceConfigured</code>
+          throws at registration when <code>Application:Namespace</code> is blank (<code>DependencyInjection.Messaging.cs:89</code>,
+          <code>:285-296</code>), because the fallback, the host&#39;s own application name, differs per service and would
+          put one application&#39;s publishers and consumers on different topics (<code>ApplicationNamespace.cs:28-33</code>).
+          Queue names are not namespaced: a host&#39;s queue is <code>MessageBus:QueueName</code>, otherwise its kebab-case
+          application name with a trailing <code>-service</code> removed (<code>BrokerNaming.cs:53</code>;
+          <code>DependencyInjection.Messaging.cs:96</code>). No broker-specific prefix key exists.</li>
+          <li><strong>When to set the override.</strong> Set <code>Application:Namespace</code> when hosts of the SAME application must
+          share a keyspace (a web head and a worker draining one backplane, or every service of one
+          application on a broker, which must carry the same value), and keep it different between
+          applications (<code>ApplicationNamespace.cs:23-33</code>). The subsystem keys remain for pinning narrower
+          scopes: <code>Cache:KeyPrefix</code> (<code>CacheKeyPrefix.cs:35-45</code>) pins five Redis keyspaces together, the cache,
+          lock and counter-store keys (<code>CacheKeyPrefix.cs:120-124</code>), the rate-limit counters
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:223-226</code>) and the output-cache <code>InstanceName</code>
+          (<code>DependencyInjection.Caching.cs:80</code>), so services that share one namespace for the broker can still
+          keep separate Redis keyspaces. With no <code>Jwt:Audience</code> configured it pins the cross-service
+          cache keys as well, since they fall back to the same namespace (<code>CacheKeyPrefix.cs:157-160</code>). It
           does not pin them when a <code>Jwt:Audience</code> is configured; <code>Cache:CrossServiceKeyPrefix</code> pins those, set to the same value on
           every service of the deployment (<code>CacheKeyPrefix.cs:47-55</code>). Only an explicit
           <code>RedisOutputCacheOptions.InstanceName</code>, set in code, pins the output cache alone
-          (<code>DependencyInjection.Caching.cs:73</code>).</li>
+          (<code>DependencyInjection.Caching.cs:78</code>).</li>
           </ul>
           <p>Adoption differs per consumer. Every MMCA.ADC service pins <code>Application:Namespace</code> to <code>adc</code> and
           <code>Cache:KeyPrefix</code> to <code>adc:</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:52</code>, <code>:59</code>; likewise the
-          Identity, Engagement and Notification services at <code>appsettings.json:46</code>, <code>:64</code>, <code>:76</code>), so its four
-          services deliberately share one keyspace. Every MMCA.Store service pins its own value
-          (<code>store-sales</code>, <code>store-identity</code>, <code>store-catalog</code>) with a matching <code>Cache:KeyPrefix</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:52</code>, <code>:55</code>; the Identity and
-          Catalog services at <code>appsettings.json:42</code>, <code>:45</code>), so a project rename cannot move a keyspace
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:39-43</code>). Both ADC and Store
-          also set <code>MessageBus:PreserveDefaultEndpointNames</code> to <code>true</code> in every service
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:85</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:69</code>), so no deployed ADC or
-          Store host prefixes its broker endpoints: their live queues and subscriptions keep MassTransit&#39;s
-          default names, and each runs one application per broker namespace
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:45-50</code>). MMCA.Helpdesk sets
-          none of these keys, so it takes the default resolution.</p>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49</code>, <code>:56</code>; the Identity
+          service at <code>appsettings.json:45</code>, <code>:52</code>, Engagement at <code>:72</code>, <code>:79</code> and Notification at <code>:75</code>, <code>:82</code>),
+          so its four services deliberately share one Redis keyspace and one set of topics
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:40-47</code>). Every MMCA.Store
+          service pins the same <code>Application:Namespace</code>, <code>store</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:50</code>; the Identity and Catalog
+          services at <code>appsettings.json:40</code>), so its publishers and consumers meet on one set of topics, and its
+          own <code>Cache:KeyPrefix</code> (<code>store-sales:</code> at Sales <code>:53</code>, <code>store-identity:</code> and <code>store-catalog:</code> at
+          Identity and Catalog <code>:43</code>), so the three services keep separate Redis keyspaces and a project rename
+          cannot move one (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:39-48</code>). The
+          Store backplane reads only <code>Application:Namespace</code>, so its channel prefix is shared across the three
+          services. Both consumers pin one queue per service with <code>MessageBus:QueueName</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:77</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:71</code>). MMCA.Helpdesk sets none
+          of these keys, so it takes the default resolution.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One name, not one default per subsystem.</strong> Each subsystem already had, or needed, its own
@@ -395,15 +418,20 @@
           also isolated in the output cache, on the backplane and on the broker, and an operator who needs
           two hosts to share a keyspace changes one key rather than remembering one per subsystem. The
           cross-service cache keys are the deliberate exception: they must be shared by every service of a
-          deployment while each service keeps its own namespace, so they follow the token audience those
-          services share (<code>CacheKeyPrefix.cs:110-115</code>).</li>
-          <li><strong>The safe state needs no configuration.</strong> The host application name is distinct per deployed app
-          and is available without configuration (<code>ApplicationNamespace.cs:23-24</code>), so isolation does not
-          depend on an operator remembering a setting; the collision that the default used to permit was
-          silent.</li>
+          deployment whether those services keep separate cache keyspaces through <code>Cache:KeyPrefix</code> (Store)
+          or share one (ADC), so they follow the token audience those services share
+          (<code>CacheKeyPrefix.cs:142-143</code>).</li>
+          <li><strong>The safe state needs no configuration, except on a broker.</strong> The host application name is
+          distinct per deployed app and is available without configuration (<code>ApplicationNamespace.cs:23-24</code>),
+          so isolation of the Redis keyspaces and the backplane does not depend on an operator remembering a
+          setting; the collision that the default used to permit was silent. A broker host is the deliberate
+          exception: that per-host default would split one application&#39;s topics and lose its cross-service
+          events without an error, so a broker transport refuses to start without an explicit value
+          (<code>ApplicationNamespace.cs:28-33</code>, <code>DependencyInjection.Messaging.cs:89</code>), trading the
+          zero-configuration default for a loud startup failure.</li>
           <li><strong>Sharing is the deliberate act.</strong> Two hosts of one application that must cooperate (a backplane
-          they both drain, a lock both contend on) are the case that needs a decision, so that case carries
-          the explicit setting.</li>
+          they both drain, a lock both contend on, topics both publish and consume) are the case that needs
+          a decision, so that case carries the explicit setting.</li>
           <li><strong>Tested as a contract.</strong> <code>ApplicationNamespaceTests</code> pins the precedence, the host-key fallback,
           the never-empty rule, per-application distinctness, and the cache default and its explicit
           override (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Configuration/ApplicationNamespaceTests.cs:31</code>,
@@ -412,31 +440,36 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Adopting the default renames resources.</strong> Cache and lock keys gain a prefix (a cold cache after
-          deploy), the backplane moves channel, and an unset <code>EndpointPrefix</code> yields prefixed queue names;
-          the CHANGELOG entry tells hosts to set <code>Application:Namespace</code> where two hosts of one application
-          must share a keyspace and to drain old broker queues on cutover
-          (<code>MMCA.Common/CHANGELOG.md:3347-3354</code>). Output-cache entries and tag keys gain the same prefix, so
-          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:984</code>).
-          <code>MessageBus:PreserveDefaultEndpointNames</code> keeps MassTransit&#39;s unprefixed names for a deployment
-          that cannot rename its queues and subscriptions (<code>DependencyInjection.Messaging.cs:95-97</code>).</li>
+          deploy) and the backplane moves channel; the SEC-Common-53 CHANGELOG entry tells hosts to set
+          <code>Application:Namespace</code> where two hosts of one application must share a keyspace
+          (<code>MMCA.Common/CHANGELOG.md:3959-3966</code>). Output-cache entries and tag keys gain the same prefix, so
+          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:1596</code>). Broker
+          entity names come from <code>BrokerNaming</code> (topics carry the namespace, queues take
+          <code>MessageBus:QueueName</code>), and existing entities under other names are not reused, so a deployment
+          drains or republishes across a rename (<code>MMCA.Common/CHANGELOG.md:581</code>).</li>
+          <li><strong>A broker host fails at startup without the namespace.</strong> Any provider other than <code>InProcess</code>
+          throws at registration when <code>Application:Namespace</code> is unset (<code>DependencyInjection.Messaging.cs:285-296</code>;
+          <code>MMCA.Common/CHANGELOG.md:587</code>), so a service that relied on the per-service fallback to keep its
+          cache and lock keys apart from its siblings sets <code>Cache:KeyPrefix</code> per service instead.</li>
           <li><strong>Two hosts of one application need the override.</strong> If they run under different application
           names, the default separates keyspaces that are meant to be shared, so a backplane message or a
           lock held by one is invisible to the other until <code>Application:Namespace</code> is set on both.</li>
           <li><strong>The fallback is shared.</strong> A host whose application name is unavailable resolves to <code>app</code>
-          (<code>ApplicationNamespace.cs:35</code>), and two such hosts on one Redis or broker share a keyspace again.
-          The backplane and broker call sites pass no <code>IHostEnvironment</code>
-          (<code>DependencyInjection.Notifications.cs:59</code>, <code>DependencyInjection.Messaging.cs:101</code>), so they read
-          the name from the <code>applicationName</code> configuration key (<code>ApplicationNamespace.cs:41</code>, <code>:62-66</code>)
-          and depend on the host having populated it; a host that leaves the key unset and sets no
-          <code>Application:Namespace</code> resolves to <code>app</code> there.</li>
+          (<code>ApplicationNamespace.cs:41</code>), and two such hosts on one Redis share a keyspace again.
+          The backplane call site passes no <code>IHostEnvironment</code>
+          (<code>DependencyInjection.Notifications.cs:80</code>), so it reads the name from the <code>applicationName</code>
+          configuration key (<code>ApplicationNamespace.cs:47</code>, <code>:68-72</code>) and depends on the host having
+          populated it; a host that leaves the key unset and sets no <code>Application:Namespace</code> resolves to
+          <code>app</code> there. The broker call site also passes no environment (<code>DependencyInjection.Messaging.cs:90</code>),
+          but it cannot reach the fallback, because it refuses a blank <code>Application:Namespace</code> first (<code>:89</code>).</li>
           <li><strong>The cross-service keyspace is only as distinct as the audience.</strong> With an audience configured
           and no <code>Cache:CrossServiceKeyPrefix</code>, the namespace is the sanitized audience plus <code>:</code>
-          (<code>CacheKeyPrefix.cs:126-129</code>), so two applications configured with the same <code>Jwt:Audience</code> on one
+          (<code>CacheKeyPrefix.cs:157-160</code>), so two applications configured with the same <code>Jwt:Audience</code> on one
           Redis share their cross-service keys. The deployed consumers use distinct audiences
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:161</code>,
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:84</code>).</li>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:153</code>,
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:86</code>).</li>
           <li><strong>Sanitization can merge names.</strong> Distinct raw names that differ only in characters outside
-          <code>[a-zA-Z0-9_-]</code> sanitize to the same value (<code>ApplicationNamespace.cs:82</code>).</li>
+          <code>[a-zA-Z0-9_-]</code> sanitize to the same value (<code>ApplicationNamespace.cs:88</code>).</li>
           </ul>
           <h2 id="revision-2026-10-28">Revision (2026-10-28)</h2>
           <p>Re-verified against current source. The resolver, its precedence, sanitization, the rate-limit,
@@ -525,12 +558,81 @@
           and <code>:47</code> -&gt; <code>:984</code> (output cache starts cold). The earlier Revisions&#39; anchors record those passes
           as written.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The resolver, its precedence and sanitization, and the cache,
+          lock, cross-service, output-cache, rate-limit and backplane keyspaces behave as recorded. What moved
+          is the broker keyspace, which changed with the native broker transports (ADR-118), the consumers&#39;
+          adoption, a Redis counter keyspace the earlier passes did not record, and most line anchors.</p>
+          <ol>
+          <li>The broker keyspace is the topic prefix. Every topic is <code>{namespace}-{event name}</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-42</code>),
+          and queue names are not namespaced: a host&#39;s queue is <code>MessageBus:QueueName</code>, otherwise its
+          kebab-case application name (<code>BrokerNaming.cs:53</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:96</code>).
+          <code>MessageBus:EndpointPrefix</code> and <code>MessageBus:PreserveDefaultEndpointNames</code> no longer exist in
+          MMCA.Common or in any consumer. The Context, the Decision intro, the broker bullet, the override
+          paragraph and the first Trade-offs bullet now say so, and the Sanitize bullet names a broker topic
+          name rather than a MassTransit queue name (<code>ApplicationNamespace.cs:78-80</code>).</li>
+          <li>A broker host must set <code>Application:Namespace</code>. <code>EnsureApplicationNamespaceConfigured</code> throws at
+          registration for any provider other than <code>InProcess</code> when it is blank
+          (<code>DependencyInjection.Messaging.cs:89</code>, <code>:285-296</code>; <code>ApplicationNamespace.cs:28-33</code>;
+          <code>MMCA.Common/CHANGELOG.md:587</code>), so the broker no longer reaches the application-name or <code>app</code>
+          fallback. The Decision intro and the &quot;Never empty&quot; bullet name the exception, the Rationale&#39;s
+          &quot;safe state&quot; bullet records why the broker trades the zero-configuration default for a startup
+          failure, a Trade-offs bullet records the failure, and &quot;The fallback is shared&quot; now applies to the
+          backplane alone.</li>
+          <li>Consumer adoption. ADC and Store both share one <code>Application:Namespace</code> across their services
+          (<code>adc</code>; <code>store</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:50</code>), which
+          their topics require. Only Store&#39;s <code>Cache:KeyPrefix</code> differs per service
+          (<code>store-sales:</code>, <code>store-identity:</code>, <code>store-catalog:</code>), so the Store services keep separate Redis
+          keyspaces while sharing topics and the backplane channel; each host pins its queue with
+          <code>MessageBus:QueueName</code>. The adoption paragraph and the Rationale&#39;s cross-service sentence (which
+          assumed each service keeps its own namespace) are rewritten accordingly.</li>
+          <li><code>CacheKeyPrefixOptionsValidator</code> refuses a set prefix that does not end in <code>:</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:58-86</code>, registered
+          at <code>DependencyInjection.Caching.cs:50-51</code>); the cache bullet records it. <code>AddRedisOutputCaching</code>
+          now adds a Redis client when none is registered and points the store at the shared
+          <code>IConnectionMultiplexer</code> (<code>RedisCachingExtensions.cs:112</code>, <code>:119-128</code>); it still sets no
+          <code>InstanceName</code>. Related now lists ADR-118, and the ADR-021 entry no longer cites an endpoint prefix.</li>
+          <li>The Redis <code>ICounterStore</code> is a namespaced keyspace. <code>AddCaching</code> passes <code>CacheKeyNamespace.From</code>
+          to <code>RedisCounterStore</code> (<code>DependencyInjection.Caching.cs:134-149</code>, <code>:145</code>), which keys each
+          counter as <code>{prefix}ctr:{key}</code> (<code>RedisCounterStore.cs:39</code>, <code>:165</code>). Context, the Decision intro
+          and the cache bullet now name it, and the override paragraph counts five Redis keyspaces pinned by
+          <code>Cache:KeyPrefix</code>, not four. The cross-service citations of the <code>CrossServiceFrom</code> remarks narrow
+          to <code>CacheKeyPrefix.cs:142-143</code> and <code>:145</code>, since the remark at <code>:144</code> still says each service&#39;s
+          <code>Application:Namespace</code> differs, which no consumer now does.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationNamespace.cs</code> <code>Resolve</code> <code>:54</code> -&gt; <code>:60</code>,
+          <code>ConfigurationKey</code> <code>:32</code> -&gt; <code>:38</code>, explicit branch <code>:56-60</code> -&gt; <code>:62-66</code>, host key <code>:41</code> -&gt; <code>:47</code>,
+          host-name branch <code>:62-66</code> -&gt; <code>:68-72</code>, <code>Fallback</code> <code>:35</code> -&gt; <code>:41</code>, return <code>:68</code> -&gt; <code>:74</code>, regex
+          <code>:43-44</code> -&gt; <code>:49-50</code>, <code>Sanitize</code> <code>:78-84</code> -&gt; <code>:84-90</code> (merge <code>:82</code> -&gt; <code>:88</code>), never-empty doc
+          <code>:47-49</code> -&gt; <code>:52-56</code>; <code>CacheKeyPrefix.cs</code> <code>From(IServiceProvider)</code> <code>:85-100</code> -&gt; <code>:116-131</code>
+          (<code>Resolve</code> <code>:95-97</code> -&gt; <code>:126-128</code>, explicit branch <code>:89-93</code> -&gt; <code>:120-124</code>), <code>CrossServiceFrom</code>
+          <code>:116-130</code> -&gt; <code>:147-161</code> (audience fallback <code>:126-129</code>, <code>:127-128</code> -&gt; <code>:157-160</code>, remarks
+          <code>:110-115</code> -&gt; <code>:141-146</code>); <code>DependencyInjection.Caching.cs</code> <code>HybridCacheService</code> <code>:194</code>,
+          <code>:198-204</code> -&gt; <code>:232</code>, <code>:236-242</code> (cross-service <code>:204</code> -&gt; <code>:242</code>), <code>RedisDistributedLock</code>
+          <code>:116-117</code> -&gt; <code>:125-126</code>, <code>MemoryCacheService</code> <code>:95-98</code> -&gt; <code>:100-104</code>, output-cache
+          <code>PostConfigure</code> <code>:70-77</code> -&gt; <code>:75-82</code> (keep-explicit <code>:73</code> -&gt; <code>:78</code>, assignment <code>:75</code> -&gt; <code>:80</code>,
+          comment <code>:64-69</code> -&gt; <code>:69-74</code>); <code>HybridCacheService.cs:448</code> -&gt; <code>:401</code>, <code>:442-445</code> -&gt; <code>:395-398</code>;
+          <code>CachePrefixGenerations.cs:281</code> -&gt; <code>:284</code>; <code>DependencyInjection.cs:141</code> -&gt; <code>:147</code>;
+          <code>RedisCachingExtensions.cs:111</code>, <code>:113-123</code> -&gt; <code>:112</code>, <code>:119-128</code>;
+          <code>ServiceHostBuilderExtensions.cs:90-93</code> -&gt; <code>:92-95</code>; ADC Conference <code>Program.cs:129</code> -&gt; <code>:135</code>,
+          Store Catalog <code>Program.cs:53</code> -&gt; <code>:54</code>; <code>WebApplicationBuilderExtensions.RateLimiting.cs</code>
+          <code>:233-239</code> -&gt; <code>:221-227</code> (<code>Resolve</code> <code>:237</code> -&gt; <code>:225</code>, override <code>:235-238</code> -&gt; <code>:223-226</code>, key
+          <code>:288</code> -&gt; <code>:309</code>); <code>DependencyInjection.Notifications.cs</code> context <code>:53-58</code> -&gt; <code>:74-79</code>,
+          <code>ChannelPrefix</code> <code>:59-61</code> -&gt; <code>:80-82</code>, trade-offs <code>:59</code> -&gt; <code>:80</code>;
+          <code>DependencyInjection.Messaging.cs</code> context <code>:90-93</code> -&gt; <code>:86-88</code>, trade-offs <code>:101</code> -&gt; <code>:90</code>; ADC
+          Conference <code>appsettings.json</code> <code>:52</code>, <code>:59</code> -&gt; <code>:49</code>, <code>:56</code>, audience <code>:161</code> -&gt; <code>:153</code>, Identity
+          <code>:46</code> -&gt; <code>:45</code>, <code>:52</code>, Engagement <code>:64</code> -&gt; <code>:72</code>, <code>:79</code>, Notification <code>:76</code> -&gt; <code>:75</code>, <code>:82</code>; Store
+          Catalog audience <code>appsettings.json:84</code> -&gt; <code>:86</code>; <code>MMCA.Common/CHANGELOG.md:3347-3354</code> -&gt;
+          <code>:3959-3966</code> (SEC-Common-53), <code>:984</code> -&gt; <code>:1596</code> (output cache starts cold). The earlier Revisions&#39;
+          anchors record those passes as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="019-rate-limiting.html">ADR-019</a> (Layered Rate Limiting): owns the distributed rate-limit counter
           keyspace qualified by the namespace.</li>
-          <li><a href="021-consumer-inbox-idempotency.html">ADR-021</a> (Consumer-Side Inbox): owns the consumer endpoint and
-          queue names whose default <code>MessageBus:EndpointPrefix</code> is the namespace.</li>
+          <li><a href="021-consumer-inbox-idempotency.html">ADR-021</a> (Consumer-Side Inbox): owns idempotent consumption on each
+          host&#39;s queue; the queue name is <code>MessageBus:QueueName</code> or the host name, not the namespace.</li>
           <li><a href="024-push-notifications.html">ADR-024</a> (Two-Channel User Notifications): owns <code>NotificationHub</code> and
           the SignalR Redis backplane channel the namespace prefixes.</li>
           <li><a href="039-live-channel-push.html">ADR-039</a> (Live channel push): owns the live-channel events that ride the
@@ -540,6 +642,8 @@
           <li><a href="114-internal-commands-durable-job-queue.html">ADR-114</a> (Internal Commands): owns durable deferred
           work on the outbox machinery; it links here for the application-namespace decision, and no
           internal-command code calls the resolver directly.</li>
+          <li><a href="118-message-transport-library-policy.html">ADR-118</a> (Message Transport Library Policy): owns the
+          native broker transports whose topic names the namespace prefixes.</li>
           </ul>
           
         <div class="doc-foot btn-row">
@@ -559,6 +663,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -59,6 +59,7 @@ Revised 2026-11-12: `AddMmcaGateway` can install an opt-in connect-failure retry
 Revised 2026-11-23: a trusted internal caller is now metered in its end visitor's window by default (`TrustedCallerMode.PerVisitor`) instead of being exempt from the per-IP and route limiters, the Gateway package adds a second request transform that strips the bypass headers and a Kestrel header-encoding post-configuration, gateway hosts take `MMCA.Common.Azure.Startup` rather than `MMCA.Common.Azure`, and anchors are refreshed after the v1.315.0 release; see the Revision (2026-11-23) below.
 Revised 2026-12-01: the downstream health checks are tagged `Optional` instead of `Ready`, so they still run on `/health` and still fail as Unhealthy (availability tests alert) but never gate `/health/ready`, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
 Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter's `Retry-After` writer is the shared `RetryAfterRejection`, one source file linked into every package that registers a limiter, and the edge window keys an IPv6 /64 as one client (ADR-019); Decision item 2 is re-anchored. See the Revision (2026-12-03) below.
+Revised 2026-12-06: both consumers meter the `/.well-known` discovery reads with a `wellknown` route policy beside the unconditional global bypass, neither consumer declares `HealthCheckDefaults` (active probing stays off through the framework default), the health-report cache's single flight is a shared round rather than a semaphore, and anchors are refreshed after the v1.338.0 release; see the Revision (2026-12-06) below.
 
 ## Context
 [ADR-008](008-service-extraction-topology.md) made the Gateway the only client entry point and gave it
@@ -123,8 +124,8 @@ Kestrel option, the request-header encoding the correlation id needs (item 4 bel
 package also carries one piece of host middleware, `UseCommonForwardedHeaders()`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/ForwardedHeadersExtensions.cs:36`), which both
 gateway hosts call first so the per-client-IP window sees the real caller behind the ingress
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:178`,
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:166`).
+(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:183`,
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:170`).
 
 ## Decision
 Ship a **gateway edge kit** in a `Gateway` namespace inside `MMCA.Common.Aspire`, owning exactly three
@@ -179,45 +180,52 @@ references no MMCA project (`RetryAfterRejection.cs:12-17`). The named per-route
 source, and the concurrency cap answers total in-flight work regardless of how many sources produced
 it, which is the failure a per-IP window structurally cannot see. Defaults live in
 `GatewayRateLimitingSettings` (section `"GatewayRateLimiting"`,
-`.../Gateway/GatewayRateLimitingSettings.cs:51`): `PermitLimit` 120 (`:60`) per `WindowSeconds` 60
-(`:64`), `GlobalConcurrencyLimit` 200 (`:74`).
+`.../Gateway/GatewayRateLimitingSettings.cs:53`): `PermitLimit` 120 (`:62`) per `WindowSeconds` 60
+(`:66`), `GlobalConcurrencyLimit` 200 (`:76`).
 
 **The settings are validated twice, because there are two ways in.** The configuration overload binds
 through `AddOptions().Bind(section).ValidateDataAnnotations().ValidateOnStart()`
-(`GatewayRateLimitingExtensions.cs:375-378`), so a host with an out-of-range value refuses to boot,
+(`GatewayRateLimitingExtensions.cs:358-361`), so a host with an out-of-range value refuses to boot,
 which is [ADR-070](070-fail-fast-configuration-contract.md)'s contract exactly. That alone would not be
 enough here: the limiter closes over an eagerly-bound copy rather than resolving `IOptions` per
 request, and a caller can hand settings straight to the object overload without passing through the
 options pipeline at all. So the overload every path funnels into runs
-`Validator.ValidateObject(settings, ..., validateAllProperties: true)` at registration (`:399`, with
-the reasoning stated inline at `:396-398`). The `[Range]` bounds on the three numeric settings
-(`GatewayRateLimitingSettings.cs:59`, `:63`, `:73`) are therefore load-bearing on both paths: an
+`Validator.ValidateObject(settings, ..., validateAllProperties: true)` at registration (`:382`, with
+the reasoning stated inline at `:379-381`). The `[Range]` bounds on the three numeric settings
+(`GatewayRateLimitingSettings.cs:61`, `:65`, `:75`) are therefore load-bearing on both paths: an
 invalid `PermitLimit` throws where it is configured, not at the first throttled request.
 
 Bypasses are two-tier as first recorded, and two secret-gated tiers joined them in the amendments
 below (synthetic traffic on 2026-09-01, a trusted internal caller on 2026-09-07), so four exist
 today. The tiers are different kinds of thing. **Infrastructure bypasses are
 unconditional**: `/health`, `/alive` and `/.well-known` are hard-coded
-(`GatewayRateLimitingExtensions.cs:109`, matched by path segment, case-insensitively, `IsBypassed` at
-`:121-130`, the comparison at `:129`), because
-throttling them takes down probes and token validation (ADR-004's JWKS discovery) as a side effect of
-throttling traffic. **Application bypasses are configuration**, through `BypassPathPrefixes`
-(`GatewayRateLimitingSettings.cs:85`, empty by default), and each consumer sets its own list in the
+(`GatewayRateLimitingExtensions.cs:86`, matched by path segment, case-insensitively, `IsBypassed` at
+`:98-107`, the comparison at `:106`), because
+throttling them in the global window takes down probes and token validation (ADR-004's JWKS
+discovery) as a side effect of throttling traffic. The global bypass is not the whole story for
+`/.well-known`: both consumers meter the JWKS and OIDC discovery reads with a separate, looser named
+route policy, `wellknown`, at 60 per 60 seconds per client IP
+(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:66-70`, applied to the two discovery
+routes at `:178` and `:184`; `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:44-49`,
+applied at `:142`), so a scraper hammering the Identity service through those documents is capped
+while a validator's metadata refresh stays far below the limit. **Application bypasses are
+configuration**, through `BypassPathPrefixes`
+(`GatewayRateLimitingSettings.cs:87`, empty by default), and each consumer sets its own list in the
 gateway's `appsettings.json` beside the `ReverseProxy` route table that same file now declares
 ([ADR-089](089-gateway-topology-owned-by-configuration.md)). The two entries are recorded here so they
 are not rediscovered as incidents: Store's Stripe webhook route (`/Payments/{**catch-all}`, bypassed
 by the `"/Payments"` prefix at
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20`, route at `:152-156`), because a 429
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20`, route match at `:162`), because a 429
 to Stripe is a retry and eventually a disabled endpoint, which silently stops every payment update
 ([ADR-084](084-stripe-webhook-ingress.md)); and ADC's SignalR hub route (`/hubs/{**catch-all}`,
 bypassed by the `"/hubs"` prefix at
-`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25`, route at `:342-346`), because a
+`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25`, route at `:346-350`), because a
 negotiate-plus-reconnect storm from one office's shared address is exactly the pattern a per-IP window
 misreads as abuse ([ADR-039](039-live-channel-push.md)).
 
 **A request with no attributable client IP is not limited.** It gets
-`RateLimitPartition.GetNoLimiter` (`GatewayRateLimitingExtensions.cs:280`, the reasoning inline at
-`:278-279`) rather than sharing one
+`RateLimitPartition.GetNoLimiter` (`GatewayRateLimitingExtensions.cs:263`, the reasoning inline at
+`:261-262`) rather than sharing one
 bucket with every other unattributable request, which is the same fail-open posture ADR-019 chose for
 `auth-ip` and for the global limiter's fallback key, for the same reason: a shared "unknown" bucket is
 a single tripwire that one misbehaving caller pulls for everyone behind it.
@@ -236,14 +244,14 @@ surface it guards, and lifting the limit from the load-test workflow via a tempo
 revision would have made a workflow that promises to be read-only mutate production twice a month.
 The framework instead gained a **synthetic-traffic bypass** (v1.180.0): a request carrying the
 configured header (`SyntheticTrafficHeaderName`, default `X-Synthetic-Traffic-Key`,
-`GatewayRateLimitingSettings.cs:94`) whose single value matches the configured secret
-(`SyntheticTrafficSecret`, `:118`) takes the same no-limiter partition as the two tiers above on BOTH
-chained limiters: `IsSyntheticTraffic` (`GatewayRateLimitingExtensions.cs:148`) feeds the one
-`IsExemptFromLimiters` predicate (`:222-225`) that each partition consults (`:270` and `:350`). It is
-off by default (a null or blank secret disables it, `:198-201`), the comparison is constant-time
-(`CryptographicOperations.FixedTimeEquals`, `:212`), exactly one header value is accepted (`:204`),
+`GatewayRateLimitingSettings.cs:96`) whose single value matches the configured secret
+(`SyntheticTrafficSecret`, `:120`) takes the same no-limiter partition as the two tiers above on BOTH
+chained limiters: `IsSyntheticTraffic` (`GatewayRateLimitingExtensions.cs:125`) feeds the one
+`IsExemptFromLimiters` predicate (`:204-207`) that each partition consults (`:252` and `:333`). It is
+off by default (a null or blank secret disables it, `:178-181`), the comparison is constant-time
+(`CryptographicOperations.FixedTimeEquals`, `:192`), exactly one header value is accepted (`:184`),
 and a configured secret shorter than 32 characters fails at registration under the ADR-070 contract
-(`[StringLength(int.MaxValue, MinimumLength = 32)]`, `GatewayRateLimitingSettings.cs:117`). The secret
+(`[StringLength(int.MaxValue, MinimumLength = 32)]`, `GatewayRateLimitingSettings.cs:119`). The secret
 is a deployment concern, never a checked-in setting: each consumer injects
 `GatewayRateLimiting__SyntheticTrafficSecret` into its gateway from Key Vault the same way it injects
 the SMTP password, and the k6 workflow sends the header from the matching repository secret. This
@@ -256,39 +264,39 @@ component the deployment owns. A server-rendered UI host makes every back-end ca
 above all, from ONE container address on behalf of every signed-in visitor, so the per-IP window
 collapses the whole site into a single partition and starts answering 429 as soon as the site is
 busy: the limiter throttles the application rather than a caller. `TrustedCallerSecret`
-(`GatewayRateLimitingSettings.cs:154`) with `TrustedCallerHeaderName` (default
-`X-Internal-Caller-Key`, `:126`) generalizes the tier above from a load-test runner to any internal
+(`GatewayRateLimitingSettings.cs:158`) with `TrustedCallerHeaderName` (default
+`X-Internal-Caller-Key`, `:130`) generalizes the tier above from a load-test runner to any internal
 caller the deployment trusts. The two share one implementation, so the guarantees are identical
-rather than merely similar: `IsTrustedInternalCaller` (`GatewayRateLimitingExtensions.cs:181`) and
-`IsSyntheticTraffic` (`:148`) both call `PresentsSecret` (`:196`), which is off when no secret is
-configured (`:198-201`), rejects a multi-valued header (`:204`) and compares in constant time
-(`:212`). **A proven trusted caller is metered per visitor, not exempt, by default.**
-`TrustedCallerMode` defaults to `PerVisitor` (`GatewayRateLimitingSettings.cs:164`, documented at
-`:158-161`). The per-IP partition tests `IsTrustedInternalCaller` first (`GatewayRateLimitingExtensions.cs:248`)
+rather than merely similar: `IsTrustedInternalCaller` (`GatewayRateLimitingExtensions.cs:161`) and
+`IsSyntheticTraffic` (`:125`) both call `PresentsSecret` (`:176`), which is off when no secret is
+configured (`:178-181`), rejects a multi-valued header (`:184`) and compares in constant time
+(`:192`). **A proven trusted caller is metered per visitor, not exempt, by default.**
+`TrustedCallerMode` defaults to `PerVisitor` (`GatewayRateLimitingSettings.cs:168`, documented at
+`:161-167`). The per-IP partition tests `IsTrustedInternalCaller` first (`GatewayRateLimitingExtensions.cs:230`)
 and, in that mode, reads the end visitor's address from the right-most `X-Forwarded-For` entry the
-trusted caller wrote (`TrustedCallerVisitorIp`, `:297-314`); the request then counts in that
+trusted caller wrote (`TrustedCallerVisitorIp`, `:280-297`); the request then counts in that
 visitor's own fixed window, the same partition a direct request from that address takes, and the
-address is stamped into `HttpContext.Items` under `TrustedCallerVisitorIpItemKey` (`:78`, set at
-`:266`). The trusted caller takes the no-limiter partition only when the mode is `Exempt`, when no
+address is stamped into `HttpContext.Items` under `TrustedCallerVisitorIpItemKey` (`:76`, set at
+`:248`). The trusted caller takes the no-limiter partition only when the mode is `Exempt`, when no
 parseable visitor address is present, when the path is bypassed or when the request is also proven
-synthetic traffic (`:254-261`); that branch stamps `TrustedInternalCallerItemKey` instead (`:69`,
-set at `:260`). The named per-route policies of `MMCA.Common.Gateway` follow the same items: a
+synthetic traffic (`:236-244`); that branch stamps `TrustedInternalCallerItemKey` instead (`:67`,
+set at `:242`). The named per-route policies of `MMCA.Common.Gateway` follow the same items: a
 visitor address keys the route policy on that visitor, so `auth-tight` applies per visitor, and
 only the exempt stamp takes the no-limiter partition
 (`RateLimiting/GatewayRoutePolicyExtensions.cs:122-126`, `:127-129`, the keys at `:40` and `:49`).
 The concurrency ceiling still exempts every proven trusted caller in both modes, because it bounds
-replica load rather than a visitor (`GatewayRateLimitingExtensions.cs:350`, reasoning at `:334-337`),
-and synthetic traffic goes through the same `IsExemptFromLimiters` predicate (`:222-225`). Neither
+replica load rather than a visitor (`GatewayRateLimitingExtensions.cs:333`, reasoning at `:317-320`),
+and synthetic traffic goes through the same `IsExemptFromLimiters` predicate (`:204-207`). Neither
 consumer's checked-in configuration sets `TrustedCallerMode`, so both run the `PerVisitor` default
 unless an operator overrides it. ADC's runbook documents a
 `GatewayRateLimiting__TrustedCallerMode=Exempt` environment override
-(`MMCA.ADC/infra/OPERATIONS.md:677`, command at `:709`), so the deployed mode is not determinable
+(`MMCA.ADC/infra/OPERATIONS.md:820`, command at `:865`), so the deployed mode is not determinable
 from source.
 A configured secret shorter than 32 characters fails at registration
-(`GatewayRateLimitingSettings.cs:153`). The secret is deployment data on both sides of the boundary:
+(`GatewayRateLimitingSettings.cs:157`). The secret is deployment data on both sides of the boundary:
 each consumer injects `GatewayRateLimiting__TrustedCallerSecret` into gateway and UI container alike
-from Key Vault (`MMCA.ADC/infra/main.bicep:2990` and `:3149`, `MMCA.Store/infra/main.bicep:2409-2410` and
-`:2535`), and the client half is framework code, `AddTrustedCallerHeader`
+from Key Vault (`MMCA.ADC/infra/main.bicep:3506` and `:3665`, `MMCA.Store/infra/main.bicep:2942-2943` and
+`:3066`), and the client half is framework code, `AddTrustedCallerHeader`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121`, attaching
 `TrustedCallerHandler`, `Security/TrustedCallerHandler.cs:35`, at `:156`). It identifies a component you
 deployed, never a browser, so it must never reach client-side code.
@@ -338,7 +346,7 @@ profile config filter that owns each cluster's `HttpRequest` version policy (`:1
 health-check defaults filter (`:118`), the trace-header transform (`:119`) and the bypass-header
 transform (`:120`). Filter order carries no meaning and
 the type says so: the two filters own disjoint parts of a cluster and neither reads what the other
-wrote (`:47-50`). Settings bind from the `"MmcaGateway"` section (`GatewaySettings.cs:15`) through
+wrote (`:47-50`). Settings bind from the `"MmcaGateway"` section (`GatewaySettings.cs:16`) through
 `ValidateDataAnnotations().ValidateOnStart()` (`GatewayReverseProxyExtensions.cs:63-66`), the same
 ADR-070 contract the rate-limit settings honor. Because `ValidateDataAnnotations` does not recurse
 into the nested trace-header and health-check objects, the configuration overload also registers
@@ -390,7 +398,7 @@ keeps the Gateway a transport concern and keeps ADR-008's extraction reversible.
 adds two request transforms. `GatewayTraceHeaderTransformProvider` removes and re-adds
 `X-MMCA-Route` and `X-MMCA-Cluster` on every proxied request
 (`.../MMCA.Common.Gateway/Transforms/GatewayTraceHeaderTransformProvider.cs:60-71`, header names
-defaulted at `GatewaySettings.cs:210`, `:213`). `GatewayBypassHeaderTransformProvider`
+defaulted at `GatewaySettings.cs:211`, `:214`). `GatewayBypassHeaderTransformProvider`
 (`Transforms/GatewayBypassHeaderTransformProvider.cs:20`) removes the edge limiter's trusted-caller
 and synthetic-traffic headers from every proxied request (`:55-60`), so a bypass secret proves
 itself to the edge and never travels to a downstream. The trace exception is deliberate and narrow: it stamps
@@ -418,11 +426,11 @@ does not revisit it: nothing in it calls `AddAuthentication`, `AddJwtBearer`, `A
 the difference changes nothing about the caller: both route tables declare `"AuthorizationPolicy":
 "anonymous"` on every route, and only ADC evaluates the declaration. ADC registers the authorization
 middleware pair (`AddAuthorization` at `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:129`,
-`UseAuthorization` at `:228`, the reasoning inline at `:115-128` and `:225-227`) so that each route's
+`UseAuthorization` at `:233`, the reasoning inline at `:115-128` and `:230-232`) so that each route's
 declared policy is read rather than implied, with the framework fallback policy deliberately not
 adopted, because it ships in `MMCA.Common.API` and would pull the MVC stack into a pure YARP host
 (`:125-128`). Store's routes declare `anonymous` as well, but its host registers no authorization
-middleware, by design (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:46-50`). With no
+middleware, by design (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-56`). With no
 authentication scheme on either host, an evaluated `anonymous` policy admits every request, so both
 gateways still forward every bearer untouched to the service that validates it. The `Authorization` header travels on
 YARP's default request-header copy rather than through a transform of its own: the two transforms the
@@ -435,7 +443,7 @@ the gateway just forwards the Authorization header transparently") and again in 
 against the authority (`AddForwardedJwtBearer`,
 `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:52`,
 its `AddJwtBearer` at `:84` inside `AddForwardedJwtBearerCore` (`:77`), `Authority` at `:86`), served by `MapJwksEndpoint`
-(`.../MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:31`). Adding validation at the edge would
+(`.../MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:43`). Adding validation at the edge would
 give the gateway issuer and key-discovery configuration it does not have, which is the coupling the
 decline above rejects: an Identity outage would become a Gateway outage.
 
@@ -444,37 +452,38 @@ anywhere in the framework, in either consumer gateway's configuration, or in eit
 bicep. It is not needed, because **every cluster fronts exactly one destination**: an Aspire
 service-discovery name (`http://identity`, `http://conference`) that ACA ingress resolves and
 balances across the replicas behind it. ADC declares five clusters with one destination each
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:349-357`, `:358-366`, `:367-375`,
-`:376-380`, `:381-385`) and Store three (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:163`,
-destinations at `:170`, `:179`, `:184`), resolved through `AddServiceDiscoveryDestinationResolver`
-(ADC `Program.cs:169`, Store `Program.cs:157`) against the bicep address book
-(`MMCA.ADC/infra/main.bicep:2967-2970`). The shape is not incidental: both repositories **pin it as
+(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:352`, destinations at `:355`, `:364`,
+`:373`, `:382`, `:387`) and Store three (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:170`,
+destinations at `:177`, `:186`, `:191`), resolved through `AddServiceDiscoveryDestinationResolver`
+(ADC `Program.cs:174`, Store `Program.cs:161`) against the bicep address book
+(`MMCA.ADC/infra/main.bicep:3483-3486`). The shape is not incidental: both repositories **pin it as
 an invariant**, asserting that each cluster contains a single destination
-(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:287`,
-`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:300`). A second destination in
+(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:297`,
+`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:322`). A second destination in
 a cluster would be the gateway balancing across replicas the platform is already balancing across,
 with two schedulers holding different opinions about which instance is healthy.
 
 **Proxy-hop retries are delegated to client-side resilience, with one opt-in exception for a request
 that never reached its destination.** By default the gateway retries nothing: `MmcaGateway:Retry:Enabled`
-is false (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:64`), YARP's own
-forwarder client factory stays in use (`:60-63`), and no Polly pipeline appears in the package or in
-either host. Retries live in the client the user is waiting on, where
-`EntityServiceBase` runs a Polly exponential-backoff-with-jitter policy declared on its base
-`AuthenticatedServiceBase` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:35`,
-built by `BuildRetryPolicy` at `:286`, backoff with jitter in `DefaultBackoff` at `:244`; executed in
-`EntityServiceBase.cs` at `:285` and `:313`), and that policy itself refuses to resend a POST or PATCH
-without an `Idempotency-Key` once it may have been sent (`IsRetryableException`, `:230`, rule
-at `:224-229`), while the server-to-server budget is deliberately one retry beyond the initial attempt
-(`.../MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:33`, the up-to-16x storm argument at
-`:24-29`). The decisive reason is [ADR-017](017-request-idempotency.md): the `Idempotency-Key` is
+is false (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:65`), YARP's own
+forwarder client factory stays in use (`:61-64`), and no Polly pipeline appears in the package or in
+either host. Retries live in the client the user is waiting on, where the UI service base classes
+run a Polly exponential-backoff-with-jitter policy declared on `AuthenticatedServiceBase`
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:41`,
+built by `BuildRetryPolicy` at `:414`, backoff with jitter in `DefaultBackoff` at `:372`; executed
+in the two `SendRequestAsync` overloads at `:185` and `:213`, which `EntityServiceBase` inherits),
+and that policy itself refuses to resend a POST or PATCH without an `Idempotency-Key` once it may
+have been sent (`IsRetryableException`, `:358`, rule at `:350-357`), while the server-to-server
+budget is deliberately one retry beyond the initial attempt
+(`.../MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:32`, the up-to-16x storm argument at
+`:23-30`). The decisive reason is [ADR-017](017-request-idempotency.md): the `Idempotency-Key` is
 minted client-side and held constant across that client's own attempts, and it appears nowhere in
 the gateway package or either gateway host. A proxy-hop retry would therefore be a replay with
 nothing attached to make it safe, on a write the proxy cannot inspect to know whether replaying it
 is harmless. Retrying where the key is is the only version that is correct.
 
 **The opt-in connect-failure retry.** A host that sets `MmcaGateway:Retry:Enabled` to true (the
-`Retry` block at `GatewaySettings.cs:49`, documented at `:52-57`) gets a retrying forwarder client
+`Retry` block at `GatewaySettings.cs:50`, documented at `:53-58`) gets a retrying forwarder client
 factory in place of YARP's (`GatewayReverseProxyExtensions.cs:108-111`, registered at `:154`), which
 installs `GatewayConnectRetryHandler` as the outermost handler of every cluster client, so a retried
 attempt runs the whole inner pipeline again
@@ -488,8 +497,8 @@ inner handler (`:30-32`), so a POST, PUT, PATCH or DELETE is never retried, and 
 HEAD that carries a body; for a retryable request, a response of any status, any other exception and
 a cancelled request pass through untouched (the exception filter at `:55-58`). The budget is
 `MaxRetryAttempts` extra attempts after the first, default 1 and range 1 to 3
-(`GatewaySettings.cs:66-68`), each after `Delay`, default 200 milliseconds and at most 5 seconds
-(`:70-72`), waited on the injected clock (`GatewayConnectRetryHandler.cs:70-73`). Both ranges are
+(`GatewaySettings.cs:68-69`), each after `Delay`, default 200 milliseconds and at most 5 seconds
+(`:72-73`), waited on the injected clock (`GatewayConnectRetryHandler.cs:70-73`). Both ranges are
 validated with the other nested settings (`GatewaySettingsValidator.cs:55`). When the budget is spent
 the filter stops catching and the last exception propagates unchanged, so YARP still answers its usual
 502 and the passive health policy counts one failure (`GatewayConnectRetryHandler.cs:11-14`); each
@@ -504,22 +513,23 @@ retry beside one fails registration, naming the existing factory
 package can apply YARP health-check defaults to any cluster that declares none
 (`Configuration/GatewayHealthCheckDefaultsConfigFilter.cs`, additive-only: an existing block is kept
 verbatim, `:30-31`, class doc at `:9-14`). **Passive** checking is the default that is on
-(`GatewaySettings.cs:164`, `TransportFailureRate` at `:168`, 60 second reactivation at `:171`),
+(`GatewaySettings.cs:165`, `TransportFailureRate` at `:169`, 60 second reactivation at `:172`),
 because YARP watches the forwarded responses it is already making, so it costs no extra traffic
-(`:157-160`). **Active** probing is opt-in (`Enabled` defaults to `false`, `:182`, reasoning at
-`:174-178`: an extra probe per destination per interval is real traffic and real cost, and passive
+(`:158-161`). **Active** probing is opt-in (`Enabled` defaults to `false`, `:183`, reasoning at
+`:176-178`: an extra probe per destination per interval is real traffic and real cost, and passive
 checks already eject a destination failing the requests the gateway cares about); when enabled it
-probes `/alive` (`:200`) on the `ConsecutiveFailures` policy (`:186`) every 10 seconds
-(`:189`) under a 5 second budget (`:192`). `/alive` rather than `/health` is its own decision:
+probes `/alive` (`:201`) on the `ConsecutiveFailures` policy (`:187`) every 10 seconds
+(`:190`) under a 5 second budget (`:193`). `/alive` rather than `/health` is its own decision:
 readiness on a downstream flips during that downstream's rolling deployment, and ejecting a
 destination for that is the gateway reacting to a healthy deployment as if it were an outage
-(`:194-198`). Both consumers set `HealthCheckDefaults:Active:Enabled` to `false` explicitly: every
-cluster fronts one Container Apps address that the platform already routes only to ready replicas, so
-an active probe could only eject the sole destination, and each probe bills an otherwise idle
-downstream replica at the active rate (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:52-61`,
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:26-35`). Both pin the effective result
-(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs:85-89`,
-`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:79`, `:122`), so the default is
+(`:195-199`). Neither consumer declares a `HealthCheckDefaults` block: both rely on the framework
+default, which is off, and say so beside the `MmcaGateway` section. Every cluster fronts one
+Container Apps address that the platform already routes only to ready replicas, so an active probe
+could only eject the sole destination, and each probe bills an otherwise idle downstream replica at
+the active rate (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:51-54`,
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:26-31`). Both pin the effective result
+(`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs:85-90`,
+`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:88`, `:137`), so the default is
 off, the deployed answer is off, and passive checking stays on in both.
 
 ## Rationale
@@ -534,9 +544,12 @@ off, the deployed answer is off, and passive checking stays on in both.
   ten thousand distinct addresses each behaving politely; a concurrency cap is blind to one address
   being rude but never lets in-flight work exceed what the process can carry. Neither alone bounds the
   Gateway's load.
-- **Bypasses are split by kind because they fail differently.** A throttled health probe or JWKS fetch
-  is an immediate self-inflicted outage, so it is not a setting. A throttled webhook or hub is
-  application-specific and its correct list differs per app, so it is.
+- **Bypasses are split by kind because they fail differently.** A health probe or JWKS fetch caught in
+  the general traffic window is an immediate self-inflicted outage, so the global bypass is not a
+  setting. A throttled webhook or hub is application-specific and its correct list differs per app,
+  so it is. Metering the discovery reads with their own looser route policy (`wellknown`) does not
+  contradict this: that budget is sized for the documents alone, far above a validator's refresh, so
+  it caps a scraper without letting ordinary traffic starve token validation.
 - **`Optional`, neither `Ready` nor `Live`, keeps a downstream failure on its own routes.** Wiring
   downstream probes into liveness turns a recoverable downstream blip into a fleet-wide restart at
   the worst moment, and wiring them into the readiness of the one gateway that fronts every route
@@ -548,7 +561,7 @@ off, the deployed answer is off, and passive checking stays on in both.
 
 ## Trade-offs
 - **The limiter closes over an eagerly-bound copy of the settings**
-  (`GatewayRateLimitingExtensions.cs:380-381`, consumed at `:414` and `:416`), so an
+  (`GatewayRateLimitingExtensions.cs:363-364`, consumed at `:397` and `:399`), so an
   `IOptionsMonitor` reload never reaches it. Validation is not the gap (both paths validate, see the
   Decision), but liveness of the value is: changing a limit is a restart, not a config push, which is
   the opposite of what "it is
@@ -605,7 +618,7 @@ same path under a 5 second default and feeds
   recorded decision without failing a build.
 - **Nothing gates adoption.** A gateway that never calls the three registrations behaves exactly as
   before, and no fitness function names a gateway host. Both consumer gateways do call all three
-  today (ADC `Program.cs:89`, `:105`, `:183`; Store `Program.cs:97`, `:124`, `:171`), but that is a
+  today (ADC `Program.cs:89`, `:105`, `:188`; Store `Program.cs:97`, `:124`, `:175`), but that is a
   wiring habit rather than an enforced invariant, which is the audit-the-inventory caveat ADR-005 and
   ADR-017 both record, now applied to the edge.
 
@@ -1230,6 +1243,80 @@ MMCA.Common v1.331.0. No decision changed.
    ADR-019 Decision item 6).
 3. Decision item 2's anchors are refreshed against the carrier (`GatewayRateLimitingExtensions.cs:222`,
    `:300-315`, `:326`, `:335`, `:386`, `:390`, `:395`).
+
+## Revision (2026-12-06)
+
+Re-verified against current source at MMCA.Common v1.338.0. The three edge responsibilities, the
+three declines, the delegations, the four bypass tiers and every default value are unchanged. Two
+statements about the consumers no longer matched their configuration, and one recorded mechanism
+moved.
+
+1. **The `/.well-known` discovery reads are metered by a route policy.** The global edge limiter
+   still bypasses `/.well-known` unconditionally (`GatewayRateLimitingExtensions.cs:86`), but both
+   consumers now declare a `wellknown` named route policy of 60 per 60 seconds per client IP
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:66-70`, applied at `:178` and `:184`;
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:44-49`, applied at `:142`). Decision
+   item 2's bypass paragraph and the Rationale bullet on bypasses now record it.
+2. **No consumer declares `HealthCheckDefaults`.** Both gateways leave active probing at the
+   framework default, off (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:183`),
+   and say so in configuration (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:51-54`,
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:26-31`) rather than setting
+   `Active:Enabled` to false explicitly, as the delegation paragraph, the Revision (2026-10-01) and
+   the Revision (2026-10-28) item on the Store `appsettings.json` said (and as the Status sentence
+   dated 2026-10-01 implies). The effective answer is unchanged and still pinned
+   (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs:85-90`,
+   `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:88`, `:137`).
+3. **The health-report cache's single flight is a shared round, not a semaphore.**
+   `CachedHealthReportProvider`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/CachedHealthReportProvider.cs:32`) keeps
+   one in-flight `Round` task per entry under one `Lock` (`:38`, `:76-98`) and serves the stale
+   report while a round runs (`:86-92`), so the per-entry semaphore the Revision (2026-09-07) names
+   is gone. `CacheSeconds` is read at `:69` (default 5,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Health/HealthReportCacheOptions.cs:45`).
+4. **The client retry runs in `AuthenticatedServiceBase`.** `EntityServiceBase` no longer executes
+   the policy itself; both `SendRequestAsync` overloads of its base do
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:185`,
+   `:213`). The proxy-hop retry delegation is re-worded to match.
+5. Anchors re-verified against current source:
+   - The `MMCA.Common.Gateway` pin is 1.338.0 in both consumers (`MMCA.ADC/Directory.Packages.props:186`,
+     `MMCA.Store/Directory.Packages.props:45`), still in lockstep with `MMCA.Common.Aspire`,
+     `MMCA.Common.Azure` and `MMCA.Common.Azure.Startup` (ADC `:160`, `:176`, `:180`; Store `:33`,
+     `:37`, `:41`), superseding the pin figures in the Status and earlier revisions.
+   - `GatewayRateLimitingExtensions.cs`: always-bypassed list `:86`, `IsBypassed` `:98-107`
+     (comparison `:106`), `IsSyntheticTraffic` `:125`, `IsTrustedInternalCaller` `:161`,
+     `PresentsSecret` `:176` (off `:178-181`, one value `:184`, `FixedTimeEquals` `:192`),
+     `IsExemptFromLimiters` `:204-207` (consulted `:252`, `:333`), trusted-first `:230`, no-limiter
+     branch `:236-244`, item keys `:67` and `:76` (set `:242`, `:248`), `TrustedCallerVisitorIp`
+     `:280-297`, unknown IP `:263` (reasoning `:261-262`), concurrency reasoning `:317-320`,
+     `ValidateOnStart` chain `:358-361`, eager copy `:363-364` (consumed `:397`, `:399`),
+     `ValidateObject` `:382` (reasoning `:379-381`). Decision item 2's `:222`, `:258`, `:300-315`,
+     `:304-306`, `:326`, `:335`, `:386`, `:390`, `:395` hold.
+   - `GatewayRateLimitingSettings.cs`: section `:53`, `PermitLimit` `:62`, `WindowSeconds` `:66`,
+     `GlobalConcurrencyLimit` `:76`, `[Range]` `:61`, `:65`, `:75`, `BypassPathPrefixes` `:87`,
+     synthetic header `:96`, secret `:120` (`StringLength` `:119`), trusted-caller header `:130`,
+     secret `:158` (`StringLength` `:157`), `TrustedCallerMode` `:168` (doc `:161-167`).
+   - `GatewaySettings.cs`: section `:16`, `Retry` `:50` (doc `:53-58`), `Enabled` `:65` (doc
+     `:61-64`), `MaxRetryAttempts` `:68-69`, `Delay` `:72-73`, passive `:165`, `:169`, `:172` (doc
+     `:158-161`), active `:183` (reasoning `:176-178`), `:187`, `:190`, `:193`, `/alive` `:201`
+     (reasoning `:195-199`), header names `:211`, `:214`.
+   - ADC gateway `Program.cs`: `AddMmcaGateway` `:173`, resolver `:174`, `UseCommonForwardedHeaders`
+     `:183`, `UseGatewayCorrelation` `:188`, `UseAuthorization` `:233` (reasoning `:230-232`),
+     `MapReverseProxy` `:236`; `:75`, `:82`, `:89`, `:105`, `:129`, `:115-128` hold. Store gateway
+     `Program.cs`: `AddMmcaGateway` `:160`, resolver `:161`, `UseCommonForwardedHeaders` `:170`,
+     `UseGatewayCorrelation` `:175`; `:12-13`, `:67`, `:74`, `:97`, `:124` hold.
+   - Route tables: ADC `/hubs` route `appsettings.json:346-350`, clusters from `:352`; Store
+     `/Payments` match `:162`, clusters `:170`, no-authorization comment `:52-56`. Single-destination
+     tests: ADC `RouteMapTests.cs:297`, Store `RouteMapTests.cs:322`.
+   - `GatewayRateLimiting__TrustedCallerSecret`: `MMCA.ADC/infra/main.bicep:3506` and `:3665`,
+     `MMCA.Store/infra/main.bicep:2942-2943` and `:3066`; ADC address book `:3483-3486`;
+     `MMCA.ADC/infra/OPERATIONS.md` `Exempt` override `:820`, command `:865`.
+   - Client retry: `AuthenticatedServiceBase.cs` `RetryPolicy` `:41`, `BuildRetryPolicy` `:414`,
+     `DefaultBackoff` `:372`, `IsRetryableException` `:358` (rule `:350-357`);
+     `HttpResilienceDefaults.cs` `MaxRetryAttempts` `:32` (argument `:23-30`).
+   - `JwksEndpointExtensions.cs` `MapJwksEndpoint` `:43`. `MMCA.Common.Aspire/Extensions.cs`: the
+     forwarder comment `:55-57`, `ConfigureHttpClientDefaults` `:58`, `AddStandardResilienceHandler`
+     `:69`, superseding the Revision (2026-11-23) item 5 anchors.
+   - CHANGELOG line anchors in earlier revisions describe their own dates and are not re-pointed.
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (the record that made the Gateway the only entry point

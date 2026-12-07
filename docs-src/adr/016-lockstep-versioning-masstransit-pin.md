@@ -1,4 +1,4 @@
-# ADR-016: Lockstep Package Versioning and the MassTransit-v8 Pin
+# ADR-016: Lockstep Package Versioning
 
 ## Status
 Accepted (2026-07-15). Amended (2026-07-28): the fitness function then gated two commercial-license
@@ -80,6 +80,11 @@ Amended (2026-11-24): MinVer leaves the build (MMCA.Common 1.318.0). The lockste
 `vX.Y.Z` tag, now passed to the release build and pack explicitly, and every other build carries the
 `0.0.0-dev` placeholder; the `Microsoft.OpenApi` semver-major dependabot ignore Decision 3 lists is gone
 with the direct reference. See Amendment (2026-11-24) at the end.
+Revised 2026-12-06: the live sections now record the MassTransit-v8 pin as ended (MassTransit left in
+MMCA.Common 1.316.0; the transport-library decision is ADR-118's), the title drops the pin, Decision 1
+no longer names MinVer, Decision 3 keeps the license-pin pattern with no live instance and a gate
+that is now a prefix ban subclassed by all four repos, and **Transport exit options** is closed as
+history.
 
 ## Context
 MMCA.Common publishes its `MMCA.Common.*` NuGet package set (see `FACTS.md` for the authoritative
@@ -94,11 +99,14 @@ Two related governance questions had no recorded answer:
    framework.
 2. **Can dependencies float?** A routine "update all NuGet packages" sweep repeatedly pulled
    `MassTransit` to v9, which requires a commercial license (`MT_LICENSE`) and crashes every
-   broker-enabled service at startup.
+   broker-enabled service at startup. (MassTransit has since left the workspace, in MMCA.Common
+   1.316.0; the question of a dependency crossing a license boundary remains.)
 
 ## Decision
-1. **Version the whole `MMCA.Common.*` package set in lockstep.** All packages share one version (MinVer, derived from
-   a single `vX.Y.Z` git tag); a release tags every package (see `FACTS.md` for the authoritative list and count)
+1. **Version the whole `MMCA.Common.*` package set in lockstep.** All packages share one version, the single
+   `vX.Y.Z` git tag, which `release.yml` passes to the release build and pack
+   (`MMCA.Common/.github/workflows/release.yml:47`, `:125`, `:155`) while every other build carries the
+   `0.0.0-dev` placeholder (`MMCA.Common/Directory.Build.props:90`); a release tags every package (see `FACTS.md` for the authoritative list and count)
    at the same version. SemVer and the
    breaking-change policy live in `common-VERSIONING.md` in `docs-src/guides/`.
 2. **Sweep every consumer in one pass, with no phased rollout.** A framework change ships and all
@@ -114,55 +122,44 @@ Two related governance questions had no recorded answer:
    first (`common-VERSIONING.md:73-74`), and there is no `[Obsolete]` grace period to keep in step
    (`common-VERSIONING.md:76-82`).
 3. **Pin a commercial-license dependency below its paid major, enforced by a fitness function.**
-   `DependencyVersionTestsBase` parses `Directory.Packages.props` and fails the build when a pinned
+   The pattern: a fitness test parses `Directory.Packages.props` and fails the build when a pinned
    package reaches the major where its licensing changes (ADR-015), and the same major is mirrored
-   as a dependabot ignore so the bump is never even proposed. MassTransit is the instance that
-   applies today, and the only one: every MassTransit package Common pins stays below major 9 (v9
-   demands `MT_LICENSE` at startup, so every broker-enabled host crashes without one). The gate
-   reads five package ids, `MassTransit`, `MassTransit.RabbitMQ`,
-   `MassTransit.Azure.ServiceBus.Core`, `MassTransit.AmazonSQS` and
-   `MassTransit.SqlTransport.PostgreSQL`, against an exclusive ceiling of 9
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:16-41`,
-   the list at `:18-25`, the test at `:27-40`, the ceiling at `:34`). All five are pinned on 8.5.12
-   under the v8 comment (`MMCA.Common/Directory.Packages.props:182-187`, the entries at `:188-190`,
-   `:193` and `:199`), and dependabot ignores every `MassTransit*` semver-major update
-   (`MMCA.Common/.github/dependabot.yml:60-63`). SixLabors.ImageSharp was a second instance (gated
-   below major 4) until v1.258.0, which removed the package, its fitness test and its package-id list
-   (`MMCA.Common/CHANGELOG.md:1035`, under the 1.258.0 heading at `:1031`); its dependabot ignore is
-   gone too, leaving `MassTransit*` as the only license-motivated package ignore under `ignore:`
-   (`MMCA.Common/.github/dependabot.yml:59-63`). The six other semver-major ignores there,
-   `Microsoft.VisualStudio.Threading.Analyzers` (`:67-68`),
-   `StackExchange.Redis` (`:78-79`), `Xamarin.Firebase.Messaging` (`:83-84`),
-   `Microsoft.EntityFrameworkCore*` (`:94-95`), `Microsoft.Data.Sqlite` (`:96-97`) and `Npgsql*`
-   (`:101-102`), hold back breaking, build-constrained, NU1608 or NU1202 majors and have no fitness
-   test; `Xamarin.AndroidX.Biometric` is held by a version range, not a semver-major ignore
-   (`:85-86`). See the 2026-10-25 revision.
+   as a dependabot ignore so the bump is never even proposed. **No instance applies today.**
+   MassTransit below major 9 was the last one (v9 demands `MT_LICENSE` at startup, so every
+   broker-enabled host crashed without one), and it ended when MassTransit left the framework in
+   MMCA.Common 1.316.0: the four broker transports are now framework code over the vendor SDKs
+   (`MMCA.Common/CHANGELOG.md:579`, under the 1.316.0 heading at `:577`), and the transport-library
+   decision is [ADR-118](118-message-transport-library-policy.md)'s (Amendment 2026-11-23, at
+   `:480`). No `MassTransit*` `PackageVersion` remains in Common
+   (`MMCA.Common/Directory.Packages.props:164-167`; the native Service Bus SDK is pinned at `:173`),
+   and the `MassTransit*` dependabot ignore went with it (`MMCA.Common/CHANGELOG.md:613`).
+   SixLabors.ImageSharp, the earlier second instance (gated below major 4), left in v1.258.0. The
+   fitness function that remains is a ban, not a ceiling: `DependencyVersionTestsBase` holds one
+   test, `MassTransit_MustNotBeReferenced`, which fails on any `PackageVersion` whose id starts with
+   `MassTransit`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:10-19`,
+   the test at `:13`, the call at `:14-18`, over `ArchitectureRules.NoPackageVersionWithPrefix`,
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:51-52`,
+   `:61`); the ban is owned by ADR-118, not by this record. The pin-a-major helper this pattern used,
+   `ArchitectureRules.PinnedPackageMajorBelow`, was removed in 1.328.0 once it had no use
+   (`MMCA.Common/CHANGELOG.md:289`), so a new license-boundary pin would bring its own rule. None of
+   the semver-major ignores under `ignore:` (`MMCA.Common/.github/dependabot.yml:58`) is
+   license-motivated: `Microsoft.VisualStudio.Threading.Analyzers` (`:62`), `StackExchange.Redis`
+   (`:65`), `Xamarin.Firebase.Messaging` (`:70`), `Microsoft.EntityFrameworkCore*` (`:81`),
+   `Microsoft.Data.Sqlite` (`:83`) and `Npgsql*` (`:88`) hold back breaking, build-constrained, NU1608
+   or NU1202 majors and have no fitness test; `Xamarin.AndroidX.Biometric` is held by a version
+   range, not a semver-major ignore (`:72-73`).
 
-   The assertions run in MMCA.Common only, the one repo that subclasses the base
-   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:9`).
-   Helpdesk declares no MassTransit package. Store and ADC take `MassTransit`,
-   `MassTransit.RabbitMQ` and `MassTransit.SqlTransport.PostgreSQL` transitively through
-   `MMCA.Common.Infrastructure`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:49-50`,
-   `:54`), and `MassTransit.Azure.ServiceBus.Core` through `MMCA.Common.Azure` and
-   `MMCA.Common.Testing.Azure` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:27`,
-   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/MMCA.Common.Testing.Azure.csproj:21`),
-   which both declare (`MMCA.ADC/Directory.Packages.props:178`, `:183`,
-   `MMCA.Store/Directory.Packages.props:37-38`). Each **also** declares one MassTransit entry of its
-   own: `MassTransit.Azure.ServiceBus.Core` 8.5.12 for the Service Bus emulator test tier, carrying
-   a comment that names Common's lockstep v8 pin (`MMCA.ADC/Directory.Packages.props:112-117`,
-   `MMCA.Store/Directory.Packages.props:110-115`). Common's own MassTransit entries are on that same
-   8.5.12 (`MMCA.Common/Directory.Packages.props:188-190`), so all three repos sit on one patch
-   version. Alignment there is a convention the app-side comments carry, not something the gate
-   enforces: Store's comment names the lockstep pin without a patch number
-   (`MMCA.Store/Directory.Packages.props:111-112`), so it holds across patch bumps, while ADC's names
-   the patch, 8.5.12, matching its 8.5.12 entry today but due for a hand edit on every patch bump
-   (`MMCA.ADC/Directory.Packages.props:113`, `:117`).
-   What the pin governs, and what the fitness function reads, is the major, so an app-side entry on
-   a different v8 patch would still be inside the decision.
-   They still do not subclass the test: its default list also names the four package ids they do
-   not declare, and the rule fails on a pin it cannot find
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:42-45`).
+   All four repos subclass the base, so each runs the ban against its own
+   `Directory.Packages.props`
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:10`,
+   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/DependencyVersionTests.cs:10`,
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/DependencyVersionTests.cs:10`,
+   `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Governance/DependencyVersionTests.cs:9`).
+   Store and ADC declare no MassTransit entry: their Service Bus emulator test tier pins
+   `Testcontainers.ServiceBus` 4.17.0 and `Azure.Messaging.ServiceBus` 7.21.0 under a comment saying no
+   MassTransit package is pinned anywhere (`MMCA.ADC/Directory.Packages.props:109-116`,
+   `MMCA.Store/Directory.Packages.props:110-117`).
 
 ## Rationale
 - **One version, one compatibility story.** Lockstep removes the N-package matrix: "everything on
@@ -170,145 +167,74 @@ Two related governance questions had no recorded answer:
 - **No skew.** Sweeping all consumers at once keeps the framework and both apps converged rather than
   drifting across releases.
 - **A license pin is a build gate, not a comment.** A blanket "update all packages" sweep does not
-  read license terms. It pulled MassTransit to v9 once already, and because CI never starts a broker
-  the build stayed green while every host was primed to crash at startup. What stops it is the pair:
-  the dependabot ignore keeps the proposal from being raised, and the fitness function catches it
-  when a hand edit raises it to the gated major anyway (which is exactly the invariant-over-discipline
-  posture of ADR-015). The gate reads majors only, so a license line drawn inside a major would
-  need more than this pair.
+  read license terms. It once pulled MassTransit to v9 (while it was still a dependency), and because
+  CI never starts a broker the build stayed green while every host was primed to crash at startup. What
+  the pattern relies on is the pair: a dependabot ignore keeps the proposal from being raised, and a
+  fitness function catches a hand edit that raises the package to the gated major anyway (which is
+  exactly the invariant-over-discipline posture of ADR-015). No such pair is live today (Decision 3);
+  a gate that reads majors only would also need more than this pair if a license line were ever drawn
+  inside a major.
 
 ## Trade-offs
 - A consumer cannot adopt a single package in isolation: it takes the whole set at the new version.
 - Lockstep will bump a package whose code did not change (acceptable: the version means "compatible
   with this set," not "this package changed").
-- The pin forgoes the newer major (MassTransit v9) until a licensing decision is made; bumping it
-  is a deliberate, multi-step change, not a one-line version edit.
-- The gate reads MMCA.Common's `Directory.Packages.props` and nothing else, so the
-  `MassTransit.Azure.ServiceBus.Core` entry Store and ADC each declare for their emulator tier sits
-  outside its reach. What holds those two at v8 is that neither repo lets dependabot touch NuGet at
-  all: each carries a `dependabot.yml` scoped to the github-actions and docker ecosystems only
-  (`MMCA.ADC/.github/dependabot.yml:7`, `:28`, `MMCA.Store/.github/dependabot.yml:15`, `:32`), whose
-  own comment says NuGet is deliberately excluded because `MMCA.Common.*` bumps happen solely through
-  this ADR's lockstep sweep and MassTransit must stay v8 (`MMCA.ADC/.github/dependabot.yml:1-4`,
-  `MMCA.Store/.github/dependabot.yml:6-8`, the latter added 2026-07-29), plus review.
+- A license pin forgoes the newer major until a licensing decision is made; lifting it is a
+  deliberate, multi-step change, not a one-line version edit. MassTransit, the last pinned package,
+  was resolved by leaving the library (ADR-118), not by a license.
+- Store and ADC keep dependabot away from NuGet altogether: each carries a `dependabot.yml` scoped to
+  the github-actions and docker ecosystems only (`MMCA.ADC/.github/dependabot.yml:7`, `:28`,
+  `MMCA.Store/.github/dependabot.yml:15`, `:32`), whose own comment says NuGet is deliberately
+  excluded because package versions are centrally pinned and `MMCA.Common.*` bumps happen only
+  through this ADR's lockstep sweep (`MMCA.ADC/.github/dependabot.yml:1-4`,
+  `MMCA.Store/.github/dependabot.yml:6-8`). Every other app-side package bump is therefore a hand
+  edit, plus review.
 
 ## Transport exit options
-The ordered list of what replaces MassTransit is owned by
-[ADR-118](118-message-transport-library-policy.md) (Accepted 2026-09-11), which is the later decision
-and supersedes the candidate list below wherever the two differ: its decision 4 fixes the replacement
-order as Wolverine first and a raw-SDK adapter second, and its decision 5 rejects a commercial
-MassTransit v9 outright. This section keeps the surface inventory, the trial point and the proving
-ground, which ADR-118 relies on, and records the 2026-08-28 candidates as they were first sketched.
+This section is closed. It tracked the move off MassTransit v8, and the move is done: MMCA.Common 1.316.0 removed MassTransit and ships the
+four broker transports as framework code over the vendor SDKs behind the unchanged `IMessageBus`
+(`MMCA.Common/CHANGELOG.md:579`). [ADR-118](118-message-transport-library-policy.md) owns that
+decision; its Amendment (2026-11-23) reverses its decision 4 and chooses the raw-SDK option over
+Wolverine (`118-message-transport-library-policy.md:480`, `:483`). Of the three candidates first
+sketched here on 2026-08-28 (the OpenTransit community fork, a commercial MassTransit v9 license,
+and a direct `Azure.Messaging.ServiceBus` implementation), the third is the shape that shipped, for
+every transport rather than Service Bus alone. The `using MassTransit` inventory this section once
+kept describes code that no longer exists: MMCA.Common has no `using MassTransit` directive and no
+`MassTransit*` package reference, `FaultIntegrationEventConsumer` is removed, and the RabbitMQ and
+PostgreSQL transports now sit in their own folders
+(`Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs`,
+`Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs`), beside the `MMCA.Common.Azure`
+and `MMCA.Common.Aws` adapters (`Messaging/AzureServiceBusTransport.cs`,
+`Messaging/AmazonSqsTransport.cs`). The earlier revisions below keep the inventory as recorded.
 
-The pin has a horizon. MassTransit v8 is the free major and its community support ends at the end of
-2026 (a maintainer statement about the package, not something this repository can assert), so
-"stay on v8" is a decision with an expiry rather than a permanent one. Nothing changes today; the
-candidates are recorded now so the eventual move is a comparison and not a scramble.
+The registration path a candidate used is unchanged and is how any further transport ships: an
+`IBrokerTransport` registered through `AddBrokerTransport`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:189`) before
+`AddBrokerMessaging`, which `ResolveBrokerTransport` (`:214`) finds by its provider name after the
+two built-in branches (`IsRabbitMq` at `:216`, `IsPostgreSql` at `:221`). When no transport by that
+name is registered, registration throws (`:245-246`) with a remedy that names the adapter package and
+its registration call for a known adapter name, and `AddBrokerTransport` otherwise (`:241-243`). The
+`IBrokerTransport` contract itself changed in 1.316.0: `Configure(IBusRegistrationConfigurator,
+BrokerTransportContext)` became `Register(IServiceCollection, BrokerTransportContext)` and
+`MaxRedeliveryDelay` was added
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:36`,
+`:53`; `MMCA.Common/CHANGELOG.md:579`).
 
-What makes any of them a bounded change is where MassTransit actually sits. The whole
-`using MassTransit` surface is **fifteen files across four packages** (seventeen directives, because
-`Messaging/Consumers/FaultIntegrationEventConsumer.cs:1-2` and
-`Messaging/Transports/PostgreSqlBrokerTransport.cs:1-2` carry two each). Eleven are in
-`MMCA.Common.Infrastructure`: `Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:2`,
-`Messaging/BrokerMessageBus.cs:2`, `Messaging/Consumers/IntegrationEventConsumer.cs:1`,
-`Messaging/Consumers/IntegrationEventConsumerExtensions.cs:2`,
-`Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:3`,
-`Messaging/Consumers/FaultIntegrationEventConsumer.cs:1`,
-`Messaging/Consumers/ConsumerOriginRestore.cs:2`, `Messaging/Transports/IBrokerTransport.cs:1`,
-`Messaging/Transports/BrokerTransportPolicies.cs:1`, `Messaging/Transports/RabbitMqBrokerTransport.cs:1`
-and `Messaging/Transports/PostgreSqlBrokerTransport.cs:1`. `MMCA.Common.Azure` has two,
-`Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:2` and
-`Messaging/ServiceBusEmulatorSupport.cs:4`; `MMCA.Common.Aws` has one,
-`Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:6`; and `MMCA.Common.Testing.Azure`
-has one, `Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:5`.
-`ServiceBusEmulatorSupport.cs` and `ServiceBusEmulatorFixtureBase.cs` are the emulator pair, and
-they sit on different sides: `ServiceBusEmulatorSupport.cs` ships in the `MMCA.Common.Azure`
-adapter and the transport itself calls it for an emulator connection string when no namespace is
-configured (the namespace branch at `AzureServiceBusTransport.cs:81-84` wins), the development-stack
-path (`AzureServiceBusTransport.cs:85-93`), while `ServiceBusEmulatorFixtureBase.cs` is the test
-tier in `MMCA.Common.Testing.Azure`. Each one lowers the process-global
-`MassTransit.AzureServiceBusTransport.Defaults` entity quotas the emulator rejects
-(`ServiceBusEmulatorSupport.cs:115-117`, `ServiceBusEmulatorFixtureBase.cs:74-76`), a v8 constraint
-that moves with the Azure transport package and with the test fixture. Every one of the fifteen references a MassTransit
-**type**, so none of them is an unused import: `IConsumer<T>`, `ConsumeContext<T>`,
-`IPublishEndpoint` and `IBusRegistrationConfigurator` across the transport-side files (the last one
-is the parameter of `IBrokerTransport.Configure`, `Messaging/Transports/IBrokerTransport.cs:41`),
-`IBusFactoryConfigurator` in the shared receive policies
-(`Messaging/Transports/BrokerTransportPolicies.cs:37`), plus `Fault<T>`
-(`IConsumer<Fault<TEvent>>` at `FaultIntegrationEventConsumer.cs:39`) and an explicit implementation of
-`IEndpointRegistrationConfigurator` (`IntegrationEventConsumerExtensions.cs:189`), where
-`ConsumerOriginRestore` takes the consume context's `Headers`
-(`Messaging/Consumers/ConsumerOriginRestore.cs:35`); the emulator pair adds
-`IServiceBusBusFactoryConfigurator` (`ServiceBusEmulatorSupport.cs:87`) and `IBusControl`
-(`ServiceBusEmulatorFixtureBase.cs:68`) on top of the quota statics.
-Application, Domain and Shared never reference it:
-`IMessageBus` is the Application-layer abstraction
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:29`) and
-`BrokerMessageBus` is its only broker implementation (`BrokerMessageBus.cs:44`), which is the
-boundary ADR-008's `MicroserviceExtractionTests` already keep enforced.
-
-Three candidates as first sketched, **none implemented and none evaluated against a running broker
-here** (ADR-118 decision 5 has since rejected candidate 2, and its decision 4 ranks a raw-SDK
-adapter, the shape of candidate 3, second behind Wolverine):
-
-1. **The OpenTransit community fork of MassTransit v8.** Cheapest on paper, a package id swap under
-   the same API. No repo in this workspace references it, and the part that would decide it is Azure
-   Service Bus parity, since production runs Service Bus while local runs RabbitMQ
-   (`Messaging/Transports/RabbitMqBrokerTransport.cs:24`,
-   `MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:79`). Its release status and its parity are external facts this
-   record cannot verify and does not assert.
-2. **A commercial MassTransit v9 license.** The straight-line option: the pin exists only because v9
-   demands `MT_LICENSE` at startup and every broker-enabled host crashes without it
-   (`MMCA.Common/Directory.Packages.props:183-187`). A license retires the gate rather than routing
-   around it, at a recurring cost.
-3. **A direct `Azure.Messaging.ServiceBus` implementation of `IMessageBus`.** The largest and the
-   most owned. Publishing is one class (`BrokerMessageBus.cs:44`), but the consume side is where the
-   library earns its keep: three consumers ride `IConsumer<T>` (`IntegrationEventConsumer.cs:42`,
-   `UpcastingIntegrationEventConsumer.cs:36`, `FaultIntegrationEventConsumer.cs:39`) and the
-   transport wiring supplies exponential in-process retry plus second-level delayed redelivery
-   (both in `Messaging/Transports/BrokerTransportPolicies.cs`, `UseDelayedRedelivery` at `:65` and
-   the exponential retry at `:85`, the two-level argument at `:11-22`; on RabbitMQ the redelivery
-   half is opt-in behind `EnableDelayedRedelivery`, off by default,
-   `Messaging/Transports/RabbitMqBrokerTransport.cs:33` and `Messaging/MessageBusSettings.cs:206`,
-   while on Service Bus it is unconditional, `AzureServiceBusTransport.cs:99`), all of which would be
-   hand-written. It also drops RabbitMQ, which the local Aspire stack provisions.
-
-The trial point is the same for all three and it is additive: a new `IBrokerTransport` registered
-through `AddBrokerTransport`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:159`) before
-`AddBrokerMessaging`, which `ResolveBrokerTransport` (`:188`) finds by its provider name after the
-two built-in branches (`IsRabbitMq` at `:190`, `IsPostgreSql` at `:195`), throwing when no transport
-by that name is registered (`:219-220`). The built-in provider names are string constants in
-`Messaging/Transports/MessageBusProviders.cs` (`InProcess`, `RabbitMq` and `PostgreSql` at `:16`,
-`:19` and `:27`); an adapter transport carries its own name (`AzureServiceBus` is
-`AzureServiceBusTransport.ProviderName`,
-`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:29`), and
-`MessageBusProviders` only maps the two adapter names to their packages for the registration error,
-`AzureServiceBus` to `MMCA.Common.Azure` and `AmazonSqs` to `MMCA.Common.Aws` (`:37-38`). So a candidate ships **beside** the four existing broker transports (RabbitMQ and
-PostgreSQL built in, Azure Service Bus and Amazon SQS as adapters) instead of replacing any, and a
-consumer opts in by configuration. The two artifacts that move
-with a decision are the pin
-(`MMCA.Common/Directory.Packages.props:182-187`, the five entries at `:188-190`, `:193` and `:199`)
-and the fitness function that reads it
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:18-25`,
-the major ceiling at `:27-40`), plus the dependabot ignore they are paired with
-(`MMCA.Common/.github/dependabot.yml:60-63`).
-
-A proving ground already exists: both consumers' nightlies run an Azure Service Bus emulator smoke
+The proving ground also remains: both consumers' nightlies run an Azure Service Bus emulator smoke
 against their real integration-event contracts, and the tier is authoritative rather than advisory
-(`MMCA.ADC/.github/workflows/cross-service-tests.yml:146`, the gating rationale at `:120-130`,
-and the equivalent `servicebus-emulator-smoke` job in
-`MMCA.Store/.github/workflows/cross-service-tests.yml:146`, rationale at `:126-140`; the deploy-side
-halves are recorded in ADR-066 and ADR-064). The deploy gate is a recency gate, not a per-run one:
-`cross-service-freshness` requires the `cross-service` and `servicebus-emulator-smoke` jobs to have
-both succeeded in one completed run of `cross-service-tests.yml` (whatever triggered it, so a
-dispatched green run counts too) within `window-days: '5'`
-(`MMCA.ADC/.github/workflows/deploy.yml:1282-1303`, window at `:1295`, `same-run` at `:1300`;
-`MMCA.Store/.github/workflows/deploy.yml:1042-1063`, window at `:1055`, `same-run` at `:1060`).
+(`MMCA.ADC/.github/workflows/cross-service-tests.yml:160`, the gating rationale from `:134`, and the
+equivalent `servicebus-emulator-smoke` job in `MMCA.Store/.github/workflows/cross-service-tests.yml:168`,
+rationale from `:148`; the deploy-side halves are recorded in ADR-066 and ADR-064). The deploy gate
+is a recency gate, not a per-run one: `cross-service-freshness` requires the `cross-service` and
+`servicebus-emulator-smoke` jobs to have both succeeded in one completed run of
+`cross-service-tests.yml` (whatever triggered it, so a dispatched green run counts too) within
+`window-days: '5'` (`MMCA.ADC/.github/workflows/deploy.yml:1374-1393`, window at `:1387`, jobs at
+`:1389-1391`, `same-run` at `:1392`; `MMCA.Store/.github/workflows/deploy.yml:1158-1177`, window at
+`:1171`, `same-run` at `:1176`), through the shared composite action pinned at v1.335.0
+(`MMCA.ADC/.github/workflows/deploy.yml:1381`, `MMCA.Store/.github/workflows/deploy.yml:1165`).
 The proof's age is floored to whole days and the gate fails only when that age exceeds the window
-(`MMCA.Common/.github/actions/freshness-gate/action.yml:25-26`, `:143-145`), so a red nightly blocks
+(`MMCA.Common/.github/actions/freshness-gate/action.yml:25-26`, `:158-164`), so a red nightly blocks
 a deploy only once the last run green on both jobs is six or more whole days old.
-Any transport candidate has somewhere to be exercised that is not production.
 
 ## Alternatives rejected
 - **Opt-in flags and compatibility shims for a framework change, with consumers upgraded per page or
@@ -595,10 +521,79 @@ The remaining semver-major ignores are `Microsoft.VisualStudio.Threading.Analyze
 version range (`:72`); none is license-motivated now that `MassTransit*` is gone. Decision 3 is
 corrected in place to drop `Microsoft.OpenApi`; its other anchors are left as recorded.
 
+## Revision (2026-12-06)
+Re-verified against current source (MMCA.Common `main` at 1.338.0, MMCA.ADC, MMCA.Store and
+MMCA.Helpdesk `main`). The lockstep rule and the one-pass sweep (Decisions 1 and 2) are unchanged.
+What moved is everything this record said about MassTransit: the library left the workspace in
+MMCA.Common 1.316.0, as the 2026-11-23 amendment anticipated, so the live sections now describe the
+pin as ended and link ADR-118 for the transport-library decision. The file name is unchanged.
+
+1. The title drops "and the MassTransit-v8 Pin" and reads **Lockstep Package Versioning**.
+2. Decision 1 no longer names MinVer, which no project, props or targets file in MMCA.Common
+   references. The version is the `vX.Y.Z` tag passed explicitly (`MMCA.Common/.github/workflows/release.yml:47`,
+   build `-p:Version` at `:125`, pack `-p:PackageVersion` at `:155`; the MAUI job at `:414`, `:419`),
+   and every other build carries `0.0.0-dev` (`MMCA.Common/Directory.Build.props:90`), as the
+   2026-11-24 amendment records.
+3. Decision 3 keeps the license-pin pattern but states that no instance applies. No `MassTransit*`
+   `PackageVersion` exists in MMCA.Common, MMCA.ADC or MMCA.Store (`MMCA.Common/Directory.Packages.props:164-167`,
+   `MMCA.ADC/Directory.Packages.props:109-116`, `MMCA.Store/Directory.Packages.props:110-117`), and
+   no project in MMCA.Common references a MassTransit package; the ids appear only in ban rules,
+   their comments and the ban test's name (`Source/Build/MMCA.Common.LayerEnforcement.targets:81-88`,
+   `:135-136`, `Source/Build/MMCA.Common.Shared.targets:24`, `:120`, and in
+   `MMCA.Common.Testing.Architecture`: `Rules/Layering/ArchitectureRules.CloudVendors.cs:12`, `:38-39`,
+   `:48`, `:59-60`, `Rules/Layering/ArchitectureRules.Transport.cs:7`, `:16`,
+   `Bases/Layering/MicroserviceExtractionTestsBase.cs:5`, `Bases/Governance/DependencyVersionTestsBase.cs`
+   and `PublicAPI.Shipped.txt:125`). The gate is no longer `MassTransit_MustNotExceed_MajorVersion8` over five ids with a
+   ceiling of 9: `DependencyVersionTestsBase` (19 lines) holds only `MassTransit_MustNotBeReferenced`
+   (`:13`), a prefix ban through `ArchitectureRules.NoPackageVersionWithPrefix`
+   (`ArchitectureRules.Governance.cs:51-52`, `:61`) that cites ADR-118. `PinnedPackageMajorBelow`
+   is gone (1.328.0, `MMCA.Common/CHANGELOG.md:289`). The dependabot list no longer carries
+   `MassTransit*` (`MMCA.Common/.github/dependabot.yml:58`, dropped in 1.316.0,
+   `MMCA.Common/CHANGELOG.md:613`), so no remaining ignore is license-motivated.
+4. Decision 3's consumer paragraph is rewritten: all four repos now subclass the base and run the ban
+   themselves (Common `DependencyVersionTests.cs:10`, previously `:9`; ADC and Store `:10`; Helpdesk
+   `:9`), replacing the claim that only MMCA.Common does because the rule fails on a pin it cannot
+   find. Store and ADC declare no MassTransit entry; their emulator tier pins `Testcontainers.ServiceBus`
+   4.17.0 and `Azure.Messaging.ServiceBus` 7.21.0 (`MMCA.ADC/Directory.Packages.props:115-116`,
+   `MMCA.Store/Directory.Packages.props:116-117`), so the app-side v8 entries, their patch alignment
+   and the transitive MassTransit references through `MMCA.Common.Infrastructure`, `MMCA.Common.Azure`
+   and `MMCA.Common.Testing.Azure` are gone from the record.
+5. **Context**, **Rationale** and **Trade-offs** speak of MassTransit as history, and **Rationale**
+   describes the dependabot-plus-fitness pair as the pattern with no live instance. The Store and ADC
+   `dependabot.yml` comments still exclude NuGet and cite the lockstep sweep but no longer mention
+   MassTransit (`MMCA.ADC/.github/dependabot.yml:1-4`, `MMCA.Store/.github/dependabot.yml:6-8`), and
+   with no app-side MassTransit entry left, the trade-off about entries outside the gate's reach is
+   dropped.
+6. **Transport exit options** is closed as history. The fifteen-file `using MassTransit` inventory
+   described removed code (MMCA.Common has no such directive; `FaultIntegrationEventConsumer` is
+   removed), and the transports moved to `Messaging/Transports/RabbitMq/` and
+   `Messaging/Transports/PostgreSql/`. ADR-118's Amendment (2026-11-23) chose the raw-SDK option
+   (`118-message-transport-library-policy.md:480`, `:483`), so **Related** no longer says no
+   replacement is implemented. The section's supporting claim about MassTransit v8's community-support
+   end date, an external maintainer statement, is dropped. The trial point and the proving ground
+   stay, with current anchors; the trial point now also records that the `IBrokerTransport` contract
+   changed in 1.316.0 (`Register` replaced `Configure`, `MaxRedeliveryDelay` added).
+7. Anchors re-verified against current source: `DependencyInjection.Messaging.cs` `AddBrokerTransport`
+   `:189`, `ResolveBrokerTransport` `:214`, `IsRabbitMq` `:216`, `IsPostgreSql` `:221`, the
+   remedy text `:241-243` and the throw `:245-246` (previously `:159`, `:188`, `:190`, `:195`,
+   `:219-220`); the
+   `servicebus-emulator-smoke` job at `MMCA.ADC/.github/workflows/cross-service-tests.yml:160`
+   (rationale from `:134`) and `MMCA.Store/.github/workflows/cross-service-tests.yml:168` (rationale
+   from `:148`), previously `:146`, `:120-130` and `:146`, `:126-140`; the `cross-service-freshness`
+   step at `MMCA.ADC/.github/workflows/deploy.yml:1374-1393` (window `:1387`, `same-run` `:1392`) and
+   `MMCA.Store/.github/workflows/deploy.yml:1158-1177` (window `:1171`, `same-run` `:1176`),
+   previously `:1282-1303` and `:1042-1063`, with the composite action now pinned at v1.335.0
+   (`MMCA.ADC/.github/workflows/deploy.yml:1381`, `MMCA.Store/.github/workflows/deploy.yml:1165`,
+   previously v1.313.0); the freshness-gate floor and greater-than comparison at
+   `MMCA.Common/.github/actions/freshness-gate/action.yml:158-164` (previously `:143-145`; the
+   description at `:25-26` is unchanged); the 2026-11-24 amendment's `release.yml` anchors now sit at
+   `:125`, `:155`, `:414`, `:419` (previously `:85`, `:105`, `:311`, `:314`) and its `AGENTS.md`
+   citation at `MMCA.Common/AGENTS.md:40` (previously `:39`), with `Directory.Build.props:87-90`
+   unchanged. Anchors inside earlier revisions and amendments are left as recorded.
+
 ## Related
-ADR-015 (the fitness function that enforces the pins), ADR-003 / ADR-006 (MassTransit is the broker
-transport behind the outbox and database-per-service flows).
-[ADR-118](118-message-transport-library-policy.md) owns the exit strategy and the ordered
-replacement list (Wolverine first, a raw-SDK adapter second, a commercial v9 rejected); it is the
-later decision, so where its list and the 2026-08-28 candidates in **Transport exit options** differ,
-ADR-118 governs. No replacement is implemented yet.
+ADR-015 (the fitness-function posture the license-pin pattern follows), ADR-003 / ADR-006 (the
+outbox and database-per-service flows the broker transports carry).
+[ADR-118](118-message-transport-library-policy.md) owns the transport-library decision and the
+`MassTransit*` ban; its Amendment (2026-11-23) adopted native transports over the vendor SDKs, which
+ended the MassTransit-v8 pin this record used to carry.

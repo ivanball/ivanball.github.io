@@ -13,7 +13,11 @@ lock, so the Decision cites them as agreeing rather than stale; anchors refreshe
 seeder and the host `Program.cs` lines. Revised 2026-10-28: the expand/contract guard the
 Trade-offs name also blocks `RenameColumn`/`RenameTable`; anchors refreshed. Revised 2026-11-23:
 concurrent-seed tolerance lives in the Common `DbSeeder` base and covers Store's seeders too, hosts
-reach startup initialization through `UseMmcaServiceHostAsync`, and anchors are refreshed.
+reach startup initialization through `UseMmcaServiceHostAsync`, and anchors are refreshed. Revised
+2026-12-06: the framework now documents `"Migrate"` as its default in every environment, production
+included, so the apps follow it rather than override it; the seeder detach scope is stated exactly
+(each context the failed save touched, only when the failure carries a `DbUpdateException`); anchors
+refreshed.
 
 ## Context
 Under database-per-service (ADR-006), each service owns its own database and its own migrations project,
@@ -21,23 +25,25 @@ so *something* must apply pending migrations on every deploy. The framework's
 `DatabaseInitializationExtensions` offers two strategies via `ApplicationSettings.DatabaseInitStrategy`,
 acting per physical data source:
 
-- `"Migrate"`, the default: auto-apply pending EF Core migrations (the code documents this as
-  **development/testing**).
-- `"None"`, the **production** guard: validate that no migrated source has unapplied migrations and
-  throw a per-source breakdown if any is behind.
+- `"Migrate"`, the default: auto-apply pending EF Core migrations at startup (the code documents this
+  as the default in every environment, production included, and multi-replica safe:
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:38-40`).
+- `"None"`, the guard for a deployment that applies migrations out of band: validate that no migrated
+  source has unapplied migrations and throw a per-source breakdown if any is behind (`:41-42`).
 
 Any other value is a configuration mistake and stops startup before a single source is created
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:63`, the
-check itself at `:290-297`, its message at `:302-303`). The setting governs migrations only: a source no
-migrations pipeline owns (Cosmos, or PostgreSQL or SQLite with no migrations assembly declared) is
-created with EF's `EnsureCreated` ahead of the strategy switch, because it has no migration to apply and
-nothing else would ever create it (`:76-106`); a tenant's own copy of such a source is created the same
-way under either strategy (`"Migrate"` at `:231-239`, `"None"` at `:242-245` through
-`ApplyNoneStrategyToTenantAsync`, `:310-324`).
+check itself at `:291-298`, its message in `UnknownStrategy` at `:303-304`). The setting governs
+migrations only: a source no migrations pipeline owns (Cosmos, or PostgreSQL or SQLite with no
+migrations assembly declared) is created with EF's `EnsureCreated` ahead of the strategy switch, because
+it has no migration to apply and nothing else would ever create it (`:75-105`); a tenant's own copy of
+such a source is created the same way under either strategy (`"Migrate"` at `:232-242`, `"None"` at
+`:243-246` through `ApplyNoneStrategyToTenantAsync`, `:311-325`).
 
-The framework's own comments mark `"None"` as the production strategy and `"Migrate"` as dev/test. Both
-production apps deliberately diverge from that recommendation, and the divergence was bought with an
-incident, so it deserves to be recorded.
+Both production apps run `"Migrate"` in production, the framework default, rather than the
+out-of-band `"None"` posture (whose guard methods are still headed "Production guard",
+`DatabaseInitializationExtensions.cs:328`, `:355`). The choice was bought with an incident, so it
+deserves to be recorded.
 
 ## Decision
 In Azure Container Apps, **every service host runs `ApplicationSettings__DatabaseInitStrategy = Migrate`
@@ -45,62 +51,65 @@ in production and is the sole migrator of its own database**: it applies its pen
 at startup, before the new revision serves traffic. There is deliberately **no** separate deploy-step
 migration (no `sqlcmd` / `dotnet ef database update` apply in `deploy.yml`).
 
-- **Set in prod for every service.** `MMCA.Store/infra/main.bicep:1931,2119,2255` (Identity/Catalog/Sales)
-  and `MMCA.ADC/infra/main.bicep:2233,2489,2628,2794` (Identity/Conference/Engagement/Notification) all set
+- **Set in prod for every service.** `MMCA.Store/infra/main.bicep:2432,2643,2789` (Identity/Catalog/Sales)
+  and `MMCA.ADC/infra/main.bicep:2699,2978,3131,3306` (Identity/Conference/Engagement/Notification) all set
   `DatabaseInitStrategy = 'Migrate'`.
 - **Concurrent replicas serialize on EF's migrations lock.** "Sole migrator" means the service is the
   only thing that migrates its database, not that one replica does. Every service runs
-  `minReplicas: 1` but scales above it (Store `MMCA.Store/infra/main.bicep:2020,2144,2311`, max 2; ADC
-  `MMCA.ADC/infra/main.bicep:2394,2548,2696`, max `conferenceScaledMaxReplicas`, 2 or 4 in conference
-  mode, `:214`, and `:2887`, max 2), so several replicas can run startup initialization at once. Each
+  `minReplicas: 1` but scales above it (Store `MMCA.Store/infra/main.bicep:2534,2668,2844`, max 2; ADC
+  `MMCA.ADC/infra/main.bicep:2882,3045,3207`, max `conferenceScaledMaxReplicas`, 2 or 4 in conference
+  mode, `:234`, and `:3403`, max 2), so several replicas can run startup initialization at once. Each
   calls `MigrateAsync`; every replica but one waits on EF's migrations lock (`__EFMigrationsLock`), and
   migration plus seeding run under a five-minute command timeout so that wait does not trip the
   30-second default
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:33-37`,
-  raised at `:108-112`, restored in the `finally` at `:139-145`). In production the container's
+  raised at `:107-111`, restored in the `finally` at `:140-146`). In production the container's
   startup probe is the tighter bound: it polls `/alive` with `initialDelaySeconds: 5`,
   `periodSeconds: 5` and `failureThreshold: 30` (about 155 seconds), and the host does not listen
   until initialization finishes, so a replica still waiting on the lock after that window is
-  restarted before the five-minute timeout is reached (ADC `MMCA.ADC/infra/main.bicep:2367-2374`,
-  with the same block at `:2521-2528`, `:2669-2676` and `:2841-2848`; Store
-  `MMCA.Store/infra/main.bicep:2014,2138,2305`). Seeding tolerates the overlap through the Common
+  restarted before the five-minute timeout is reached (ADC `MMCA.ADC/infra/main.bicep:2855-2862`,
+  with the same block at `:3018-3025`, `:3180-3187` and `:3357-3364`; Store
+  `MMCA.Store/infra/main.bicep:2528,2662,2838`). Seeding tolerates the overlap through the Common
   `DbSeeder` base: its `SaveToleratingConcurrentSeedAsync` treats a unique or primary-key violation
-  on save as another replica having seeded those rows and detaches every pending entry of the
-  failing context, the seed rows and the outbox rows the save captured
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:72-90`,
-  detach at `:103-126`). The violation is classified by the unit of work's
+  on save as another replica having seeded those rows and, when the failure carries a
+  `DbUpdateException`, detaches every Added, Modified or Deleted entry of each context the failed
+  save touched, the seed rows and the outbox rows the save captured
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:79-97`,
+  detach at `:111-134`). The violation is classified by the unit of work's
   `IUniqueConstraintViolationDetector` when it exposes one, else by
-  `SqlServerUniqueConstraintViolationDetector` (`:61-63`, `:93-95`). Both apps' seeders save
+  `SqlServerUniqueConstraintViolationDetector` (`:67-70`, `:100-102`). Both apps' seeders save
   through it: ADC's `ConferenceModuleDbSeeder`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs:146`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/DbContexts/Seeding/ConferenceModuleDbSeeder.cs:147`,
   the first of nine calls), Store's Catalog and Sales seeders
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs:63,88,132`,
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Infrastructure/Persistence/DbContexts/Seeding/CatalogModuleDbSeeder.cs:65,90,134`,
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Persistence/DbContexts/Seeding/SalesModuleDbSeeder.cs:136`),
   and both Identity seeders by deriving Common's `IdentityModuleDbSeederBase`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeederBase.cs:131`).
   The `minReplicas: 1` floor is a warm-replica cost choice, not a race guard (ADC
-  `MMCA.ADC/infra/main.bicep:1288`; Store `MMCA.Store/infra/main.bicep:2069`; ADR-003 makes the
+  `MMCA.ADC/infra/main.bicep:1531-1532`; Store `MMCA.Store/infra/main.bicep:2588`; ADR-003 makes the
   outbox scale-out safe independently).
 - **No deploy-step backstop, on purpose.** Both `deploy.yml` files carry an explicit comment that there
   is *no external `sqlcmd` migration backstop* and that each service is the **sole migrator**
-  (`MMCA.Store/.github/workflows/deploy.yml:1655-1665`, `MMCA.ADC/.github/workflows/deploy.yml:1937-1950`).
+  (`MMCA.Store/.github/workflows/deploy.yml:1948-1958`, `MMCA.ADC/.github/workflows/deploy.yml:2199-2212`).
   Both comments go on to describe the concurrent-replica case the same way this Decision does:
   Store's says several replicas can start together and the startup `Migrate()` is serialized by
-  `__EFMigrationsLock`, the others waiting under the long initialization timeout (`:1661-1664`);
+  `__EFMigrationsLock`, the others waiting under the long initialization timeout (`:1954-1957`);
   ADC's says every service scales out past one replica, EF Core serializes `MigrateAsync` with an
   `sp_getapplock` migrations lock, and `minReplicas: 1` is a cost floor, not a race guard
-  (`:1945-1948`). The
+  (`:2207-2210`). The
   `sqlcmd` that *is* installed in the pipeline is a `SELECT 1` readiness probe for the CI SQL Server
-  container in the `integration-tests` job, not a migration apply (Store `deploy.yml:725-741`, probe
-  `:747`; ADC `deploy.yml:927-941`, probe `:947`).
+  container in the `integration-tests` job, not a migration apply (Store `deploy.yml:832-848`, probe
+  `:854`; ADC `deploy.yml:1030-1044`, probe `:1050`).
 - **Build-time drift gate, not a runtime apply.** CI runs
-  `dotnet ef migrations has-pending-model-changes` (Store `deploy.yml:453`, ADC `deploy.yml:543`) so a
+  `dotnet ef migrations has-pending-model-changes` (Store `deploy.yml:531`, ADC `deploy.yml:613`) so a
   model that has drifted from its migrations fails the build, but that gate only *detects*; it never
   applies anything. The container does the applying. The gate sits in `build-and-test`, which runs on
-  pull requests only (Store `deploy.yml:286`, ADC `deploy.yml:306`), so a deploy dispatched by hand does
+  pull requests only (Store `deploy.yml:326`, ADC `deploy.yml:349`), so a deploy dispatched by hand does
   not re-run it.
-- **This overrides the framework's documented "None for production" recommendation**, accepting
-  auto-migrate-on-boot in prod as the price of one fewer moving part.
+- **This takes the framework default rather than the out-of-band `"None"` posture.** The framework
+  documents `"Migrate"` as the default in every environment, production included
+  (`ApplicationSettings.cs:38-40`), so the apps keep one fewer moving part by not running a separate
+  apply step.
 - **It came from a real incident.** A previous `sqlcmd` migration backstop in `deploy.yml` *raced* the
   container's own startup `Migrate()` on a fresh per-service database, creating a table without its
   `__EFMigrationsHistory` row and wedging Store's first per-service deploy. The fix (recorded inline in
@@ -116,14 +125,16 @@ migration (no `sqlcmd` / `dotnet ef database update` apply in `deploy.yml`).
   skipped, so a restart or redeploy that re-enters startup migration is a no-op.
 
 ## Trade-offs
-- **Auto-migrate-in-production is what `"None"` exists to prevent.** An unintended or destructive
-  migration would ship itself on the next deploy. The apps accept this; the build-time model-drift gate
+- **Auto-migrate in production means a bad migration ships itself.** `"None"` is the posture for a
+  deployment that applies migrations out of band (`ApplicationSettings.cs:41-42`), so with the
+  `"Migrate"` default an unintended or destructive migration applies on the next deploy with no
+  separate apply step to catch it. The apps accept this; the build-time model-drift gate
   is the compensating control, together with the expand/contract migration guard, which fails a pull
   request adding a migration that contains `DropColumn`/`DropTable`/`DropIndex` or a
   `RenameColumn`/`RenameTable` (a rename breaks the old revision exactly like a drop) unless its
   `Up()` body carries an `EXPAND-CONTRACT-OVERRIDE` marker (a marker elsewhere in the file does not
-  count; Store step `deploy.yml:459`, `Up()` extraction at `:502`, regex at `:503`; ADC step
-  `deploy.yml:315`, extraction at `:355`, regex at `:356`), and the per-service blast radius
+  count; Store step `deploy.yml:537`, `Up()` extraction at `:586`, regex at `:587`; ADC step
+  `deploy.yml:360`, extraction at `:405`, regex at `:406`), and the per-service blast radius
   bounds the damage.
 - **A failed startup migration fails the new revision.** ACA keeps traffic on the previous revision
   (readiness gating, ADR-025), but a *half-applied* migration still needs manual recovery: there is no
@@ -140,8 +151,8 @@ migration (no `sqlcmd` / `dotnet ef database update` apply in `deploy.yml`).
 ADR-006 (database-per-service: why each service owns and migrates its own database),
 ADR-025 (readiness gating; a still-migrating replica is not yet listening at all, because
 initialization completes before the host starts, e.g.
-`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:375` (`UseMmcaServiceHostAsync`)
-ahead of `app.RunAsync()` at `:386`),
+`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:380` (`UseMmcaServiceHostAsync`)
+ahead of `app.RunAsync()` at `:391`),
 ADR-003 (the outbox lease that makes scale-out safe on the dispatch side),
 ADR-009 (RTO/RPO + drilled restore is the recovery backstop for a bad migration).
 
@@ -422,3 +433,54 @@ listens. What moved is where concurrent-seed tolerance lives and how hosts reach
    the drift-gate commands (Store `:453`, ADC `:543`) and the `build-and-test` pull-request
    condition (Store `:286`, ADC `:306`); the expand/contract steps (Store `:459`, extraction `:502`,
    regex `:503`; ADC `:315`, `:355`, `:356`).
+
+## Revision (2026-12-06)
+Re-verified against current source. Unchanged: every service host still sets
+`DatabaseInitStrategy = 'Migrate'` in production, is the sole migrator and seeder of its own
+database, has no deploy-step migration backstop, scales above `minReplicas: 1` (Store to 2; ADC to
+`conferenceScaledMaxReplicas`, still `conferenceMode ? 4 : 2`, now at `MMCA.ADC/infra/main.bicep:234`,
+and Notification to 2), keeps the `/alive` startup probe at 5/5/30, and initializes before it
+listens. What moved is how the framework documents the two strategies and the precise scope of the
+seeder's detach, plus line numbers.
+
+1. **The framework no longer recommends `"None"` for production.** `ApplicationSettings` documents
+   `"Migrate"` as the default that applies pending migrations at startup in every environment,
+   production included, and as multi-replica safe, and `"None"` as the posture for a deployment that
+   applies migrations out of band
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:38-42`); the
+   strategy switch's comment says the same
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:115-116`).
+   The `"None"` guard methods are still headed "Production guard" (`:328`, `:355`). The Context and
+   the Decision now say the apps run the framework default rather than override a "None for
+   production" recommendation.
+2. **The seeder detach is scoped to the failed save's contexts.** `DiscardFailedSave` walks the
+   exception chain for a `DbUpdateException` and detaches every Added, Modified or Deleted entry of
+   each distinct context among that exception's entries; when no `DbUpdateException` is present,
+   nothing is detached
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:104-134`,
+   loop at `:113-133`). The Decision's concurrent-replica bullet now says so.
+3. Anchors re-verified against current source: the strategy check (`DatabaseInitializationExtensions.cs:63`,
+   `EnsureKnownStrategy` `:291-298`, `UnknownStrategy` message `:303-304`); migrationless and tenant
+   paths (`:75-105`, `:232-242`, `:243-246`, `ApplyNoneStrategyToTenantAsync` `:311-325`); the
+   initialization timeout (`:33-37`, raised at `:107-111`, restored at `:140-146`); both `main.bicep`
+   setting lines (`MMCA.Store/infra/main.bicep:2432,2643,2789`;
+   `MMCA.ADC/infra/main.bicep:2699,2978,3131,3306`); the scale blocks (Store `:2534,2668,2844`; ADC
+   `:2882,3045,3207` and Notification `:3403`); the `/alive` startup probes (ADC `:2855-2862`,
+   `:3018-3025`, `:3180-3187`, `:3357-3364`; Store `:2528,2662,2838`); the warm-replica floor (ADC
+   `MMCA.ADC/infra/main.bicep:1531-1532`, Store `MMCA.Store/infra/main.bicep:2588`, ADC
+   `MMCA.ADC/.github/workflows/deploy.yml:2210`); `SaveToleratingConcurrentSeedAsync`
+   (`DbSeeder.cs:79-97`, detector fallback documented at `:67-70` and implemented at `:100-102`); the
+   Conference seeder's calls (`ConferenceModuleDbSeeder.cs:147`, `:189`, `:238`, `:281`, `:349`,
+   `:375`, `:455`, `:511`, `:582`, still deriving `DbSeeder` at `:43`); Store's Catalog seeder
+   (`CatalogModuleDbSeeder.cs:65,90,134`; Sales unchanged at `:136`); `UseMmcaServiceHostAsync`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44`, then
+   `:51`, `:54`, `:56`); the host call sites, all still ahead of `app.RunAsync()`: ADC Identity
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:300` (`:328`), Conference `:380`
+   (`:391`), Engagement `:255` (`:295`), Notification `:152` (`:177`); Store Identity
+   `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:142` (`:152`), Catalog `:119`
+   (`:131`), Sales `:155` (`:163`); both `deploy.yml` sole-migrator comments (Store `:1948-1958`,
+   concurrent text `:1954-1957`; ADC `:2199-2212`, concurrent text `:2207-2210`); the `sqlcmd`
+   install steps and `SELECT 1` probes in `integration-tests` (Store `:832-848`, `:854`; ADC
+   `:1030-1044`, `:1050`); the drift-gate commands (Store `:531`, ADC `:613`) and the
+   `build-and-test` pull-request condition (Store `:326`, ADC `:349`); the expand/contract steps
+   (Store `:537`, extraction `:586`, regex `:587`; ADC `:360`, `:405`, `:406`).

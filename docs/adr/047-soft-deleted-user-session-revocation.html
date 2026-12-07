@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -285,6 +285,12 @@
           push-installation delete before the save, Store&#39;s delete command is now <code>ITransactional</code> so both
           apps write the marker before the commit, a host with a non-memory <code>IDistributedCache</code> but no hybrid
           cache service now fails to resolve <code>ICacheService</code> instead of building a plain distributed one, and
+          anchors are refreshed. Revised 2026-12-06: on a host with a validator a cached <code>false</code> no longer passes the middleware (only a
+          cached <code>true</code> short-circuits, so a stale <code>false</code> falls through to the validator query),
+          <code>MiddlewarePipelineBuilder.Build()</code> now enforces authentication ahead of this step at startup, the
+          erasure base&#39;s refresh-session, view-as and push-scheduling steps are required and always run, the
+          marker write is confirmed by a shared-store read-back that throws after one retry, a lock whose
+          marker did not land answers 503, <code>ICacheService.GetFromSharedStoreAsync</code> has no default body, and
           anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Soft-delete is the framework&#39;s default deletion model (ADR-005): <code>AuditableBaseEntity.Delete()</code> sets
@@ -309,7 +315,7 @@
           replica would outlive a delete made on another (see the Decision).</p>
           <h2 id="decision">Decision</h2>
           <p>Add a shared-pipeline middleware, <code>SoftDeletedUserMiddleware</code>
-          (<code>Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:40</code>, BR-133), that
+          (<code>Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:41</code>, BR-133), that
           rejects an authenticated caller with HTTP 401 once the caller&#39;s account has been soft-deleted or
           locked. A deleted-or-locked marker in the shared cache store answers on every host; an
           Identity-hosting service also falls back to an uncached account-status query, which checks deletion
@@ -318,32 +324,35 @@
           <li><strong>It runs after authentication, before authorization.</strong> That position is data in a named-step
           pipeline builder (ADR-079), not a hand-ordered sequence of <code>Use*</code> calls:
           <code>UseCommonMiddlewarePipeline</code>
-          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:49</code>) delegates to the
-          private <code>ApplyPipeline</code> helper (<code>WebApplicationExtensions.cs:171</code>), which seeds the framework steps
-          from <code>MiddlewarePipelineBuilder.CreateDefault()</code> (<code>WebApplicationExtensions.cs:173</code>;
-          <code>Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-159</code>). This middleware
-          is the <code>SoftDeletedUserFilter</code> step (<code>MiddlewarePipelineStepNames.cs:59</code>), applied as
-          <code>app.UseMiddleware&lt;SoftDeletedUserMiddleware&gt;()</code> at <code>MiddlewarePipelineBuilder.cs:124</code>.
-          Consecutive steps fix its place: <code>UseAuthentication</code> (<code>:104</code>), then <code>TenantResolutionMiddleware</code>
-          (<code>:112</code>, ADR-073, which has to sit immediately after authentication because its claim strategy
-          reads <code>HttpContext.User</code>), then <code>UseRateLimiter</code> (<code>:120</code>, ADR-019), then this middleware (<code>:124</code>),
-          then the read-only view-as guard, <code>ViewAsGuardMiddleware</code> (<code>:126-133</code>, ADR-137), and only after
-          them <code>UseAuthorization</code> (<code>:137</code>). So <code>HttpContext.User</code> is already populated when the
+          (<code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:28</code>, the configure
+          overload at <code>:40</code>) delegates to the
+          private <code>ApplyPipeline</code> helper (<code>WebApplicationExtensions.cs:164</code>), which seeds the framework steps
+          from <code>MiddlewarePipelineBuilder.CreateDefault()</code> (<code>WebApplicationExtensions.cs:166</code>;
+          <code>Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-151</code>). This middleware
+          is the <code>SoftDeletedUserFilter</code> step (<code>MiddlewarePipelineStepNames.cs:60</code>), applied as
+          <code>app.UseMiddleware&lt;SoftDeletedUserMiddleware&gt;()</code> at <code>MiddlewarePipelineBuilder.cs:114-116</code>.
+          Consecutive steps fix its place: <code>UseAuthentication</code> (<code>:94-96</code>), then <code>TenantResolutionMiddleware</code>
+          (<code>:98-104</code>, ADR-073, which has to sit immediately after authentication because its claim strategy
+          reads <code>HttpContext.User</code>), then <code>UseRateLimiter</code> (<code>:106-112</code>, ADR-019), then this middleware
+          (<code>:114-116</code>), then the read-only view-as guard, <code>ViewAsGuardMiddleware</code> (<code>:118-125</code>, ADR-137), and
+          only after them <code>UseAuthorization</code> (<code>:127-129</code>). So <code>HttpContext.User</code> is already populated when the
           check runs, and the check still gates every downstream endpoint. The order is frozen by a fitness
           function rather than by a comment: <code>MiddlewarePipelineOrderTestsBase.ExpectedStepNames</code> asserts
           <code>SoftDeletedUserFilter</code> after <code>RateLimiting</code> and ahead of <code>ViewAsGuard</code> and <code>Authorization</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:53-56</code>).
-          <code>MiddlewarePipelineBuilder.Build()</code>&#39;s startup-validated invariants (<code>MiddlewarePipelineBuilder.cs:260-283</code>)
-          do not name this step, so a host that moves it through the configure overload is caught by that
-          fitness function, not at startup.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:51-54</code>).
+          <code>MiddlewarePipelineBuilder.Build()</code> (<code>MiddlewarePipelineBuilder.cs:256-289</code>) also validates at
+          startup that <code>Authentication</code> precedes <code>SoftDeletedUserFilter</code> (<code>:273-276</code>, documented at
+          <code>:244-247</code>), so a host that moves this step ahead of authentication through the configure overload
+          fails at startup. Its place relative to <code>RateLimiting</code>, <code>ViewAsGuard</code> and <code>Authorization</code> is held
+          only by the fitness function.</li>
           <li><strong>Anonymous requests pass straight through.</strong> When <code>ICurrentUserService.UserId</code> is null the
           middleware calls the next delegate and returns without any lookup
-          (<code>SoftDeletedUserMiddleware.cs:75-83</code>), so unauthenticated traffic pays nothing.</li>
+          (<code>SoftDeletedUserMiddleware.cs:76-84</code>), so unauthenticated traffic pays nothing.</li>
           <li><strong>The account-status check is an abstraction, implemented once in the framework.</strong>
           <code>ISoftDeletedUserValidator</code>
-          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:7</code>)
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:8</code>)
           exposes a single <code>IsUserSoftDeletedAsync(userId, ...)</code> method
-          (<code>ISoftDeletedUserValidator.cs:15</code>). One shared generic implementation,
+          (<code>ISoftDeletedUserValidator.cs:16</code>). One shared generic implementation,
           <code>SoftDeletedUserValidator&lt;TUser&gt;</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs:20-36</code>), runs
           the filter-bypassing existence query
@@ -352,86 +361,95 @@
           (<code>TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code>, <code>SoftDeletedUserValidator.cs:21</code>). Each
           app closes it over its own <code>User</code> at registration and writes no subclass of its own
           (<code>services.TryAddScoped&lt;ISoftDeletedUserValidator, SoftDeletedUserValidator&lt;User&gt;&gt;()</code> at
-          <code>MMCA.ADC.Identity.Application/DependencyInjection.cs:43</code> and
-          <code>MMCA.Store.Identity.Application/DependencyInjection.cs:48</code>). The query bypasses the soft-delete
+          <code>MMCA.ADC.Identity.Application/DependencyInjection.cs:37</code> and
+          <code>MMCA.Store.Identity.Application/DependencyInjection.cs:43</code>). The query bypasses the soft-delete
           global query filter deliberately, because a plain read would hide the very row it needs to find.</li>
           <li><strong>Only the deleted answer is cached, and it is read from the shared store.</strong> The key shape and the
           marker lifetime live in a shared class rather than inside the middleware, because a module that
           deletes an account has to write the exact key the middleware reads and a private constant in the
           presentation layer is unreachable from an application-layer handler.
           <code>SoftDeletedUserCache.MarkerDuration</code> is <code>TimeSpan.FromMinutes(20)</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:41</code>), the 15-minute default
+          (<code>Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:44</code>), the 15-minute default
           access-token lifetime plus the 5-minute default JWT clock skew, so the marker outlives every token
-          issued before the delete or lock (its remarks, <code>SoftDeletedUserCache.cs:27-40</code>). That constant is the floor:
+          issued before the delete or lock (its remarks, <code>SoftDeletedUserCache.cs:30-43</code>). That constant is the floor:
           <code>SoftDeletedUserCache.MarkerDurationFor(accessTokenLifetime, clockSkew)</code> returns the longer of it and
-          the lifetime plus skew (<code>:51-55</code>), and <code>MarkDeletedForAsync</code> writes with that duration (<code>:111</code>), and <code>SoftDeletedUserCache.KeyFor(userId)</code> builds
-          <code>xsvc:user:deleted:{userId}</code> under the invariant culture (<code>SoftDeletedUserCache.cs:73-74</code>). The
+          the lifetime plus skew (<code>:54-58</code>). <code>MarkDeletedForAsync</code> (<code>:100-120</code>) writes with that duration
+          (<code>:111</code>) and confirms the write by reading it back through <code>GetFromSharedStoreAsync</code> (<code>:112</code>),
+          retrying once and then throwing an <code>InvalidOperationException</code> (<code>:118-119</code>), because a two-level
+          cache does not report a failed shared-store write (its remarks, <code>:92-98</code>). <code>SoftDeletedUserCache.KeyFor(userId)</code> builds
+          <code>xsvc:user:deleted:{userId}</code> under the invariant culture (<code>SoftDeletedUserCache.cs:76-77</code>). The
           <code>xsvc:</code> prefix is <code>CrossServiceCacheKeys.Prefix</code>
           (<code>Source/Core/MMCA.Common.Application/Interfaces/CrossServiceCacheKeys.cs:27</code>): the Identity
           service writes the marker and every other service reads it, so the key is not qualified with each
           host&#39;s own namespace. The
-          middleware builds the key (<code>SoftDeletedUserMiddleware.cs:85</code>) and reads it through
-          <code>ICacheService.GetFromSharedStoreAsync&lt;bool?&gt;</code> (<code>:94-96</code>), never from a replica&#39;s local copy
-          (<code>:91-93</code>): <code>HybridCacheService</code> overrides that member so the read skips its process-local tier
-          (<code>Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:266-285</code>, its remarks at
-          <code>:251-265</code>), while the
-          interface default falls back to <code>GetAsync</code> for a store with no local tier
-          (<code>Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:69-70</code>, its remarks at
-          <code>:63-67</code>). A cached <code>true</code> short-circuits to 401 with no database call (<code>SoftDeletedUserMiddleware.cs:108-115</code>), before the
-          validator is even resolved. On a host with a validator, a cached <code>false</code> passes through
-          (<code>:127-134</code>), but only an earlier framework version ever wrote one; this one never does. A miss
-          runs the validator (<code>:142-144</code>); a deleted answer writes the marker (<code>:155-172</code>, the <code>SetAsync</code> at
-          <code>:162-164</code>) for the host&#39;s lifetime, which the private <code>MarkerDurationFor</code> helper takes from the
+          middleware builds the key (<code>SoftDeletedUserMiddleware.cs:86</code>) and reads it through
+          <code>ICacheService.GetFromSharedStoreAsync&lt;bool?&gt;</code> (<code>:95-97</code>), never from a replica&#39;s local copy
+          (<code>:92-94</code>). The interface member has no default body
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:59</code>, its remarks at <code>:45-58</code>): its
+          contract is that a store with no process-local tier answers it exactly as <code>GetAsync</code> and a store
+          with one reads past it (<code>:55-56</code>). <code>MemoryCacheService</code> implements it as a plain <code>GetAsync</code>
+          (<code>Source/Core/MMCA.Common.Infrastructure/Caching/MemoryCacheService.cs:123-124</code>), while
+          <code>HybridCacheService</code> skips its process-local tier
+          (<code>Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:265-284</code>, its remarks at
+          <code>:251-264</code>). A cached <code>true</code> short-circuits to 401 with no database call (<code>SoftDeletedUserMiddleware.cs:109-116</code>), before the
+          validator is even resolved. It is the only cached value that does: anything else, a stale cached
+          <code>false</code> included, falls through to validator resolution (<code>:118</code>) and, on a host with a validator,
+          to the query (<code>:134-136</code>); a deleted answer writes the marker (<code>:147-168</code>, the <code>SetAsync</code> at
+          <code>:154-156</code>) for the host&#39;s lifetime, which the private <code>MarkerDurationFor</code> helper takes from the
           registered <code>ITokenService.AccessTokenLifetime</code> plus the bearer clock skew, falling back to
-          <code>MarkerDuration</code> only when no token service is registered (<code>:186-189</code>), and answers 401
-          (<code>:174-175</code>), and a live answer falls
-          through to the next delegate (<code>:178</code>) without being written back. A &quot;not deleted&quot; answer is never
+          <code>MarkerDuration</code> only when no token service is registered (<code>:178-181</code>), and answers 401
+          (<code>:166-167</code>), and a live answer falls
+          through to the next delegate (<code>:170</code>) without being written back. A &quot;not deleted&quot; answer is never
           cached, because each replica would keep its own copy and it would outlive a delete made elsewhere
-          (<code>:136-138</code>). So on an Identity-hosting service a live user costs one shared-store read and one
+          (<code>:128-130</code>). So on an Identity-hosting service a live user costs one shared-store read and one
           status query on every authenticated request, as the class summary states (<code>:20-22</code>).</li>
           <li><strong>The check fails open.</strong> Every external call on the path is wrapped: a cache read failure is logged
-          and falls through to the validator query (<code>SoftDeletedUserMiddleware.cs:98-106</code>), a validator failure
-          is logged and the request proceeds (<code>:146-153</code>), and a failed marker write for a deleted user only
-          costs the next request another lookup (<code>:166-171</code>). <code>HybridCacheService.GetFromSharedStoreAsync</code> is
-          itself fail-soft (<code>HybridCacheService.cs:279-284</code>), so with that cache a read fault reaches the
+          and falls through to the validator query (<code>SoftDeletedUserMiddleware.cs:99-107</code>), a validator failure
+          is logged and the request proceeds (<code>:138-145</code>), and a failed marker write for a deleted user only
+          costs the next request another lookup (<code>:158-163</code>). <code>HybridCacheService.GetFromSharedStoreAsync</code> is
+          itself fail-soft (<code>HybridCacheService.cs:278-283</code>), so with that cache a read fault reaches the
           middleware as a miss rather than an exception. The class states the reasoning in its own remarks
-          (<code>SoftDeletedUserMiddleware.cs:25-39</code>): failing
+          (<code>SoftDeletedUserMiddleware.cs:25-40</code>): failing
           closed would turn any cache or database blip into a total outage for every authenticated request,
           because this middleware sits on the hot path of all of them, while failing open leaves a residual
           exposure bounded by the access-token lifetime (15 minutes by default, the figure the remarks
           give; a host that raises it widens the bound) and by the refresh-token revocation the deletion or
-          lock already performed (<code>SoftDeletedUserMiddleware.cs:33-37</code>).</li>
+          lock already performed (<code>SoftDeletedUserMiddleware.cs:33-38</code>).</li>
           <li><strong>Services that do not host Identity honor the marker but have no fallback query.</strong> The class
           summary states it (<code>SoftDeletedUserMiddleware.cs:10-23</code>): the marker is honored on every host. The
           validator is resolved lazily via <code>context.RequestServices.GetService&lt;ISoftDeletedUserValidator&gt;()</code>
-          (<code>SoftDeletedUserMiddleware.cs:117</code>) rather than as an <code>InvokeAsync</code> parameter, and only after the
+          (<code>SoftDeletedUserMiddleware.cs:118</code>) rather than as an <code>InvokeAsync</code> parameter, and only after the
           cached-<code>true</code> check. In an extracted service that does not host Identity (for example Store&#39;s
           Catalog or Sales service), no implementation is registered, so a set marker still answers 401,
           while a cache miss, a cached <code>false</code> or an unreachable cache passes the request through
-          (<code>SoftDeletedUserMiddleware.cs:118-125</code>; the method remarks at <code>:50-66</code>): Identity is the source of
+          (<code>SoftDeletedUserMiddleware.cs:119-126</code>; the method remarks at <code>:51-67</code>): Identity is the source of
           truth. Resolving the validator as a constructor/parameter dependency would instead 500 every
           request in those services. MMCA.Helpdesk wires the same pipeline
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:170</code>) but hosts only a Tickets module and
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:160</code>) but hosts only a Tickets module and
           registers no validator, so it takes the same marker-only path.</li>
           <li><strong>The marker also carries a lock, and only the marker rejects a locked user&#39;s issued tokens.</strong> The
           same key means &quot;deleted or locked&quot; (<code>SoftDeletedUserCache.cs:6-12</code>). An administrator&#39;s lock writes
           it and an unlock clears it, both through <code>ISoftDeletedUserMarkerWriter</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:264</code>,
-          <code>:277</code>, the class remarks naming the marker at <code>:17</code>; ADR-116); the lock writes the marker first
-          and then revokes the account&#39;s live refresh sessions (<code>UserAdministrationServiceBase.cs:122-129</code>,
-          the revocation at <code>:127-128</code>), and the removal goes through
-          <code>SoftDeletedUserCache.ClearMarkerAsync</code> (<code>SoftDeletedUserCache.cs:129-137</code>). A machine-client
+          (<code>Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:294</code>,
+          <code>:309</code>, the class remarks at <code>:16-24</code> naming the writer at <code>:17</code>; ADR-116). After the save
+          (<code>UserAdministrationServiceBase.cs:136</code>) the lock writes the marker first (<code>:142</code>) and then revokes
+          the account&#39;s live refresh sessions (<code>:143-144</code>); an unlock clears the marker only when it lifted a
+          lock (<code>:152-154</code>), and the removal goes through
+          <code>SoftDeletedUserCache.ClearMarkerAsync</code> (<code>SoftDeletedUserCache.cs:137-145</code>). Unlike an erasure, a
+          lock does not swallow a failed marker write: the sessions are still revoked, but the lock answers a
+          503 <code>UserAdministration.LockMarkerNotWritten</code> error so the administrator retries (<code>UserAdministrationServiceBase.cs:146-150</code>, <code>:284-288</code>, code <code>:74</code>; the remarks
+          at <code>:27-33</code>), while a failed clear on unlock stays best effort. A machine-client
           revocation writes it for the client&#39;s service account
-          (<code>Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:234</code>, ADR-140).
+          (<code>Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:263</code>, ADR-140).
           The validator query checks deletion only (<code>SoftDeletedUserValidator.cs:31-34</code>), so a locked
           user&#39;s already-issued token is rejected by the marker alone on every host, Identity included; once
           the marker expires, the sign-in and refresh gates refuse the locked account a new token
-          (<code>SoftDeletedUserMiddleware.cs:17-20</code>): ADC&#39;s <code>CheckNotLocked</code> over <code>User.IsLocked</code>
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:172-173</code>)
-          runs on sign-in (<code>:108</code>), refresh (<code>:126</code>) and external login (<code>:424</code>), and Store refuses an
+          (<code>SoftDeletedUserMiddleware.cs:18-20</code>): ADC&#39;s <code>CheckNotLocked</code> over <code>User.IsLocked</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:167-168</code>)
+          runs on sign-in (<code>:103</code>), refresh (<code>:121</code>) and external login (<code>:421</code>), and Store refuses an
           inactive <code>User.IsActive</code> on sign-in and refresh
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:116</code>,
-          <code>:128</code>).</li>
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:127</code>,
+          <code>:139</code>).</li>
           </ul>
           <p><code>SoftDeletedUserMiddlewareTests</code>
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Middleware/SoftDeletedUserMiddlewareTests.cs</code>)
@@ -440,55 +458,56 @@
           <code>false</code> passing through, and a cache read failure passing through (<code>:44</code>, <code>:68</code>, <code>:88</code>, <code>:106</code>); a
           deleted user found by the validator caching the marker for <code>MarkerDuration</code> (<code>:127</code>); a host with a
           raised access-token lifetime writing a marker that covers it (<code>:145</code>); a live
-          non-deleted pass and a live deleted 401 (<code>:169</code>, <code>:194</code>); and a cached-deleted 401 and a cached
-          non-deleted pass (the legacy-written entry), both with no database call (<code>:211</code>, <code>:229</code>). Six sit
-          under the fail-open policy: a cache read failure with a deleted or a live user (<code>:251</code>, <code>:270</code>),
-          cache and validator both failing (<code>:298</code>), a validator failure (<code>:321</code>), and two marker-write
-          failures for a deleted user (<code>:347</code>, <code>:379</code>). Both arm a throwing <code>SetAsync</code> against a user the
-          validator finds deleted, so both exercise a failed write: <code>:347</code> also asserts the next delegate is
-          never called and the write was attempted once for <code>MarkerDuration</code> (<code>:370-374</code>), while <code>:379</code>
-          asserts only the 401 (<code>:397</code>). Three pin the shared-store behavior: the marker is read from the
-          shared store and never through <code>GetAsync</code> (<code>:404</code>), a live user is not written back (<code>:426</code>), and a
-          deleted user still writes the marker for <code>MarkerDuration</code> (<code>:450</code>).</p>
+          non-deleted pass and a live deleted 401 (<code>:169</code>, <code>:194</code>); a cached-deleted 401 with no database
+          call (<code>:211</code>); and a stale cached <code>false</code> falling through to the validator, which runs once
+          (<code>:229</code>, the assertion at <code>:246-248</code>). Six sit
+          under the fail-open policy: a cache read failure with a deleted or a live user (<code>:253</code>, <code>:272</code>),
+          cache and validator both failing (<code>:300</code>), a validator failure (<code>:323</code>), and two marker-write
+          failures for a deleted user (<code>:349</code>, <code>:381</code>). Both arm a throwing <code>SetAsync</code> against a user the
+          validator finds deleted, so both exercise a failed write: <code>:349</code> also asserts the next delegate is
+          never called and the write was attempted once for <code>MarkerDuration</code> (<code>:372-376</code>), while <code>:381</code>
+          asserts only the 401 (<code>:399</code>). Three pin the shared-store behavior: the marker is read from the
+          shared store and never through <code>GetAsync</code> (<code>:406</code>), a live user is not written back (<code>:428</code>), and a
+          deleted user still writes the marker for <code>MarkerDuration</code> (<code>:452</code>).</p>
           <p><strong>The marker write is part of the shared erasure workflow, so the window is uniform.</strong> Without a
           marker an Identity-hosting service still rejects a soft-deleted account on its next request, through
-          the uncached validator query (<code>SoftDeletedUserMiddleware.cs:136-144</code>), unless a cached <code>false</code>
-          written by an earlier framework version survives (<code>:127-134</code>) or the query faults and fails open
-          (<code>:146-153</code>); a service with no validator keeps serving the account&#39;s still-valid tokens until the
-          token itself expires (<code>:118-125</code>). Writing the marker at delete time collapses that to the next
+          the uncached validator query (<code>SoftDeletedUserMiddleware.cs:128-136</code>), unless the query faults and
+          fails open (<code>:138-145</code>); a service with no validator keeps serving the account&#39;s still-valid tokens
+          until the token itself expires (<code>:119-126</code>). Writing the marker at delete time collapses that to the next
           request on every host, and spares the Identity host the query. That write is not left to each app&#39;s
           delete handler: it is a step of <code>DeleteUserHandlerBase.HandleAsync</code>, the shared account-erasure workflow in
           <code>MMCA.Common.Application</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:212-219</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:205-212</code>),
           so every app that derives from the base gets the identical revocation window with no per-app code.</p>
           <ul>
           <li><strong>The base requires the marker writer to do it.</strong> <code>ISoftDeletedUserMarkerWriter</code> is a required
-          constructor parameter of the base (<code>DeleteUserHandlerBase.cs:98</code>, in the primary constructor at
-          <code>:96-103</code>, documented at <code>:67-70</code>), registered by <code>AddApplication</code>
-          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.cs:52-54</code>), so an app cannot derive
+          constructor parameter of the base (<code>DeleteUserHandlerBase.cs:97</code>, in the primary constructor at
+          <code>:95-102</code>, documented at <code>:67-70</code>), registered by <code>AddApplication</code>
+          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.cs:65-67</code>), so an app cannot derive
           from it and silently skip the marker; the compiler asks for the dependency. The base takes no
           <code>ICacheService</code>: <code>SoftDeletedUserMarkerWriter</code> holds the cache and the host&#39;s <code>ITokenService</code>
           and writes through <code>SoftDeletedUserCache.MarkDeletedForAsync</code> with
           <code>MarkerDurationFor(tokenService.AccessTokenLifetime)</code>
           (<code>Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:16-21</code>).</li>
           <li><strong>It runs after the save and before the post-save <code>afterCommit</code> tail.</strong> The order is the app&#39;s
-          <code>OnAfterSoftDeleteAsync</code> hook (<code>:159</code>; the base documents it as &quot;the app&#39;s erasure tail&quot; at
-          <code>:240</code>), then <code>Anonymize</code> (<code>:166</code>), then
-          <code>RefreshSessionRevocation.RevokeAndAnonymizeAllAsync</code> (<code>:177-179</code>), which revokes and anonymizes
-          the account&#39;s refresh sessions in the same unit of work when the host registered an optional
-          <code>IRefreshSessionStore</code> (<code>:100</code>; its parameter documentation at <code>:72-78</code>), then, when the subclass
-          forwards the grant store, <code>viewAsGrants.ForgetUserAsync</code> (<code>:185-188</code>, ADR-137), then, when it
-          forwards a scheduler, the scheduling of a <code>DeleteUserPushInstallationsInternalCommand</code>
-          (<code>:195-204</code>, ADR-114; a scheduling failure fails the erasure), then <code>SaveChangesAsync</code>
-          (<code>:206</code>), then <code>markerWriter.MarkDeletedAsync(command.UserId, cancellationToken)</code> (<code>:214</code>), then
-          the queued <code>afterCommit</code> actions (<code>:221-224</code>). The save is
+          <code>OnAfterSoftDeleteAsync</code> hook (<code>:158</code>; the base documents it as &quot;the app&#39;s erasure tail&quot; at
+          <code>:233</code>), then <code>Anonymize</code> (<code>:165</code>), then
+          <code>RefreshSessionRevocation.RevokeAndAnonymizeAllAsync</code> (<code>:176-178</code>), which revokes and anonymizes
+          the account&#39;s refresh sessions in the same unit of work, then <code>viewAsGrants.ForgetUserAsync</code>
+          (<code>:184</code>, ADR-137), then the scheduling of a <code>DeleteUserPushInstallationsInternalCommand</code>
+          (<code>:191-197</code>, ADR-114; a scheduling failure fails the erasure), then <code>SaveChangesAsync</code>
+          (<code>:199</code>), then <code>markerWriter.MarkDeletedAsync(command.UserId, cancellationToken)</code> (<code>:207</code>), then
+          the queued <code>afterCommit</code> actions (<code>:214-217</code>). The three pre-save steps always run: the refresh
+          session store, the view-as grant store and the internal-command scheduler are required,
+          non-nullable constructor parameters (<code>:99</code>, <code>:100</code>, <code>:101</code>; each documented as required at
+          <code>:72-78</code>, <code>:79-83</code> and <code>:85-92</code>), and the base summary says so (<code>:18-19</code>). The save is
           the commit only when the command is not <code>ITransactional</code>; under an <code>ITransactional</code> command the
           marker and the <code>afterCommit</code> actions run before the transaction commits (the base summary,
           <code>DeleteUserHandlerBase.cs:22-25</code>). Both apps&#39; <code>DeleteUserCommand</code> is <code>ITransactional</code>, ADC&#39;s
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22</code>)
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:21</code>)
           and Store&#39;s
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:25</code>,
-          its remarks at <code>:12</code>), so in both the marker precedes the commit. The base&#39;s own
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:24</code>,
+          its remarks at <code>:10-17</code>), so in both the marker precedes the commit. The base&#39;s own
           remarks give the reason (<code>:40-43</code>): the post-save <code>afterCommit</code> tail is unbounded app work
           (deleting a blob, calling storage) that can be slow or throw, and every second it takes is a second
           the deleted account&#39;s token still works, so revoking first bounds the exposure to the cache round
@@ -497,27 +516,29 @@
           guards future app work rather than any current tail.</li>
           <li><strong>It is best effort, and deliberately so.</strong> A non-cancellation exception is caught and logged as a
           warning via the base&#39;s own private <code>SoftDeletedMarkerFailed</code> logger message
-          (<code>DeleteUserHandlerBase.cs:216-219</code>, the call at <code>:218</code>; declared at <code>:265-266</code>)
-          rather than failing an erasure that has already been saved. A failed write costs only the
+          (<code>DeleteUserHandlerBase.cs:205-212</code>, the call at <code>:211</code>; declared at <code>:258-259</code>)
+          rather than failing an erasure that has already been saved; that includes the
+          <code>InvalidOperationException</code> <code>MarkDeletedForAsync</code> throws when its read-back never finds the marker
+          (<code>SoftDeletedUserCache.cs:118-119</code>). A failed write costs only the
           shortening on hosts without a validator: there the token keeps working until it expires, as the
           base&#39;s remarks say (<code>DeleteUserHandlerBase.cs:29-37</code>). An Identity-hosting service still rejects
           the account on its next request through the validator query, as described above.</li>
           <li><strong>Apps are told not to write it themselves.</strong> The <code>afterCommit</code> parameter&#39;s own documentation says
           the base already wrote the marker ahead of the tail, so a subclass must not queue a second write
-          (<code>DeleteUserHandlerBase.cs:245-252</code>).</li>
+          (<code>DeleteUserHandlerBase.cs:238-245</code>).</li>
           </ul>
           <p>Both deployed apps therefore revoke at the same speed. MMCA.ADC&#39;s <code>DeleteUserHandler</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>)
-          carries no marker code of its own (its remarks at <code>:28-32</code> defer to the base) and forwards the
-          <code>ISoftDeletedUserMarkerWriter</code> it takes (<code>:39</code>) to the base (<code>:44</code>), together with its view-as
-          grant store and internal-command scheduler (<code>:38</code>, <code>:43</code>). Its
-          <code>OnAfterSoftDeleteAsync</code> tail raises the cross-service <code>UserDeleted</code> integration event on the
-          aggregate (<code>:70</code>) and schedules the avatar blob delete as a durable internal command enrolled in the
-          erasure transaction (<code>:79-82</code>, the call at <code>:81</code>; <code>:87-97</code>; ADR-114) rather than queuing it
+          carries no marker code of its own (its remarks at <code>:30-34</code> defer to the base) and forwards the
+          <code>ISoftDeletedUserMarkerWriter</code> it takes (<code>:42</code>) to the base (<code>:47</code>), together with its view-as
+          refresh-session store, view-as grant store and internal-command scheduler (<code>:45</code>, <code>:46</code>, <code>:41</code>). Its
+          <code>OnAfterSoftDeleteAsync</code> tail (<code>:57</code>) raises the cross-service <code>UserDeleted</code> integration event on the
+          aggregate (<code>:73</code>) and schedules the avatar blob delete as a durable internal command enrolled in the
+          erasure transaction (<code>:82-85</code>, the call at <code>:84</code>; <code>:90-100</code>; ADR-114) rather than queuing it
           post-commit; MMCA.Store&#39;s
           handler (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs</code>)
           keeps its linked-<code>Customer</code> cascade and gains the marker behavior purely by forwarding the
-          <code>ISoftDeletedUserMarkerWriter</code> it takes (<code>:38</code>) to the base (<code>:42</code>). Neither app contains a marker
+          <code>ISoftDeletedUserMarkerWriter</code> it takes (<code>:43</code>) to the base (<code>:48</code>). Neither app contains a marker
           write.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -530,7 +551,7 @@
           does not host Identity never queries the account store; it pays one shared-store read per
           authenticated request. The Identity host gives that up on purpose: it pays one status query per
           authenticated request, because a cached &quot;not deleted&quot; answer held in one replica&#39;s local tier
-          would outlive a delete made on another (<code>SoftDeletedUserMiddleware.cs:136-138</code>), and correctness
+          would outlive a delete made on another (<code>SoftDeletedUserMiddleware.cs:128-130</code>), and correctness
           across replicas was chosen over the lookup rate.</li>
           <li><strong>The validator abstraction keeps the middleware in the framework.</strong> The middleware lives in
           <code>MMCA.Common.API</code> and depends only on <code>ISoftDeletedUserValidator</code>, so it needs no reference to any
@@ -549,33 +570,34 @@
           one account-status query (<code>SoftDeletedUserMiddleware.cs:20-22</code>). There is no lookup window to tune:
           the database load scales with authenticated traffic on that host instead of with live users.
           The marker floor is compile-time (<code>SoftDeletedUserCache.MarkerDuration</code>,
-          <code>SoftDeletedUserCache.cs:41</code>, 20 minutes), but a writer lengthens it for a raised access-token lifetime
-          through <code>MarkerDurationFor</code> (<code>:51-55</code>). <code>DeleteUserHandlerBase</code> takes a required
-          <code>ISoftDeletedUserMarkerWriter</code> (<code>DeleteUserHandlerBase.cs:98</code>), whose implementation writes the marker with
+          <code>SoftDeletedUserCache.cs:44</code>, 20 minutes), but a writer lengthens it for a raised access-token lifetime
+          through <code>MarkerDurationFor</code> (<code>:54-58</code>). <code>DeleteUserHandlerBase</code> takes a required
+          <code>ISoftDeletedUserMarkerWriter</code> (<code>DeleteUserHandlerBase.cs:97</code>), whose implementation writes the marker with
           <code>MarkerDurationFor(tokenService.AccessTokenLifetime)</code> (<code>SoftDeletedUserMarkerWriter.cs:20</code>), so a host that raises the lifetime cannot keep a shorter marker by omission. The
-          Application-layer writers assume the 5-minute default clock skew (<code>SoftDeletedUserCache.cs:22</code>;
+          Application-layer writers assume the 5-minute default clock skew (<code>SoftDeletedUserCache.cs:25</code>;
           <code>SoftDeletedUserMarkerWriter.cs:7-9</code>), while the middleware&#39;s own write passes the host&#39;s bearer
-          clock skew (<code>SoftDeletedUserMiddleware.cs:186-189</code>).</li>
+          clock skew (<code>SoftDeletedUserMiddleware.cs:178-181</code>).</li>
           <li><strong>The marker only covers erasures that go through the shared base.</strong> The framework now both
           supplies the key and TTL (<code>SoftDeletedUserCache.KeyFor</code> and <code>MarkerDurationFor</code>,
-          <code>SoftDeletedUserCache.cs:73-74</code>, <code>:51-55</code>) and writes the marker on the app&#39;s behalf through
-          <code>ISoftDeletedUserMarkerWriter</code> (<code>DeleteUserHandlerBase.cs:214</code>), so no app can forget it. What
+          <code>SoftDeletedUserCache.cs:76-77</code>, <code>:54-58</code>) and writes the marker on the app&#39;s behalf through
+          <code>ISoftDeletedUserMarkerWriter</code> (<code>DeleteUserHandlerBase.cs:207</code>), so no app can forget it. What
           the base cannot cover is a soft-delete that never reaches it: an administrative <code>IsDeleted = true</code>
           applied by a migration, a support script or any handler other than a <code>DeleteUserHandlerBase</code>
           subclass writes no marker. Those deletions still revoke on the next request on an
-          Identity-hosting service through the validator query (<code>SoftDeletedUserMiddleware.cs:136-144</code>),
-          except while a legacy cached <code>false</code> survives (<code>:127-134</code>) or the query fails open (<code>:146-153</code>),
-          and not at all before token expiry on a service with no validator (<code>:118-125</code>).
+          Identity-hosting service through the validator query (<code>SoftDeletedUserMiddleware.cs:128-136</code>),
+          except while the query fails open (<code>:138-145</code>),
+          and not at all before token expiry on a service with no validator (<code>:119-126</code>).
           Uniformity here is uniformity across the <em>erasure use case</em>, not across every path that can set the
           flag.</li>
-          <li><strong>A cache fault silently degrades the window rather than failing.</strong> The write is swallowed and
-          logged at Warning (<code>DeleteUserHandlerBase.cs:216-219</code>), which is the right trade for an
+          <li><strong>On an erasure, a cache fault silently degrades the window rather than failing.</strong> The write is
+          swallowed and logged at Warning (<code>DeleteUserHandlerBase.cs:205-212</code>), which is the right trade for an
           already-committed irreversible erasure, but it means the shortened window is a best-effort property:
           the caller gets a success result either way, and only the log says whether revocation was actually
-          accelerated.</li>
+          accelerated. A lock does not share this trade-off: its failed marker write answers 503
+          (<code>UserAdministrationServiceBase.cs:146-150</code>).</li>
           <li><strong>Failing open is a deliberate availability-over-strictness trade.</strong> A cache or database failure on
           this path lets the request through instead of rejecting it
-          (<code>SoftDeletedUserMiddleware.cs:98-106</code>, <code>:146-153</code>), so while either store is unhealthy a deleted
+          (<code>SoftDeletedUserMiddleware.cs:99-107</code>, <code>:138-145</code>), so while either store is unhealthy a deleted
           user keeps being served for the remaining lifetime of an already-issued access token. The
           alternative, failing closed, would convert the same blip into a 401 for every authenticated request
           in the application.</li>
@@ -587,13 +609,14 @@
           <li><strong>Cache-scope-dependent.</strong> The marker reaches every replica and service only when a distributed
           store backs the cache. The default <code>ICacheService</code> is <code>MemoryCacheService</code> when no non-memory
           <code>IDistributedCache</code> is registered
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:79-99</code>, the fallback at
-          <code>:96-98</code>), and there
-          <code>GetFromSharedStoreAsync</code> is a plain <code>GetAsync</code> (<code>ICacheService.cs:69-70</code>), so a marker written by
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:84-105</code>, the fallback at
+          <code>:104</code>), and there
+          <code>GetFromSharedStoreAsync</code> is a plain <code>GetAsync</code> (<code>MemoryCacheService.cs:123-124</code>), so a marker written by
           the Identity host is not visible to another process, and a validator-less host on a memory-only
           cache never sees it. A host that registers a non-memory <code>IDistributedCache</code> without
           <code>AddCommonHybridCache</code> does not fall back silently: resolving <code>ICacheService</code> throws an
-          <code>InvalidOperationException</code> naming the call (<code>DependencyInjection.Caching.cs:86-93</code>).</li>
+          <code>InvalidOperationException</code> naming the call (<code>DependencyInjection.Caching.cs:91-98</code>, the throw at
+          <code>:94-97</code>).</li>
           <li><strong>Enforcement depends on registration.</strong> An Identity-hosting service that fails to register
           <code>ISoftDeletedUserValidator</code> silently degrades to the marker-only path, the same
           audit-the-inventory caveat other opt-in framework capabilities carry (ADR-005).</li>
@@ -1020,6 +1043,75 @@
           <code>:104</code>, <code>:112</code>, <code>:120</code>, <code>:124</code>, <code>ICacheService.cs:69-70</code>, <code>ISoftDeletedUserValidator.cs:7,15</code>,
           <code>SoftDeletedUserValidator.cs:20-36</code>, tests <code>:25</code>, <code>:44</code>, <code>:68</code>, <code>:88</code>, <code>:106</code>, <code>:127</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the pipeline position, the shared-store marker,
+          the fail-open policy and the shared erasure write are unchanged. What moved: on a host with a validator a cached <code>false</code> no
+          longer passes the middleware, <code>Build()</code> now names this step, the erasure base&#39;s pre-save steps are
+          required, the marker write is confirmed by a read-back, a lock surfaces a failed marker write, and
+          <code>ICacheService.GetFromSharedStoreAsync</code> lost its default body.</p>
+          <ol>
+          <li><strong>A cached <code>false</code> is no longer honored.</strong> Only a cached <code>true</code> short-circuits
+          (<code>SoftDeletedUserMiddleware.cs:109</code>); any other cached value falls through to validator
+          resolution (<code>:118</code>) and, on a host with a validator, the query (<code>:134-136</code>); a host with no validator still passes it to the next step (<code>:119-126</code>). The test at
+          <code>SoftDeletedUserMiddlewareTests.cs:229</code> is now
+          <code>InvokeAsync_StaleFalseEntry_FallsThroughToTheValidator</code> and asserts the validator runs once
+          (<code>:246-248</code>). The legacy-<code>false</code> exception is removed from the cache bullet, the marker-write
+          paragraph and the shared-base trade-off.</li>
+          <li><strong><code>Build()</code> enforces authentication ahead of this step.</strong> <code>RequirePrecedes(Authentication, SoftDeletedUserFilter)</code> runs at startup (<code>MiddlewarePipelineBuilder.cs:273-276</code>, documented at
+          <code>:244-247</code>); the Decision no longer says the startup invariants omit this step. Its position
+          relative to <code>RateLimiting</code>, <code>ViewAsGuard</code> and <code>Authorization</code> is still held only by the fitness
+          function.</li>
+          <li><strong>The erasure base&#39;s pre-save steps are required.</strong> The refresh-session store, the view-as grant
+          store and the internal-command scheduler are non-nullable constructor parameters
+          (<code>DeleteUserHandlerBase.cs:99</code>, <code>:100</code>, <code>:101</code>), documented as required (<code>:72-78</code>, <code>:79-83</code>,
+          <code>:85-92</code>; summary <code>:18-19</code>), and their steps run unconditionally (<code>:176-197</code>). The ordering
+          bullet no longer describes them as conditional.</li>
+          <li><strong>The marker write is confirmed in the shared store.</strong> <code>SoftDeletedUserCache.MarkDeletedForAsync</code>
+          (<code>SoftDeletedUserCache.cs:100-120</code>) reads the marker back through <code>GetFromSharedStoreAsync</code>
+          (<code>:112</code>), retries once and then throws <code>InvalidOperationException</code> (<code>:118-119</code>; remarks
+          <code>:92-98</code>). The erasure base catches it as best effort (<code>DeleteUserHandlerBase.cs:205-212</code>).</li>
+          <li><strong>A lock surfaces a failed marker write.</strong> The lock revokes the sessions anyway and answers a 503
+          <code>UserAdministration.LockMarkerNotWritten</code> error (<code>UserAdministrationServiceBase.cs:146-150</code>, <code>:284-288</code>, code <code>:74</code>; remarks
+          <code>:27-33</code>); an unlock clears the marker only when it lifted a lock (<code>:152-154</code>). The lock bullet
+          says so and the silent-degradation trade-off is scoped to erasure.</li>
+          <li><strong><code>GetFromSharedStoreAsync</code> has no default body.</strong> The interface member is abstract
+          (<code>ICacheService.cs:59</code>, remarks <code>:45-58</code>, the no-local-tier contract at <code>:55-56</code>);
+          <code>MemoryCacheService</code> implements it as <code>GetAsync</code> (<code>MemoryCacheService.cs:123-124</code>). The cache
+          bullet and the cache-scope trade-off cite those instead of a default body.</li>
+          <li><strong>Anchors re-verified against current source:</strong> <code>SoftDeletedUserMiddleware.cs</code> class <code>:41</code>,
+          remarks <code>:25-40</code> (exposure <code>:33-38</code>), method remarks <code>:51-67</code>, sign-in gate sentence <code>:18-20</code>,
+          pass-through <code>:76-84</code>, key <code>:86</code>, local-copy comment <code>:92-94</code>, read <code>:95-97</code>, read fail-open
+          <code>:99-107</code>, cached-<code>true</code> 401 <code>:109-116</code>, validator resolution <code>:118</code>, no-validator <code>:119-126</code>,
+          never-cached comment <code>:128-130</code>, validator call <code>:134-136</code>, validator fail-open <code>:138-145</code>,
+          marker write <code>:147-168</code> (<code>SetAsync</code> <code>:154-156</code>, write fail-open <code>:158-163</code>), 401 <code>:166-167</code>,
+          fall-through <code>:170</code>, <code>MarkerDurationFor</code> <code>:178-181</code>; <code>MiddlewarePipelineBuilder.cs</code>
+          <code>CreateDefault()</code> <code>:31-151</code>, Authentication <code>:94-96</code>, TenantResolution <code>:98-104</code>, RateLimiting
+          <code>:106-112</code>, SoftDeletedUserFilter <code>:114-116</code>, ViewAsGuard <code>:118-125</code>, Authorization <code>:127-129</code>,
+          <code>Build()</code> <code>:256-289</code>; <code>WebApplicationExtensions.cs</code> <code>:28</code>, <code>:40</code>, <code>:164</code>, <code>:166</code>;
+          <code>MiddlewarePipelineStepNames.cs:60</code>; <code>MiddlewarePipelineOrderTestsBase.cs:51-54</code>;
+          <code>ISoftDeletedUserValidator.cs:8</code>, <code>:16</code>; <code>SoftDeletedUserCache.cs</code> <code>MarkerDuration</code> <code>:44</code>,
+          remarks <code>:30-43</code>, <code>MarkerDurationFor</code> <code>:54-58</code>, <code>KeyFor</code> <code>:76-77</code>, default skew <code>:25</code>,
+          <code>ClearMarkerAsync</code> <code>:137-145</code>; <code>HybridCacheService.cs</code> <code>:265-284</code>, remarks <code>:251-264</code>, catch
+          <code>:278-283</code>; <code>DependencyInjection.Caching.cs</code> factory <code>:84-105</code>, guard <code>:91-98</code>, fallback <code>:104</code>;
+          <code>MMCA.Common.Application/DependencyInjection.cs:65-67</code>; <code>DeleteUserHandlerBase.cs</code> constructor
+          <code>:95-102</code>, writer <code>:97</code>, hook <code>:158</code>, <code>Anonymize</code> <code>:165</code>, revoke <code>:176-178</code>, <code>ForgetUserAsync</code>
+          <code>:184</code>, push scheduling <code>:191-197</code>, save <code>:199</code>, marker try/catch <code>:205-212</code> (call <code>:207</code>, log
+          <code>:211</code>), <code>afterCommit</code> loop <code>:214-217</code>, tail summary <code>:233</code>, <code>afterCommit</code> documentation
+          <code>:238-245</code>, <code>SoftDeletedMarkerFailed</code> <code>:258-259</code>; <code>UserAdministrationServiceBase.cs</code> save <code>:136</code>,
+          marker <code>:142</code>, revocation <code>:143-144</code>, write <code>:294</code>, clear <code>:309</code>, remarks <code>:16-24</code>;
+          <code>MachineClientService.cs:263</code>; registrations <code>MMCA.ADC.Identity.Application/DependencyInjection.cs:37</code>
+          and <code>MMCA.Store.Identity.Application/DependencyInjection.cs:43</code>; <code>DeleteUserCommand.cs</code> ADC <code>:21</code>,
+          Store <code>:24</code> (remarks <code>:10-17</code>); ADC <code>DeleteUserHandler.cs</code> remarks <code>:30-34</code>, scheduler <code>:41</code>,
+          writer <code>:42</code>, grants <code>:46</code>, base call <code>:47</code>, hook <code>:57</code>, <code>UserDeleted</code> <code>:73</code>, schedule <code>:82-85</code>
+          (call <code>:84</code>), <code>ScheduleAvatarBlobDeletionAsync</code> <code>:90-100</code>; Store <code>DeleteUserHandler.cs</code> writer
+          <code>:43</code>, base call <code>:48</code>; ADC <code>AuthenticationService.cs</code> <code>CheckNotLocked</code> <code>:167-168</code>, used at
+          <code>:103</code>, <code>:121</code>, <code>:421</code>; Store <code>AuthenticationService.cs</code> <code>:127</code>, <code>:139</code>; Helpdesk
+          <code>Program.cs:160</code>; tests <code>:229</code>, <code>:253</code>, <code>:272</code>, <code>:300</code>, <code>:323</code>, <code>:349</code>, <code>:372-376</code>, <code>:381</code>,
+          <code>:399</code>, <code>:406</code>, <code>:428</code>, <code>:452</code>. Unchanged and re-checked: <code>SoftDeletedUserMiddleware.cs:10-23</code>,
+          <code>:20-22</code>, <code>SoftDeletedUserValidator.cs:20-36</code>, <code>:21</code>, <code>:31-34</code>, <code>CrossServiceCacheKeys.cs:27</code>,
+          <code>SoftDeletedUserCache.cs:6-12</code>, <code>:111</code>, <code>SoftDeletedUserMarkerWriter.cs:7-9</code>, <code>:16-21</code>, <code>:20</code>,
+          <code>DeleteUserHandlerBase.cs:22-25</code>, <code>:29-37</code>, <code>:40-43</code>, <code>:67-70</code>, tests <code>:25</code> through <code>:211</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1046,6 +1138,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

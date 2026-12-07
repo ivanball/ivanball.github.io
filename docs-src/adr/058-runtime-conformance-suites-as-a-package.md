@@ -13,11 +13,12 @@ Revised 2026-10-28: the lockstep `MMCA.Common.Shared` pin is now 1.265.1, and th
 Amended 2026-11-12: the test tier gains `ServiceHostTestFactory` and `ReplaceWithFake`, and the structural package gains the cache-invalidation and process-timeout convention bases; see the Revision (2026-11-12) below.
 Revised 2026-11-23: four consumer-host bases outside the seven (`AuthPreferencesTestsBase`, `FallbackAuthorizationTestsBase`, `UiHostHardeningTestsBase`, `AppHostBicepParityTestsBase`) are recorded with their ADC and Store subclasses, Store Catalog's own 412 test and Helpdesk's webhook-delivery registration are added, the lockstep pin is 1.315.0, and anchors are refreshed; see the Revision (2026-11-23) below.
 Revised 2026-12-05: MMCA.Helpdesk's UI host gains a booted-host test project that subclasses `SecurityHeadersTestsBase` and `UiHostHardeningTestsBase<Program, BoundedCircuitHandler>`, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
+Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a `UsesQueryCaching` switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, `ServiceHostTestFactory` exposes the OpenAPI document, the lockstep pin is 1.338.0, and anchors are refreshed; see the Revision (2026-12-06) below.
 
 ## Context
 ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
 explicitly: the fitness suite asserts "**structure / registration**, not runtime behavior"
-(`015-architecture-fitness-functions.md:128`). NetArchTest can prove a controller lives in the right
+(`015-architecture-fitness-functions.md:160`). NetArchTest can prove a controller lives in the right
 assembly and that an outbound client *wires* resilience. It cannot prove that a booted host answers a
 bad page number with an RFC 9457 problem document, emits HSTS on a liveness probe, drains within a
 bounded stop, serves the OpenAPI document it claims to serve, answers two API versions, or nests the
@@ -26,7 +27,7 @@ one of them is only true if the consuming host wired it correctly: the framework
 the controller base, and the decorator registrations, but the host composes them.
 
 The gap is visible in the ADR set. ADR-046 names exactly one of these checks (a "shared
-fitness contract" for versioning, one Decision bullet at `046-http-api-versioning.md:109`), and ADR-013 defines the RFC 9457
+fitness contract" for versioning, one Decision bullet at `046-http-api-versioning.md:112`), and ADR-013 defines the RFC 9457
 edge contract that another one guards, but neither decides the layer itself. The runtime-conformance
 tier has been referenced repeatedly and never recorded on its own.
 
@@ -66,23 +67,25 @@ booted.
   (`MmcaGatewayHardeningTestsBase.cs:111`) gets the inverse assertion, that no cluster carries an
   enabled active probe (`MmcaGatewayHardeningTestsBase.cs:308-313`).
   `DecoratorPipelineOrderTestsBase<TCommand, TCommandResult, TQuery, TQueryResult>`
-  (`DecoratorPipelineOrderTestsBase.cs:38`) asserts the ADR-014 nesting.
+  (`DecoratorPipelineOrderTestsBase.cs:39`) asserts the ADR-014 nesting.
 - **The host is really booted; nothing is inferred from registrations.** Three of the six booted-host
   suites (problem details, OpenAPI, versioning) reach the host through `IIntegrationTestFixture`
   (`Source/Hosting/MMCA.Common.Testing/Fixtures/IIntegrationTestFixture.cs:8`) and
   `IntegrationTestBase<TFixture>` (`Fixtures/IntegrationTestBase.cs:12`), whose `Client` comes from the
   fixture's `WebApplicationFactory`. The other three take a factory directly: security headers through
-  its own abstract `CreateClient()` (`SecurityHeadersTestsBase.cs:42`), graceful shutdown and gateway
-  hardening through a factory the subclass supplies (`GracefulShutdownTestsBase.cs:32`,
-  `MmcaGatewayHardeningTestsBase.cs:61`). Two boot paths ship. Service hosts use
-  `SqlServerIntegrationTestFixtureBase<TEntryPoint>` (`Fixtures/SqlServerIntegrationTestFixtureBase.cs:27`):
-  it creates a GUID-named throwaway SQL Server database, pushes the connection string and
-  `ASPNETCORE_ENVIRONMENT=Testing` as process environment variables *before* the host is built
-  (`SqlServerIntegrationTestFixtureBase.cs:75`, `:76`), lets the host's own `DatabaseInitStrategy=Migrate`
-  apply the schema when the first client forces the build
-  (`SqlServerIntegrationTestFixtureBase.cs:89`), resets data between tests with Respawn
-  (`SqlServerIntegrationTestFixtureBase.cs:95`, `:115`), and drops the database on disposal
-  (`SqlServerIntegrationTestFixtureBase.cs:132`). Database-free hosts use
+  its own abstract `CreateClient()` (`SecurityHeadersTestsBase.cs:42`), gateway hardening through a
+  factory the subclass supplies (`MmcaGatewayHardeningTestsBase.cs:61`), and graceful shutdown
+  through a virtual `CreateFactory()` that defaults to a Production-pinned factory over the entry
+  point and that a subclass overrides only when its host needs its own factory
+  (`GracefulShutdownTestsBase.cs:32`). Two boot paths ship. Service hosts use
+  `SqlServerIntegrationTestFixtureBase<TEntryPoint>` (`Fixtures/SqlServerIntegrationTestFixtureBase.cs:41`):
+  it creates a GUID-named throwaway SQL Server database, pushes `ASPNETCORE_ENVIRONMENT=Testing`, the
+  connection string and the host's data-source overrides as process environment variables *before*
+  the host is built (`SqlServerIntegrationTestFixtureBase.cs:91`, `:92`, `:93`), lets the host's own
+  `DatabaseInitStrategy=Migrate` apply the schema when the first client forces the build
+  (`SqlServerIntegrationTestFixtureBase.cs:106`), resets data between tests with Respawn
+  (`SqlServerIntegrationTestFixtureBase.cs:112`, `:132`), and drops the database on disposal
+  (`DisposeAsync` at `SqlServerIntegrationTestFixtureBase.cs:137`, the drop at `:226`). Database-free hosts use
   `ProductionHostApplicationFactory<TEntryPoint>` (`Fixtures/ProductionHostApplicationFactory.cs:23`),
   which pins `UseEnvironment("Production")` (`ProductionHostApplicationFactory.cs:37`) so the
   production-only branches (restrictive CORS, HSTS emission) are the ones under test, and captures the
@@ -93,32 +96,42 @@ booted.
   (`ProblemDetailsContractTestsBase.cs:54`, `:60`), a route-count floor and a pinned resource list for
   OpenAPI (`OpenApiContractTestsBase.cs:58`, `:71`), a client factory for security headers
   (`SecurityHeadersTestsBase.cs:42`), a service-collection configurator for the decorator pipeline
-  (`DecoratorPipelineOrderTestsBase.cs:46`), the booted factory plus the host's own route-table facts
+  (`DecoratorPipelineOrderTestsBase.cs:47`) plus the `UsesQueryCaching` switch that must match the
+  host's caching opt-in (`DecoratorPipelineOrderTestsBase.cs:56`, default `false`), the booted factory
+  plus the host's own route-table facts
   (the permit limit, a limited path, the downstream service names) for gateway hardening
   (`MmcaGatewayHardeningTestsBase.cs:61`, `:68`, `:71`, `:77`), plus the optional
-  `ActiveHealthChecksExpected` switch (`MmcaGatewayHardeningTestsBase.cs:111`), and for versioning and graceful
-  shutdown nothing at all beyond the fixture or entry point. The two shutdown subclasses are one-line declarations with no body
+  `ActiveHealthChecksExpected` switch (`MmcaGatewayHardeningTestsBase.cs:111`), for versioning nothing
+  beyond the fixture, and for graceful shutdown nothing beyond the entry point unless the host needs
+  its own factory. The two Gateway shutdown subclasses are one-line declarations with no body
   (`MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/GracefulShutdownTests.cs:9`,
   `MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GracefulShutdownTests.cs:9`), and so is the ADC
-  versioning subclass (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs:14`).
+  versioning subclass (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ApiVersioningTests.cs:14`);
+  the two UI web host shutdown subclasses carry one override, `CreateFactory()`, returning their
+  Production-pinned UI host factory
+  (`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14-16`,
+  `MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14-16`).
 - **The decorator suite is the one non-HTTP conformance check, and it inspects the object graph, not
   the registration list.** It builds a `ServiceCollection`, runs the repo's own real registration
   sequence through the subclass, resolves the closed handler interface from the built provider, then
   walks outermost to innermost by reading each decorator's private inner-handler field
-  (`DecoratorPipelineOrderTestsBase.cs:106`) and compares the names against the ADR-014 order
-  (`DecoratorPipelineOrderTestsBase.cs:49`, `:61`). That is what makes it a runtime check: Scrutor
+  (`DecoratorPipelineOrderTestsBase.cs:122`) and compares the names against the ADR-014 order
+  (`DecoratorPipelineOrderTestsBase.cs:62`, `:78`), in which the caching pair is expected only when
+  `UsesQueryCaching` is true. That is what makes it a runtime check: Scrutor
   `TryDecorate` applies decorators in reverse registration order, so a regression in the decorator
   registration order changes the constructed pipeline while every registration still exists. A
   module scan that runs after the decorators no longer does so silently: `AddApplicationDecorators()`
   seals the collection, and every framework registration helper called after it throws
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:313-339`, checked by
-  `AddApplicationDecorators` and `AddMmcaApplicationPipeline` at `:134` and `:228`,
-  `ScanModuleApplicationServices` at `DependencyInjection.ModuleScanning.cs:49`, and `AddEntityCrud`,
-  `AddEntityUpdateVerb` and `AddEntityUpdate` at `DependencyInjection.Crud.cs:80`, `:142`, `:193`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:368-428`: the seal marker
+  `:372`, `IsPipelineSealed` `:391`, `SealPipeline` `:415`, `ThrowIfPipelineSealed` `:418-428`; the seal
+  call `:195`), checked by `AddApplicationDecorators`, `AddQueryCaching` and
+  `AddMmcaApplicationPipeline` at `:151`, `:229` and `:290`,
+  `ScanModuleApplicationServices` at `DependencyInjection.ModuleScanning.cs:52`, and `AddEntityCrud`,
+  `AddEntityUpdateVerb` and `AddEntityUpdate` at `DependencyInjection.Crud.cs:80`, `:142`, `:193`.
   A raw handler registration made outside those helpers is not checked at registration; the
-  `VerifyDecoratorPipeline()` fitness check (`DependencyInjection.cs:263`) reports it instead. All
+  `VerifyDecoratorPipeline()` fitness check (`DependencyInjection.cs:325`) reports it instead. All
   three consumer subclasses compose the sequence through the sealing `AddMmcaApplicationPipeline(...)`
-  (`DependencyInjection.cs:226`).
+  (`DependencyInjection.cs:288`).
 - **The live document is the oracle; a committed baseline is an opt-in breaking-change diff.** By
   default the OpenAPI guard reads no checked-in file (`OpenApiContractTestsBase.cs:15-17`), so a new
   controller can never leave a stale snapshot behind, and those assertions are deliberately coarse:
@@ -127,13 +140,13 @@ booted.
   (`OpenApiContractTestsBase.cs:80`, default `null`) also runs
   `OpenApiDocument_HasNoBreakingChangesAgainstTheBaseline` (`OpenApiContractTestsBase.cs:118`),
   which diffs the live document against that committed baseline with `OpenApiBreakingChangeDetector`
-  (`OpenApiContractTestsBase.cs:149`, `OpenApiBreakingChangeDetector.cs:38`) and fails only on a
+  (`OpenApiContractTestsBase.cs:149`, `OpenApiBreakingChangeDetector.cs:47`) and fails only on a
   breaking change. Refreshing it is deliberate: setting `MMCA_UPDATE_OPENAPI_BASELINE=1`
   (`OpenApiContractTestsBase.cs:41`) rewrites the file and fails the run (`:129-140`), so a
   regenerating run never passes. All seven OpenAPI subclasses opt in to an
   `openapi-baseline.json` beside the test file
   (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/OpenApiContractTests.cs:29-32`,
-  `MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/OpenApiContractTests.cs:30`).
+  `MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/OpenApiContractTests.cs:31`).
   The committed `openapi/<host>.json` documents that MMCA.ADC and MMCA.Store diff in CI (ADR-046) are a
   separate, build-time check owned by each consumer, not an input to this suite.
 - **Hosts extend the base where they have more to prove.** ADC Conference and Store Catalog each add
@@ -142,7 +155,13 @@ booted.
   (`MMCA.ADC/Tests/Integration/MMCA.ADC.Conference.IntegrationTests/Contract/ProblemDetailsContractTests.cs:41`,
   `:69`), and Store does the same over a category rename
   (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/ProblemDetailsContractTests.cs:41`,
-  `:58`).
+  `:58`). Three more hosts add a 409 conflict test, `Conflict_409_HasProblemDetailsShape`, over the
+  same shape assertion: ADC Engagement
+  (`MMCA.ADC/Tests/Integration/MMCA.ADC.Engagement.IntegrationTests/Contract/ProblemDetailsContractTests.cs:41`),
+  ADC Identity
+  (`MMCA.ADC/Tests/Integration/MMCA.ADC.Identity.IntegrationTests/Contract/ProblemDetailsContractTests.cs:39`)
+  and Store Identity
+  (`MMCA.Store/Tests/Integration/MMCA.Store.Identity.IntegrationTests/Contract/ProblemDetailsContractTests.cs:36`).
 
 Adoption today is real but **partial, and uneven per suite**. The OpenAPI and problem-details guards are
 the two with full coverage of the extracted REST hosts. OpenAPI covers all four ADC services
@@ -150,9 +169,9 @@ the two with full coverage of the extracted REST hosts. OpenAPI covers all four 
 `MMCA.ADC.Engagement.IntegrationTests/Contract/OpenApiContractTests.cs:15`,
 `MMCA.ADC.Identity.IntegrationTests/Contract/OpenApiContractTests.cs:16`,
 `MMCA.ADC.Notification.IntegrationTests/Contract/OpenApiContractTests.cs:17`) and all three Store
-services (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/OpenApiContractTests.cs:15`,
-`MMCA.Store.Identity.IntegrationTests/Contract/OpenApiContractTests.cs:15`,
-`MMCA.Store.Sales.IntegrationTests/Contract/OpenApiContractTests.cs:15`). The problem-details guard
+services (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/OpenApiContractTests.cs:16`,
+`MMCA.Store.Identity.IntegrationTests/Contract/OpenApiContractTests.cs:16`,
+`MMCA.Store.Sales.IntegrationTests/Contract/OpenApiContractTests.cs:16`). The problem-details guard
 covers all three Store services
 (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Contract/ProblemDetailsContractTests.cs:21`,
 `MMCA.Store.Identity.IntegrationTests/Contract/ProblemDetailsContractTests.cs:16`,
@@ -176,8 +195,11 @@ hosts (`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs:1
 `StorefrontHostApplicationFactory`,
 `MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs:17` and
 `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/HelpdeskUiHostApplicationFactory.cs:12`. Graceful
-shutdown remains Gateway-only (the two `GracefulShutdownTests` above); no service host asserts it
-today. The gateway-hardening suite is
+shutdown is subclassed on four hosts: the two Gateways and the two consumer UI web hosts (the four
+`GracefulShutdownTests` above); no REST service host asserts it, and MMCA.Helpdesk records it as not
+adopted because it boots the API, which initializes its database first
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:319`). The
+gateway-hardening suite is
 subclassed on both Gateway hosts and nowhere else, which is its whole addressable surface: it asserts
 the shared gateway kit's edge behavior, and only a gateway adopts that kit
 (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs:29`,
@@ -191,13 +213,15 @@ Production-pinned factory with a recording forwarder standing in for `IHttpForwa
 `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/GatewayHardeningTests.cs:125`). The decorator suite is
 subclassed once per consumer repo and is the one base all three of them run: ADC and Store both
 against the Identity module's `ChangePreferencesCommand` / `GetUserPreferencesQuery` pair
-(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:29`,
-`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:29`),
-and MMCA.Helpdesk against a real Tickets pair, described below.
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:32`,
+`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:32`),
+each adding `ComposedPipeline_LeavesNoHandlerUndecorated` on top of the inherited facts (ADC `:58`,
+Store `:60`), and MMCA.Helpdesk against a real Tickets pair, described below.
 MMCA.Common ships no host of its own, so the decorator suite is the one of the seven it runs as a
-collected subclass: a synthetic `PingCommand`/`PingQuery` pair driven through the framework's own
-registration sequence
-(`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:23`). The same
+collected subclass, twice: a synthetic `PingCommand`/`PingQuery` pair driven through the framework's
+own registration sequence, once without and once with the caching opt-in
+(`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:25`,
+`DecoratorPipelineOrderWithQueryCachingTests` at `:75`). The same
 folder holds two more collected subclasses, both of bases outside the seven: the ADR-079 edge-pipeline
 check (`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/MiddlewarePipelineOrderTests.cs:12`) and
 the tenancy fitness check (`TenantResolutionConformanceTests.cs:11`). For the seven themselves, its
@@ -210,9 +234,10 @@ The folder's remaining files are self-tests of the pieces outside the seven: the
 is exercised through its one private `Probe` subclass, instantiated with different settings
 (`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/TenantResolutionTestsBaseTests.cs:15`, `:163`),
 and the breaking-change detector behind the OpenAPI baseline gate has its own unit tests
-(`OpenApiBreakingChangeDetectorTests.cs:14`, `OpenApiBreakingChangeDetectorParameterTests.cs:15`).
+(`OpenApiBreakingChangeDetectorTests.cs:14`, `OpenApiBreakingChangeDetectorParameterTests.cs:15`,
+`OpenApiBreakingChangeDetectorCompositionTests.cs:14`).
 The folder also holds the self-tests of the four consumer-host bases recorded below:
-`ConsumerHostConformanceBasesShapeTests.cs:16`, and under `ServiceDiscovery/` the parity-base tests
+`ConsumerHostConformanceBasesShapeTests.cs:16`, `UiHost/FallbackAuthorizationTestsBaseTests.cs:13`, and under `ServiceDiscovery/` the parity-base tests
 (`AppHostBicepParityTestsBaseTests.cs:14`, with private `Probe` and `LocatorProbe` subclasses at
 `:132` and `:142`), the edge-parser tests (`AppHostBicepEdgeParserTests.cs:11`) and their shared
 samples (`ServiceDiscoverySamples.cs:9`).
@@ -223,10 +248,10 @@ sub-folders of the same `Conformance` folder, in namespaces
 `AuthPreferencesTestsBase<TFixture>`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/Identity/AuthPreferencesTestsBase.cs:27`),
 a booted-host contract for the Identity preferences endpoints that derives `IntegrationTestBase`;
-`FallbackAuthorizationTestsBase<TEntryPoint>` (`UiHost/FallbackAuthorizationTestsBase.cs:38`) and
+`FallbackAuthorizationTestsBase<TEntryPoint>` (`UiHost/FallbackAuthorizationTestsBase.cs:39`) and
 `UiHostHardeningTestsBase<TEntryPoint, TCircuitCeiling>` (`UiHost/UiHostHardeningTestsBase.cs:31`)
 over a UI web host factory; and `AppHostBicepParityTestsBase`
-(`ServiceDiscovery/AppHostBicepParityTestsBase.cs:30`), which reads the AppHost and Bicep files as
+(`ServiceDiscovery/AppHostBicepParityTestsBase.cs:31`), which reads the AppHost and Bicep files as
 text through the internal `AppHostBicepEdgeParser` (`ServiceDiscovery/AppHostBicepEdgeParser.cs:13`)
 and never boots the AppHost (`AppHostBicepParityTestsBase.cs:18`). ADC and Store subclass all four:
 `AuthPreferencesTests`
@@ -246,41 +271,46 @@ subclasses one of them, `UiHostHardeningTestsBase<Program, BoundedCircuitHandler
 architecture suite's not-adopted block: `AuthPreferencesTestsBase` and the parity base need the
 Identity endpoints, a Gateway and `infra/` Bicep the monolith does not ship, and
 `FallbackAuthorizationTestsBase` pins a fallback policy on a UI host that registers no authentication
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:321-326`).
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:320-326`).
 
 **MMCA.Helpdesk adopts two of them, the decorator suite and the security-headers suite**, having
 adopted none of them when this record was written. The security-headers subclass sits with the UI
 host's booted-host tier, described at the end of this paragraph. Its architecture-test project now references `MMCA.Common.Testing` alongside the
 structural package
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:26`)
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:25`)
 and subclasses `DecoratorPipelineOrderTestsBase` against a real Tickets pair: the framework's generic
 `UpdateEntityCommand<Ticket, TicketUpdateRequest, TicketIdentifierType>`, closed over the Ticket
 aggregate by the seed's own `AddEntityCrud` wiring, and the module's hand-written `GetTicketByIdQuery`
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DecoratorPipelineOrderTests.cs:37`,
-`:39-42`), whose `ConfigureServices` runs the seed's own registration sequence through the composed
-`AddMmcaApplicationPipeline(...)`: `AddApplication()`, the Tickets module registration and the host's
-webhook delivery registration (`:66-70`), then `AddApplicationDecorators()` last, with the collection
-sealed afterwards. The subclass adds one fact of its own on top of the two inherited ones,
-`ComposedPipeline_LeavesNoHandlerUndecorated` (`:73-74`). Two files in that
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DecoratorPipelineOrderTests.cs:38`,
+`:40-43`). The seed opts in to query caching, so the subclass sets `UsesQueryCaching` to `true`
+(`:46`), and its `ConfigureServices` calls `AddQueryCaching()` (`:63`) before running the seed's own
+registration sequence through the composed `AddMmcaApplicationPipeline(...)`: `AddApplication()`, the
+Tickets module registration and the host's webhook delivery registration (`:73-77`), then
+`AddApplicationDecorators()` last, with the collection sealed afterwards. Like the ADC and Store
+subclasses it adds one fact of its own on top of the two inherited ones,
+`ComposedPipeline_LeavesNoHandlerUndecorated` (`:80-81`). Three files in that
 project import the `MMCA.Common.Testing.Conformance` namespace, and only one of them belongs to this
-record: that decorator subclass (`:12`). The other, `MiddlewarePipelineOrderTests.cs` (`:1`), is a
+record: that decorator subclass (`:12`). The second, `MiddlewarePipelineOrderTests.cs` (`:1`), is a
 one-line subclass of `MiddlewarePipelineOrderTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:31`,
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:29`,
 `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MiddlewarePipelineOrderTests.cs:15`)
-guarding the ADR-079 shared HTTP edge-pipeline order, not one of the seven contract bases above.
+guarding the ADR-079 shared HTTP edge-pipeline order, and the third subclasses the no-host tenancy
+fitness base `TenantResolutionTestsBase`
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs:3`,
+`:14`); neither is one of the seven contract bases above.
 The package reference the domain-test project
 carries (`MMCA.Helpdesk/Tests/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain.Tests/MMCA.Helpdesk.Tickets.Domain.Tests.csproj:8`)
 is still unused. The seed has four test projects: the Tickets domain and application suites, the
 architecture suite, which carries both tiers (the ADR-015 structural bases from the separate
 `MMCA.Common.Testing.Architecture` package,
 `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/GlobalUsings.cs:3`, and from
-`MMCA.Common.Testing` the decorator suite plus the ADR-079 edge-pipeline base), and
+`MMCA.Common.Testing` the decorator suite plus the ADR-079 edge-pipeline and tenancy fitness bases), and
 `MMCA.Helpdesk.UI.Web.Tests`, a booted-host tier over the Production-pinned UI host that subclasses
 `SecurityHeadersTestsBase` and `UiHostHardeningTestsBase` (`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/SecurityHeadersTests.cs:12-13`,
 `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs:21-22`). The other five booted-host bases (problem details, OpenAPI,
 versioning, graceful shutdown, gateway hardening) have no Helpdesk subclass: the first four boot the
 API through a database the test run does not have, and the monolith ships no Gateway, each recorded in
-the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:317-322`).
+the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:317-321`).
 
 ## Rationale
 - **Runtime conformance is the half ADR-015 excluded.** Structural rules answer "is the code shaped
@@ -313,7 +343,8 @@ the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architect
 - **Opt-in per host, exactly like ADR-015.** The framework ships the suites; a host gets the gate only
   once someone writes the subclass. That is the same audit-the-inventory caveat, and the adoption
   inventory above is the current answer to it, not a claim of completeness.
-- **Coverage is uneven by suite.** Graceful shutdown is Gateway-only, versioning
+- **Coverage is uneven by suite.** Graceful shutdown covers the two Gateways and the two consumer UI
+  web hosts but no REST service host, versioning
   is one host per repo, and Helpdesk has the decorator and security-headers suites. Problem details and OpenAPI are the two
   suites subclassed on every REST host in both consumers (ADC Notification closed the last
   problem-details gap on 2026-08-13).
@@ -325,21 +356,24 @@ the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architect
   for that contract, not a decision that the contract does not apply.
 - **Some of the suites need a real SQL Server.** The three fixture-driven suites (problem details,
   OpenAPI, versioning) live in the per-service integration tier and cannot run in a database-free test
-  pass; the three Gateway suites (security headers, graceful shutdown, gateway hardening: no DbContext,
-  no broker) and the decorator suite run in the fast tier. That splits the runtime gate across two CI
+  pass; the three factory-driven suites (security headers, graceful shutdown, gateway hardening, over
+  Gateway and UI web hosts with no DbContext and no broker) and the decorator suite run in the fast
+  tier. That splits the runtime gate across two CI
   jobs with different prerequisites.
 - **The default assertions are coarse by construction.** `MinimumPathCount` is a floor,
   `CorePublicResources` checks presence rather than exact casing or schema
   (`OpenApiContractTestsBase.cs:106-114`), and the problem-details base checks shape (`status`,
   `title`, a diagnostic extension) rather than message content. On their own these catch wholesale
   regressions, not subtle ones. The opt-in baseline diff is what reaches the subtle OpenAPI changes (a
-  newly required request property, a removed response property, a type change, a new required
-  parameter: `OpenApiBreakingChangeDetector.cs:6-13`, `:32-35`), and all seven OpenAPI subclasses opt
+  newly required request property, a removed response property, a type change, a removed enum value,
+  a removed parameter, a parameter newly required, a new required parameter, a changed parameter
+  type, a removed request body, a new required request body, a removed request media type:
+  `OpenApiBreakingChangeDetector.cs:6-13`, `:33-37`), and all seven OpenAPI subclasses opt
   in; a host that does not override `BaselineDocumentPath` gets only the coarse checks, and the
   problem-details shape check has no such diff.
 - **The decorator check reads private fields.** Unwrapping the chain depends on each decorator holding
   its inner handler in a field that implements the same closed interface
-  (`DecoratorPipelineOrderTestsBase.cs:113-116`); a decorator that stored it differently would silently
+  (`DecoratorPipelineOrderTestsBase.cs:129-132`); a decorator that stored it differently would silently
   end the walk early rather than fail loudly.
 - **A new contract base only reaches consumers at the next lockstep bump.** The suites ship inside the
   package set, so adding one is a framework release plus a consumer sweep (ADR-016), not a local edit
@@ -692,6 +726,84 @@ them, two subclass details, the pin, and the anchors.
    Store's `Pages/Roles/RoleListTests.cs:14` and `RoleEditTests.cs:14`; and the Context
    cross-references `015-architecture-fitness-functions.md:128` and `046-http-api-versioning.md:109`.
 
+## Revision (2026-12-06)
+
+Re-verified against current source. The decision stands: the seven contract bases still ship in
+`MMCA.Common.Testing` and every earlier subclass still exists. What moved is graceful-shutdown
+adoption, the decorator base's caching switch, a few subclass additions, one factory default, the pin,
+and the anchors.
+
+1. **Graceful shutdown is no longer Gateway-only.** Both consumer UI web hosts subclass
+   `GracefulShutdownTestsBase<Program>` and override `CreateFactory()` with their Production-pinned UI
+   host factory (`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14-16`,
+   `MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14-16`); the two
+   Gateway subclasses stay bodiless. The base's `CreateFactory()` is virtual with a default
+   Production-pinned factory
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:32`), so
+   a subclass supplies a factory only when its host needs one. No REST service host subclasses it,
+   and MMCA.Helpdesk records it as not adopted
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:319`). The
+   Decision bullets, the adoption paragraph and the coverage and SQL Server Trade-offs now say so.
+2. **The decorator base carries a caching switch.** `UsesQueryCaching` (default `false`,
+   `DecoratorPipelineOrderTestsBase.cs:56`) adds the caching pair to the expected command and query
+   chains (`:62`, `:78`) and must match the host's `AddQueryCaching()` opt-in, which is itself sealed
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:227`, guard `:229`).
+   MMCA.Helpdesk sets it to `true` and calls `AddQueryCaching()` before its pipeline
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DecoratorPipelineOrderTests.cs:46`,
+   `:63`), and MMCA.Common runs a second collected subclass with caching on,
+   `DecoratorPipelineOrderWithQueryCachingTests`
+   (`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:75`).
+3. **ADC and Store add the composed-pipeline fact.** Both consumer decorator subclasses now carry
+   `ComposedPipeline_LeavesNoHandlerUndecorated`
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:58`,
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:60`),
+   so it is no longer Helpdesk-only.
+4. **Three more hosts extend the problem-details base** with `Conflict_409_HasProblemDetailsShape`:
+   ADC Engagement
+   (`MMCA.ADC/Tests/Integration/MMCA.ADC.Engagement.IntegrationTests/Contract/ProblemDetailsContractTests.cs:41`),
+   ADC Identity
+   (`MMCA.ADC/Tests/Integration/MMCA.ADC.Identity.IntegrationTests/Contract/ProblemDetailsContractTests.cs:39`)
+   and Store Identity
+   (`MMCA.Store/Tests/Integration/MMCA.Store.Identity.IntegrationTests/Contract/ProblemDetailsContractTests.cs:36`).
+5. **MMCA.Helpdesk subclasses the tenancy fitness base.** `TenantResolutionTests : TenantResolutionTestsBase`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs:14`)
+   is a third file in that project importing the `Conformance` namespace (`:3`), so the 2026-10-21
+   statement that no consumer subclasses `TenantResolutionTestsBase` no longer holds; the Helpdesk
+   paragraph and the Related entry now say so. ADC and Store still do not subclass it.
+6. **`ServiceHostTestFactory` also exposes the OpenAPI document.** Between `RequireHttpsMetadata`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/ServiceHostTestFactory.cs:88`) and the
+   `ConfigureHost` hook (`:91`) it sets `OpenApi:ExposeOutsideDevelopment` to `true` (`:89`, key at
+   `:41`), so a `Testing`-environment host maps its OpenAPI document; the fixed order the 2026-11-12
+   Revision records is otherwise unchanged.
+7. **The MMCA.Common self-test inventory gains two files**: the detector's composition tests
+   (`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/OpenApiBreakingChangeDetectorCompositionTests.cs:14`)
+   and the fallback-authorization base's self-test (`UiHost/FallbackAuthorizationTestsBaseTests.cs:13`).
+   The detector's documented breaking-change list (`OpenApiBreakingChangeDetector.cs:6-13`) now also
+   names removed enum values, parameters, request bodies and media types, new required parameters
+   and request bodies, and changed parameter types; the Trade-offs bullet lists every documented
+   kind.
+8. **The lockstep pin is now 1.338.0.** MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin
+   `MMCA.Common.Shared` 1.338.0 (`MMCA.ADC/Directory.Packages.props:146`,
+   `MMCA.Store/Directory.Packages.props:28`, `MMCA.Helpdesk/Directory.Packages.props:84`), not the
+   1.315.0 the 2026-11-23 Revision recorded.
+9. Anchors re-verified against current source: `DecoratorPipelineOrderTestsBase.cs` class `:39`,
+   `ConfigureServices` `:47`, `UnwrapChain` `:122`, field scan `:129-132`; the pipeline seal in
+   `DependencyInjection.cs:368-428` (marker `:372`, `IsPipelineSealed` `:391`, `SealPipeline` `:415`,
+   `ThrowIfPipelineSealed` `:418-428`), the seal call `:195`, the guards in `AddApplicationDecorators`
+   `:151` and `AddMmcaApplicationPipeline` `:290`, `AddMmcaApplicationPipeline` `:288`,
+   `VerifyDecoratorPipeline` `:325`, and `DependencyInjection.ModuleScanning.cs:52`;
+   `SqlServerIntegrationTestFixtureBase.cs` class `:41`, environment variables `:91-93`, first client
+   `:106`, Respawner `:112` and `:132`, `DisposeAsync` `:137` with the drop at `:226`;
+   `OpenApiBreakingChangeDetector.cs` class `:47`, `Detect` `:53`, direction text `:33-37`;
+   `MiddlewarePipelineOrderTestsBase.cs:29` (the 2026-10-26 Revision cites `:31`);
+   `UiHost/FallbackAuthorizationTestsBase.cs:39`; `ServiceDiscovery/AppHostBicepParityTestsBase.cs:31`;
+   the ADC and Store decorator subclasses `:32`; MMCA.Common's `DecoratorPipelineOrderTests.cs:25`; the
+   Helpdesk decorator subclass `:38`, generic arguments `:40-43`, pipeline call `:73-77`, fact
+   `:80-81`, and its architecture csproj `MMCA.Common.Testing` reference `:25`; the Helpdesk not-adopted
+   block `ArchitectureTests.cs:317-321` and `:320-326`; the Store OpenAPI subclasses `:16` and the Store
+   Catalog baseline `:31`; and the Context cross-references `015-architecture-fitness-functions.md:160`
+   and `046-http-api-versioning.md:112`.
+
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not
 runtime behavior", is exactly this ADR's scope, and the two tiers ship as two separate packages),
@@ -700,8 +812,8 @@ ADR-014 (the decorator execution order `DecoratorPipelineOrderTestsBase` proves 
 API versioning, whose "shared fitness contract" is one of these bases), ADR-079 (the shared HTTP edge
 pipeline, whose own order-checking base ships beside these in the same `Conformance` folder but is not
 one of these seven; the folder also holds the no-host tenancy fitness base `TenantResolutionTestsBase`,
-`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27`, which only
-MMCA.Common's own tests subclass, and the `OpenApiBreakingChangeDetector` the OpenAPI baseline gate uses,
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/TenantResolutionTestsBase.cs:27`, which
+MMCA.Common's own tests and MMCA.Helpdesk's architecture suite subclass, and the `OpenApiBreakingChangeDetector` the OpenAPI baseline gate uses,
 with its `OpenApiBreakingChange` and `OpenApiBreakingChangeKind` result types; its `Identity`,
 `UiHost` and `ServiceDiscovery` sub-folders hold the four consumer-host bases
 `AuthPreferencesTestsBase`, `FallbackAuthorizationTestsBase`, `UiHostHardeningTestsBase` and

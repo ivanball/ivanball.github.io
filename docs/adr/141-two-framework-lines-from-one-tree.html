@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -265,7 +265,10 @@
           anchors refreshed.
           Revised 2026-11-24: MMCA.Common 1.318.0 drops <code>MmcaOpenApiVersion</code> (Microsoft.OpenApi is no longer
           pinned directly) and its own Pkcs audit-suppression pair; decision 4 and the pruning alternative are
-          corrected in place.</p>
+          corrected in place.
+          Revised 2026-12-06: the conditional count moves to twelve, the <code>net10.0</code> check&#39;s suite scope and the
+          model-drift omission&#39;s reason are corrected, the missing integration and E2E tiers join the open
+          items, MMCA.ADC&#39;s audit suppression is recorded as absent, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>.NET 11 shipped on 2026-11-10. The workspace had one target framework, <code>net10.0</code>, named once per
           repo. Three forces met on that day:</p>
@@ -301,17 +304,20 @@
           (<code>Frameworks.props:11-17</code>). Retiring a framework is then: remove it from the list and delete the
           <code>#else</code> branches. The two PRs that introduced the policy needed one conditional each
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/OpenApi/OpenApiBaselineTests.cs:44</code>,
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:125</code>); everything else was written in a form
-          valid on both frameworks. MMCA.Common now carries ten such conditionals in eight files: three in
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117</code>); everything else was written in a form
+          valid on both frameworks. MMCA.Common now carries eleven such conditionals in nine files: three in
           source (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:75</code>,
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:4</code>,
-          <code>:98</code>) and seven in tests. The <code>Program.cs:125</code> block is the only one in MMCA.ADC.</p>
+          <code>:99</code>) and eight in tests (seven files). The <code>Program.cs:117</code> block is the only one in MMCA.ADC;
+          MMCA.Store and MMCA.Helpdesk have none.</p>
           <p><strong>3. The public API is identical on both frameworks.</strong>
           No new gate is needed for this. Every packable project except <code>MMCA.Common.UI.Maui</code> carries one
           <code>PublicAPI.Shipped.txt</code> checked by RS0016 and RS0017 at error severity
-          (<code>MMCA.Common/Directory.Build.props:138-155</code>, the exclusion at <code>:148</code>), and the analyzer runs once
-          per target framework against that same file. A member present on one framework only fails the build
-          on the other. <code>MMCA.Common.UI.Maui</code> is outside the gate (<code>:144-146</code>), so its surface on its eight
+          (<code>MMCA.Common/.editorconfig:840-842</code>, <code>MMCA.Common/Directory.Build.props:38</code>; the gate at
+          <code>MMCA.Common/Directory.Build.props:134-141</code>, the exclusion in the <code>:134</code> condition), and the
+          analyzer runs once per target framework against that same file. A member present on one framework
+          only fails the build on the other. <code>MMCA.Common.UI.Maui</code> is outside the gate (<code>:130-132</code>), so its
+          surface on its eight
           targets is not checked this way. A deliberate framework-only member would need a per-framework
           PublicAPI file; none exists.</p>
           <p><strong>4. A package that follows the framework takes its version from a property.</strong>
@@ -320,21 +326,25 @@
           <code>MmcaMauiVersion</code> (10.0.130 / 11.0.10), <code>MmcaMauiToolkitVersion</code> (16.0.0 / 17.0.0) and
           <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train. <code>MmcaEfCoreVersion</code> and
           <code>MmcaNpgsqlVersion</code> (decision 5), <code>MmcaExtensionsVersion</code>, <code>MmcaAspNetOAuthVersion</code> and
-          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props:45-68</code>).
+          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props:43-53</code>
+          for <code>net10.0</code>, <code>:54-64</code> for <code>net11.0</code>).
           Never a second <code>PackageVersion</code> item. A consumer that pins the same packages mirrors the properties
           (<code>MMCA.ADC/Directory.Packages.props:38-53</code>).</p>
           <p><strong>5. EF Core and Npgsql follow the framework (reversed 2026-11-23).</strong>
           <code>MmcaEfCoreVersion</code> is 10.0.15 on <code>net10.0</code> and 11.0.0 on <code>net11.0</code>, and <code>MmcaNpgsqlVersion</code> is
-          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props:47-48</code>, <code>:59-60</code>). A <code>net11.0</code> host runs
+          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props:45-46</code>, <code>:56-57</code>). A <code>net11.0</code> host runs
           EF Core 11; a <code>net10.0</code> host runs EF Core 10. This shipped as a breaking change for <code>net11.0</code>
-          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:7-9</code>). MMCA.ADC mirrors the EF Core property
+          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:619-621</code>). MMCA.ADC mirrors the EF Core property
           (<code>MMCA.ADC/Directory.Packages.props:40</code>, <code>:48</code>) and pins no Npgsql package.</p>
           <p><strong>6. Both lines are gated.</strong>
           MMCA.Common&#39;s test projects run on both frameworks, one CI leg per framework
-          (<code>build-and-test-tfm</code>, <code>MMCA.Common/.github/workflows/ci.yml:100</code>, <code>:110</code>). MMCA.ADC adds a
-          required check, <code>build-and-test-net10</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:559</code>), which restores from a second
-          lock file set (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props:89</code>), builds with
-          analyzers at error severity, runs the same suites, and fails if the build did not target <code>net10.0</code>.</p>
+          (<code>build-and-test-tfm</code>, <code>MMCA.Common/.github/workflows/ci.yml:104</code>, matrix <code>:114</code>). MMCA.ADC adds a
+          required check (<code>MMCA.ADC/CONTRIBUTING.md:103</code>), <code>build-and-test-net10</code>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:629</code>), which restores from a second lock file set
+          (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props:90</code>; <code>deploy.yml:651</code>), builds with
+          analyzers at error severity (<code>:657</code>, stated in the job comment at <code>:622</code>), fails if the build did not target <code>net10.0</code> (<code>:659-668</code>), and
+          runs the <code>CI.slnf</code> unit, architecture and bUnit suites (<code>:686</code>, described at <code>:620-628</code>). <code>CI.slnf</code>
+          holds no integration or E2E project, so the <code>net10.0</code> line runs neither tier.</p>
           <p><strong>7. The second line is deployable.</strong>
           <code>deploy.yml</code> takes a <code>runtime</code> input (<code>MMCA.ADC/.github/workflows/deploy.yml:23</code>, <code>:38</code>). Each
           Dockerfile selects one of two digest-pinned runtime stages from one build argument
@@ -353,18 +363,20 @@
           Multi-targeting is the right tool for a library, where each consumer picks an asset, and the wrong
           one for an application, where the artifact (an image, a contract file) is singular. The forward-only
           conditional makes the cost of the second line proportional to the number of places the frameworks
-          really differ: two when the policy landed, eleven conditional blocks across both repos today
-          (decision 2).</p>
+          really differ: two when the policy landed, twelve conditional blocks today, eleven in MMCA.Common
+          and one in MMCA.ADC (decision 2).</p>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li>MMCA.Common&#39;s test run roughly doubles, and both repos carry more lock file content (MMCA.ADC
           carries two sets).</li>
           <li>The two lines no longer share an EF Core major (decision 5). A <code>runtime=net10.0</code> rollback runs
-          EF Core 10 against databases the <code>net11.0</code> line migrated with EF Core 11, and
-          <code>build-and-test-net10</code> omits the EF model-drift gate
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:555-558</code>).</li>
+          EF Core 10 against databases the <code>net11.0</code> line migrated with EF Core 11.
+          <code>build-and-test-net10</code> omits the EF model-drift gate because the migrations are one set shared by
+          both lines, checked once on the default line (<code>MMCA.ADC/.github/workflows/deploy.yml:625-628</code>; the
+          gate itself at <code>:602</code>); no gate covers the cross-major rollback combination.</li>
           <li>The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC&#39;s compressed budget went
-          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml:645</code>).</li>
+          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml:731</code>, the earlier budget noted at
+          <code>:696</code>).</li>
           <li>The MAUI package builds eight targets instead of four, and its Android bindings need a version
           per framework (decision 4). <code>Xamarin.Firebase.Messaging</code> is held at 124.1.2 on both: the newer
           release fails restore on either MAUI line.</li>
@@ -404,25 +416,24 @@
           ASP.NET Core 11 stamps a different patch version, sorts tags and defaults to OpenAPI 3.2.
           MMCA.Common keeps one baseline per framework. The composed service-host start-up pins the
           specification version to 3.1
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:125-127</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:127-129</code>),
           and MMCA.ADC commits the default line&#39;s output only. The build-time generator ignores that option
-          and is passed the version explicitly (<code>MMCA.ADC/Directory.Build.props:245</code>).</li>
+          and is passed the version explicitly (<code>MMCA.ADC/Directory.Build.props:246</code>).</li>
           <li><strong>A cross-framework public-API fitness test</strong> (2026-11-10). Redundant with decision 3: the
           existing analyzer already compares each framework against one file. Revisit when a per-framework
           PublicAPI file is introduced.</li>
           <li><strong>Disabling package pruning to clear the <code>net11.0</code> audit finding</strong> (2026-11-10). It works but
-          inflates every lock file. A <code>NuGetAuditSuppress</code> pair is used instead, for a finding that is
-          <code>net11.0</code>-only. MMCA.ADC, which builds one framework at a time, conditions its copy on <code>net11.0</code>
-          (<code>MMCA.ADC/Directory.Build.props:322-325</code>). MMCA.Common no longer needs one: 1.318.0 drops the
-          direct <code>System.Security.Cryptography.Pkcs</code> pin and its unconditional pair, because the packages that
-          brought the vulnerable transitive now require patched versions themselves
-          (<code>MMCA.Common/Directory.Build.props:65-69</code>, no entries).</li>
+          inflates every lock file. An accepted advisory is a <code>NuGetAuditSuppress</code> item instead. Neither
+          repo carries one today: MMCA.Common 1.318.0 drops the direct <code>System.Security.Cryptography.Pkcs</code>
+          pin and its pair, because the packages that brought the vulnerable transitive now require patched
+          versions themselves (<code>MMCA.Common/Directory.Build.props:65-69</code>, no entries), and MMCA.ADC has no
+          suppression item (<code>MMCA.ADC/Directory.Build.props:78-83</code> names the form for a future advisory).</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
           <li>A consumer adopting <code>net11.0</code> needs: the SDK pin, an analyzer pass, the per-framework version
           properties, and, if it keeps the second line, a second lock file set excluded from the default
-          content globs (<code>MMCA.ADC/Directory.Build.props:95</code>); without that exclusion the Web and Razor
+          content globs (<code>MMCA.ADC/Directory.Build.props:96</code>, rationale at <code>:92-95</code>); without that exclusion the Web and Razor
           SDKs publish the file and fail on a duplicate path.</li>
           <li>A lock file regeneration in MMCA.ADC is two restores, the second with <code>-p:MmcaNet=net10.0</code>.</li>
           <li>A build compiler server left running across MAUI or second-line builds can report a wall of
@@ -430,7 +441,9 @@
           <li>Open: the first <code>net11.0</code> mobile build has not run on a device and has not been uploaded to a
           store. The <code>runtime=net10.0</code> deploy path has not been exercised against production, and with
           decision 5 that path would now run EF Core 10 against databases migrated by EF Core 11, a
-          cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:555-558</code>).</li>
+          cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:625-628</code>).
+          The <code>net10.0</code> line also runs no integration tier and no E2E (decision 6), so a rollback deploys a
+          line whose database and browser behavior no gate has exercised.</li>
           </ul>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. Decisions 1 and 6 to 8 hold as written; decisions 2 to 4
@@ -470,6 +483,36 @@
           <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:69-70</code>;
           <code>MMCA.Common/Directory.Build.props:138-155</code>; <code>MMCA.Common/.github/workflows/ci.yml:100</code>, <code>:110</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. Decisions 1, 4, 5, 7 and 8 hold as written and decision 3
+          holds in substance; decisions 2 and 6, the pruning alternative, one trade-off and the open item
+          are corrected, and most anchors moved.</p>
+          <ol>
+          <li>Decision 2 and Rationale: the conditional count moved. MMCA.Common has eleven
+          <code>#if NET11_0_OR_GREATER</code> blocks in nine files, three in source
+          (<code>WebApplicationBuilderExtensions.cs:75</code>, <code>FallbackAuthorizationHandler.cs:4</code>, <code>:99</code>) and eight in
+          seven test files (<code>WebApplicationBuilderExtensionsTests.cs:134</code>, <code>:146</code> among them). MMCA.ADC
+          still has one (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:117</code>); MMCA.Store and
+          MMCA.Helpdesk have none. The total across the repos is twelve, not eleven.</li>
+          <li>Decision 6: &quot;runs the same suites&quot; is narrowed. <code>build-and-test-net10</code> runs <code>CI.slnf</code> only
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:686</code>, described at <code>:620-628</code>), so the <code>net10.0</code> line runs
+          no integration tier and no E2E. Added to the open item.</li>
+          <li>Trade-offs: the stated reason <code>build-and-test-net10</code> omits the EF model-drift gate is that the
+          migrations are one set shared by both lines, checked once on the default line
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:625-628</code>), not that EF Core is the same major on both.
+          The cross-major rollback gap still has no gate.</li>
+          <li>Pruning alternative: MMCA.ADC carries no <code>NuGetAuditSuppress</code> item; in
+          <code>MMCA.ADC/Directory.Build.props</code> only a comment (<code>:78-83</code>) names the form. The sentence saying ADC conditions a copy
+          on <code>net11.0</code> is replaced. Items 5 and 7 of the 2026-11-23 revision (<code>MmcaOpenApiVersion</code> and the
+          Common suppression pair) are superseded by the 2026-11-24 Status note: neither exists in
+          MMCA.Common&#39;s props today.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Build.props:65-69</code>,
+          <code>:130-132</code>, <code>:134-141</code>; <code>MMCA.Common/Directory.Packages.props:43-53</code>, <code>:54-64</code>, <code>:45-46</code>, <code>:56-57</code>;
+          <code>MMCA.Common/CHANGELOG.md:619-621</code>; <code>MMCA.Common/.github/workflows/ci.yml:104</code>, <code>:114</code>;
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:127-129</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:602</code>, <code>:629</code>, <code>:651</code>, <code>:657</code>, <code>:659-668</code>, <code>:696</code>,
+          <code>:731</code>; <code>MMCA.ADC/CONTRIBUTING.md:103</code>; <code>MMCA.ADC/Directory.Build.props:90</code>, <code>:92-96</code>, <code>:246</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -488,6 +531,7 @@
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

@@ -14,7 +14,9 @@ scheduler runner and settings, the `ConfigureScheduler` mapping and the consumer
 moved in source. Revised 2026-12-03 (MMCA.Common v1.331.0): the framework's interval sweeps that stay
 `PeriodicBackgroundService` subclasses (the four database purges and the PostgreSQL dead-letter sweep)
 run on one replica per interval through an opt-in `CycleLock`; see the Decision subsection "Interval
-sweeps run on one replica" and the Revision (2026-12-03). The implementation lands in the MMCA.Common "enterprise capability wave" release
+sweeps run on one replica" and the Revision (2026-12-03). Revised 2026-12-06: the job table is mapped
+by `ScheduledJobModelContributor` (an ADR-148 model contributor, at run time and design time) rather than
+an `ApplicationDbContext.ConfigureScheduler` method, and anchors refreshed. The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
@@ -42,11 +44,11 @@ scheduling product (Hangfire or Quartz.NET) or to extend the durable polling loo
 ### The scheduler is the outbox claim-lease pattern applied to cron, not Hangfire and not Quartz.NET
 A persistent job store plus a single-runner claim lease, reusing the exact idiom the outbox proved. The
 outbox claims a batch with an `ExecuteUpdateAsync` that sets `LockedUntil` and `LockToken` in one statement
-(`.../Persistence/Outbox/Processing/OutboxProcessor.cs:375-379`, inside `ClaimEligibleAsync`, `:348`) over a shared
+(`.../Persistence/Outbox/Processing/OutboxProcessor.cs:494-498`, inside `ClaimEligibleAsync`, `:467`) over a shared
 `FilterClaimable` predicate that admits only eligible, unprocessed rows whose `LockedUntil` is null or already
-in the past (`:427-433`; a batch carrying an ordering key claims through `FilterUnblocked`, which composes it,
-`:371-373`, `:442`, `:447`), then re-reads the claimed
-set by `LockToken` so a partial claim processes only its own rows (`:388-392`). A due job is claimed the same way, so two replicas can
+in the past (`:546-553`; a batch carrying an ordering key claims through `FilterUnblocked`, which composes it,
+`:490-492`, `:562`, `:566`), then re-reads the claimed
+set by `LockToken` so a partial claim processes only its own rows (`:507-511`). A due job is claimed the same way, so two replicas can
 never run the same occurrence, and a replica that dies mid-run releases its job when the lease expires.
 
 Hangfire would have brought its own schema, its own storage abstraction, a dashboard surface to authorize
@@ -75,21 +77,29 @@ carries `JobName` (the primary key), `CronExpression`, `NextRunOn`, `LastRunOn`,
 `LastError`, `LastDurationMs`, `LockedUntil` and `LockToken` (`ScheduledJobEntry.cs:26-74`). It is deliberately **not** an `IAuditableEntity`: it
 self-stamps nothing, it is never soft-deleted, and no global query filter reaches it. That falls out of the
 mapping rather than being asserted: the soft-delete filter is applied only to entity types assignable to
-`IAuditableEntity` (`.../Persistence/DbContexts/ApplicationDbContext.cs:605`, `:614`), and
-`ConfigureScheduler` maps the table with no `HasQueryFilter` call of its own (`:958-994`). That is the
-`OutboxMessage` precedent: infrastructure rows are not domain rows.
+`IAuditableEntity` (`.../Persistence/DbContexts/ApplicationDbContext.cs:697`, `:706`), and
+`ScheduledJobModelContributor`, the `IModelContributor` of [ADR-148](148-model-contributors-for-optional-framework-tables.md)
+that `AddScheduledJobs` registers, maps the table with no `HasQueryFilter` call of its own
+(`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51`, `LastError` capped at 2048
+characters at `:38`). That is the `OutboxMessage` precedent: infrastructure rows are not domain rows.
 
 The table lives in the **Default** source and only there. The outbox exists once per relational database
 because an outbox row must be written in the same transaction as the aggregate that produced it
 ([ADR-006](006-database-per-service.md)). A schedule has no such tie: a job belongs to the host that
 registered it, not to a database, and a per-source job table would give a four-database host four copies of
-one schedule and four claims for one occurrence.
+one schedule and four claims for one occurrence. "Default" is per engine, though: the model contributor
+maps the table into a source named Default on every relational engine the host configures, without
+reading `DataSource` (`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27`,
+`.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`), while the runner claims only from the
+Default database of the `DataSource` engine (`.../Infrastructure/Scheduling/ScheduledJobRunner.cs:235`).
+A host with one relational engine gets one table; a host with two gets a second copy the runner never
+reads.
 
 ### `ScheduledJobRunner` is a `BackgroundService` with a smart wait, not a `PeriodicBackgroundService`
 `ScheduledJobRunner` (`.../Infrastructure/Scheduling/ScheduledJobRunner.cs`) subclasses `BackgroundService`
 directly, because a fixed period is the wrong shape: after each cycle it waits until the **earliest**
 `NextRunOn` across the store, through `TimeProvider`, capped by the polling interval and floored at one
-second (`ComputeWaitTime`, `.../Infrastructure/Scheduling/ScheduledJobRunner.cs:149-163`). That mirrors the
+second (`ComputeWaitTime`, `.../Infrastructure/Scheduling/ScheduledJobRunner.cs:157-171`). That mirrors the
 outbox smart wait: it shortens the sleep when a job falls due before the next poll, so a job starts on time
 rather than up to one interval late. It does not reduce wakes: because the polling interval is the cap, a
 host whose only job is nightly still runs a cycle every interval (30 seconds at the default). The cycle is: claim the due jobs with the `ExecuteUpdateAsync` lease, execute each in a
@@ -106,8 +116,8 @@ job that must run for every window is not served by this scheduler.
 
 ### Settings, metrics and registration
 `SchedulerSettings` binds the `Scheduler` section with `Enabled`, `PollingIntervalSeconds` (default 30),
-`LeaseSeconds` (default 300) and `DataSource`, the engine of the Default database that holds the table
-(default `SQLServer`; `.../Infrastructure/Scheduling/SchedulerSettings.cs:26`, `:34`, `:46`, `:55`), through the mandatory
+`LeaseSeconds` (default 300) and `DataSource`, the engine of the Default database the runner claims from
+(default `SQLServer`; `.../Infrastructure/Scheduling/SchedulerSettings.cs:25`, `:34`, `:46`, `:55`), through the mandatory
 `AddOptions<T>().Bind(...).ValidateDataAnnotations().ValidateOnStart()` chain of
 [ADR-070](070-fail-fast-configuration-contract.md), so a malformed scheduler section stops the host at boot
 rather than at 03:00.
@@ -129,27 +139,30 @@ queue and a schedule has no queue.
 Registration is two calls. `AddScheduledJobs(configuration)` binds the settings and registers the runner;
 `AddScheduledJob<TJob>()` adds one job from any module, using the accumulate-across-modules idiom that
 `AddPermissions` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:115`)
-and its `EnsurePermissionRegistry` helper (`:192`, called at `:119`) already establish. That registration takes **no schedule
-argument** (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:72`): the schedule is
+and its `EnsurePermissionRegistry` helper (`:194`, called at `:119`) already establish. That registration takes **no schedule
+argument** (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:76`): the schedule is
 the job's own `CronExpression` property, and the one way to retime a shipped job without a release is
 configuration, the `Scheduler:Jobs:{Name}:Cron` section bound by `SchedulerSettings.Jobs`
 (`.../Infrastructure/Scheduling/SchedulerSettings.cs:63`) into `ScheduledJobOverrideSettings.Cron` (`:78`).
 The runner resolves the two per job on every cycle, the override when it is present and non-blank and the
-compiled-in default otherwise (`ResolveCronExpression`, `.../Infrastructure/Scheduling/ScheduledJobRunner.cs:173`).
-The table is created only when the settings flag is on, the same gating [ADR-075](075-audit-trail.md) uses.
-Every cycle the registered jobs are **upserted by `JobName`** (`SyncRegistrationsAsync`, `:270`): a row whose
+compiled-in default otherwise (`ResolveCronExpression`, `.../Infrastructure/Scheduling/ScheduledJobRunner.cs:181`).
+The table is created only when the settings flag is on, the same gating [ADR-075](075-audit-trail.md) uses:
+the model contributor applies only when `Scheduler:Enabled` is set and only to a source named Default,
+on each relational engine (`ScheduledJobModelContributor.cs:25-27`).
+Every cycle the registered jobs are **upserted by `JobName`** (`SyncRegistrationsAsync`, `:278`): a row whose
 expression changed has the expression rewritten and the next occurrence recomputed from the current instant,
-and a row whose expression is unchanged is left alone (`:290-295`). **An override applies on restart, not on a
+and a row whose expression is unchanged is left alone (`:298-304`). **An override applies on restart, not on a
 running host.** The runner reads `IOptions<SchedulerSettings>.Value` once, at construction
-(`ScheduledJobRunner.cs:47`), and every cycle resolves the cron from that copy (`:289`), so a
+(`ScheduledJobRunner.cs:48`), and every cycle resolves the cron from that copy (`:297`), so a
 `Scheduler:Jobs:{Name}:Cron` edit reaches the table on the first cycle after the host restarts
 (`SchedulerSettings.cs:71-78`).
 
 ### Design-time gets the same flag
 `DesignTimeDbContextOptions.EnableScheduler`
 (`.../Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs:41`) is the design-time mirror of
-`Scheduler:Enabled`, and `DesignTimeDbContextHelper` feeds it to the context as a fixed
-`SchedulerSettings` (`.../Design/DesignTimeDbContextHelper.cs:161-162`). Without that flag the design-time
+`Scheduler:Enabled`: when it is set, `DesignTimeDbContextHelper` registers a
+`ScheduledJobModelContributor` built over a fixed `SchedulerSettings { Enabled = true }`
+(`.../Design/DesignTimeDbContextHelper.cs:192-193`). Without that flag the design-time
 model diverges from the runtime model and `dotnet ef` breaks for every consumer.
 
 ### Interval sweeps run on one replica
@@ -235,14 +248,14 @@ Helpdesk one.
   would put a time zone on every entry and a policy decision on every ambiguous or skipped local hour.
 - **Nothing enforces that a cron expression is sensible.** A typo that still parses binds a job to a
   schedule nobody intended, and Cronos parsing is the only check. It runs when the runner syncs registrations
-  on a cycle (`ScheduledJobRunner.cs:298`), the first one after a 15-second startup delay (`:70`), not at host
+  on a cycle (`ScheduledJobRunner.cs:306`), the first one after a 15-second startup delay (`:71`), not at host
   startup, and the override setting carries no validation attribute (`SchedulerSettings.cs:78`). A malformed
   expression such as `* * * * ? ?` does not stop the host: it is logged and its row is parked at
-  `DateTime.MaxValue` with `LastOutcome` `Skipped` (`ScheduledJobRunner.cs:298-322`, `:345-368`). Parsing cannot catch `0 3 * * 1`
+  `DateTime.MaxValue` with `LastOutcome` `Skipped` (`ScheduledJobRunner.cs:306-330`, `:345-377`). Parsing cannot catch `0 3 * * 1`
   written when `0 3 * * *` was meant. An expression that parses but has **no next occurrence**, such as
   `0 0 31 2 *` (31 February), parks the job the same way and more quietly: Cronos returns no occurrence
-  rather than an error (`ScheduledJobRunner.cs:187`, `:198`), so the row's `NextRunOn` becomes
-  `DateTime.MaxValue` (`:316`, `:345`) with no parse-error log line and no `Skipped` outcome, and the
+  rather than an error (`ScheduledJobRunner.cs:195`, `:206`), so the row's `NextRunOn` becomes
+  `DateTime.MaxValue` (`:324`, `:353`) with no parse-error log line and no `Skipped` outcome, and the
   job never runs again until the expression changes.
 - **One runner per host, and it is shared.** A slow job delays the jobs due behind it, exactly as
   [ADR-052](052-background-job-execution.md)'s single-reader drain does for its queue.
@@ -397,6 +410,46 @@ run on one replica": `PeriodicBackgroundService` gains an opt-in `CycleLock` and
 refresh-session, internal-command, outbox cleanup) plus the new PostgreSQL dead-letter sweep take it
 (owner decision Q4). `PermissionGrantRefreshService` stays per replica. A purge on a scaled-out service
 therefore runs once per interval rather than once per replica, without moving to a cron schedule.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision, rationale, trade-off, default or adoption statement
+changed; the claim lease, the keyed claim path, the partial-claim re-read, the soft-delete exclusion, the
+restart-only override, the parking of an unparsable or occurrence-less cron and the defaults (30, 300,
+`SQLServer`) behave as described. What moved is where the job table is mapped.
+
+1. **The table mapping is a model contributor, not a context method.** Since MMCA.Common v1.324.0
+   (`MMCA.Common/CHANGELOG.md`, [1.324.0]) `ApplicationDbContext` has no `ConfigureScheduler`: the
+   `ScheduledJobs` table is mapped by `ScheduledJobModelContributor`, an `IModelContributor`
+   ([ADR-148](148-model-contributors-for-optional-framework-tables.md)) that `AddScheduledJobs` registers
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:52`). It applies only
+   when `Scheduler:Enabled` is set and only to a source named Default, matched by name alone, so every
+   relational engine's Default source gets the table while the runner claims only from the Default
+   database of `DataSource` (`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27`,
+   `.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`, `ScheduledJobRunner.cs:235`); the
+   job-store subsection now says so. It maps table `ScheduledJobs`
+   keyed by `JobName` with no `HasQueryFilter` (`:33-34`) and caps `LastError` at 2048 characters
+   (`:38`). The Decision paragraph on the job store now names it.
+2. **Design time registers the same contributor.** `DesignTimeDbContextHelper` no longer feeds a
+   `SchedulerSettings` to the context; when `EnableScheduler` is set
+   (`.../Design/DesignTimeDbContextOptions.cs:41`) it registers a `ScheduledJobModelContributor` over
+   `SchedulerSettings { Enabled = true }` (`.../Design/DesignTimeDbContextHelper.cs:192-193`). The
+   design-time subsection is corrected.
+3. Anchors re-verified against current source: the outbox claim `ExecuteUpdateAsync`
+   (`OutboxProcessor.cs:494-498`, setting `LockedUntil` and `LockToken` at `:496`) inside
+   `ClaimEligibleAsync` (`:467`), the plain or keyed branch (`:490-492`), `FilterClaimable`
+   (`:546-553`), `FilterUnblocked` (`:562`) composing `FilterClaimable` (`:566`), and the partial-claim
+   re-read by `LockToken` (`:507-511`); the soft-delete filter (`ApplicationDbContext.cs:697`, `:706`);
+   `ComputeWaitTime` (`ScheduledJobRunner.cs:157-171`, one-second floor `:165-167`), the settings copy
+   taken at construction (`:48`), the startup delay (`:71`), `ResolveCronExpression` (`:181`),
+   `TryGetNextOccurrence` (`:195`, Cronos at `:206`), `SyncRegistrationsAsync` (`:278`) with its per-job
+   resolve (`:297`), unchanged-row skip (`:298-304`), parse (`:306`), new-row park (`:324`, `Skipped` at
+   `:325`) and changed-row update (`UpdateScheduleAsync`, `:345-377`, park at `:353`), and the completion
+   path's park (`:556`); `SchedulerSettings` `Enabled` (`SchedulerSettings.cs:25`), with
+   `PollingIntervalSeconds`, `LeaseSeconds`, `DataSource`, `Jobs` and the override `Cron` unchanged
+   (`:34`, `:46`, `:55`, `:63`, `:78`); `AddScheduledJobs` (`DependencyInjection.Jobs.cs:37`, runner at
+   `:47`) and `AddScheduledJob<TJob>()` (`:76`); `AddPermissions` (`AuthorizationExtensions.cs:115`) and
+   `EnsurePermissionRegistry` (`:194`, called at `:119`). The earlier revision entries above are left as
+   written; their `ConfigureScheduler` references and most of their anchors are stale.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose claim-lease idiom and smart wait this reuses

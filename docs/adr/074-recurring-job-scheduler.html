@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -270,7 +270,9 @@
           moved in source. Revised 2026-12-03 (MMCA.Common v1.331.0): the framework&#39;s interval sweeps that stay
           <code>PeriodicBackgroundService</code> subclasses (the four database purges and the PostgreSQL dead-letter sweep)
           run on one replica per interval through an opt-in <code>CycleLock</code>; see the Decision subsection &quot;Interval
-          sweeps run on one replica&quot; and the Revision (2026-12-03). The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
+          sweeps run on one replica&quot; and the Revision (2026-12-03). Revised 2026-12-06: the job table is mapped
+          by <code>ScheduledJobModelContributor</code> (an ADR-148 model contributor, at run time and design time) rather than
+          an <code>ApplicationDbContext.ConfigureScheduler</code> method, and anchors refreshed. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
           and is opt-in: a host calls <code>AddScheduledJobs(configuration)</code> and sets <code>Scheduler:Enabled</code>. Until it does,
           the framework creates no table and starts no runner.</p>
           <h2 id="context">Context</h2>
@@ -293,11 +295,11 @@
           <h3 id="the-scheduler-is-the-outbox-claim-lease-pattern-applied-to-cron-not-hangfire-and-not-quartznet">The scheduler is the outbox claim-lease pattern applied to cron, not Hangfire and not Quartz.NET</h3>
           <p>A persistent job store plus a single-runner claim lease, reusing the exact idiom the outbox proved. The
           outbox claims a batch with an <code>ExecuteUpdateAsync</code> that sets <code>LockedUntil</code> and <code>LockToken</code> in one statement
-          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs:375-379</code>, inside <code>ClaimEligibleAsync</code>, <code>:348</code>) over a shared
+          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs:494-498</code>, inside <code>ClaimEligibleAsync</code>, <code>:467</code>) over a shared
           <code>FilterClaimable</code> predicate that admits only eligible, unprocessed rows whose <code>LockedUntil</code> is null or already
-          in the past (<code>:427-433</code>; a batch carrying an ordering key claims through <code>FilterUnblocked</code>, which composes it,
-          <code>:371-373</code>, <code>:442</code>, <code>:447</code>), then re-reads the claimed
-          set by <code>LockToken</code> so a partial claim processes only its own rows (<code>:388-392</code>). A due job is claimed the same way, so two replicas can
+          in the past (<code>:546-553</code>; a batch carrying an ordering key claims through <code>FilterUnblocked</code>, which composes it,
+          <code>:490-492</code>, <code>:562</code>, <code>:566</code>), then re-reads the claimed
+          set by <code>LockToken</code> so a partial claim processes only its own rows (<code>:507-511</code>). A due job is claimed the same way, so two replicas can
           never run the same occurrence, and a replica that dies mid-run releases its job when the lease expires.</p>
           <p>Hangfire would have brought its own schema, its own storage abstraction, a dashboard surface to authorize
           and host, and a licensing posture that varies by storage provider. Quartz.NET would have brought a large
@@ -322,19 +324,27 @@
           <code>LastError</code>, <code>LastDurationMs</code>, <code>LockedUntil</code> and <code>LockToken</code> (<code>ScheduledJobEntry.cs:26-74</code>). It is deliberately <strong>not</strong> an <code>IAuditableEntity</code>: it
           self-stamps nothing, it is never soft-deleted, and no global query filter reaches it. That falls out of the
           mapping rather than being asserted: the soft-delete filter is applied only to entity types assignable to
-          <code>IAuditableEntity</code> (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:605</code>, <code>:614</code>), and
-          <code>ConfigureScheduler</code> maps the table with no <code>HasQueryFilter</code> call of its own (<code>:958-994</code>). That is the
-          <code>OutboxMessage</code> precedent: infrastructure rows are not domain rows.</p>
+          <code>IAuditableEntity</code> (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:697</code>, <code>:706</code>), and
+          <code>ScheduledJobModelContributor</code>, the <code>IModelContributor</code> of <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>
+          that <code>AddScheduledJobs</code> registers, maps the table with no <code>HasQueryFilter</code> call of its own
+          (<code>.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51</code>, <code>LastError</code> capped at 2048
+          characters at <code>:38</code>). That is the <code>OutboxMessage</code> precedent: infrastructure rows are not domain rows.</p>
           <p>The table lives in the <strong>Default</strong> source and only there. The outbox exists once per relational database
           because an outbox row must be written in the same transaction as the aggregate that produced it
           (<a href="006-database-per-service.html">ADR-006</a>). A schedule has no such tie: a job belongs to the host that
           registered it, not to a database, and a per-source job table would give a four-database host four copies of
-          one schedule and four claims for one occurrence.</p>
+          one schedule and four claims for one occurrence. &quot;Default&quot; is per engine, though: the model contributor
+          maps the table into a source named Default on every relational engine the host configures, without
+          reading <code>DataSource</code> (<code>.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27</code>,
+          <code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>), while the runner claims only from the
+          Default database of the <code>DataSource</code> engine (<code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:235</code>).
+          A host with one relational engine gets one table; a host with two gets a second copy the runner never
+          reads.</p>
           <h3 id="scheduledjobrunner-is-a-backgroundservice-with-a-smart-wait-not-a-periodicbackgroundservice"><code>ScheduledJobRunner</code> is a <code>BackgroundService</code> with a smart wait, not a <code>PeriodicBackgroundService</code></h3>
           <p><code>ScheduledJobRunner</code> (<code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs</code>) subclasses <code>BackgroundService</code>
           directly, because a fixed period is the wrong shape: after each cycle it waits until the <strong>earliest</strong>
           <code>NextRunOn</code> across the store, through <code>TimeProvider</code>, capped by the polling interval and floored at one
-          second (<code>ComputeWaitTime</code>, <code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:149-163</code>). That mirrors the
+          second (<code>ComputeWaitTime</code>, <code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:157-171</code>). That mirrors the
           outbox smart wait: it shortens the sleep when a job falls due before the next poll, so a job starts on time
           rather than up to one interval late. It does not reduce wakes: because the polling interval is the cap, a
           host whose only job is nightly still runs a cycle every interval (30 seconds at the default). The cycle is: claim the due jobs with the <code>ExecuteUpdateAsync</code> lease, execute each in a
@@ -349,8 +359,8 @@
           job that must run for every window is not served by this scheduler.</p>
           <h3 id="settings-metrics-and-registration">Settings, metrics and registration</h3>
           <p><code>SchedulerSettings</code> binds the <code>Scheduler</code> section with <code>Enabled</code>, <code>PollingIntervalSeconds</code> (default 30),
-          <code>LeaseSeconds</code> (default 300) and <code>DataSource</code>, the engine of the Default database that holds the table
-          (default <code>SQLServer</code>; <code>.../Infrastructure/Scheduling/SchedulerSettings.cs:26</code>, <code>:34</code>, <code>:46</code>, <code>:55</code>), through the mandatory
+          <code>LeaseSeconds</code> (default 300) and <code>DataSource</code>, the engine of the Default database the runner claims from
+          (default <code>SQLServer</code>; <code>.../Infrastructure/Scheduling/SchedulerSettings.cs:25</code>, <code>:34</code>, <code>:46</code>, <code>:55</code>), through the mandatory
           <code>AddOptions&lt;T&gt;().Bind(...).ValidateDataAnnotations().ValidateOnStart()</code> chain of
           <a href="070-fail-fast-configuration-contract.html">ADR-070</a>, so a malformed scheduler section stops the host at boot
           rather than at 03:00.</p>
@@ -370,26 +380,29 @@
           <p>Registration is two calls. <code>AddScheduledJobs(configuration)</code> binds the settings and registers the runner;
           <code>AddScheduledJob&lt;TJob&gt;()</code> adds one job from any module, using the accumulate-across-modules idiom that
           <code>AddPermissions</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:115</code>)
-          and its <code>EnsurePermissionRegistry</code> helper (<code>:192</code>, called at <code>:119</code>) already establish. That registration takes <strong>no schedule
-          argument</strong> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:72</code>): the schedule is
+          and its <code>EnsurePermissionRegistry</code> helper (<code>:194</code>, called at <code>:119</code>) already establish. That registration takes <strong>no schedule
+          argument</strong> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:76</code>): the schedule is
           the job&#39;s own <code>CronExpression</code> property, and the one way to retime a shipped job without a release is
           configuration, the <code>Scheduler:Jobs:{Name}:Cron</code> section bound by <code>SchedulerSettings.Jobs</code>
           (<code>.../Infrastructure/Scheduling/SchedulerSettings.cs:63</code>) into <code>ScheduledJobOverrideSettings.Cron</code> (<code>:78</code>).
           The runner resolves the two per job on every cycle, the override when it is present and non-blank and the
-          compiled-in default otherwise (<code>ResolveCronExpression</code>, <code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:173</code>).
-          The table is created only when the settings flag is on, the same gating <a href="075-audit-trail.html">ADR-075</a> uses.
-          Every cycle the registered jobs are <strong>upserted by <code>JobName</code></strong> (<code>SyncRegistrationsAsync</code>, <code>:270</code>): a row whose
+          compiled-in default otherwise (<code>ResolveCronExpression</code>, <code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:181</code>).
+          The table is created only when the settings flag is on, the same gating <a href="075-audit-trail.html">ADR-075</a> uses:
+          the model contributor applies only when <code>Scheduler:Enabled</code> is set and only to a source named Default,
+          on each relational engine (<code>ScheduledJobModelContributor.cs:25-27</code>).
+          Every cycle the registered jobs are <strong>upserted by <code>JobName</code></strong> (<code>SyncRegistrationsAsync</code>, <code>:278</code>): a row whose
           expression changed has the expression rewritten and the next occurrence recomputed from the current instant,
-          and a row whose expression is unchanged is left alone (<code>:290-295</code>). <strong>An override applies on restart, not on a
+          and a row whose expression is unchanged is left alone (<code>:298-304</code>). <strong>An override applies on restart, not on a
           running host.</strong> The runner reads <code>IOptions&lt;SchedulerSettings&gt;.Value</code> once, at construction
-          (<code>ScheduledJobRunner.cs:47</code>), and every cycle resolves the cron from that copy (<code>:289</code>), so a
+          (<code>ScheduledJobRunner.cs:48</code>), and every cycle resolves the cron from that copy (<code>:297</code>), so a
           <code>Scheduler:Jobs:{Name}:Cron</code> edit reaches the table on the first cycle after the host restarts
           (<code>SchedulerSettings.cs:71-78</code>).</p>
           <h3 id="design-time-gets-the-same-flag">Design-time gets the same flag</h3>
           <p><code>DesignTimeDbContextOptions.EnableScheduler</code>
           (<code>.../Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs:41</code>) is the design-time mirror of
-          <code>Scheduler:Enabled</code>, and <code>DesignTimeDbContextHelper</code> feeds it to the context as a fixed
-          <code>SchedulerSettings</code> (<code>.../Design/DesignTimeDbContextHelper.cs:161-162</code>). Without that flag the design-time
+          <code>Scheduler:Enabled</code>: when it is set, <code>DesignTimeDbContextHelper</code> registers a
+          <code>ScheduledJobModelContributor</code> built over a fixed <code>SchedulerSettings { Enabled = true }</code>
+          (<code>.../Design/DesignTimeDbContextHelper.cs:192-193</code>). Without that flag the design-time
           model diverges from the runtime model and <code>dotnet ef</code> breaks for every consumer.</p>
           <h3 id="interval-sweeps-run-on-one-replica">Interval sweeps run on one replica</h3>
           <p>Not every recurring job moves to the scheduler. The framework&#39;s own retention purges stay
@@ -473,14 +486,14 @@
           would put a time zone on every entry and a policy decision on every ambiguous or skipped local hour.</li>
           <li><strong>Nothing enforces that a cron expression is sensible.</strong> A typo that still parses binds a job to a
           schedule nobody intended, and Cronos parsing is the only check. It runs when the runner syncs registrations
-          on a cycle (<code>ScheduledJobRunner.cs:298</code>), the first one after a 15-second startup delay (<code>:70</code>), not at host
+          on a cycle (<code>ScheduledJobRunner.cs:306</code>), the first one after a 15-second startup delay (<code>:71</code>), not at host
           startup, and the override setting carries no validation attribute (<code>SchedulerSettings.cs:78</code>). A malformed
           expression such as <code>* * * * ? ?</code> does not stop the host: it is logged and its row is parked at
-          <code>DateTime.MaxValue</code> with <code>LastOutcome</code> <code>Skipped</code> (<code>ScheduledJobRunner.cs:298-322</code>, <code>:345-368</code>). Parsing cannot catch <code>0 3 * * 1</code>
+          <code>DateTime.MaxValue</code> with <code>LastOutcome</code> <code>Skipped</code> (<code>ScheduledJobRunner.cs:306-330</code>, <code>:345-377</code>). Parsing cannot catch <code>0 3 * * 1</code>
           written when <code>0 3 * * *</code> was meant. An expression that parses but has <strong>no next occurrence</strong>, such as
           <code>0 0 31 2 *</code> (31 February), parks the job the same way and more quietly: Cronos returns no occurrence
-          rather than an error (<code>ScheduledJobRunner.cs:187</code>, <code>:198</code>), so the row&#39;s <code>NextRunOn</code> becomes
-          <code>DateTime.MaxValue</code> (<code>:316</code>, <code>:345</code>) with no parse-error log line and no <code>Skipped</code> outcome, and the
+          rather than an error (<code>ScheduledJobRunner.cs:195</code>, <code>:206</code>), so the row&#39;s <code>NextRunOn</code> becomes
+          <code>DateTime.MaxValue</code> (<code>:324</code>, <code>:353</code>) with no parse-error log line and no <code>Skipped</code> outcome, and the
           job never runs again until the expression changes.</li>
           <li><strong>One runner per host, and it is shared.</strong> A slow job delays the jobs due behind it, exactly as
           <a href="052-background-job-execution.html">ADR-052</a>&#39;s single-reader drain does for its queue.</li>
@@ -635,6 +648,46 @@
           refresh-session, internal-command, outbox cleanup) plus the new PostgreSQL dead-letter sweep take it
           (owner decision Q4). <code>PermissionGrantRefreshService</code> stays per replica. A purge on a scaled-out service
           therefore runs once per interval rather than once per replica, without moving to a cron schedule.</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision, rationale, trade-off, default or adoption statement
+          changed; the claim lease, the keyed claim path, the partial-claim re-read, the soft-delete exclusion, the
+          restart-only override, the parking of an unparsable or occurrence-less cron and the defaults (30, 300,
+          <code>SQLServer</code>) behave as described. What moved is where the job table is mapped.</p>
+          <ol>
+          <li><strong>The table mapping is a model contributor, not a context method.</strong> Since MMCA.Common v1.324.0
+          (<code>MMCA.Common/CHANGELOG.md</code>, [1.324.0]) <code>ApplicationDbContext</code> has no <code>ConfigureScheduler</code>: the
+          <code>ScheduledJobs</code> table is mapped by <code>ScheduledJobModelContributor</code>, an <code>IModelContributor</code>
+          (<a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>) that <code>AddScheduledJobs</code> registers
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:52</code>). It applies only
+          when <code>Scheduler:Enabled</code> is set and only to a source named Default, matched by name alone, so every
+          relational engine&#39;s Default source gets the table while the runner claims only from the Default
+          database of <code>DataSource</code> (<code>.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27</code>,
+          <code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>, <code>ScheduledJobRunner.cs:235</code>); the
+          job-store subsection now says so. It maps table <code>ScheduledJobs</code>
+          keyed by <code>JobName</code> with no <code>HasQueryFilter</code> (<code>:33-34</code>) and caps <code>LastError</code> at 2048 characters
+          (<code>:38</code>). The Decision paragraph on the job store now names it.</li>
+          <li><strong>Design time registers the same contributor.</strong> <code>DesignTimeDbContextHelper</code> no longer feeds a
+          <code>SchedulerSettings</code> to the context; when <code>EnableScheduler</code> is set
+          (<code>.../Design/DesignTimeDbContextOptions.cs:41</code>) it registers a <code>ScheduledJobModelContributor</code> over
+          <code>SchedulerSettings { Enabled = true }</code> (<code>.../Design/DesignTimeDbContextHelper.cs:192-193</code>). The
+          design-time subsection is corrected.</li>
+          <li>Anchors re-verified against current source: the outbox claim <code>ExecuteUpdateAsync</code>
+          (<code>OutboxProcessor.cs:494-498</code>, setting <code>LockedUntil</code> and <code>LockToken</code> at <code>:496</code>) inside
+          <code>ClaimEligibleAsync</code> (<code>:467</code>), the plain or keyed branch (<code>:490-492</code>), <code>FilterClaimable</code>
+          (<code>:546-553</code>), <code>FilterUnblocked</code> (<code>:562</code>) composing <code>FilterClaimable</code> (<code>:566</code>), and the partial-claim
+          re-read by <code>LockToken</code> (<code>:507-511</code>); the soft-delete filter (<code>ApplicationDbContext.cs:697</code>, <code>:706</code>);
+          <code>ComputeWaitTime</code> (<code>ScheduledJobRunner.cs:157-171</code>, one-second floor <code>:165-167</code>), the settings copy
+          taken at construction (<code>:48</code>), the startup delay (<code>:71</code>), <code>ResolveCronExpression</code> (<code>:181</code>),
+          <code>TryGetNextOccurrence</code> (<code>:195</code>, Cronos at <code>:206</code>), <code>SyncRegistrationsAsync</code> (<code>:278</code>) with its per-job
+          resolve (<code>:297</code>), unchanged-row skip (<code>:298-304</code>), parse (<code>:306</code>), new-row park (<code>:324</code>, <code>Skipped</code> at
+          <code>:325</code>) and changed-row update (<code>UpdateScheduleAsync</code>, <code>:345-377</code>, park at <code>:353</code>), and the completion
+          path&#39;s park (<code>:556</code>); <code>SchedulerSettings</code> <code>Enabled</code> (<code>SchedulerSettings.cs:25</code>), with
+          <code>PollingIntervalSeconds</code>, <code>LeaseSeconds</code>, <code>DataSource</code>, <code>Jobs</code> and the override <code>Cron</code> unchanged
+          (<code>:34</code>, <code>:46</code>, <code>:55</code>, <code>:63</code>, <code>:78</code>); <code>AddScheduledJobs</code> (<code>DependencyInjection.Jobs.cs:37</code>, runner at
+          <code>:47</code>) and <code>AddScheduledJob&lt;TJob&gt;()</code> (<code>:76</code>); <code>AddPermissions</code> (<code>AuthorizationExtensions.cs:115</code>) and
+          <code>EnsurePermissionRegistry</code> (<code>:194</code>, called at <code>:119</code>). The earlier revision entries above are left as
+          written; their <code>ConfigureScheduler</code> references and most of their anchors are stale.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox whose claim-lease idiom and smart wait this reuses
           verbatim, and whose at-least-once posture it inherits along with the idempotency obligation on job bodies),
@@ -674,6 +727,7 @@
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

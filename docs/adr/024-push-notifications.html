@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -272,7 +272,8 @@
           Revised 2026-10-21: the ADC Notification scale block is read correctly (its two preconditions make more than one replica safe, and <code>maxReplicas: 2</code> is right-sizing for measured load, not a backplane limit); anchors refreshed.
           Revised 2026-10-26: the per-user hub connection cap is recorded as per replica, <code>AddPushNotifications</code> is recorded as also replacing the SignalR <code>IUserIdProvider</code>, the Store payment-failed saga handler is recorded as also re-arming the payment deadline when unpaid-order expiry is enabled (the default), ADR-135 is linked, and anchors refreshed.
           Revised 2026-10-28: the Store guest order-received email is recorded as an inline best-effort send outside ADR-114 (so not every order email retries and dead-letters), the three further durable Store order-email call sites are named, and anchors refreshed.
-          Revised 2026-11-23: the native-push leg is recorded as also storing its per-platform outcome on the <code>PushNotification</code> audit row, <code>AddPushNotifications</code> as also registering a startup warning when no <code>IChannelJoinAuthorizer</code> is registered, and anchors refreshed.</p>
+          Revised 2026-11-23: the native-push leg is recorded as also storing its per-platform outcome on the <code>PushNotification</code> audit row, <code>AddPushNotifications</code> as also registering a startup warning when no <code>IChannelJoinAuthorizer</code> is registered, and anchors refreshed.
+          Revised 2026-12-06: delivery is recorded as an asynchronous keyset-paged internal-command walk (the send request saves the audit row, queues the first page and returns <code>Pending</code>; each page is its own transaction), the recipient provider as required with no null default, channel joins as failing closed without an <code>IChannelJoinAuthorizer</code>, a dead-lettered page as truncating the walk and marking the notification <code>Failed</code>, the native outcome as accumulated per page through <code>AddNativePushOutcome</code>, and anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The framework needs to deliver user-facing notifications (an organizer broadcasting a schedule change,
           a per-user alert). Two delivery models each fail on their own. A pure real-time push over a WebSocket
@@ -287,31 +288,46 @@
           <p>Deliver notifications over two channels from one application use case, with the transport and the
           recipient policy both behind abstractions.</p>
           <ul>
-          <li><strong>A durable per-user inbox plus a transient real-time push, written in that order.</strong>
-          <code>SendPushNotificationHandler</code> (<code>MMCA.Common.Application</code>) resolves recipients, creates a
+          <li><strong>A durable per-user inbox plus a transient real-time push, written in that order, page by page.</strong>
+          <code>SendPushNotificationHandler</code> (<code>MMCA.Common.Application</code>) does not deliver in the request. It counts
+          the recipients (<code>CountRecipientsAsync</code>, <code>SendPushNotificationHandler.cs:80-81</code>), creates a
           <code>PushNotification</code> aggregate (<code>MMCA.Common.Domain.Notifications.PushNotifications</code>, the audit record of
           what was sent, carrying the caller&#39;s optional <code>ScopeKey</code> alongside the title, body, sender and
-          recipient count, <code>SendPushNotificationHandler.cs:86-92</code>), persists one <code>UserNotification</code> inbox row
-          per recipient (<code>MMCA.Common.Domain.Notifications.UserNotifications</code>, carrying <code>IsRead</code> / <code>ReadOn</code> with
-          an idempotent <code>MarkAsRead</code>), and only then dispatches the live push. The inbox is the durable source
-          of truth; the push is the best-effort live layer over it. The three saves (audit row, inbox rows,
-          terminal status, <code>:102</code>, <code>:112</code>, <code>:144</code>) are one unit: <code>SendPushNotificationCommand</code> is
-          <code>ITransactional</code> (<code>SendPushNotificationCommand.cs:23</code>), so a fault anywhere rolls the whole send
-          back, and the live legs run inside that unit, making live delivery at-least-once and the inbox rows
-          exactly-once (<code>SendPushNotificationHandler.cs:21-31</code>).</li>
+          recipient count, <code>:91-97</code>), saves it (<code>:108</code>), schedules the first
+          <code>DeliverPushNotificationPageInternalCommand</code> as an ADR-114 internal command (<code>:110-112</code>) and returns
+          the notification as <code>Pending</code> (<code>:121</code>, remarks at <code>:27-29</code>). The fan-out is a durable keyset-paged
+          walk: each page handler reads the next <code>NotificationSettings.DeliveryPageSize</code> recipients after its
+          cursor (default 500, <code>[Range(1, 10000)]</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationSettings.cs:21-22</code>),
+          persists one <code>UserNotification</code> inbox row per recipient
+          (<code>MMCA.Common.Domain.Notifications.UserNotifications</code>, carrying <code>IsRead</code> / <code>ReadOn</code> with an
+          idempotent <code>MarkAsRead</code>) and saves them (<code>DeliverPushNotificationPageInternalCommandHandler.cs:140-143</code>),
+          and only then dispatches the live push for that page (<code>:145</code>). The last page (shorter than a full
+          page) moves a still-pending notification to <code>Sent</code> (<code>:86-89</code>, <code>:223-228</code>); otherwise the page
+          schedules the next one (<code>:92-94</code>). The inbox is the durable source of truth; the push is the
+          best-effort live layer over it. There are two transactional units. <code>SendPushNotificationCommand</code> is
+          <code>ITransactional</code> (<code>SendPushNotificationCommand.cs:23</code>) and holds only the audit row and the first
+          page&#39;s queue row, so a committed notification always has its delivery queued; no sender call runs
+          inside it (<code>:12-18</code>, <code>SendPushNotificationHandler.cs:22-30</code>). Each page is its own <code>ITransactional</code>
+          internal command (<code>DeliverPushNotificationPageInternalCommand.cs:13-15</code>, <code>:25</code>): its inbox rows, its
+          outcome on the notification row and the next page&#39;s schedule commit together (page save at
+          <code>DeliverPushNotificationPageInternalCommandHandler.cs:102</code>). A re-run of an already committed page
+          finds an inbox row past its cursor and does nothing (<code>:73-77</code>, <code>:110-118</code>), so per page the live and
+          native legs are at-least-once and the inbox rows exactly-once (<code>:24-30</code>).</li>
           <li><strong>A send is idempotent only when the caller opts in.</strong> The command may carry a <code>DedupKey</code>; when it is
           present and not whitespace the handler scopes it to the sender (the stored key is the hex SHA-256 of
-          <code>{sentByUserId}:{clientKey}</code>, <code>SendPushNotificationHandler.cs:199-201</code>), so another caller reusing the
+          <code>{sentByUserId}:{clientKey}</code>, <code>SendPushNotificationHandler.cs:131-133</code>, whitespace treated as absent
+          at <code>:65-67</code>), so another caller reusing the
           same client key neither suppresses this send nor is handed this sender&#39;s notification. It looks that
           scoped key up before doing anything else and, on a hit, returns the already-sent notification without
-          resolving recipients, writing inbox rows, or pushing (<code>SendPushNotificationHandler.cs:60-71</code>, lookup
-          in <code>FindByDedupKeyAsync</code> at <code>:219-228</code>). That lookup is a check-then-act, so two concurrent retries
+          counting recipients or scheduling delivery (<code>SendPushNotificationHandler.cs:68-76</code>, lookup
+          in <code>FindByDedupKeyAsync</code> at <code>:140-149</code>). That lookup is a check-then-act, so two concurrent retries
           of the same send both pass it and the loser fails its first save on the filtered unique index on
           <code>DedupKey</code> (<code>PushNotificationConfiguration.cs:79-83</code>). The handler does not recover in place: the
-          failure propagates (<code>SendPushNotificationHandler.cs:101-102</code>) as the persistence exception, surfaced
+          failure propagates (<code>SendPushNotificationHandler.cs:106-108</code>) as the persistence exception, surfaced
           as a 409 through <code>DbUpdateExceptionHandler</code>, the transactional decorator rolls the attempt back, and
           the client&#39;s retry is then answered by the dedup lookup with the winner&#39;s notification
-          (<code>SendPushNotificationHandler.cs:33-41</code>, which also records why a requery is not possible: the failed
+          (<code>SendPushNotificationHandler.cs:31-40</code>, which also records why a requery is not possible: the failed
           insert stays tracked, and on PostgreSQL the violation has already aborted the transaction). With no
           key the path is unchanged: nothing is deduplicated by default.</li>
           <li><strong>Transient delivery is an abstraction with a no-op default.</strong> <code>IPushNotificationSender</code>
@@ -322,28 +338,47 @@
           clients. The hub (<code>NotificationHub</code>) is <code>[Authorize]</code> and is mapped with <code>MapNotificationHub()</code>
           (<code>MMCA.Common.API</code>); the Blazor client wraps it in <code>NotificationHubService</code> (<code>MMCA.Common.UI</code>). The
           hub is no longer notification-only: it also carries an ephemeral live-channel role, exposing
-          <code>JoinChannel</code> / <code>LeaveChannel</code> group management (<code>JoinChannelAsync</code> at <code>NotificationHub.cs:128</code>,
-          <code>LeaveChannelAsync</code> at <code>:145</code>, the hub-method names declared at <code>:36</code> and <code>:39</code>) and a <code>ReceiveChannelEvent</code>
+          <code>JoinChannel</code> / <code>LeaveChannel</code> group management (<code>JoinChannelAsync</code> at <code>NotificationHub.cs:147</code>,
+          <code>LeaveChannelAsync</code> at <code>:189</code>, the hub-method names declared at <code>:48</code> and <code>:51</code>) and a <code>ReceiveChannelEvent</code>
           push that backs <code>ILiveChannelPublisher</code> / <code>SignalRLiveChannelPublisher</code> for transient live-channel
-          events, a path distinct from the durable notification delivery this ADR governs.</li>
-          <li><strong>Recipient selection is the consumer&#39;s policy.</strong> <code>INotificationRecipientProvider</code>
-          (<code>MMCA.Common.Application</code>) defaults to <code>NullNotificationRecipientProvider</code> (returns no recipients);
-          each app registers its own provider that knows its domain&#39;s audience. The framework ships the delivery
-          machinery, not the address book.</li>
-          <li><strong>Delivery failure is non-fatal.</strong> If the live push throws, the handler records <code>MarkAsFailed</code> on the
-          <code>PushNotification</code> and returns success: the inbox rows are already saved in the same unit and commit
-          with the failed status, so the recipient still gets the notification on next load. A send is never
-          rolled back because the WebSocket fan-out failed.</li>
-          <li><strong>An optional third, native-push leg (ADR-044).</strong> After the inbox write and the SignalR push,
-          <code>SendPushNotificationHandler</code> also dispatches through <code>INativePushSender</code>
-          (<code>SendPushNotificationHandler.cs:142</code>, implemented in <code>SendNativeAsync</code> at <code>:153-190</code>), an OS-level
+          events, a path distinct from the durable notification delivery this ADR governs. A channel join
+          fails closed: with no <code>IChannelJoinAuthorizer</code> registered every join is refused
+          (<code>EnsureAuthorizedForChannelAsync</code> at <code>:215-221</code>, constructor doc at <code>:20-25</code>), and joins are
+          bounded per connection by a join budget spent before any other check and a channel cap
+          (<code>:27-32</code>, <code>:152-165</code>).</li>
+          <li><strong>Recipient selection is the consumer&#39;s policy, and it is required.</strong> <code>INotificationRecipientProvider</code>
+          (<code>MMCA.Common.Application</code>) has no default: the host registers its own provider that knows its
+          domain&#39;s audience, and startup fails, naming the registration, when none is registered
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:96-99</code>,
+          <code>NotificationRecipientProviderValidator.cs:19-23</code>). The contract is a count
+          (<code>CountRecipientsAsync</code>) plus a keyset page read in ascending id order (<code>GetRecipientPageAsync</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INotificationRecipientProvider.cs:35</code>,
+          <code>:46</code>). The framework ships the delivery machinery, not the address book.</li>
+          <li><strong>Delivery failure is non-fatal per page, but a dead-lettered page truncates the walk.</strong> If the
+          live push throws, the page handler records <code>MarkAsFailed</code> on the <code>PushNotification</code>
+          (<code>DeliverPushNotificationPageInternalCommandHandler.cs:160-178</code>, <code>:175</code>) and carries on: the page&#39;s
+          inbox rows are already saved in the same unit and commit with the failed status (<code>:102</code>), so those
+          recipients still get the notification on next load, and later pages still run. A page is never
+          rolled back because the WebSocket fan-out failed. A page that fails outright and is dead-lettered
+          ends the walk: no later page is scheduled, so recipients after its cursor get no inbox row, and
+          <code>DeliverPushNotificationPageDeadLetterHandler</code> marks the notification <code>Failed</code>
+          (<code>DeliverPushNotificationPageDeadLetterHandler.cs:8-13</code>, <code>:51</code>). Requeuing that page resumes the
+          walk from its cursor, and the status stays <code>Failed</code> (<code>:20-23</code>). The send request itself returns
+          <code>Pending</code> before any live attempt, so its success says nothing about delivery.</li>
+          <li><strong>An optional third, native-push leg (ADR-044).</strong> After each page&#39;s inbox write and SignalR push,
+          the page handler also dispatches through <code>INativePushSender</code>
+          (<code>DeliverPushNotificationPageInternalCommandHandler.cs:150</code>, implemented in <code>SendNativeAsync</code> at
+          <code>:185-220</code>), an OS-level
           native-push channel that reaches devices the SignalR hub cannot (the app backgrounded or killed). It
-          is best-effort by the same logic as the live push (a throw is logged, never fatal, and the SignalR
-          leg has already decided the audit status). It does record what it did: the per-platform outcome
-          (the delivery unit and the Android and Apple sent and failed counts) is written onto the
-          <code>PushNotification</code> row through <code>RecordNativePushOutcome</code> (<code>:172-177</code>) and saved with the terminal
-          status (<code>:144</code>), and an outcome with no counts and no failure leaves the row unrecorded (<code>:167-171</code>).
-          It defaults to <code>NullNativePushSender</code> (<code>MMCA.Common.Infrastructure</code>, <code>DependencyInjection.cs:377</code>),
+          is best-effort by the same logic as the live push (a throw is logged, never fatal, <code>:214-219</code>, and
+          the SignalR leg decides the audit status). It does record what it did: the per-platform outcome
+          (the delivery unit and the Android and Apple sent and failed counts) is added onto the
+          <code>PushNotification</code> row through <code>AddNativePushOutcome</code> (<code>:201</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:185</code>,
+          which accumulates the counts across pages, <code>:199</code>) and saved with each page
+          (<code>DeliverPushNotificationPageInternalCommandHandler.cs:102</code>), and an outcome with no counts and no
+          failure leaves the row unchanged (<code>DeliverPushNotificationPageInternalCommandHandler.cs:199</code>).
+          It defaults to <code>NullNativePushSender</code> (<code>MMCA.Common.Infrastructure</code>, <code>DependencyInjection.cs:429</code>),
           so it stays inert until a native hub is configured. The design of that channel is ADR-044&#39;s scope; this ADR
           keeps its own on the inbox and SignalR channels, so the &quot;Two-Channel&quot; title names the durable and
           transient channels this record governs, not a hard cap on the number of delivery legs.</li>
@@ -354,38 +389,42 @@
           <code>MapNotificationHub()</code> maps <code>NotificationHub</code> at the configured <code>HubPath</code> just when it is true
           (<code>SignalRExtensions.cs:25</code>). <code>AddPushNotifications</code> binds the section but registers SignalR,
           <code>SignalRPushNotificationSender</code> and <code>SignalRLiveChannelPublisher</code> unconditionally
-          (<code>DependencyInjection.Notifications.cs:41-89</code>, <code>AddSignalR()</code> at <code>:48</code> and the two transient
-          registrations at <code>:76-77</code>), so the opt-in registration, not the flag, is what decides whether
+          (<code>DependencyInjection.Notifications.cs:62-110</code>, <code>AddSignalR()</code> at <code>:69</code> and the two transient
+          registrations at <code>:97-98</code>), so the opt-in registration, not the flag, is what decides whether
           a send goes through SignalR; with <code>Enabled: false</code> the sender is still wired and simply has no hub
           endpoint for clients to connect to. The same method also replaces SignalR&#39;s default
-          <code>IUserIdProvider</code> with <code>ClaimBasedUserIdProvider</code> (<code>:81</code>), which is what maps a user-targeted push
-          to that user&#39;s connections, and registers <code>ChannelJoinAuthorizerMissingWarningService</code> (<code>:86</code>),
-          which logs one startup Warning when no <code>IChannelJoinAuthorizer</code> is registered, since a live-channel
-          join is then open to any authenticated caller with a well-formed key
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:24</code>, <code>:159-162</code>).</li>
+          <code>IUserIdProvider</code> with <code>ClaimBasedUserIdProvider</code> (<code>:102</code>), which is what maps a user-targeted push
+          to that user&#39;s connections, and registers <code>ChannelJoinAuthorizerMissingWarningService</code> (<code>:107</code>),
+          which logs one startup Warning when no <code>IChannelJoinAuthorizer</code> is registered, since the hub then
+          refuses every channel join
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs:38</code>;
+          the per-join refusal is logged at <code>NotificationHub.cs:219</code>).</li>
           <li><strong>The hub client connects WebSockets-only, with no negotiate request.</strong> <code>NotificationHubService</code>
           sets <code>SkipNegotiation = true</code> and <code>Transports = HttpTransportType.WebSockets</code> before branching on
-          the connection mode (<code>NotificationHubService.cs:577-578</code>, the same-origin-proxy early return at
-          <code>:580-583</code>), so every mode opens the connection as a single WebSocket request: the browser path
-          through the same-origin proxy, a browser connecting to the gateway directly (token from
-          <code>AccessTokenProvider</code>, <code>:585</code>), and a direct non-browser connection (server-side Blazor, MAUI),
-          which also gets its own socket factory (<code>:587-590</code>). Negotiate and
+          the connection mode (<code>NotificationHubService.cs:592-593</code>, method at <code>:588</code>, the same-origin-proxy
+          early return at <code>:595-598</code>), so every mode opens the connection as a single WebSocket request: the
+          browser path through the same-origin proxy, a browser connecting to the gateway directly (token
+          from <code>AccessTokenProvider</code>, <code>:600</code>), and a direct non-browser connection (server-side Blazor, MAUI),
+          which also gets its own socket factory (<code>:602-605</code>). Negotiate and
           connect are otherwise two requests, and behind a non-sticky ingress the connect can land on a
           replica that never issued the connection id and be refused with a 404; with no negotiate there is
           nothing to pin, so the hub scales out without session affinity, consistent with the no-affinity
           posture ADR-069 records for the Identity service. Delivery across replicas is then the
-          backplane&#39;s job (above). There is no Server-Sent Events or long-polling fallback (<code>NotificationHubService.cs:550-556</code>).</li>
+          backplane&#39;s job (above). There is no Server-Sent Events or long-polling fallback (<code>NotificationHubService.cs:565-571</code>).</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Each channel covers the other&#39;s failure mode.</strong> The inbox guarantees eventual delivery to offline
-          users; the push gives connected users immediacy. Saving the inbox before pushing, inside one
-          transactional unit, means a crash before commit rolls the whole send back for a retry rather than
-          leaving a pushed notification with no inbox row, and a failed push never takes the inbox rows with it.</li>
-          <li><strong>Null-default abstraction keeps it transport-at-the-edge.</strong> Defaulting <code>IPushNotificationSender</code> and
-          <code>INotificationRecipientProvider</code> to no-ops means application code calls the same handler whether or not
-          a host wires SignalR, matching the framework&#39;s &quot;depend on abstractions, choose transport at the edge&quot;
-          invariant (the same shape as the <code>IMessageBus</code> in-process/broker split).</li>
+          users; the push gives connected users immediacy. Saving a page&#39;s inbox rows before pushing, inside
+          that page&#39;s transactional unit, means a crash before commit rolls the page back for a retry rather
+          than leaving a pushed notification with no inbox row, and a failed push never takes the inbox rows
+          with it. Keeping the sender calls out of the request&#39;s transaction means a large audience neither
+          holds one long transaction open nor makes the caller wait for the fan-out.</li>
+          <li><strong>Null-default transport keeps it transport-at-the-edge.</strong> Defaulting <code>IPushNotificationSender</code> to a
+          no-op means application code calls the same handler whether or not a host wires SignalR, matching
+          the framework&#39;s &quot;depend on abstractions, choose transport at the edge&quot; invariant (the same shape as
+          the <code>IMessageBus</code> in-process/broker split). The recipient provider is deliberately not defaulted: a
+          missing one would make every send fail with no recipients, so startup refuses it instead.</li>
           <li><strong>Best-effort live layer.</strong> Treating the push as advisory (record the failure, keep the commit) avoids
           coupling a business action&#39;s success to a transport that is inherently lossy; the inbox is the contract.</li>
           <li><strong>Recipients belong to the app.</strong> Audience rules are domain logic; a framework provider would either be
@@ -394,21 +433,26 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Fan-out write amplification.</strong> One <code>UserNotification</code> row is written per recipient, so a broadcast to
-          a large audience is a large insert. This is fine for the current per-event / per-tenant audiences but
-          would need a different shape (or a pull model) for very large broadcast lists.</li>
+          a large audience is a large insert, spread over pages of <code>DeliveryPageSize</code> rows (default 500), each
+          in its own transaction. Paging bounds the transaction, not the total: a very large broadcast list is
+          still that many rows, and a pull model would be the different shape for it. A recipient added or
+          removed while the walk runs is delivered or skipped when the walk reaches it, while
+          <code>PushNotification.RecipientCount</code> stays the count taken at send time
+          (<code>DeliverPushNotificationPageInternalCommandHandler.cs:33-37</code>).</li>
           <li><strong>Silent no-op by default.</strong> Because <code>NullPushNotificationSender</code> is the default, a host that forgets
           <code>AddPushNotifications</code> sends nothing live and shows no error. The behavior is intentional (inert until
           opted in) but is a discoverability foot-gun.</li>
           <li><strong>WebSocket auth is a special case, and it differs by connection mode.</strong> A browser cannot add headers
           to the WebSocket upgrade. Through the same-origin proxy the connection carries no token at all and the
-          proxy authenticates from the HttpOnly session cookie (<code>NotificationHubService.cs:558-563</code>, early
-          return at <code>:580-583</code>). A direct non-browser connection (server-side Blazor, MAUI) builds its own
+          proxy authenticates from the HttpOnly session cookie (<code>NotificationHubService.cs:573-579</code>, early
+          return at <code>:595-598</code>). A direct non-browser connection (server-side Blazor, MAUI) builds its own
           <code>ClientWebSocket</code> and sets <code>Authorization: Bearer &lt;token&gt;</code> on the upgrade
-          (<code>NotificationHubService.cs:589</code>, <code>:631-635</code>). Only a browser connecting to the gateway directly
-          still relies on the <code>access_token</code> query string on <code>/hubs</code> (ADR-004), which the server extracts for
-          hub paths
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:156</code>,
-          <code>:184</code>); that path has to be kept exempt from other edge controls.</li>
+          (<code>NotificationHubService.cs:604</code>, <code>ConnectWebSocketAsync</code> at <code>:632</code>, the header at <code>:649</code>). Only a
+          browser connecting to the gateway directly still relies on the <code>access_token</code> query string on
+          <code>/hubs</code> (ADR-004), which the server extracts for hub paths
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:168</code>,
+          the query read at <code>:196</code>, the hub-path match at <code>:199-200</code>; the forwarded-bearer path wires the same
+          events at <code>:115</code>); that path has to be kept exempt from other edge controls.</li>
           <li><strong>Read state is per-user, not on the aggregate.</strong> <code>IsRead</code>/<code>ReadOn</code> live on each <code>UserNotification</code>,
           not on the <code>PushNotification</code>, so &quot;how many recipients have read this&quot; is a query across the inbox
           rows rather than a property of the sent notification.</li>
@@ -416,7 +460,7 @@
           reaches users connected to the same replica that handled the send; the inbox masks this for correctness
           but not for immediacy.</li>
           <li><strong>WebSockets are required; there is no transport fallback.</strong> Because the client pins the transport
-          to WebSockets and skips negotiation (<code>NotificationHubService.cs:577-578</code>), a client or an
+          to WebSockets and skips negotiation (<code>NotificationHubService.cs:592-593</code>), a client or an
           intermediate proxy that cannot carry a WebSocket gets no live push at all rather than degrading to
           Server-Sent Events or long polling. The inbox still delivers on next load, so this costs immediacy,
           not correctness.</li>
@@ -449,7 +493,7 @@
           stays Profile-B <code>Http1AndHttp2</code> for the SignalR WebSocket/HTTP/1.1 path, and since 2026-07-09 it also
           serves an inbound <code>Http2</code>-only h2c gRPC edge on a dedicated named endpoint per ADR-039), ADR-022 (the
           browser-edge auth context the UI client runs in), ADR-044 (the optional OS-level native-push channel
-          <code>SendPushNotificationHandler</code> fires after the inbox and SignalR legs, defaulting to <code>NullNativePushSender</code>),
+          each delivery page fires after its inbox and SignalR legs, defaulting to <code>NullNativePushSender</code>),
           ADR-069 (the record of the Identity service running with no session affinity; the WebSockets-only,
           negotiate-free hub client gives the hub the same posture), ADR-114 (the durable internal-command
           processor the Store order emails other than the inline guest order-received mail are scheduled
@@ -780,6 +824,93 @@
           The 2026-10-26 and 2026-10-28 statements that their lists gave current locations are superseded
           by this one for the anchors above.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The two-channel decision, the transport abstraction, the
+          opt-in sender-scoped dedup, the WebSockets-only hub client, the backplane, the ADC scale block and
+          the email primitive are unchanged. What moved is how delivery runs: it is now a durable paged walk
+          outside the send request, which changes the transactional scope, the failure posture and the
+          recipient contract (the provider is now required and paged, item 4). Separately, channel joins
+          changed since 2026-11-23: the hub then let any authenticated caller join when no authorizer was
+          registered, as that Revision recorded, and it now fails closed (item 5). The live sections are
+          rewritten to match; the earlier Revisions are left as recorded, and their statements about one
+          send-wide unit and open channel joins are superseded by this one.</p>
+          <ol>
+          <li><strong>Delivery is an asynchronous keyset-paged walk.</strong> <code>SendPushNotificationHandler</code> counts the
+          recipients
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:80-81</code>),
+          creates and saves the audit row (<code>:91-97</code>, <code>:108</code>), schedules the first
+          <code>DeliverPushNotificationPageInternalCommand</code> (<code>:110-112</code>) and returns it <code>Pending</code> (<code>:121</code>). Each
+          page (<code>DeliverPushNotificationPageInternalCommandHandler.cs:58-104</code>) reads up to
+          <code>NotificationSettings.DeliveryPageSize</code> recipients after its cursor (default 500,
+          <code>[Range(1, 10000)]</code>, <code>NotificationSettings.cs:21-22</code>), saves their inbox rows (<code>:140-143</code>), runs
+          the live leg (<code>:145</code>) and the native leg (<code>:150</code>), and either schedules the next page (<code>:92-94</code>)
+          or, as the last page, moves a still-pending notification to <code>Sent</code> (<code>:223-228</code>). Inbox before
+          push still holds within a page, and the SignalR batch is still 100
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:14</code>).</li>
+          <li><strong>The transactional scope narrowed to the send plus one unit per page.</strong>
+          <code>SendPushNotificationCommand</code> is still <code>ITransactional</code> (<code>SendPushNotificationCommand.cs:23</code>) but
+          holds only the audit row and the first page&#39;s queue row; no sender call runs inside it (<code>:12-18</code>).
+          Each page is its own <code>ITransactional</code> internal command
+          (<code>DeliverPushNotificationPageInternalCommand.cs:13-15</code>, <code>:25</code>), and the at-least-once live and
+          exactly-once inbox guarantee holds per page (handler remarks <code>:24-30</code>).</li>
+          <li><strong>A dead-lettered page truncates delivery.</strong> A live-leg throw is still non-fatal per page
+          (<code>MarkAsFailed</code> at <code>DeliverPushNotificationPageInternalCommandHandler.cs:175</code>, persisted with the
+          page save at <code>:102</code>). A page that is dead-lettered ends the walk, so recipients after its cursor
+          get no inbox row, and <code>DeliverPushNotificationPageDeadLetterHandler</code> marks the notification
+          <code>Failed</code> (<code>DeliverPushNotificationPageDeadLetterHandler.cs:8-13</code>, <code>:51</code>); requeuing the page
+          resumes the walk and leaves the status <code>Failed</code> (<code>:20-23</code>). &quot;The recipient still gets it on next
+          load&quot; therefore holds for every recipient a committed page reached, not for every recipient.</li>
+          <li><strong>The recipient provider has no default.</strong> <code>NullNotificationRecipientProvider</code> no longer exists in
+          source; startup fails, naming the registration, when no <code>INotificationRecipientProvider</code> is
+          registered (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:96-99</code>,
+          <code>NotificationRecipientProviderValidator.cs:19-23</code>). The interface is <code>CountRecipientsAsync</code>
+          (<code>INotificationRecipientProvider.cs:46</code>) plus the keyset <code>GetRecipientPageAsync</code> (<code>:35</code>). The
+          Rationale no longer cites a no-op recipient default.</li>
+          <li><strong>Channel joins fail closed.</strong> With no <code>IChannelJoinAuthorizer</code> the hub refuses every join
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:215-221</code>,
+          constructor doc <code>:20-25</code>, refusal logged at <code>:219</code>, log message declared at <code>:245</code>), and the
+          startup warning says so (<code>ChannelJoinAuthorizerMissingWarningService.cs:38</code>). The 2026-11-23 item
+          2 reading that a join is then open to any authenticated caller matched the code of that date and
+          is superseded by this change. Joins are also bounded per connection by a
+          join budget spent first and a channel cap (<code>:27-32</code>, <code>:152-165</code>), which the record did not carry.</li>
+          <li><strong>The native outcome accumulates per page.</strong> The method is <code>AddNativePushOutcome</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:185</code>),
+          which adds each page&#39;s counts to the recorded ones (<code>:199</code>). The page handler dispatches the
+          native leg (<code>DeliverPushNotificationPageInternalCommandHandler.cs:150</code>, <code>SendNativeAsync</code>
+          <code>:185-220</code>, the outcome call at <code>:201</code> behind the no-count guard at <code>:199</code>, a throw logged at
+          <code>:214-219</code>) and the outcome is saved with each page (<code>:102</code>). The 2026-11-23 item 1 names
+          (<code>RecordNativePushOutcome</code>, one terminal save) are superseded.</li>
+          <li>Anchors re-verified against current source: the dedup hash at
+          <code>SendPushNotificationHandler.cs:131-133</code>, whitespace guard <code>:65-67</code>, lookup and short-circuit
+          <code>:68-76</code>, <code>FindByDedupKeyAsync</code> <code>:140-149</code>, race comment and first save <code>:106-108</code>, race remarks
+          <code>:31-40</code>; the filtered unique index at <code>PushNotificationConfiguration.cs:79-83</code> (as recorded); the
+          default registrations in <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>
+          (<code>IEmailSender</code> <code>:421</code>, <code>IPushNotificationSender</code> <code>:422</code>, <code>ILiveChannelPublisher</code> <code>:423</code>,
+          <code>INativePushSender</code> <code>:429</code>, <code>IPushDeviceRegistrar</code> <code>:430</code>, inside <code>AddServices()</code> <code>:389</code>, called at
+          <code>:316</code>); <code>AddPushNotifications</code> at <code>DependencyInjection.Notifications.cs:62-110</code> (<code>AddSignalR()</code>
+          <code>:69</code>, <code>ApplicationNamespace.Resolve</code> <code>:80</code>, <code>AddStackExchangeRedis</code> <code>:81-82</code>, the configurator
+          post-configure <code>:86-93</code>, the transient registrations <code>:97-98</code>, the <code>IUserIdProvider</code> replacement
+          <code>:102</code>, the hosted warning service <code>:107</code>); <code>PushNotificationSettings.cs</code> <code>MaxConnectionsPerUser</code>
+          default 20 at <code>:50</code> with <code>[Range(0, 10_000)]</code> at <code>:49</code>, and in <code>NotificationHub.cs</code> the
+          per-replica doc at <code>:65</code>, the static <code>ConnectionsPerUser</code> dictionary at <code>:73</code> and the cap read at
+          <code>:78</code>; the hub <code>[Authorize]</code> at <code>:34</code>, <code>JoinChannelMethod</code> <code>:48</code>, <code>LeaveChannelMethod</code> <code>:51</code>,
+          <code>JoinChannelAsync</code> <code>:147</code>, <code>LeaveChannelAsync</code> <code>:189</code>; <code>NotificationHubService.cs</code>
+          <code>ConfigureConnection</code> <code>:588</code>, negotiation skipped <code>:592-593</code>, early return <code>:595-598</code>,
+          <code>AccessTokenProvider</code> <code>:600</code>, socket factory <code>:602-605</code>, no-fallback doc <code>:565-571</code>, proxy
+          paragraph <code>:573-579</code>, <code>ConnectWebSocketAsync</code> <code>:632</code>, Bearer header <code>:649</code>;
+          <code>WebApplicationBuilderExtensions.Authentication.cs</code> hub-path comment <code>:168</code>, query read <code>:196</code>,
+          hub-path match <code>:199-200</code>, forwarded-bearer wiring <code>:115</code>; <code>SmtpEmailSender.cs</code> (<code>:15</code>,
+          <code>CreateClient</code> called at <code>:46</code>, <code>SendMailAsync</code> <code>:53</code>, factory <code>:76</code>); the ADC Notification scale
+          comment at <code>MMCA.ADC/infra/main.bicep:3384-3400</code> (&quot;more than one replica safe&quot; <code>:3387</code>, cap back to
+          1 <code>:3397</code>, the backplane-errors alert <code>:3398</code>, &quot;not a backplane limit&quot; <code>:3400</code>), the scale rule
+          (<code>maxReplicas: 2</code>) at <code>:3403</code>, the <code>signalr-backplane-errors</code> entry key at <code>:707</code>, and
+          <code>TwoReplicaHubFanOutTests</code> at
+          <code>MMCA.ADC/Tests/Integration/MMCA.ADC.CrossService.IntegrationTests/CrossService/TwoReplicaHubFanOutTests.cs:34</code>;
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/SendOrderPaidEmailInternalCommandHandler.cs</code>
+          takes <code>IEmailSender</code> at <code>:33</code>, sends at <code>:81</code> and builds the body at <code>:88</code> (as recorded).
+          The 2026-11-23 statement that its list gave current locations is superseded by this one for the
+          anchors above.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -805,6 +936,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

@@ -4,7 +4,7 @@
 Accepted (2026-09-12). Extends [ADR-045](045-managed-file-storage-and-avatars.md) from images to
 documents: the framework gains a document content sniffer, a blob-name sanitizer and stored response
 headers, and ADC gains a `SessionAsset` aggregate that uses them. ADR-045's avatar-only scope
-statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed.
+statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed. Revised 2026-12-06: Part 5 no longer claims an account-scoped data-plane grant in the template covers the session-assets container (the template declares none; bootstrap-identities.ps1 grants Storage Blob Data Contributor per identity and per container), the UI.Web literal's test is named correctly as SameOriginApiProxySettingsTests, and anchors were refreshed.
 
 ## Context
 A speaker finishes a talk and forty people want the deck. Until now ADC's only answer was
@@ -63,20 +63,20 @@ session's materials if they hold `conference:session-assets:manage`
 granted to Organizer through the full Conference set at `:58-72` (`:70`) and to ContentEditor through
 the ContentManagement set at `:79-88` (`:87`); the grants are declared once in
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Authorization/ConferencePermissionGrants.cs:53-54`,
-applied by the service at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:45`
+applied by the service at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:43`
 and by the token-minting Identity host at
 `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs:56`, per
 `ConferencePermissionGrants.cs:12-17`)
 **or** if
 their token's `speaker_id` claim is among the session's current, non-deleted speakers. The second
-leg is data, not a capability, so no attribute can express it: the controller's write actions carry a
-plain `[Authorize]`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/SessionAssets/SessionAssetsController.cs:61`)
+leg is data, not a capability, so no attribute can express it: the controller's write actions inherit
+a plain class-level `[Authorize]`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/SessionAssets/SessionAssetsController.cs:63`)
 and every handler re-asks `SessionAssetAccessService`
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/SessionAssetAccessService.cs:22`,
 the decision at `:47`), which reads the session's own `SessionSpeakers` rows (`:135-137`). The file
 upload action alone adds a claim-level pre-check that refuses a caller holding neither a `speaker_id`
-claim nor the capability before its handler runs (`SessionAssetsController.cs:177-191`); it settles
+claim nor the capability before its handler runs (`SessionAssetsController.cs:183-197`); it settles
 no per-session question, and the link, update and delete actions have none. Reading
 the speaker list rather than the asset's `UploadedBySpeakerId` is deliberate: a co-speaker can fix a
 colleague's typo, and a speaker removed from the session loses the right immediately without any row
@@ -84,26 +84,27 @@ being rewritten.
 
 **3. The anonymous read applies the public-session rule and answers empty, not 404.** The list
 action is `[AllowAnonymous]` and output-cached under the sessions policy
-(`SessionAssetsController.cs:87-89`), because it is part of the public session page. A caller who
+(`SessionAssetsController.cs:93-95`), because it is part of the public session page. A caller who
 cannot see the session gets an **empty list**
 (`.../SessionAssets/UseCases/GetBySession/GetSessionAssetsHandler.cs:44-47`), so a guessed session id
 cannot confirm that an unannounced talk has materials. Visibility reuses the same BR-49 status
 allow-list every other public read uses, plus BR-108's published-event rule
 (`SessionAssetAccessService.cs:118-133`). A speaker or a privileged reader sees more than the public
 projection, so their response is kept out of the shared cache entry by turning cache storage off for
-that request (`SessionAssetsController.cs:101-104`).
+that request (`SessionAssetsController.cs:107-110`).
 
 **4. Document safety is a framework gate, not an ADC one.** Three additions to MMCA.Common, all
 under `MMCA.Common.Application/Interfaces/Infrastructure/Storage/`:
 
-- **`DocumentContentSniffer`** (`DocumentContentSniffer.cs:49`) accepts pdf, pptx, docx, xlsx, zip,
-  txt and md, and only when the **bytes and the extension agree** (`Detect`, `:91`); the
+- **`DocumentContentSniffer`** (`DocumentContentSniffer.cs:51`) accepts pdf, pptx, docx, xlsx, zip,
+  txt and md, and only when the **bytes and the extension agree** (`Detect`, `:93`, with a memory
+  overload at `:121`); the
   client-declared content type is never consulted, so a `.pdf` name over zip bytes and an executable
   renamed to `.docx` are both refused. Office Open XML is the interesting case, because every one of
   those three formats is a zip: the sniffer requires the zip signature **and** a `[Content_Types].xml`
-  entry at the package root (`:153-188`), reads **entry names only** (`:176-177`, opening an entry
+  entry at the package root (`:155-190`), reads **entry names only** (`:177-179`, opening an entry
   stream is what a zip bomb waits for), and bails out of an archive declaring more than 4096 entries
-  (`:61`, `:170-173`). Text formats must decode as NUL-free UTF-8 (`:197-211`). The canonical MIME
+  (`:63`, `:172-175`). Text formats must decode as NUL-free UTF-8 (`:199-213`). The canonical MIME
   type the sniffer returns is what gets stored, so the type a browser is later served is derived from
   the bytes.
 - **`BlobNames.SanitizeFileName`** (`BlobNames.cs:33`) reduces a user-supplied name to
@@ -119,41 +120,46 @@ under `MMCA.Common.Application/Interfaces/Infrastructure/Storage/`:
   cloud adapter implements it, stores the headers with the object, and forwards its three-argument
   overload to it with `FileUploadOptions.None`: `AzureBlobFileStorageService` in MMCA.Common.Azure
   writes them onto `BlobHttpHeaders`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:34`, headers
-  `:45-50`, forward `:29-30`), `S3FileStorageService` in MMCA.Common.Aws
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:37`, headers
+  `:48-53`, forward `:32-33`), `S3FileStorageService` in MMCA.Common.Aws
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:40`, headers `:64-71`,
   forward `:35-36`) and `GcsFileStorageService` in MMCA.Common.Gcp
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:42`, headers `:57-58`,
-  forward `:37-38`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:43`, headers `:58-59`,
+  forward `:38-39`).
 
 ADC's upload handler sniffs first and stores the canonical type
-(`.../SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:66-73`), and picks the
+(`.../SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:65-74`), and picks the
 disposition by format: a PDF is `inline`, so it opens in the browser's own viewer, and everything
-else is `attachment` (`:151-153`), both with an immutable one-year `Cache-Control` (`:47`) that is
+else is `attachment` (`:152-154`), both with an immutable one-year `Cache-Control` (`:48`) that is
 safe precisely because a blob name carries a fresh asset id and therefore never changes content.
 
 **5. Storage reuses ADR-045 with its own container, and downloads go straight to the blob.** The
 Conference service registers the same `AddAzureBlobFileStorage`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:300`) against a new **public-read
-`session-assets` container** on the existing storage account (`MMCA.ADC/infra/main.bicep:1686-1692`,
-container name injected at `:2510`); the account-scoped data-plane grant already covers it, so no
-second role assignment (`:1722-1730`, comment at `:1713-1715`). The blob name is
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:280`) against a new **public-read
+`session-assets` container** on the existing storage account (`MMCA.ADC/infra/main.bicep:2056-2062`,
+container name injected at `:3007`). The template declares no data-plane role assignment for it,
+or for any container: the deploy identity lacks `roleAssignments/write` (ADR-061), so
+`MMCA.ADC/scripts/security/bootstrap-identities.ps1` grants Storage Blob Data Contributor per
+identity and per container, the Conference identity on `session-assets` alone (`:21-22`, `:92`,
+grant `:236`; template comment `main.bicep:2078-2083`). The older app-setting comment above the
+container-name injection (`main.bicep:3003-3005`) still mentions an account-scoped grant covering
+both containers; no such resource remains in the template. The blob name is
 `{eventId}/{sessionId}/{assetId}/{sanitized-file-name}`
-(`UploadSessionAssetHandler.cs:90-94`), which is what makes a public container acceptable: the GUID
+(`UploadSessionAssetHandler.cs:93-95`), which is what makes a public container acceptable: the GUID
 segment is unguessable, so holding one asset URL reveals nothing about any other. Attendees download
 from blob storage directly, as they already do for avatars, with no API proxy and no CDN in front.
 Where storage is not configured, the null default stands and an upload fails with
-`SessionAsset.StorageNotConfigured` while links keep working (`:56-62`), which is the local-dev
+`SessionAsset.StorageNotConfigured` while links keep working (`:57-63`), which is the local-dev
 posture. Microsoft Defender for Storage, on-upload malware scanning included, is switched as a whole
 by the bicep parameter `enableSessionAssetMalwareScanning`, **defaulting to false** since 2026-10-26
-as a cost decision (`MMCA.ADC/infra/main.bicep:157-158`). The settings resource is declared
-unconditionally (`:1739-1755`) and writes both the plan's `isEnabled` (`:1743`) and
-`malwareScanning.onUpload.isEnabled` (`:1746`) from that parameter, so the default actively writes
-the plan off instead of leaving an earlier plan running under an incremental deploy (`:1732-1735`);
-when it is on, the per-GB scanning cost is bounded by a 50 GB monthly cap (`:1747`). The parameter
+as a cost decision (`MMCA.ADC/infra/main.bicep:162-163`). The settings resource is declared
+unconditionally (`:2095-2111`) and writes both the plan's `isEnabled` (`:2099`) and
+`malwareScanning.onUpload.isEnabled` (`:2102`) from that parameter, so the default actively writes
+the plan off instead of leaving an earlier plan running under an incremental deploy (`:2089-2091`);
+when it is on, the per-GB scanning cost is bounded by a 50 GB monthly cap (`:2103`). The parameter
 alone does not give scanning: its description records that on-upload scanning never activated on
 this subscription because it needs the subscription-level DefenderForStorageV2 plan, which only the
-subscription owner can enable, and says to set it true only together with that plan (`:157`). The
+subscription owner can enable, and says to set it true only together with that plan (`:162`). The
 content gate is the control; malware scanning, where enabled, is defence in depth behind it.
 
 **6. Blob removal is an internal command scheduled in the delete's transaction.** Deleting the row and deleting the bytes are
@@ -172,14 +178,14 @@ blobs, `:81-89`), an event delete
 `EventCascadeDeletionDomainService.CascadeDelete` which now takes the event's assets as a fifth
 collection, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventCascadeDeletionDomainService.cs:31-37`),
 and an upload whose row could not be created or failed to commit after the bytes had already landed
-(`UploadSessionAssetHandler.cs:114`, `:129`). The three delete paths schedule **inside** the delete's
+(`UploadSessionAssetHandler.cs:115`, `:130`). The three delete paths schedule **inside** the delete's
 transaction, before its save, so the internal-command row commits with the soft-delete or not at
 all: the processor only sees it once the delete has committed, so a rolled-back delete never removes
 a file its row still points at, and a scheduling failure fails the delete, which rolls back, rather
 than committing it without the file's removal. There is no post-commit tail. Only the upload-orphan
 path schedules outside a transaction, from `ScheduleOrphanCleanupAsync`
-(`UploadSessionAssetHandler.cs:176-193`), and only it logs a blob that could not be scheduled as one
-that must be removed by hand (`:198-202`).
+(`UploadSessionAssetHandler.cs:178-197`), and only it logs a blob that could not be scheduled as one
+that must be removed by hand (`:202-206`).
 
 **Limits.** 50 MB per file and at most 10 live assets per session, both stated once on
 `SessionAssetLimits`
@@ -189,19 +195,19 @@ server share; the per-session cap is enforced by a grouped count at
 `SessionAssetAccessService.cs:60-83`. The transport cap is the file size plus 64 KB
 of multipart headroom (`SessionAssetLimits.cs:20`), because a file at exactly the limit is otherwise
 refused by Kestrel with a bare 413 before the friendly validation error can run; the controller
-applies it with `[RequestSizeLimit]` (`SessionAssetsController.cs:162`). The YARP gateway
+applies it with `[RequestSizeLimit]` (`SessionAssetsController.cs:168`). The YARP gateway
 terminates the request before the service sees it, so the body-size raise there is **path-scoped to
 `/SessionAssets/file` alone**: that path has its own route, `conference-session-assets-file`, which
 carries YARP's per-route `MaxRequestBodySize` and wins over the `/SessionAssets` catch-all with
-`Order` -1 (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:275-281`, path match `:278`,
-cap `:280`, reasoning `:267-274`), not a global raise: every other route keeps its default budget.
-Both gateway routes are anonymous, as every gateway route is (`:276`, `:283`). The UI.Web
+`Order` -1 (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:279-285`, path match `:282`,
+cap `:284`, reasoning `:271-278`), not a global raise: every other route keeps its default budget.
+Both gateway routes are anonymous, as every gateway route is (`:280`, `:287`). The UI.Web
 same-origin proxy raises its own cap for that one path too, also path-scoped but by a different
 mechanism: its `MaxRequestBodySizeByPath` entry
 (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:88-89`) is read by MMCA.Common's
 `SameOriginApiProxyEndpoint`, which sets `IHttpMaxRequestBodySizeFeature` per matching request
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:373`,
-assignment `:386`).
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:375`,
+assignment `:388`).
 
 **UI.** Speakers and organizers manage a session's materials through
 `Conference.UI/Pages/SessionAssets/SessionAssetsPanel.razor`, hosted on both the speaker dashboard
@@ -269,8 +275,8 @@ an attendee "materials posted" notification on a bookmarked session.
   a stored deck has been transformed, so a payload the sniffer's format rules admit is a payload the
   container serves. The sniffer bounds the format, not the content; Defender for Storage exists for
   exactly that residue, but the template writes it off by default as a cost decision
-  (`MMCA.ADC/infra/main.bicep:158`, `:1743`, `:1746`), and on-upload scanning also needs a
-  subscription-level plan only the subscription owner can enable (`:157`), so the posture the
+  (`MMCA.ADC/infra/main.bicep:163`, `:2099`, `:2102`), and on-upload scanning also needs a
+  subscription-level plan only the subscription owner can enable (`:162`), so the posture the
   template deploys is format-checked but not malware-scanned.
 - **Blob cleanup is eventually consistent.** Every delete path commits the blob-removal row with the
   delete, but the processor runs it later, so between the commit and the queue's next tick the file
@@ -279,24 +285,25 @@ an attendee "materials posted" notification on a bookmarked session.
   and there is no reconciler that walks the container looking for blobs with no row.
 - **The gateway carries a duplicated literal.** The Gateway references no Conference assembly, so its
   50 MB plus 64 KB body limit is a literal in its route configuration rather than
-  `SessionAssetLimits.MaxRequestBytes` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:280`),
-  and `RouteMapTests` pins it against its own restated constant
-  (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:75`). The UI.Web proxy holds the same
+  `SessionAssetLimits.MaxRequestBytes` (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:284`),
+  and `RouteMapTests` pins it against its own restated constant, written as the expression
+  `50L * 1024 * 1024 + 64 * 1024` (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:78`,
+  asserted at `:453`). The UI.Web proxy holds the same
   literal (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:89`), tied to the constant itself
-  by `MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SameOriginApiProxyBodySizeTests.cs:30`. The real
+  by `MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SameOriginApiProxySettingsTests.cs:33`. The real
   enforcement is the service-side attribute, but four values have to be changed together: the
   constant, the gateway literal, the gateway test's restated constant and the UI.Web literal (whose
   test fails otherwise). The gateway's reasoning comment also restates the number
-  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:270`).
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:274`).
 - **Two authorization shapes now live in one module.** Every other Conference controller is readable
   from its attributes; this one is not, because half its rule is data. The handlers are the authority
   for the per-session decision and the controller stamps the claim; the one thing it decides itself
   is a claim-level pre-check on the file upload, which refuses a caller holding neither a
   `speaker_id` claim nor the manage capability before the 50 MB buffer, the sniff and the handler run
-  (`SessionAssetsController.cs:177-191`). It does not stop the upload being buffered: MVC form binding
+  (`SessionAssetsController.cs:183-197`). It does not stop the upload being buffered: MVC form binding
   has already spooled the multipart body to a temp file before the action runs, and refusing earlier
   needs a claim-level policy evaluated before binding, which the source records as a follow-up
-  (`:181-183`). That split is correct and is also the kind of thing a
+  (`:187-189`). That split is correct and is also the kind of thing a
   reviewer scanning attributes will miss. The architecture test that pins the anonymous surface names the list
   action explicitly for that reason.
 - **A speaker can publish to the public web with no review.** The capability model deliberately gives
@@ -486,6 +493,53 @@ pre-check (`:168-182`, `:172-174`) and gateway route (`appsettings.json:221-225`
    resource `:1739-1755` (`isEnabled` `:1743`, `onUpload.isEnabled` `:1746`, cap `:1747`,
    incremental-deploy comment `:1732-1735`); and the v1.210.0 breaking change at
    `MMCA.Common/CHANGELOG.md:2211-2212` (release heading `:2149`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the limits, the template's Defender for
+Storage default (off) with the 50 GB cap and the gateway's dedicated upload route are unchanged.
+Part 5's data-plane grant changed on 2026-12-02, one test file was misnamed, and the anchors below
+moved, so the 2026-11-23 list no longer holds for them, including its account-scoped grant
+(`:1722-1730`) and coverage comment (`:1713-1715`) anchors, whose resource no longer exists.
+
+1. Part 5's grant moved out of the template (ADC #392, 2026-12-02). Until then the template
+   declared an account-scoped Storage Blob Data Contributor assignment covering the
+   `session-assets` container; that change removed it. The template now declares no data-plane role
+   assignment: the deploy identity lacks `roleAssignments/write` (ADR-061), so its comment hands the
+   grants to the operator script (`MMCA.ADC/infra/main.bicep:2078-2083`), and
+   `MMCA.ADC/scripts/security/bootstrap-identities.ps1` grants that role per identity and per
+   container, the Conference identity on `session-assets` alone (`:21-22`, `:92`, grant `:236`).
+   The app-setting comment at `main.bicep:3003-3005` still describes the old account-scoped grant
+   (source comment drift).
+2. The "duplicated literal" trade-off names the real UI.Web test: the tie to
+   `SessionAssetLimits.MaxRequestBytes` is in
+   `MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/SameOriginApiProxySettingsTests.cs:33` (config key
+   `:21`); no `SameOriginApiProxyBodySizeTests.cs` exists. The gateway test's restated constant is
+   the expression `50L * 1024 * 1024 + 64 * 1024`
+   (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:78`, asserted at `:453`).
+3. Anchors re-verified against current source: the grant call
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:43`; the
+   controller's class-level `[Authorize]` `SessionAssetsController.cs:63`, the list action
+   `:93-95` and its cache-storage switch `:107-110`, `[RequestSizeLimit]` `:168`, and the upload
+   pre-check `:183-197` with its follow-up note `:187-189`; `DocumentContentSniffer.cs:51`,
+   `Detect` `:93` (memory overload `:121`), the 4096-entry constant `:63`, the Office Open XML
+   check `:155-190` with its entry-count reject `:172-175` and names-only match `:177-179`, and the
+   UTF-8 check `:199-213`; the Azure overload `AzureBlobFileStorageService.cs:37`, its
+   `BlobHttpHeaders` block `:48-53` and forward `:32-33`; the GCS overload
+   `GcsFileStorageService.cs:43`, headers `:58-59` and forward `:38-39`; in
+   `UploadSessionAssetHandler.cs` the storage guard `:57-63`, the sniff `:65-74`, the
+   `Cache-Control` constant `:48`, the blob name `:93-95`, the PDF-inline choice `:152-154`, the
+   orphan schedules `:115` and `:130`, `ScheduleOrphanCleanupAsync` `:178-197` and its
+   removal-by-hand log messages `:202-206`; the Conference service registration
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:280`; the public-read container
+   `MMCA.ADC/infra/main.bicep:2056-2062` (name `:2058`, `publicAccess: 'Blob'` `:2060`), its
+   container name injected at `:3007`; the scanning parameter `:163` and its description `:162`;
+   the settings resource `:2095-2111` (`isEnabled` `:2099`, `onUpload.isEnabled` `:2102`, cap
+   `:2103`, incremental-deploy comment `:2089-2091`); the gateway route
+   `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:279-285` (anonymous `:280`, path
+   `:282`, cap `:284`), its reasoning `:271-278` (literal restated `:274`) and the catch-all
+   `:286-290` (anonymous `:287`); `SameOriginApiProxyEndpoint.cs:375` with its assignment `:388`;
+   and the v1.210.0 breaking change at `MMCA.Common/CHANGELOG.md:2823-2824` (release heading
+   `:2761`).
 
 ## Related
 [ADR-045](045-managed-file-storage-and-avatars.md) (the storage abstraction, the image path this

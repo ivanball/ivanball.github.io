@@ -12,6 +12,7 @@ Revised 2026-10-21: the set-based `ExecuteUpdateAsync` path is recorded as re-st
 Revised 2026-10-26: concurrency conflicts are counted by `ConcurrencyConflictMetrics` in both the `[SupportsIfMatch]` filter and the global handler, the constructor-dependency trade-off records that this metric took the static-dependency route while the problem helper resolves its services from the request, and stale repository, filter and `DbUpdateExceptionHandler` anchors were refreshed.
 Revised 2026-11-12: `SetConcurrencyETag` is recorded on `ApiControllerBase`, `[SupportsIfMatch]` declares its own 412 and 428 response metadata for OpenAPI, the conditional-write helpers on `ApiControllerBase` are recorded as the standard action body that answers a successful update with a weak `ETag`, and the filter anchors were refreshed.
 Revised 2026-11-23: anchors refreshed against current source; no decision changed.
+Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler's Warning/Error log split is recorded, and stale anchors were refreshed.
 ## Context
 Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
 case fetches the tracked entity, applies the request, and calls `SaveChangesAsync`. With one shared
@@ -42,21 +43,21 @@ stale update fails inside the UPDATE statement.
 
 - **A `RowVersion` token on the audit base.** `AuditableBaseEntity<TIdentifierType>` carries a
   `byte[] RowVersion` property with a private setter
-  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:53`), so every
+  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:55`), so every
   aggregate root and child entity inherits it, and the base implements `IRowVersioned` (`:13`,
   declared in `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IRowVersioned.cs`) so a child
   row can be reached without a second generic parameter. EF configures the property on **every**
   non-owned `IAuditableEntity` in `ConfigureConcurrencyTokens`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:737`,
-  called from `OnModelCreating` at `:556`). The mapping keys on the engine's declared capability
-  (`Engine.Capabilities.RowVersion == RowVersionStrategy.StoreGenerated`, `:740`) rather than on the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:834`,
+  called from `OnModelCreating` at `:656`). The mapping keys on the engine's declared capability
+  (`Engine.Capabilities.RowVersion == RowVersionStrategy.StoreGenerated`, `:837`) rather than on the
   provider: SQL Server, the one engine declaring `StoreGenerated`, maps it to a server-generated
-  `rowversion` (`IsRowVersion`, `:750`), and the other relational engines map it as a plain
-  application-managed token (`IsConcurrencyToken`, `:754`). EF then includes the token in every change-tracked (`SaveChanges`)
+  `rowversion` (`IsRowVersion`, `:847`), and the other relational engines map it as a plain
+  application-managed token (`IsConcurrencyToken`, `:851`). EF then includes the token in every change-tracked (`SaveChanges`)
   UPDATE/DELETE `WHERE` clause and raises `DbUpdateConcurrencyException` when it matches no row. The
   set-based `ExecuteUpdateAsync` path is the exception: its `WHERE` is only the caller's predicate and
   a non-match returns `0` rather than throwing
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:468`;
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:491`;
   see Trade-offs).
 - **A read carries the token; a write does not.** `IConcurrencyAware`
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/DTOs/IConcurrencyAware.cs:15`) declares a
@@ -64,23 +65,23 @@ stale update fails inside the UPDATE statement.
   client can be rendered with its version. An update request implements nothing of the kind: the
   precondition travels in the header alone (`:9-14`).
 - **The read emits a weak `ETag`.** `EntityControllerBase.GetByIdAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:362`) calls
-  `SetConcurrencyETag(result.Value)` (`:383`). The helper lives on `ApiControllerBase`, the base of
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:376`) calls
+  `SetConcurrencyETag(result.Value)` (`:397`). The helper lives on `ApiControllerBase`, the base of
   the entity and use-case controllers
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:125`; the OAuth and
-  service-info bases derive `ControllerBase` directly, `OAuthControllerBase.cs:60`,
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:136`; the OAuth and
+  service-info bases derive `ControllerBase` directly, `OAuthControllerBase.cs:56`,
   `ServiceInfoControllerBase.cs:30`), and
   renders the served row's token as `W/"<base64>"` (formatted by `ConcurrencyETag.Format`,
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ConcurrencyETag.cs:40`, and written to the
-  response at `ApiControllerBase.cs:133`). Weak is the honest
+  response at `ApiControllerBase.cs:144`). Weak is the honest
   strength: the tag identifies the row's version, not a byte-exact representation, and the same row
   legitimately serializes differently under a `fields=` projection. Those shaped responses are seen
-  through rather than skipped: `ReadRowVersion` (`:239`) reads the `rowVersion` (else `RowVersion`)
-  entry when the payload is a projection dictionary (`:241-245`) and the typed `RowVersion` property
-  otherwise (`:248-249`). The property is resolved once per runtime type (`:25-30`), and a row with
-  no token, or an empty one, gets no header (`:127-131`). It is `protected` so a hand-written read
+  through rather than skipped: `ReadRowVersion` (`:250`) reads the `rowVersion` (else `RowVersion`)
+  entry when the payload is a projection dictionary (`:252-256`) and the typed `RowVersion` property
+  otherwise (`:259-260`). The property is resolved once per runtime type (`:26-30`), and a row with
+  no token, or an empty one, gets no header (`:138-142`). It is `protected` so a hand-written read
   action, or a conditional write answering with the refreshed value, can emit the same header
-  instead of re-implementing the format (`:119-123`), which is where the two would drift and a
+  instead of re-implementing the format (`:129-134`), which is where the two would drift and a
   precondition would quietly stop working.
 - **`[SupportsIfMatch]` decodes the header, and nothing else carries the token.**
   `SupportsIfMatchAttribute`
@@ -105,18 +106,18 @@ stale update fails inside the UPDATE statement.
 - **The conditional-write helpers are the standard action body.** `ApiControllerBase` carries the
   body a conditional action would otherwise hand-write: read the decoded token, build the command,
   dispatch it, map a failure. `HandleConditionalCommandWithResponseAsync`
-  (`ApiControllerBase.cs:184`) reads the token through `RequiredToken` (`:193`), answers a failure
+  (`ApiControllerBase.cs:195`) reads the token through `RequiredToken` (`:204`), answers a failure
   through `HandleFailure` and a success with 200, the value and the value's weak `ETag`
-  (`:222-230`), so a client can condition its next write without re-reading.
-  `HandleConditionalCommandAsync` (`:153`, token at `:163`) is the form for a command whose value
-  is discarded and answers 204 with no `ETag` (`:205-212`). Both await an optional success
-  follow-up before answering (`:209-210`, `:226-227`), and both throw before the handler runs when
-  the action carries no `[SupportsIfMatch]`, because no token was decoded (`:151-152`, `:182-183`).
+  (`:233-241`), so a client can condition its next write without re-reading.
+  `HandleConditionalCommandAsync` (`:164`, token at `:174`) is the form for a command whose value
+  is discarded and answers 204 with no `ETag` (`:216-223`). Both await an optional success
+  follow-up before answering (`:220-221`, `:237-238`), and both throw before the handler runs when
+  the action carries no `[SupportsIfMatch]`, because no token was decoded (`:162-163`, `:193-194`).
   A stale token still surfaces as a `DbUpdateConcurrencyException` or a 409 result, which the
   filter turns into 412 exactly as it does for a hand-written body. ADC runs most of its
   conditional actions through them, the Activities update action among them
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Activities/ActivitiesController.cs:167`
-  for the attribute, `:173` for the helper).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Activities/ActivitiesController.cs:168`
+  for the attribute, `:174` for the helper).
 - **Three status codes, one problem-details shape.**
   - **A request that states no precondition is `428 Precondition Required`** and the action never
     runs (`SupportsIfMatchAttribute.cs:158-162`). A blank header and `*` are both no precondition:
@@ -131,7 +132,7 @@ stale update fails inside the UPDATE statement.
     untouched (`:192-205`). Because the filter marks that exception handled, the global handler
     never sees it, so the filter counts the conflict itself through `ConcurrencyConflictMetrics`
     (`:186`), the same counter the global handler increments for an unconditioned
-    `DbUpdateConcurrencyException` (`DbUpdateExceptionHandler.cs:38`).
+    `DbUpdateConcurrencyException` (`DbUpdateExceptionHandler.cs:56`).
 
   All three are RFC 9457 problem details built by one helper (`:255`) through the registered
   `ProblemDetailsFactory`, so they carry the same `traceId`/`requestId` diagnostics as every other
@@ -140,48 +141,52 @@ stale update fails inside the UPDATE statement.
   `Concurrency.PreconditionFailed` (`:244`).
 - **`SetOriginalRowVersion` is the persistence extension point.**
   `IWriteRepository.SetOriginalRowVersion(TEntity, byte[])`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:396`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:412`)
   applies the caller's token as the tracked entity's **original** `RowVersion`; the `EFRepository`
   implementation writes it to `Entry(entity).Property(nameof(RowVersion)).OriginalValue`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:54-56`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:55-57`).
   The shared write workflow calls it right after loading the aggregate and before the mutation runs
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:300`), so
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:308`), so
   EF compares the client's token against the row's current value inside the UPDATE statement,
   atomically, with no read-then-check race.
 - **Child entities are reached by the `IRowVersioned` overload.** The first overload is typed to the
   repository's aggregate root (`TEntity`), so a child edit (a `ProductVariant` under a `Product`)
   cannot receive a token through it. A second overload,
-  `SetOriginalRowVersion(IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs:407`,
-  implemented at `EFRepository.cs:60`), accepts any tracked auditable entity instead, and an update
+  `SetOriginalRowVersion(IRowVersioned childEntity, byte[] rowVersion)` (`IRepository.cs:423`,
+  implemented at `EFRepository.cs:61`), accepts any tracked auditable entity instead, and an update
   handler that mutates children through the aggregate's repository stamps each child itself. Both
-  overloads reject a null token (`EFRepository.cs:52`, `:63`): there is no value that means "skip
+  overloads reject a null token (`EFRepository.cs:53`, `:64`): there is no value that means "skip
   the check".
 - **A fitness function keeps the token out of the body.**
   `ArchitectureRules.UpdateRequestsAreNotConcurrencyAware`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:24`)
-  scans module Application assemblies for types whose simple name ends in `UpdateRequest` and flags
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:30`)
+  scans every module Shared, Application and API assembly (`UpdateRequestScanAssemblies`, `:76-80`;
+  a module may declare an update request in any of them, including as a record nested in a
+  controller) for types whose simple name ends in `UpdateRequest` and flags
   any that **does** implement `IConcurrencyAware`, because a token in the body would give the same
   check a second, competing source. `ConcurrencyConventionTestsBase` exposes it as a single `[Fact]`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/ConcurrencyConventionTestsBase.cs:14`),
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/ConcurrencyConventionTestsBase.cs:15`),
   and all three consumers subclass it
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:3`,
   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:3`,
   `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:56`, where
   `TicketUpdateRequest` is the request it inspects), each supplying its own `IArchitectureMap`. A
   module with no mutable aggregate is legitimately vacuous. MMCA.Common subclasses it as well
-  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:13`,
-  over `CommonArchitectureMap`, `:15`), but that run checks nothing: the rule reads only
-  `ModuleApplication()`, which keeps layers with a non-empty module
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureMapBase.cs:43`, `:103`),
-  and `CommonArchitectureMap` declares only framework layers
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:16`,
+  over `CommonArchitectureMap`, `:18`), but that inherited run checks nothing: the rule keeps only
+  layers with a non-empty module (`ArchitectureRules.Governance.cs:78`), and `CommonArchitectureMap`
+  declares only framework layers
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:21-27`). A
-  framework `*UpdateRequest` carrying a body token would not fail it.
+  framework `*UpdateRequest` carrying a body token would not fail it. The same test class keeps the
+  rule itself honest with fixture facts: a body-token request registered under a module Shared,
+  Application or API layer is flagged, and under a framework layer it is not scanned
+  (`ConcurrencyConventionTests.cs:20-41`).
 - **The UI speaks the same format.** `ConcurrencyETag` lives in `MMCA.Common.Shared.Http` rather than
   in the API package precisely so both ends of the exchange can use it: the API reads an `If-Match`
   value with it and the UI writes one. `EntityServiceBase.UpdateAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:169`) passes
-  `ConcurrencyTagOf(entity)` (`:193`) as the write's `If-Match` (`:183`), and the request client
-  (`CreateRequestClientAsync`, `:323`) sets the header (`:344`), so a Blazor page conditions its writes with no per-page code.
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:191`) passes
+  `ConcurrencyTagOf(entity)` (`:215`) as the write's `If-Match` (`:205`), and the request client
+  (`CreateRequestClientAsync`, `AuthenticatedServiceBase.cs:232`) sets the header (`:253`), so a Blazor page conditions its writes with no per-page code.
 - **Every auditable table carries the column.** The token exists in the database or it does not
   exist at all: each database's migrations add the `RowVersion` column to every table mapped from an
   auditable entity, typed `rowversion` in SQL Server, alongside the audit columns of the same base
@@ -213,13 +218,13 @@ stale update fails inside the UPDATE statement.
   conditional request header, which is exactly what `If-Match` is. 409 stays the answer for a
   conflict the client did not condition on, which `DbUpdateExceptionHandler` still produces for any
   other `DbUpdateException`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:41`, with
-  a generic detail message so the schema is not leaked and the full exception logged rather than
-  returned). Answering 409 for a failed precondition would make `If-Match` a decorative alias for an
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:59`, with
+  a generic detail message so the schema is not leaked; the exception is logged rather than
+  returned, at Warning for an expected conflict (`:43-46`) and at Error otherwise (`:47-50`)). Answering 409 for a failed precondition would make `If-Match` a decorative alias for an
   ordinary state conflict.
 - **Invariant over discipline (ADR-015).** The `*UpdateRequest` naming convention is checked
-  mechanically in all three consumers (ADC, Store, Helpdesk) over their module Application
-  assemblies, so a newly added mutable request cannot reintroduce a body token by
+  mechanically in all three consumers (ADC, Store, Helpdesk) over their module Shared, Application
+  and API assemblies, so a newly added mutable request cannot reintroduce a body token by
   an author simply reaching for the interface. This is the same posture the framework prefers
   elsewhere.
 
@@ -229,8 +234,8 @@ stale update fails inside the UPDATE statement.
   including a non-concurrency conflict a handler reports through the `Result` channel. A thrown
   `DbUpdateException` other than `DbUpdateConcurrencyException` (`:181`) is not touched: it leaves
   the filter unhandled and the global `DbUpdateExceptionHandler`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:164`) still answers 409
-  (`DbUpdateExceptionHandler.cs:41`). The response keeps its original problem details
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:165`) still answers 409
+  (`DbUpdateExceptionHandler.cs:59`). The response keeps its original problem details
   and error codes, so the cause is still readable in the body, but one class of conflict wears a
   status code naming a precondition the client did not actually violate. The alternative, a dedicated
   concurrency error code threaded through the `Result` channel, was not worth a parallel failure path.
@@ -268,8 +273,8 @@ stale update fails inside the UPDATE statement.
   `ExecuteUpdateAsync` bypasses that interceptor, so `EFRepository` re-stamps there itself: on a
   `ClientStamped` engine, when the caller did not assign `RowVersion` and the entity maps one, it adds
   a fresh `Guid.NewGuid().ToByteArray()` assignment to the same statement
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:130`,
-  `StampRowVersion` at `:141-149`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:131`,
+  `StampRowVersion` at `:142`).
   Cosmos gets no framework concurrency token at all: `CosmosDbContext.OnModelCreating`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:119-146`)
   calls neither the base nor `ConfigureConcurrencyTokens`, and no ETag concurrency is configured
@@ -476,6 +481,53 @@ codes are unchanged. ADC's room and category-item PUTs became conditional, which
    (`EventQuestionAnswersController.UpdateAsync`, `SessionQuestionAnswersController.UpdateAsync`) and
    `SpeakerLinksController.LinkUserAsync`. `TheAllowList_NamesOnlyExistingUnconditionalPuts` (`:63`)
    fails a stale entry.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision changed: the token mapping, the header-only
+transport, the three status codes, the original-value stamp, the set-based re-stamp, the
+conditional-write helpers and the Cosmos gap all hold as written. The convention rule's scan scope
+had widened, one logging statement was imprecise, and most anchors had moved.
+
+1. **The convention rule scans module Shared, Application and API assemblies.**
+   `ArchitectureRules.UpdateRequestsAreNotConcurrencyAware`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:30`)
+   reads `UpdateRequestScanAssemblies` (`:76-80`), which keeps every layer with a non-empty module
+   whose layer is Shared, Application or Api (`:78`), so an update request nested in a controller is
+   judged too. MMCA.Common's own inherited run stays vacuous (`CommonArchitectureMap.cs:21-27`
+   declares framework layers only), and the same test class now carries fixture facts proving the
+   rule flags a body-token request under each scanned module layer and skips a framework layer
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:20-41`).
+   Decision and Rationale now say so.
+2. **The global handler logs at two levels.** `DbUpdateExceptionHandler` logs an expected conflict
+   at Warning and any other `DbUpdateException` at Error
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:43-50`)
+   before answering 409 (`:59`). The Rationale now says so.
+3. Anchors re-verified against current source: `AuditableBaseEntity.cs` `RowVersion` at `:55`
+   (`IRowVersioned` still `:13`); `ApplicationDbContext.cs` `ConfigureConcurrencyTokens` at `:834`,
+   called from `OnModelCreating` at `:656`, the `StoreGenerated` check at `:837`, `IsRowVersion` at
+   `:847`, `IsConcurrencyToken` at `:851`; `IRepository.cs` `SetOriginalRowVersion(TEntity, byte[])`
+   at `:412`, the `IRowVersioned` overload at `:423`, `TouchConcurrencyToken` at `:446`,
+   `ExecuteUpdateAsync` at `:491`; `EFRepository.cs` overloads at `:50` and `:61`, null-token
+   rejection at `:53` and `:64`, original-value writes at `:55-57` and `:66-68`,
+   `TouchConcurrencyToken` at `:72`, the `ExecuteUpdateAsync` re-stamp call at `:131` and
+   `StampRowVersion` at `:142`; `MutateEntityHandlerBase.cs` `SetOriginalRowVersion` at `:308`
+   (the `conditionalWrite` flag at `:305`) and `TouchConcurrencyToken` at `:328` inside
+   `if (conditionalWrite)` at `:327`; `EntityControllerBase.cs` `GetByIdAsync` at `:376` with its
+   `SetConcurrencyETag` call at `:397`; `ApiControllerBase.cs` `SetConcurrencyETag` at `:136`
+   (guards `:138-142`, header write `:144`, protected-access remark `:129-134`), the per-type
+   property cache at `:26-30`, `ReadRowVersion` at `:250` (dictionary entry `:252-256`, typed
+   property `:259-260`), `HandleConditionalCommandAsync` at `:164` (token `:174`, follow-up
+   `:220-221`, 204 at `:216-223`) and `HandleConditionalCommandWithResponseAsync` at `:195` (token
+   `:204`, follow-up `:237-238`, `ETag` and 200 at `:233-241`), the no-attribute exception
+   documented at `:162-163` and `:193-194`; `EntityServiceBase.cs` `UpdateAsync` at `:191`,
+   `ifMatch: ConcurrencyTagOf(entity)` at `:205`, `ConcurrencyTagOf` at `:215`;
+   `CreateRequestClientAsync` lives in
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:232`,
+   adding the header at `:253`; `DbUpdateExceptionHandler.cs` `RecordConflict` at `:56`; the
+   handler's registration at `DependencyInjection.cs:165`; `ConcurrencyConventionTestsBase.cs`
+   `[Fact]` at `:15`; MMCA.Common's `ConcurrencyConventionTests` class at `:16` with its
+   `CommonArchitectureMap` at `:18`. `SupportsIfMatchAttribute.cs` anchors are unchanged. Anchors
+   inside earlier Revisions are left as recorded.
 
 ## Related
 ADR-017 (HTTP request idempotency, which dedups retries of the **same** request, the mirror-image

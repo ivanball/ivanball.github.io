@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -277,7 +277,10 @@
           so the capability is adopted in the reference app only, and acting on it takes the DI call plus a
           design-time registration rather than the one DI call stated below; the alias count is 50 (48 <code>int</code>)
           and the migration-surface census was re-measured to 4,693 lines across 1,433 files (see the Revision
-          (2026-11-23) at the end).
+          (2026-11-23) at the end). Revised 2026-12-06: the migration-surface census was re-measured to 4,690
+          lines across 1,411 files, the <code>SpeakerIdentifierType</code> rationale now reads as client-assigned (BR-61)
+          rather than forced by Sessionize, the nonexistent nullable twin of the EF value converter was
+          dropped, and the Context anchors were re-pointed (see the Revision (2026-12-06) at the end).
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a></strong>, which stays
           Accepted and unchanged in substance: the aliases remain the identifier model. What changes is the
           shape of the deferral. ADR-048 left the wrapper-struct alternative &quot;considered and left unbuilt&quot; with
@@ -301,12 +304,12 @@
           <a href="055-repository-and-specification-contract.html">ADR-055</a>). If a wrapper-struct migration were ever
           going to ride along with unrelated churn, that was the wave to fold it into. It did not, and this
           record says why.</p>
-          <p>Three facts frame the decision, all counted in the four repositories&#39; <code>Source</code> trees on 2026-11-23:</p>
+          <p>Three facts frame the decision, all counted in the four repositories&#39; <code>Source</code> trees on 2026-12-06:</p>
           <ul>
           <li><strong>50 aliases live in 10 files across the four repos.</strong> MMCA.Common declares 3 (<code>UserIdentifierType</code>
           in <code>Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1</code> plus the two push-notification
           aliases in <code>Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1-2</code>);
-          MMCA.ADC declares 35 across Conference (19, alias file <code>:8-26</code>), Engagement (13, <code>:4-16</code>),
+          MMCA.ADC declares 35 across Conference (19, alias file <code>:10-28</code>), Engagement (13, <code>:4-16</code>),
           Identity (1, <code>:2</code>) and Notification (2, <code>:1-2</code>); MMCA.Store declares 11 across Catalog (6,
           <code>MMCA.Store.Catalog.GlobalUsings.IdentifierType.cs:3-8</code>), Sales (3, <code>:5-7</code>) and Identity (2, <code>:3-4</code>);
           MMCA.Helpdesk declares 1 in Tickets, <code>TicketIdentifierType = int</code>
@@ -315,9 +318,10 @@
           <li><strong>48 of the 50 resolve to <code>int</code>.</strong> Both exceptions are <code>System.Guid</code> and both sit in ADC&#39;s
           Conference module
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs</code>):
-          <code>SpeakerIdentifierType</code> (<code>:24</code>), which Sessionize forces (<code>:4</code>), and <code>SessionAssetIdentifierType</code>
-          (<code>:18</code>), whose identifier is a path segment of a public blob name and therefore has to be
-          unguessable rather than sequential (<code>:5-6</code>). So for every practical purpose the whole workspace has
+          <code>SpeakerIdentifierType</code> (<code>:26</code>), whose identifiers are client-assigned (BR-61): the Sessionize id
+          for an imported speaker and a new one otherwise (<code>:4-5</code>), and <code>SessionAssetIdentifierType</code>
+          (<code>:20</code>), whose identifier is a path segment of a public blob name and therefore has to be
+          unguessable rather than sequential (<code>:6-7</code>). So for every practical purpose the whole workspace has
           <strong>one</strong> identifier CLR type, and the compiler sees 48 synonyms for it.</li>
           <li><strong>The wrapper struct exists as a framework capability and one reference-app identifier uses
           it.</strong> The generator packages are still absent (a sweep of the four repositories for <code>Vogen</code> finds no package reference, no
@@ -328,11 +332,12 @@
           (<code>Identifiers/StronglyTypedIdMappings.cs:36</code>) live in
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/</code> (six files); the EF value converter
           lives in Infrastructure
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:28</code>,
-          nullable twin <code>:56</code>) and is applied from <code>ApplicationDbContext.ConfigureConventions</code>
-          (<code>Persistence/DbContexts/ApplicationDbContext.cs:491</code>, opt-in block <code>:515-522</code>). At run time all of
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33</code>;
+          the one converter also serves an optional identifier, since EF lifts it over <code>Nullable&lt;T&gt;</code>, per
+          its doc at <code>:22-24</code>) and is applied from <code>ApplicationDbContext.ConfigureConventions</code>
+          (<code>Persistence/DbContexts/ApplicationDbContext.cs:608</code>, opt-in block <code>:632-639</code>). At run time all of
           it is wired by one DI call, <code>AddStronglyTypedIds</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425</code>); a host with
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>); a host with
           design-time EF tooling also names the identifier assembly to its design-time factory
           (<code>options.AddStronglyTypedIdAssembly</code>, as in
           <code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>).
@@ -345,7 +350,7 @@
           which keys the child <code>TicketComment</code> (<code>TicketComment.cs:17</code>) while the parent&#39;s
           <code>TicketIdentifierType</code> stays the <code>int</code> alias (<code>TicketComment.cs:25</code>), so the reference app shows
           both styles; its host calls <code>AddStronglyTypedIds</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:86</code>). MMCA.ADC and MMCA.Store declare no
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:94</code>). MMCA.ADC and MMCA.Store declare no
           wrapper. The aliases therefore remain the identifier model of every production consumer, and this
           record&#39;s deferral is about the default, not about availability.</li>
           </ul>
@@ -384,16 +389,17 @@
           <code>IdentifierType</code> tuple element name in
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:73</code> does not count)
           other than the framework&#39;s own generic parameter <code>TIdentifierType</code>, counted in the <code>.cs</code> and <code>.razor</code> files of the four <code>Source</code> trees on
-          2026-11-23, with tests, <code>bin</code> and <code>obj</code> excluded, one hit per source line that carries at least one
-          such token. On that rule the aliases appear on <strong>4,693 lines across 1,433 files</strong>: 510 in 167 files in
-          MMCA.Common, 2,726 in 815 files in MMCA.ADC, 1,407 in 423 files in MMCA.Store, and 50 in 28 files in
+          2026-12-06, with tests, <code>bin</code> and <code>obj</code> excluded, one hit per source line that carries at least one
+          such token. On that rule the aliases appear on <strong>4,690 lines across 1,411 files</strong>: 558 in 172 files in
+          MMCA.Common, 2,679 in 793 files in MMCA.ADC, 1,403 in 418 files in MMCA.Store, and 50 in 28 files in
           MMCA.Helpdesk. (Counting every token rather than every line raises the total and leaves the file
-          count unchanged.) Excluding <code>TIdentifierType</code> is what makes the framework figure honest: 798 of
-          MMCA.Common&#39;s 1,318 <code>IdentifierType</code> lines carry that generic parameter, which a wrapper
+          count unchanged.) Excluding <code>TIdentifierType</code> is what makes the framework figure honest: 805 of
+          MMCA.Common&#39;s 1,373 <code>IdentifierType</code> lines carry that generic parameter, which a wrapper
           migration re-satisfies with a new type argument rather than rewrites call
           site by call site. The rule excludes only that one name, so other framework generic parameters of
-          the <code>T...IdentifierType</code> shape still count: 20 of MMCA.Common&#39;s 510 lines are such parameters, all
-          in <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/NavigationLoader.cs</code>. Every one of the 4,693 is a signature, a property, a generic argument, or a DTO
+          the <code>T...IdentifierType</code> shape still count: 30 of MMCA.Common&#39;s 558 lines are such parameters
+          (<code>TChildIdentifierType</code>, <code>TParentIdentifierType</code>), all in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code>. Every one of the 4,690 is a signature, a property, a generic argument, or a DTO
           field that a wrapper migration would have to either change or prove it can leave alone. Because
           MMCA.Common is a published package family released in lockstep
           (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>), the framework share of that count
@@ -428,7 +434,7 @@
           <li><strong>The cost is paid once and the benefit accrues per defect avoided, and the defect count is
           currently zero.</strong> No production incident in any of the four repos has been traced to a swapped
           identifier. That is not proof of safety, and this record does not claim it is; it is the only
-          evidence available, and it does not support a 1,433-file change.</li>
+          evidence available, and it does not support a 1,411-file change.</li>
           <li><strong>A partial migration is worse than either endpoint.</strong> Wrapping some identifiers and not others
           produces a codebase where the absence of a compiler error means nothing, because the reader cannot
           tell whether a given call site is protected or merely un-migrated. The change is therefore
@@ -437,7 +443,7 @@
           one child identifier (<code>TicketCommentId.cs:19</code>) beside an aliased parent so an adopter sees both
           styles side by side, which is a demonstration, not a migration of an existing default. Because
           Helpdesk is also the <code>dotnet new</code> template source, a scaffolded app with a child collection starts
-          in that mixed state (<code>ArchitectureTests.cs:228-230</code>). The reader problem above is narrower there,
+          in that mixed state (<code>ArchitectureTests.cs:243-247</code>). The reader problem above is narrower there,
           since the split is fixed by role (the child key is wrapped, every aliased identifier is not) rather
           than by migration progress, but it is not absent: an aliased call site in such an app is still
           unprotected, and nothing at the call site says so.</li>
@@ -469,11 +475,11 @@
           (<code>ArchitectureRules.StronglyTypedIds.cs:34</code>), constrains the shape of a wrapper type rather than any
           identifier assignment. In MMCA.ADC and MMCA.Store, which declare no wrapper, it matches nothing; in
           MMCA.Helpdesk its one subject is <code>TicketCommentId</code>, through the <code>StronglyTypedIdTestsBase</code> subclass
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:231</code>)
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:248</code>)
           whose base calls the rule (<code>StronglyTypedIdTestsBase.cs:16</code>). Trigger 1 therefore depends on a
           production defect being <em>traced</em> to a transposition, and a wrong-user check-in is exactly the kind
           of defect that gets written off as a scanning mistake instead.</li>
-          <li><strong>The migration price rises with the codebase.</strong> The 4,693 lines counted here are a snapshot
+          <li><strong>The migration price rises with the codebase.</strong> The 4,690 lines counted here are a snapshot
           and the number only grows. Deferring on cost grounds means the cost argument gets stronger every
           release, which is the classic shape of a decision that is never revisited on its merits.</li>
           <li><strong>Trigger 3 is not measured.</strong> No count of cross-module scalar identifier references is maintained,
@@ -710,6 +716,42 @@
           <code>AddStronglyTypedIds</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425</code>;
           the ADC Conference alias range <code>:8-26</code> with the rationale comments at <code>:4</code> and <code>:5-6</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the priced alternative, the three triggers and
+          the trade-offs are unchanged; the alias count still holds at 50 across 10 files (48 <code>int</code>), the
+          migration-surface census moved, two Context statements were corrected and several anchors were
+          re-pointed.</p>
+          <ol>
+          <li><strong>The migration-surface census is re-measured on the stated rule and pattern</strong>: <strong>4,690 lines
+          across 1,411 files</strong> (Common 558/172, ADC 2,679/793, Store 1,403/418, Helpdesk 50/28), against
+          4,693 across 1,433 on 2026-11-23. Helpdesk is unmoved, Common grew, and ADC and Store shrank.
+          <code>MMCA.Common/Source</code> now carries 1,373 <code>IdentifierType</code> lines, 805 of them carrying
+          <code>TIdentifierType</code>; 30 of Common&#39;s 558 alias-token lines are the <code>TChildIdentifierType</code> and
+          <code>TParentIdentifierType</code> generic parameters, all in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs</code> (the file
+          moved from <code>Services/</code>). The token total was not re-measured. The Decision, Rationale and
+          Trade-offs figures follow it.</li>
+          <li><strong>The <code>SpeakerIdentifierType</code> rationale is corrected.</strong> Speaker identifiers are client-assigned
+          (BR-61): the Sessionize id for an imported speaker and a new <code>Guid</code> otherwise
+          (<code>MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4-5</code>), so &quot;Sessionize forces&quot; overstated
+          the case. Both <code>Guid</code> aliases are still in ADC Conference, at <code>:20</code>
+          (<code>SessionAssetIdentifierType</code>) and <code>:26</code> (<code>SpeakerIdentifierType</code>).</li>
+          <li><strong>The EF value converter has no nullable twin.</strong> <code>StronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>
+          (<code>StronglyTypedIdValueConverter.cs:33</code>) serves an optional identifier too, since EF lifts it over
+          <code>Nullable&lt;T&gt;</code> (<code>:22-24</code>); the class at <code>:57</code> is <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code>. The Context
+          bullet now says so.</li>
+          <li>Anchors re-verified against current source: the ADC Conference alias range <code>:10-28</code> with the
+          rationale comments at <code>:4-5</code> and <code>:6-7</code>; <code>ApplicationDbContext.ConfigureConventions</code> at
+          <code>Persistence/DbContexts/ApplicationDbContext.cs:608</code> with the opt-in block at <code>:632-639</code>;
+          <code>AddStronglyTypedIds</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>;
+          the Helpdesk host call at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:94</code>; the
+          Helpdesk <code>StronglyTypedIdTests : StronglyTypedIdTestsBase</code> at <code>ArchitectureTests.cs:248</code>, with the
+          mixed-state note at <code>:243-247</code>.</li>
+          <li><strong>Triggers.</strong> None is recorded as fired. Trigger 2 by its wording: no framework consumer beyond
+          the four existing repositories is in the workspace, though one outside it cannot be ruled out from
+          source. Trigger 1 stays unverified by design (see the Revision (2026-08-23)) and trigger 3 stays
+          unmeasured.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -734,6 +776,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

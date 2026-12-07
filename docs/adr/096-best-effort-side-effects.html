@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -271,7 +271,13 @@
           sixteen call sites with a second ADC Conference <code>speaker-cache-evict</code> after a speaker link, the Store
           Catalog controllers evict through a class-level <code>[EvictOutputCache]</code> attribute rather than calling
           <code>TryEvictTagsAsync</code> themselves, the password-rehash remark no longer contradicts its rejected path,
-          CA1031 is recorded as the one error-severity analyzer near the helper, and anchors are refreshed.</p>
+          CA1031 is recorded as the one error-severity analyzer near the helper, and anchors are refreshed.
+          Revised 2026-12-06: adoption is fifteen call sites (the Store inventory set path no longer fetches
+          labels), the caching command decorator&#39;s two hand-rolled swallows are recorded beside the eviction
+          handler, ADR-026 is recorded as having withdrawn its own non-reuse reason, a meter rename now fails a
+          fitness test instead of going silent, Store&#39;s review-anonymization handler is counted among the
+          post-commit callers that keep their own token, and anchors are refreshed after the helper moved to
+          <code>Services/Resilience/</code>.</p>
           <h2 id="context">Context</h2>
           <p>A command that has already committed often has follow-up work attached to it: evict the output-cache
           entries the write invalidated, broadcast the new state to a live channel, send the notification the
@@ -290,15 +296,15 @@
           and how a swallow is made visible to somebody who is not reading the log. Answered per call site, that
           produces a repo full of hand-rolled <code>catch (Exception)</code> blocks, each choosing its own severity, its
           own treatment of cancellation and its own decision to count nothing. ADR-041 records the counter this
-          record&#39;s helper emits and notes that it is wired to no alert (<code>041-observability-and-telemetry.md:295-304</code>,
-          <code>:322-325</code>), but it records the instrument, not the contract behind it.</p>
+          record&#39;s helper emits and notes that it is wired to no alert (<code>041-observability-and-telemetry.md:360-369</code>,
+          <code>:387-390</code>), but it records the instrument, not the contract behind it.</p>
           <h2 id="decision">Decision</h2>
           <p>One framework helper defines the contract, and a swallow that does not go through it is a deliberate,
           documented exception.</p>
           <ul>
           <li><strong><code>BestEffort.ExecuteAsync(operation, logger, action, cancellationToken = default)</code></strong>, a static
           helper in the Application layer
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/BestEffort.cs:45-49</code>), runs the side
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:45-49</code>), runs the side
           effect and absorbs its failure.</li>
           <li><strong>The action is awaited, not fire-and-forget.</strong> The helper awaits <code>action(cancellationToken)</code>
           (<code>:57</code>), so the side effect completes (or fails) before the caller continues; nothing is left as an
@@ -307,14 +313,16 @@
           <code>[LoggerMessage]</code> at <code>Warning</code> (<code>:83-86</code>) reading &quot;Best-effort operation &#39;{Operation}&#39; failed and
           was swallowed; the caller&#39;s outcome is unaffected&quot; (<code>:85</code>), with the exception attached. The catch
           is deliberately broad, with the reason written into the code: the whole contract is that nothing the
-          side effect throws reaches the caller (<code>:65-71</code>).</li>
+          side effect throws reaches the caller (<code>:65-73</code>).</li>
           <li><strong>A failure produces exactly one metric increment.</strong> <code>besteffort.dispatch.failed</code> is a <code>Counter&lt;long&gt;</code>
           on its own meter, <code>MMCA.Common.BestEffort</code> (<code>:104</code>, instrument at <code>:109-112</code>), incremented with an
           <code>operation</code> tag (<code>:116-117</code>). It is a meter of its own rather than a counter folded into
           <code>MMCA.Common.Cqrs</code>, because best-effort dispatch is not part of the CQRS pipeline and an operator can
-          drop or keep it independently of the RED metrics (<code>:95-98</code>). The Aspire service defaults subscribe it
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:313</code>).</li>
-          <li><strong>The operation name is a low-cardinality constant.</strong> It becomes a metric tag (<code>:22</code>), so call sites
+          drop or keep it independently of the RED metrics (<code>:95-98</code>). The Aspire service defaults subscribe it:
+          the name is listed in <code>FrameworkMeterNames</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:69</code>), which is passed to
+          <code>AddMeter</code> (<code>:353</code>).</li>
+          <li><strong>The operation name is a low-cardinality constant.</strong> It becomes a metric tag (<code>:21-22</code>), so call sites
           pass a <code>const</code> or a fixed prefix plus a value from a small fixed set. A blank name throws
           <code>ArgumentException</code> and a null logger or action throws <code>ArgumentNullException</code> (<code>:51-53</code>): the helper
           swallows the side effect&#39;s failures, never its own caller&#39;s bugs.</li>
@@ -328,35 +336,39 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:78-92</code>,
           the token at <code>:90</code>), and so does the framework&#39;s post-sign-in password rehash, because the sign-in
           is complete and an abandoned request must not surface a cancellation from it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1031</code>, the
-          reasoning at <code>:995-996</code>); the ADC submit and moderation broadcasts take the parameter&#39;s default for
-          the same reason (<code>.../SubmitQuestionHandler.cs:199-202</code>, the call closing at <code>:237</code>, and
-          <code>.../ModerateQuestionHandler.cs:146</code>, the call closing at <code>:165</code> with no token argument), while
-          the three ADC domain-event handlers pass their own <code>cancellationToken</code> (<code>.../SessionQuestionUpvoteChangedHandler.cs:90</code>,
-          <code>.../LivePollVoteChangedHandler.cs:83</code> and <code>.../SessionQuestionSubmittedPointsHandler.cs:101</code>), as
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1039</code>, the
+          reasoning at <code>:1003-1004</code>); the ADC submit and moderation broadcasts take the parameter&#39;s default for
+          the same reason (<code>.../SubmitQuestionHandler.cs:207-210</code>, the call closing at <code>:243</code>, and
+          <code>.../ModerateQuestionHandler.cs:146</code>, the call closing at <code>:163</code> with no token argument), while
+          the three ADC domain-event handlers pass their own <code>cancellationToken</code> (<code>.../SessionQuestionUpvoteChangedHandler.cs:94</code>,
+          <code>.../LivePollVoteChangedHandler.cs:87</code> and <code>.../SessionQuestionSubmittedPointsHandler.cs:101</code>), as
           do the two ADC Conference integration-event handlers (<code>.../UserDeletedSpeakerErasureHandler.cs:106</code>
-          and <code>.../UserRegisteredHandler.cs:131</code>), and the hosted bookmark eviction processor passes its
-          <code>stoppingToken</code> (<code>.../Caching/BookmarkCacheEvictionProcessor.cs:77</code>). Those five handlers are
-          post-commit work too (the Conference handlers save at <code>.../UserDeletedSpeakerErasureHandler.cs:97</code>
-          and <code>.../UserRegisteredHandler.cs:120</code> before their calls), and none records a reason for keeping
-          its own token, so this rule is followed by the framework sites and the two ADC broadcasts, not by
-          every post-commit caller.</li>
+          and <code>.../UserRegisteredHandler.cs:130</code>) and Store&#39;s review-anonymization handler
+          (<code>.../Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs:118</code>), and the hosted bookmark
+          eviction processor passes its <code>stoppingToken</code> (<code>.../Caching/BookmarkCacheEvictionProcessor.cs:77</code>),
+          as does the live-channel drain worker (<code>.../Live/LiveChannelPublishProcessor.cs:98</code>, passed on to
+          the helper at <code>:146</code>).
+          Those six handlers are post-commit work too (the Conference handlers save at
+          <code>.../UserDeletedSpeakerErasureHandler.cs:97</code> and <code>.../UserRegisteredHandler.cs:121</code>, the Store
+          handler at <code>CustomerErasedHandler.cs:101</code>, before their calls), and none records a reason for
+          keeping its own token, so this rule is followed by the framework sites and the two ADC broadcasts,
+          not by every post-commit caller.</li>
           <li><strong>The contract is pinned by tests.</strong> <code>BestEffortTests</code> covers the transparent success path, token
           passthrough, one-Warning-per-failure, the <code>operation</code>-tagged increment observed through a
           <code>MeterListener</code>, the rethrow of the caller&#39;s cancellation, the swallow of a non-caller cancellation,
           and argument validation
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/BestEffortTests.cs:15-169</code>).</li>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Resilience/BestEffortTests.cs:15-169</code>).</li>
           </ul>
-          <p>Adoption today is <strong>sixteen call sites</strong>: nine in ADC (seven in Engagement, two in Conference), five
+          <p>Adoption today is <strong>fifteen call sites</strong>: nine in ADC (seven in Engagement, two in Conference), four
           in Store, and two in the framework (its own eviction helper and the post-sign-in password rehash). The
           ADC Engagement seven are the
           live-channel drain worker, whose operation name is the prefix <code>live-channel-publish:</code> plus the work
           item&#39;s event name and whose own catch turns the rethrown cancellation into a quiet stop
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:47</code>,
-          <code>:125-126</code>, <code>:100-105</code>); three session-question broadcasts, <code>session-question-submit-broadcast</code>
-          (<code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:42</code>, call at <code>:208</code>, which enqueues
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:49</code>,
+          <code>:133</code>, <code>:102</code>); three session-question broadcasts, <code>session-question-submit-broadcast</code>
+          (<code>.../SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:43</code>, call at <code>:216</code>, which enqueues
           onto the live-channel publish queue rather than publishing inline, exactly once per submit: the
-          approved branch at <code>:219-220</code> or the pending-count branch at <code>:234-235</code>),
+          approved branch at <code>:227-228</code> or the pending-count branch at <code>:238-239</code>),
           <code>session-question-moderation-broadcast</code> (<code>.../UseCases/Moderate/ModerateQuestionHandler.cs:31</code>, call at
           <code>:146</code>) and <code>session-question-upvote-broadcast</code>
           (<code>.../DomainEventHandlers/SessionQuestionUpvoteChangedHandler.cs:46</code>, call at <code>:53</code>); the poll-results
@@ -373,35 +385,36 @@
           speakers, so a broker fault cannot fail an erasure that has already been saved
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserDeletedSpeakerErasureHandler.cs:100-106</code>,
           after <code>SaveChangesAsync</code> at <code>:97</code>). The other is raised after a registering user is linked to a
-          matching speaker, right after the save and before the back-link publish
-          (<code>.../Users/IntegrationEventHandlers/UserRegisteredHandler.cs:125-131</code>, the operation name at <code>:126</code>,
-          after <code>SaveChangesAsync</code> at <code>:120</code>). The Store five are a checkout display label, <code>checkout-customer-name</code>, resolved by the
+          matching speaker, right after the save that commits the link together with its <code>SpeakerLinkedToUser</code>
+          outbox row
+          (<code>.../Users/IntegrationEventHandlers/UserRegisteredHandler.cs:124-130</code>, the operation name at <code>:125</code>,
+          after <code>SaveChangesAsync</code> at <code>:121</code>, the outbox note at <code>:116</code>). The Store four are a checkout display label, <code>checkout-customer-name</code>, resolved by the
           checkout preflight outside the transaction so an unreachable Identity leaves the name null instead of
           failing an otherwise valid checkout
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:62-72</code>,
-          the operation name at <code>:63</code>, the outside-the-transaction reasoning at <code>:18-27</code>);
-          three inventory label fetches sharing the operation name <code>inventory-catalog-labels</code>, so a Catalog service
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:63-73</code>,
+          the operation name at <code>:64</code>, the outside-the-transaction reasoning at <code>:19-29</code>);
+          two inventory label fetches sharing the operation name <code>inventory-catalog-labels</code>, so a Catalog service
           that drops out leaves rows with whatever labels they had
-          (<code>.../Inventory/UseCases/Create/CreateInventoryItemHandler.cs:68</code>,
-          <code>.../Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs:70</code> and
-          <code>.../Inventory/UseCases/Set/AdjustInventoryHandler.cs:93-94</code>); and the post-save eviction broadcast
+          (<code>.../Inventory/UseCases/Create/CreateInventoryItemHandler.cs:168-180</code>, the operation name at <code>:169</code>,
+          and <code>.../Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs:85-96</code>, the operation name at <code>:86</code>);
+          and the post-save eviction broadcast
           <code>review-anonymize-cache-evict-broadcast</code> raised after a customer erasure anonymizes reviews, where a
           broker fault must not fail an erasure that has already committed
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs:64</code>,
-          call at <code>:111-117</code>, after <code>SaveChangesAsync</code> at <code>:100</code>). Four of those five are pre-commit reads
-          rather than post-commit follow-ups (the create fetch runs before <code>base.PersistAsync</code> at
-          <code>CreateInventoryItemHandler.cs:82</code>, the bulk fetch before <code>SaveChangesAsync</code> at
-          <code>BulkSetInventoryHandler.cs:115</code>, the set fetch before <code>SaveChangesAsync</code> at
-          <code>AdjustInventoryHandler.cs:111</code>): the
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs:65</code>,
+          call at <code>:112-118</code>, after <code>SaveChangesAsync</code> at <code>:101</code>). Three of those four are pre-commit reads
+          rather than post-commit follow-ups (the preflight lookup; the create fetch, which runs before
+          <code>base.PersistAsync</code> on the create path at <code>CreateInventoryItemHandler.cs:157-158</code> and before
+          <code>SaveChangesAsync</code> on the restore path at <code>:110-111</code>; and the bulk fetch before <code>SaveChangesAsync</code>
+          at <code>BulkSetInventoryHandler.cs:115</code>): the
           contract is about what a failure is allowed to do to the caller, not about where in the handler the
           work sits. The framework&#39;s first site is its post-sign-in password rehash, <code>password-rehash</code>, which
           runs after the tokens are issued so a concurrency conflict or a dropped connection is swallowed by the
           helper and cannot fail a sign-in that has already succeeded
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:85</code>, call at
-          <code>:1008-1031</code>). A refused invariant never reaches the swallow: the action logs <code>PasswordRehashRejected</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:89</code>, call at
+          <code>:1016-1039</code>). A refused invariant never reaches the swallow: the action logs <code>PasswordRehashRejected</code>
           and returns normally, with no Warning from the helper and no <code>besteffort.dispatch.failed</code> increment
-          (<code>:1020-1027</code>), and the method&#39;s remark says the same, separating that path from &quot;any other
-          failure&quot;, which is logged and counted through the helper (<code>:989-997</code>). The second is its own
+          (<code>:1028-1035</code>), and the method&#39;s remark says the same, separating that path from &quot;any other
+          failure&quot;, which is logged and counted through the helper (<code>:997-1005</code>). The second is its own
           multi-tag eviction helper, <code>OutputCacheEvictionExtensions.TryEvictTagsAsync</code>, whose operation name is
           the constant prefix <code>output-cache-evict:</code> plus the tag being evicted
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:34</code>,
@@ -415,26 +428,45 @@
           that attribute at class level on seven controllers, each naming fixed low-cardinality cache tags,
           and every one of them evicts <code>catalog:products</code> and <code>catalog:categories</code> together:
           <code>Controllers/CategoriesController.cs:33</code>, <code>ProductsController.cs:46</code>, <code>ProductVariantsController.cs:38</code>,
-          <code>ProductImagesController.cs:39</code>, <code>ReviewsController.cs:55</code>, <code>ReviewModerationController.cs:47</code> and
+          <code>ProductImagesController.cs:39</code>, <code>ReviewsController.cs:54</code>, <code>ReviewModerationController.cs:47</code> and
           <code>ProductAttributesController.cs:42</code>.</p>
-          <p>One swallow stays hand-rolled. The framework&#39;s own
+          <p>Three cache-eviction swallows inside the framework stay hand-rolled. They are not the only
+          hand-rolled best-effort catch-alls there: the session-cookie revoke
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionEnder.cs:67</code>), the
+          in-process publish of committed outbox rows
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:187</code>), native push
+          delivery
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:214</code>)
+          and the distributed-lock release
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/RedisDistributedLock.cs:124</code>) each
+          suppress CA1031 and log without the helper, and this record does not inventory those. The framework&#39;s own
           <code>OutputCacheEvictionHandler</code> hand-rolls the same swallow-log-count shape against
           <code>cache.eviction.failed</code> on the <code>MMCA.Common.OutputCache</code> meter
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:51-62</code>): it is
-          the one documented non-reuse of this helper inside the framework. The rationale ADR-026 records for it
-          (<code>026-caching-strategy.md:641-646</code>) no longer matches source. ADR-026 says the API package cannot reach
-          <code>BestEffort</code> without either a layer-crossing reference or a duplicated meter name, and calls the
-          hand-rolled copy a small duplication chosen over a worse coupling; yet the same package&#39;s
-          <code>TryEvictTagsAsync</code> imports <code>MMCA.Common.Application.Services</code> and calls <code>BestEffort.ExecuteAsync</code> on
-          the helper&#39;s own meter, with no meter name restated
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:51-63</code>): it is
+          the one non-reuse of this helper that another record documents. The rationale ADR-026 first recorded for it
+          (<code>026-caching-strategy.md:664-669</code>) does not match source, and ADR-026 has since withdrawn it itself
+          (its Status note at <code>026-caching-strategy.md:67-68</code> and its Revision (2026-11-23) item 6 at
+          <code>:1253-1262</code>), naming the dedicated eviction-failure counter, not a missing reference, as what keeps
+          the handler apart. That first rationale said the API package cannot reach <code>BestEffort</code> without either
+          a layer-crossing reference or a duplicated meter name; yet the same package&#39;s <code>TryEvictTagsAsync</code>
+          imports <code>MMCA.Common.Application.Services.Resilience</code> and calls <code>BestEffort.ExecuteAsync</code> on the
+          helper&#39;s own meter, with no meter name restated
           (<code>.../Caching/OutputCacheEvictionExtensions.cs:7</code>, <code>:86-90</code>), the allowed API-to-Application
-          direction. Neither half of that reason holds, and no other reason for the non-reuse is recorded in
-          source. What the handler does differently is observable, not justified: it counts per tag on
+          direction. What the handler does differently is observable: it counts per tag on
           <code>cache.eviction.failed</code>, tagged <code>cache_tag</code> (<code>.../Caching/OutputCacheMetrics.cs:30</code>, <code>:37</code>), rather than
           on the <code>operation</code>-tagged <code>besteffort.dispatch.failed</code>; it rethrows every <code>OperationCanceledException</code>
           (<code>OutputCacheEvictionHandler.cs:56</code>), where the helper rethrows only the caller&#39;s own cancellation and
           swallows any other (<code>BestEffort.cs:59-63</code>); and it logs a Debug line on each successful eviction
           (<code>OutputCacheEvictionHandler.cs:54</code>).</p>
+          <p>The other two are in the caching command decorator, in the same Application package as the helper.
+          It hand-rolls the post-commit invalidation of an <code>ICacheInvalidating</code> command&#39;s prefix
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:123-128</code>)
+          and a delayed second invalidation (<code>:150-155</code>), each a <code>CA1031</code>-suppressed catch-all that logs a
+          Warning, counts no metric and passes <code>CancellationToken.None</code> (<code>:112</code>, <code>:147-148</code>). The second runs
+          as a follow-up task assigned at <code>:136</code> and not awaited by the decorator, the detached shape this
+          record&#39;s awaited rule rejects. The helper&#39;s own summary names the decorator as its model for passing
+          <code>CancellationToken.None</code> (<code>BestEffort.cs:15-16</code>), and no reason for not reusing the helper is
+          recorded in source or in any record.</p>
           <p>Store&#39;s <code>AddVariantHandler</code> used to be the second hand-rolled case, and it now shows what the contract
           says to do when a side effect is too important to swallow: stop swallowing it. It no longer catches
           anything and no longer publishes inline. After <code>SaveChangesAsync</code> populates the database-generated
@@ -442,10 +474,10 @@
           command, <code>PublishProductVariantChangedInternalCommand</code>, carrying the <code>ProductId</code> and that
           <code>ProductVariantId</code>, with <code>CancellationToken.None</code> so the follow-up outlives a caller
           that has walked away
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/AddVariant/AddVariantHandler.cs:92-95</code>).
-          The command is <code>ITransactional</code> (<code>AddVariantCommand.cs:25</code>), so the scheduler only enrolls the row and
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/AddVariant/AddVariantHandler.cs:91-94</code>).
+          The command is <code>ITransactional</code> (<code>AddVariantCommand.cs:24</code>), so the scheduler only enrolls the row and
           the transactional pipeline saves it just before the commit: the row commits with the variant
-          (<code>AddVariantHandler.cs:77</code>, <code>:79-82</code>, <code>:97-98</code>).
+          (<code>AddVariantHandler.cs:76</code>, <code>:78-81</code>, <code>:96-97</code>).
           The scheduled row is the durable record, so a broker fault retries with backoff instead of stranding the
           variant without inventory; an inline publish left a window in which a crash between the commit and the
           publish lost the event outright, and the outbox could not help because the row only lands there once
@@ -453,7 +485,7 @@
           loses the event. That failure arrives as a <code>Result</code>, not an exception, and is still isolated from the
           caller&#39;s outcome (the variant is committed, and a client retry with a null SKU would create a duplicate),
           and it is still logged at <strong>Error</strong> with both ids, because it is the case where an admin has to create
-          the inventory record by hand (<code>:99-100</code>, the <code>[LoggerMessage]</code> at <code>:110-113</code>).</p>
+          the inventory record by hand (<code>:98-99</code>, the <code>[LoggerMessage]</code> at <code>:109-112</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One policy beats five local leniencies.</strong> Each feature record is still right about its own
@@ -479,23 +511,28 @@
           <li><strong>Nothing gates use of the helper.</strong> There is no fitness rule or architecture test that fails a
           build for a hand-rolled <code>catch (Exception)</code> that should have been a <code>BestEffort</code> call. The one
           analyzer in the area at error severity, CA1031, stays there in the shared baseline (the global
-          default at <code>MMCA.Common/.editorconfig:313</code>), so a bare catch-all needs a suppression; the reason
+          default at <code>MMCA.Common/.editorconfig:314</code>), so a bare catch-all needs a suppression; the reason
           that suppression should carry is a convention written in the baseline&#39;s comment
-          (<code>MMCA.Common/.editorconfig:323-326</code>), not something any gate checks. Sonar S2221 (catch specific
-          exceptions) is set only to suggestion (<code>MMCA.Common/.editorconfig:497-498</code>). Neither steers anyone
-          to the helper; the helper is a convention backed by review. The only inventory is a
-          search, which is how the sixteen call sites and the one remaining hand-rolled swallow above were
-          enumerated.</li>
+          (<code>MMCA.Common/.editorconfig:324-327</code>), not something any gate checks. CA1031 does not flag a
+          filtered catch such as <code>catch (Exception ex) when (...)</code>, so that form needs no suppression at all
+          (<code>OutputCacheEvictionHandler.cs:56-59</code>). Sonar S2221 (catch specific exceptions) is set only to
+          suggestion (<code>MMCA.Common/.editorconfig:499</code>). Neither steers anyone to the helper; the helper is a
+          convention backed by review. The only inventory is a search, which is how the fifteen call sites
+          and the three hand-rolled framework cache-eviction swallows above were enumerated.</li>
           <li><strong>The Warning carries the operation name and the exception, nothing else.</strong> No entity id, no
           correlation payload beyond the ambient scope. <code>SubmitQuestionHandler</code> records that cost explicitly:
           the question id is one log line earlier, not in the best-effort warning
-          (<code>.../Submit/SubmitQuestionHandler.cs:202-204</code>).</li>
+          (<code>.../Submit/SubmitQuestionHandler.cs:210-212</code>).</li>
           <li><strong>The counter is failure-only and alerts on nothing.</strong> A healthy system emits zero, and zero is
           indistinguishable from a host that never wired the meter. ADR-041 puts it in exactly that gap
-          (<code>041-observability-and-telemetry.md:322-325</code>).</li>
+          (<code>041-observability-and-telemetry.md:387-390</code>).</li>
           <li><strong>The meter name is a duplicated literal.</strong> <code>MMCA.Common.Aspire</code> subscribes it by string because that
-          package has no reference to Application (<code>BestEffort.cs:92-93</code>, <code>Extensions.Telemetry.cs:313</code>), so a rename has
-          to move in two places or the metric silently stops being exported.</li>
+          package has no reference to Application (<code>BestEffort.cs:92-93</code>, <code>Extensions.Telemetry.cs:69</code>), so a
+          rename has to move in two places. A rename that moves only one fails the build rather than silently
+          dropping the export: <code>FrameworkMeterExportTests</code> collects every <code>MeterName</code> constant and static
+          <code>Meter</code> across the <code>MMCA.Common.*</code> assemblies and requires that set and <code>FrameworkMeterNames</code> to
+          contain each other
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:17-32</code>).</li>
           <li><strong>A swallow is still a loss.</strong> The helper decides that the caller does not see the failure; it does
           not make the side effect happen. A cache entry heals on its own TTL, but a lost broadcast never
           replays, and callers whose loss is unrecoverable have to say so themselves.</li>
@@ -660,11 +697,71 @@
           controller attribute lines; and the ADR-024 (<code>:78-81</code>), ADR-026 (<code>:641-646</code>), ADR-041 (<code>:295-304</code>,
           <code>:322-325</code>), ADR-054 (<code>:303-313</code>), ADR-076 (<code>:103-110</code>) and ADR-091 (<code>:90-99</code>) cross-references.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision changed: the helper&#39;s Warning, counter, cancellation
+          rule and argument checks read as before, and all seven Store Catalog controllers still evict both
+          catalog tags through a class-level attribute with no direct <code>TryEvictTagsAsync</code> caller in any
+          consumer. The adoption inventory shrinks by one, two hand-rolled framework swallows are recorded, two
+          statements about other records and about the meter literal are corrected, and anchors moved after the
+          helper changed folders.</p>
+          <ol>
+          <li>Adoption is fifteen call sites, not sixteen: nine in ADC, four in Store and two in the framework
+          (Helpdesk has none). The Store inventory set handler no longer fetches catalog labels, so two
+          <code>inventory-catalog-labels</code> sites remain
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Inventory/UseCases/Create/CreateInventoryItemHandler.cs:168-180</code>,
+          <code>.../Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs:85-96</code>), and three of the four Store
+          sites are pre-commit reads, not four of five. The create fetch also runs on the restore path,
+          before <code>SaveChangesAsync</code> (<code>CreateInventoryItemHandler.cs:110-111</code>). The Revision (2026-11-23)
+          statement that &quot;the Store set and bulk-set label fetches still run before their saves&quot; no longer
+          holds for a set fetch.</li>
+          <li>Store&#39;s review-anonymization handler passes its own <code>cancellationToken</code> after its save
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/IntegrationEventHandlers/CustomerErasedHandler.cs:118</code>,
+          save at <code>:101</code>) with no recorded reason, so the Decision&#39;s post-commit bullet counts six handlers
+          that keep their own token, not five.</li>
+          <li>The caching command decorator hand-rolls two post-commit swallows beside the eviction handler
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:123-128</code>,
+          <code>:150-155</code>), the second as a follow-up not awaited by the decorator (<code>:136</code>), so the framework
+          holds three hand-rolled cache-eviction swallows, not one; the paragraph and the inventory
+          trade-off now say so, and the paragraph names other hand-rolled best-effort catch-alls outside
+          cache eviction that this record does not inventory (<code>CookieSessionEnder.cs:67</code>,
+          <code>InProcessEventBus.cs:187</code>, <code>DeliverPushNotificationPageInternalCommandHandler.cs:214</code>,
+          <code>RedisDistributedLock.cs:124</code>).</li>
+          <li>ADR-026 has withdrawn its own non-reuse reason for the eviction handler
+          (<code>026-caching-strategy.md:67-68</code>, <code>:1253-1262</code>); this record now cites that withdrawal instead of
+          describing the reason as still recorded there.</li>
+          <li>The registering-user speaker eviction is not followed by a back-link publish: the
+          <code>SpeakerLinkedToUser</code> outbox row commits in the same save before the call
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserRegisteredHandler.cs:116</code>,
+          <code>:121</code>, call <code>:124-130</code>).</li>
+          <li>The duplicated meter literal no longer risks a silent export loss: <code>FrameworkMeterExportTests</code>
+          fails the build when the published meter names and <code>FrameworkMeterNames</code> disagree in either
+          direction
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:17-32</code>).</li>
+          <li>Anchors re-verified against current source: <code>BestEffort.cs</code>, now under
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/</code> (call <code>:45-49</code>, broad
+          catch <code>:65-73</code>, tag note <code>:21-22</code>; the other in-file anchors unchanged); the
+          <code>OutputCacheEvictionExtensions.cs:7</code> import of <code>MMCA.Common.Application.Services.Resilience</code>;
+          the Aspire subscription (<code>Extensions.Telemetry.cs:69</code>, <code>AddMeter</code> at <code>:353</code>);
+          <code>BestEffortTests.cs</code> under <code>Services/Resilience/</code> (<code>:15-169</code>); <code>LiveChannelPublishProcessor.cs</code>
+          (prefix <code>:49</code>, call <code>:133</code>, quiet-stop catch <code>:102</code>); <code>SubmitQuestionHandler.cs</code> (constant <code>:43</code>,
+          call <code>:216</code>, token rationale <code>:207-210</code>, closing <code>:243</code>, approved <code>:227-228</code>, pending <code>:238-239</code>,
+          cost note <code>:210-212</code>); <code>ModerateQuestionHandler.cs</code> closing <code>:163</code>;
+          <code>SessionQuestionUpvoteChangedHandler.cs</code> token <code>:94</code>; <code>LivePollVoteChangedHandler.cs</code> token <code>:87</code>;
+          <code>UserRegisteredHandler.cs</code> (call <code>:124-130</code>, name <code>:125</code>, token <code>:130</code>, save <code>:121</code>);
+          <code>CheckOutPreflight.cs</code> (call <code>:63-73</code>, name <code>:64</code>, remarks <code>:19-29</code>);
+          <code>CustomerErasedHandler.cs</code> (constant <code>:65</code>, call <code>:112-118</code>, save <code>:101</code>);
+          <code>AuthenticationServiceBase.cs</code> (constant <code>:89</code>, call <code>:1016-1039</code>, token <code>:1039</code>, reasoning
+          <code>:1003-1004</code>, rejected branch <code>:1028-1035</code>, remark <code>:997-1005</code>); <code>ReviewsController.cs:54</code>;
+          <code>AddVariantHandler.cs</code> (schedule <code>:91-94</code>, save <code>:76</code>, <code>:78-81</code>, <code>:96-97</code>, failure <code>:98-99</code>, Error
+          <code>[LoggerMessage]</code> <code>:109-112</code>) and <code>AddVariantCommand.cs:24</code>; <code>MMCA.Common/.editorconfig</code> (<code>:314</code>,
+          <code>:324-327</code>, <code>:499</code>); and the ADR-026 (<code>:664-669</code>) and ADR-041 (<code>:360-369</code>, <code>:387-390</code>)
+          cross-references.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="024-push-notifications.html">ADR-024</a> (push delivery failure is non-fatal and recorded rather than
           raised, one of the local leniencies this policy generalizes),
           <a href="026-caching-strategy.html">ADR-026</a> (eviction is best-effort, and its <code>OutputCacheEvictionHandler</code> is
-          the framework&#39;s one documented non-reuse of this helper),
+          the one non-reuse of this helper another record documents, though ADR-026 has withdrawn its first reason),
           <a href="041-observability-and-telemetry.html">ADR-041</a> (records <code>besteffort.dispatch.failed</code>, its meter, and
           that it is wired to no alert),
           <a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> (compensation is best-effort per line, and its
@@ -697,6 +794,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

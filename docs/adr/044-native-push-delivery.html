@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -272,7 +272,8 @@
           Revised 2026-11-07: <code>INativePushSender.BroadcastAsync</code> and the SNS and FCM broadcast topics are removed (breaking), and the Notification Hubs sender attempts every chunk on both platforms and rethrows the collected failures at the end; see Revision (2026-11-07).
           Revised 2026-11-07 (v1.280.0, breaking): <code>SendToUsersAsync</code> returns a per-platform <code>NativePushOutcome</code> instead of throwing, and the handler records it on each notification for a &quot;Phone delivery&quot; column; see Revision (2026-11-07): per-platform outcome.
           Revised 2026-11-23: anchors refreshed after the releases since v1.280.0 that moved the registrar interface, the three adapters&#39; registration calls, senders and registrars, the startup tripwire and the client sign-out leg.
-          Revised 2026-12-05 (MMCA.Common v1.335.0): the client asks for notification permission outside the registration lock, bounds the FCM token fetch at 10 seconds and still sends the sign-out DELETE after a 5-second lock wait, and the device endpoints refuse a malformed installation id with 400 <code>PushDevice.InvalidInstallationId</code>; the Decision is corrected in place.</p>
+          Revised 2026-12-05 (MMCA.Common v1.335.0): the client asks for notification permission outside the registration lock, bounds the FCM token fetch at 10 seconds and still sends the sign-out DELETE after a 5-second lock wait, and the device endpoints refuse a malformed installation id with 400 <code>PushDevice.InvalidInstallationId</code>; the Decision is corrected in place.
+          Revised 2026-12-06: the native leg runs in the paged <code>DeliverPushNotificationPageInternalCommand</code> (ADR-114), not in <code>SendPushNotificationHandler</code>, so its at-least-once mechanism is per page; account erasure requires the internal command scheduler; anchors refreshed; see Revision (2026-12-06).</p>
           <h2 id="context">Context</h2>
           <p>ADR-024 established two notification channels: a durable per-user <code>UserNotification</code> inbox (the
           source of truth) and a transient SignalR push behind <code>IPushNotificationSender</code>. Both stop at the
@@ -290,33 +291,36 @@
           <code>INativePushSender</code> (user-targeted native sends only, <code>SendToUsersAsync</code>, returning a
           <code>NativePushOutcome</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INativePushSender.cs:12</code>,
-          <code>:26</code>) and <code>IPushDeviceRegistrar</code>
+          <code>:27</code>) and <code>IPushDeviceRegistrar</code>
           (installation upsert/delete,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IPushDeviceRegistrar.cs:12</code>,
           <code>UpsertAsync</code> at <code>:30</code>, <code>DeleteAsync</code> at <code>:49</code>, and <code>DeleteAllForUserAsync</code> at <code>:66</code>, which removes
           every installation one user holds). <code>AddInfrastructure</code> TryAdds no-op defaults.</li>
-          <li><strong>Account erasure removes the user&#39;s devices.</strong> <code>DeleteUserHandlerBase</code> takes an optional
+          <li><strong>Account erasure removes the user&#39;s devices.</strong> <code>DeleteUserHandlerBase</code> takes a required
           <code>IInternalCommandScheduler</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:103</code>)
-          and, when one is supplied, schedules <code>DeleteUserPushInstallationsInternalCommand</code> in the erasure&#39;s
-          unit of work (<code>:195-198</code>; the command at <code>DeleteUserPushInstallationsInternalCommand.cs:18</code>). Its
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:101</code>)
+          and schedules <code>DeleteUserPushInstallationsInternalCommand</code> in the erasure&#39;s unit of work
+          (<code>:191-193</code>; the command at <code>DeleteUserPushInstallationsInternalCommand.cs:18</code>); a scheduling
+          failure fails the erasure (<code>:194-197</code>). Its
           handler calls <code>DeleteAllForUserAsync</code> (<code>DeleteUserPushInstallationsInternalCommandHandler.cs:31</code>), so
           a failure retries as a durable internal command (<code>IPushDeviceRegistrar.cs:62-64</code>). Every registrar
           implements it: the Null default
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NullPushDeviceRegistrar.cs:25</code>),
-          Azure Notification Hubs by listing the user&#39;s installations
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubDeviceRegistrar.cs:122-143</code>),
+          Azure Notification Hubs by listing the registrations under the user&#39;s <code>user:{id}</code> owner tag and
+          reading each one&#39;s <code>$InstallationId</code> system tag
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubDeviceRegistrar.cs:119-143</code>,
+          <code>FindInstallationIdsAsync</code> at <code>:150-170</code>),
           SNS through the <code>UserId</code> index
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs:128-141</code>) and FCM
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs:127-152</code>) and FCM
           through its Firestore registry query
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:102-120</code>). ADC
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:108-126</code>). ADC
           runs erasure on its Identity service, which registers <code>AddAzureNotificationHubsPush</code> so the
           registrar reaches the hub devices register in
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:230-234</code>), and its <code>DeleteUserHandler</code>
-          forwards the scheduler
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:44</code>).
-          Store forwards it too
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:41-42</code>).</li>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:214</code>), and its <code>DeleteUserHandler</code>
+          takes the scheduler and forwards it to the base
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:41</code>,
+          <code>:47</code>). Store does the same
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:47-48</code>).</li>
           <li><strong>Three delivery adapters, one registration call each.</strong> Each call implements both abstractions
           and swaps them in only when <code>NativePush:Enabled</code> is true AND its own section is complete, so hosts
           call it unconditionally and deployments flip the channel on by configuration alone:<ul>
@@ -335,20 +339,20 @@
           rule is one conditional write, <code>attribute_not_exists(InstallationId) OR UserId = :me OR PushChannel = :channel</code> (<code>SnsInstallationRegistry.cs:36</code>, applied at <code>:92</code>), so it holds under
           concurrency without a lock. Endpoints are subscribed to no topic (the broadcast topic was removed;
           see Revision (2026-11-07)), and an endpoint SNS reports disabled or missing is removed with its row on send
-          (<code>SnsNativePushSender.cs:95-99</code>, <code>:111</code>).</li>
+          (<code>SnsNativePushSender.cs:129-133</code>, <code>RemoveStaleAsync</code> at <code>:145-160</code>).</li>
           <li><strong>Google FCM HTTP v1</strong>, <code>AddFirebaseCloudMessagingPush(configuration)</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:149</code>), gated on
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:157</code>), gated on
           <code>NativePush:Fcm</code> carrying <code>ProjectId</code> and <code>InstallationsCollection</code>
-          (<code>:130-132</code>, <code>:155-157</code>; <code>.../MMCA.Common.Gcp/Notifications/FcmNativePushSettings.cs:28-30</code>), with
+          (<code>:138-140</code>, <code>:163-165</code>; <code>.../MMCA.Common.Gcp/Notifications/FcmNativePushSettings.cs:28-30</code>), with
           Application Default Credentials. A Firestore collection is the
           registry, one document per installation id, and every ownership decision is a Firestore
           transaction (<code>.../MMCA.Common.Gcp/Notifications/FirestoreInstallationRegistry.cs:10-12</code>, <code>:45</code>).
           Only FCM registration tokens are accepted: an APNs-platform registration fails validation with
-          <code>PushDevice.UnsupportedPlatform</code> (<code>Notifications/FcmPushDeviceRegistrar.cs:33-39</code>), so an iOS
+          <code>PushDevice.UnsupportedPlatform</code> (<code>Notifications/FcmPushDeviceRegistrar.cs:39-45</code>), so an iOS
           client registers its FCM token on this adapter. The registrar subscribes tokens to no topic (see
           Revision (2026-11-07)), and a send that reports the token unregistered, or
           names it as an invalid registration token, prunes the installation
-          (<code>Notifications/FcmSendOutcome.cs:25-28</code>, <code>FcmNativePushSender.cs:70-73</code>). The token target is set
+          (<code>Notifications/FcmSendOutcome.cs:25-28</code>, <code>FcmNativePushSender.cs:71-75</code>). The token target is set
           under a scoped CS0618 suppression (<code>Notifications/FcmPushMessage.cs:31-37</code>): FirebaseAdmin 3.6+
           deprecates <code>Message.Token</code> in favour of Firebase installation ids (FIDs), kept deliberately because
           this adapter registers FCM registration tokens and the FCM HTTP v1 API still accepts a token target.
@@ -357,7 +361,7 @@
           </li>
           <li><strong>A lost adapter call fails startup.</strong> <code>NativePush:Enabled=true</code> while <code>INativePushSender</code> is
           still the Null sender fails validation with a message naming all three calls and their keys
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:77-82</code>, message at <code>:81</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:78-83</code>, message at <code>:82</code>).</li>
           <li><strong>Sends target users, never raw tokens</strong>; a user&#39;s every device gets the message. On Notification
           Hubs installations are tagged <code>user:{id}</code> and tag expressions are OR-chunked at the hub&#39;s 20-tag
           cap (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NativePushUserTags.cs:11,20</code>,
@@ -368,18 +372,26 @@
           are public in <code>MMCA.Common.Infrastructure.Notifications.Push</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NativePushPayloads.cs:13,20,42</code>),
           called by the Notification Hubs sender
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:32-33</code>)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:35-36</code>)
           and the SNS message builder
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushMessage.cs:29-30</code>). The FCM adapter
           maps the same fields onto FirebaseAdmin&#39;s typed <code>Message</code> instead of raw JSON
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushMessage.cs:7-9</code>, <code>:41-61</code>), with a
           test pinning the equivalence.</li>
-          <li><strong><code>SendPushNotificationHandler</code> gains the third leg.</strong> After the inbox write and the SignalR
-          attempt, it calls <code>INativePushSender.SendToUsersAsync</code> inside its own non-fatal catch. The
-          audit status (<code>Sent</code>/<code>Failed</code>) stays owned by the SignalR leg: the inbox remains the source
-          of truth, and a hub outage must not fail the command or the other channels.</li>
+          <li><strong>The paged delivery command carries the third leg.</strong> <code>SendPushNotificationHandler</code> only writes
+          the <code>Pending</code> audit row and schedules the first <code>DeliverPushNotificationPageInternalCommand</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:16-20</code>,
+          <code>:104-112</code>); the fan-out runs page by page in that <code>ITransactional</code> internal command (ADR-114,
+          <code>DeliverPushNotificationPageInternalCommand.cs:23-25</code>), one page of <code>NotificationSettings.DeliveryPageSize</code>
+          recipients each (default 500, <code>NotificationSettings.cs:22</code>). Each page writes its inbox rows, runs
+          the SignalR leg, then calls <code>INativePushSender.SendToUsersAsync</code> for the same page inside its own
+          non-fatal catch (<code>DeliverPushNotificationPageInternalCommandHandler.cs:138-153</code>, <code>SendNativeAsync</code>
+          at <code>:185-220</code>). The audit status stays owned by the SignalR leg: a page whose live leg throws marks
+          the notification <code>Failed</code> (<code>:175</code>), and the last page moves a still-<code>Pending</code> one to <code>Sent</code>
+          (<code>:223-228</code>). The inbox remains the source of truth, and a hub outage must not fail the command or
+          the other channels.</li>
           <li><strong><code>DevicesController</code> (PUT <code>/Notifications/Devices</code>, DELETE <code>/Notifications/Devices/{installationId}</code>,
-          <code>DevicesController.cs:27,36,66</code>)</strong> ships in <code>MMCA.Common.API</code> via
+          <code>DevicesController.cs:23,36,66</code>)</strong> ships in <code>MMCA.Common.API</code> via
           the existing <code>AddNotificationControllers</code> application part, <code>[Authorize]</code> for any signed-in
           user and feature-gated with the same <code>Notification.PushNotifications</code> flag as the rest of the
           pipeline. Ownership is stamped server-side from the current user; installation ids are
@@ -417,7 +429,8 @@
           auth-state changes, and on Android <code>MauiFirebaseMessagingService.OnNewToken</code> re-registers when
           FCM rotates the token (<code>MauiFirebaseMessagingService.cs:26-35</code>). <code>AuthUIService</code> owns the
           unregister leg: <code>LogoutAsync</code> and <code>RevokeAllSessionsAsync</code> both call <code>UnregisterPushAsync</code>
-          before the local sign-out (<code>AuthUIService.cs:103,159</code>, defined at <code>:512</code>).</li>
+          before the local sign-out (<code>AuthUIService.cs:102,222</code>, defined at <code>:533</code>); <code>RevokeAllSessionsAsync</code>
+          does so only after the server revoke succeeded (<code>:208-218</code>).</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
@@ -426,29 +439,32 @@
           consolidate later without touching callers. The SNS adapter instead costs at least one DynamoDB
           query per distinct user (the registry pages until <code>LastEvaluatedKey</code> is empty,
           <code>SnsInstallationRegistry.cs:112-147</code>, <code>LastEvaluatedKey</code> at <code>:140</code>) plus one publish per distinct
-          endpoint (<code>SnsNativePushSender.cs:65-72</code>, <code>PublishAsync</code> at <code>:85-92</code>), and a disabled or missing
-          endpoint adds its removal calls (<code>SnsNativePushSender.cs:116-120</code>). The FCM adapter costs one
-          Firestore query per 30 distinct users (<code>FcmNativePushSender.cs:40,94</code>,
+          endpoint (<code>SnsNativePushSender.cs:101-108</code>, <code>PublishAsync</code> at <code>:119-126</code>), sent to at most 16 users
+          at a time (<code>MaxConcurrentUsers</code> at <code>:48</code>, <code>Parallel.ForEachAsync</code> at <code>:67-71</code>), and a disabled or
+          missing endpoint adds its removal calls (<code>SnsNativePushSender.cs:145-160</code>). The FCM adapter costs one
+          Firestore query per 30 distinct users (<code>FcmNativePushSender.cs:41,95</code>,
           <code>FirestoreInstallationRegistry.cs:23,76</code>) plus one <code>SendEachAsync</code> per 500 distinct tokens
-          (<code>FcmNativePushSender.cs:48,54</code>,
-          <code>IFcmMessagingClient.cs:17</code>).</li>
+          (<code>FcmNativePushSender.cs:49,55</code>,
+          <code>IFcmMessagingClient.cs:17</code>). Every count is per delivery page, since each page calls the sender
+          for its own recipients.</li>
           <li>On Notification Hubs one failing send does not stop the rest. Every 20-tag chunk is attempted on
           both platforms; a failure is counted and the loop continues, and the counts and the first failure
           come back in the outcome rather than as an exception
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:40-66</code>,
-          <code>:71-84</code>). The caller&#39;s own cancellation is not counted and stops the loop (<code>:78</code>).</li>
-          <li>The handler&#39;s third leg is best-effort: it is awaited inside a non-fatal catch
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:153-190</code>),
-          with per-platform counts recorded on the notification but no per-device delivery tracking. Because
-          <code>SendPushNotificationCommand</code> is <code>ITransactional</code>, a transient fault on the final status save
-          re-runs the live legs under the execution strategy, so native delivery is at-least-once and a
-          device can receive the same OS push twice (<code>SendPushNotificationHandler.cs:21-30</code>). The
-          observability surface is the vendor&#39;s delivery telemetry plus each adapter&#39;s own log messages
-          (for SNS, <code>SnsNativePushSender.cs:128-141</code>; for FCM, <code>FcmNativePushSender.cs:126-142</code>); the
-          inbox remains the recovery path.</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:43-69</code>,
+          <code>TrySendAsync</code> at <code>:74</code>). The caller&#39;s own cancellation is not counted and stops the loop (<code>:81</code>).</li>
+          <li>The third leg is best-effort: each delivery page awaits it inside a non-fatal catch
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:185-220</code>),
+          adding the page&#39;s per-platform counts to the notification (<code>:199-207</code>) but keeping no per-device
+          delivery tracking. Each page is an at-least-once internal command: a page that rolled back after
+          sending runs again in full, while a re-run of a page that already committed finds its inbox rows
+          and completes without delivering (<code>:73-77</code>, <code>PageAlreadyCommittedAsync</code> at <code>:110-118</code>). The live
+          and native legs are therefore at-least-once and a device can receive the same OS push twice, while
+          the inbox rows are exactly-once (<code>:24-30</code>). The observability surface is the vendor&#39;s delivery
+          telemetry plus each adapter&#39;s own log messages (for SNS, <code>SnsNativePushSender.cs:162-175</code>; for
+          FCM, <code>FcmNativePushSender.cs:127-143</code>); the inbox remains the recovery path.</li>
           <li>A delete verifies ownership before it acts: the registrar reads the installation and checks
           the <code>user:{id}</code> tag <code>UpsertAsync</code> stamped on it
-          (<code>AzureNotificationHubDeviceRegistrar.cs:90-98</code>, unknown-id success at <code>:101-105</code>), so an id belonging to someone else deletes
+          (<code>AzureNotificationHubDeviceRegistrar.cs:88-97</code>, unknown-id success at <code>:99-103</code>), so an id belonging to someone else deletes
           nothing. That costs an extra hub round trip per delete, and the response cannot tell a caller
           which case it hit: an unknown id and a foreign one both answer success, deliberately, so the
           endpoint is not an existence oracle for other users&#39; installation ids.</li>
@@ -456,8 +472,10 @@
           BEFORE store metadata mentions push. Credential provisioning (Firebase service account, APNs
           key) is a manual runbook step per app; until done, the hub rejects sends and the client
           token provider yields nothing - both by design.</li>
-          <li><code>SendPushNotificationHandler</code> gained a constructor parameter (DI-resolved; source-compatible
-          for every host, breaking only for code constructing it manually - none known).</li>
+          <li><code>INativePushSender</code> is a constructor parameter of the internal
+          <code>DeliverPushNotificationPageInternalCommandHandler</code> (DI-resolved,
+          <code>DeliverPushNotificationPageInternalCommandHandler.cs:47-54</code>); <code>SendPushNotificationHandler</code> takes
+          none (<code>SendPushNotificationHandler.cs:47-52</code>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>The client half of the pipeline is no longer Null-only. <code>MMCA.Common.UI.Maui</code> ships credentialed
@@ -767,6 +785,67 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision is unchanged: three delivery adapters each gated on
+          <code>NativePush:Enabled</code> and a complete section, the Null-by-default sender and registrar, user-targeted
+          sends, the best-effort native leg with the SignalR-owned <code>Status</code>, the owner-scoped idempotent DELETE
+          and the client lifecycle. Where the native leg runs, and so how it comes to be at-least-once, moved.</p>
+          <ol>
+          <li><strong>The native leg runs per delivery page.</strong> <code>SendPushNotificationHandler</code> writes the <code>Pending</code> audit
+          row and schedules the first <code>DeliverPushNotificationPageInternalCommand</code>, and takes no
+          <code>INativePushSender</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:16-20</code>,
+          <code>:47-52</code>, <code>:104-112</code>). The <code>ITransactional</code> internal command (<code>DeliverPushNotificationPageInternalCommand.cs:23-25</code>)
+          delivers one page of <code>NotificationSettings.DeliveryPageSize</code> recipients (default 500,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationSettings.cs:22</code>): inbox
+          rows, the SignalR leg, then <code>SendNativeAsync</code>
+          (<code>DeliverPushNotificationPageInternalCommandHandler.cs:138-153</code>, <code>:185-220</code>), with the last page
+          moving a still-<code>Pending</code> notification to <code>Sent</code> (<code>:223-228</code>). The Decision bullet that credited the
+          third leg to <code>SendPushNotificationHandler</code>, and the Consequences entry on its constructor
+          parameter, are corrected in place.</li>
+          <li><strong>At-least-once per page.</strong> The Consequences entry no longer rests on a retried final save of
+          <code>SendPushNotificationCommand</code>: a page that rolled back after sending re-runs in full, and a re-run
+          of a committed page completes without delivering (<code>:24-30</code>, <code>:73-77</code>, <code>:110-118</code>), so the live and
+          native legs stay at-least-once and the inbox rows are exactly-once. The handler adds each page&#39;s
+          counts to the notification (<code>:199-207</code>).</li>
+          <li><strong>Erasure requires the scheduler.</strong> <code>DeleteUserHandlerBase</code> takes a required, non-nullable
+          <code>IInternalCommandScheduler</code> (<code>DeleteUserHandlerBase.cs:101</code>), always schedules the device deletion
+          (<code>:191-193</code>) and fails the erasure when scheduling fails (<code>:194-197</code>); the Decision no longer says
+          &quot;optional&quot; or &quot;when one is supplied&quot;. The Notification Hubs registrar finds a user&#39;s installations
+          by listing the registrations under the owner tag and reading each <code>$InstallationId</code> system tag
+          (<code>AzureNotificationHubDeviceRegistrar.cs:150-170</code>).</li>
+          <li><strong>Two client and SNS details now stated.</strong> <code>RevokeAllSessionsAsync</code> unregisters the device only
+          after the server revoke succeeded (<code>AuthUIService.cs:208-218</code>, <code>:222</code>), and the SNS sender works
+          through at most 16 users at a time (<code>SnsNativePushSender.cs:48</code>, <code>:67-71</code>).</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>SendToUsersAsync</code> is declared at <code>INativePushSender.cs:27</code>.</li>
+          <li><code>DeleteAllForUserAsync</code> is <code>AzureNotificationHubDeviceRegistrar.cs:119-143</code>,
+          <code>SnsPushDeviceRegistrar.cs:127-152</code> and <code>FcmPushDeviceRegistrar.cs:108-126</code>.</li>
+          <li>ADC&#39;s Identity service calls <code>AddAzureNotificationHubsPush</code> at
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:214</code>; ADC&#39;s <code>DeleteUserHandler</code>
+          takes the scheduler at <code>:41</code> and forwards it at <code>:47</code>, Store&#39;s at <code>:47-48</code>.</li>
+          <li><code>AddFirebaseCloudMessagingPush</code> is <code>GcpServiceCollectionExtensions.cs:157</code>, its settings
+          documentation <code>:138-140</code> and its runtime gate <code>:163-165</code>.</li>
+          <li>The FCM registrar&#39;s APNs rejection is <code>FcmPushDeviceRegistrar.cs:39-45</code>.</li>
+          <li>The native push tripwire check is <code>CloudAdapterTripwire.cs:78-83</code>, its message at <code>:82</code>.</li>
+          <li>The Notification Hubs sender calls the core payload builders at
+          <code>AzureNotificationHubNativePushSender.cs:35-36</code>, loops over chunks at <code>:43-66</code>, returning the outcome at <code>:69</code>, sends through
+          <code>TrySendAsync</code> at <code>:74</code> and excludes the caller&#39;s cancellation at <code>:81</code>.</li>
+          <li><code>DevicesController</code> routes are <code>DevicesController.cs:23,36,66</code>.</li>
+          <li>The unregister calls are <code>AuthUIService.cs:102,222</code>, with <code>UnregisterPushAsync</code> defined at <code>:533</code>.</li>
+          <li>SNS sends: the publish loop is <code>SnsNativePushSender.cs:101-108</code> (<code>PublishAsync</code> at <code>:119-126</code>),
+          the disabled or missing endpoint catch <code>:129-133</code>, its removal <code>:145-160</code>, and the log messages
+          <code>:162-175</code>.</li>
+          <li>FCM sends: the lookup at <code>FcmNativePushSender.cs:41</code>, chunked per 30 users at <code>:95</code>,
+          <code>Chunk(MaxMessagesPerSend)</code> at <code>:49</code>, <code>SendEachAsync</code> at <code>:55</code>, the stale-token prune <code>:71-75</code>,
+          and the log messages <code>:127-143</code>.</li>
+          <li>The delete ownership check is <code>AzureNotificationHubDeviceRegistrar.cs:88-97</code>, with the unknown-id
+          success at <code>:99-103</code>.
+          Anchors inside earlier revisions are left as recorded, including the 2026-11-07 handler,
+          <code>PushNotification.cs</code>, <code>SharedResource.resx</code>, <code>UPGRADING.md</code> and CHANGELOG lines.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -792,6 +871,7 @@
             <li><a href="#revision-2026-11-07">Revision (2026-11-07)</a></li>
             <li><a href="#revision-2026-11-07-per-platform-outcome">Revision (2026-11-07): per-platform outcome</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

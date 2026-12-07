@@ -1,7 +1,7 @@
 # ADR-128: Time as an Input (No Ambient Clock Reads in Domain and Application)
 
 ## Status
-Accepted (2026-10-01). Revised 2026-10-06: async-lambda clock reads are attributed to, and exempted with, their source member. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-11-23: all four repos now adopt the rule and none overrides `AllowedClockReaders` (Store's backfill member entry went with the deleted member and Helpdesk subclasses the base). Amended 2026-11-24: the scan reads IL through the testing package's own `System.Reflection.Metadata` reader instead of Mono.Cecil (MMCA.Common 1.318.0); the rule, its scope and its verdicts are unchanged. See Amendment (2026-11-24) at the end.
+Accepted (2026-10-01). Revised 2026-10-06: async-lambda clock reads are attributed to, and exempted with, their source member. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-11-23: all four repos now adopt the rule and none overrides `AllowedClockReaders` (Store's backfill member entry went with the deleted member and Helpdesk subclasses the base). Amended 2026-11-24: the scan reads IL through the testing package's own `System.Reflection.Metadata` reader instead of Mono.Cecil (MMCA.Common 1.318.0); the rule, its scope and its verdicts are unchanged. See Amendment (2026-11-24) below. Revised 2026-12-06: the live Decision now names the package's own `System.Reflection.Metadata` reader instead of Mono.Cecil, and the live Rationale drops the NetArchTest dependency cost; see Revision (2026-12-06).
 
 ## Context
 Expiry windows, payment deadlines, discount windows, overdue checks and cutoffs are business rules,
@@ -38,12 +38,15 @@ instant as a parameter. The rule is an IL-scanning fitness test, shipped once in
   (`ArchitectureRules.ClockReads.cs:59`) collects the assemblies the repo's `IArchitectureMap`
   registers under `Layer.Domain` and `Layer.Application` (`:68-73`). Infrastructure, API and UI code
   is outside the rule.
-- **The scan reads IL, not source.** Each assembly is opened with Mono.Cecil (`:81`) and every method
-  body of every type is searched (`:83`, `:107`), which includes lambdas and async or iterator state
+- **The scan reads IL, not source.** Each assembly is opened with the package's own `MetadataModule`
+  over `System.Reflection.Metadata` (`:81`;
+  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/MetadataModule.cs:25`) and
+  every method body of every type is searched (`ArchitectureRules.ClockReads.cs:83`, `:107`) through the package's IL reader (`:124`;
+  `.../Metadata/IlReader.cs:58`), which includes lambdas and async or iterator state
   machines whether the compiler emits them as nested types or as methods on the declaring type. A read
   in a lambda or in an async or iterator method is attributed back to the member the developer wrote,
   recovered from the generated name past every leading angle bracket, walking up generated nested
-  types before falling back to the method name (`:132-174`), so the report reads
+  types before falling back to the method name (`ArchitectureRules.ClockReads.cs:132-174`), so the report reads
   `Type.Member reads DateTime.UtcNow` (`:117`). The name is cut at the first `>` after the leading
   brackets (`:159-173`), so the doubly bracketed state machine of an async lambda or async local
   function is attributed to the member that wrote it.
@@ -97,8 +100,9 @@ instant as a parameter. The rule is an IL-scanning fitness test, shipped once in
   fix needs nobody to remember the convention.
 - **IL is the only layer that sees the whole shape.** A reflection-only rule cannot see calls inside
   method bodies, and a text scan would miss a read hidden behind a `using static` or flag one inside a
-  comment. Mono.Cecil reads what the compiler actually emitted, including lambda and state-machine
-  bodies, at the cost of a dependency NetArchTest already carries (`:40-43`).
+  comment. The package's own IL reader sees what the compiler actually emitted, including lambda and
+  state-machine bodies (`:40-45`), and costs no package dependency
+  ([ADR-015](015-architecture-fitness-functions.md), Amendment (2026-11-24)).
 - **The one framework exemption belongs to the framework.** `DateOccurred` is a deliberate modelling
   choice (`BaseDomainEvent.cs:18-25`), and every repo whose map registers the framework Domain assembly
   would otherwise need the same entry (`ArchitectureRules.ClockReads.cs:7-13`). Building it into the
@@ -190,6 +194,26 @@ Mono.Cecil, so each Domain and Application assembly is opened with the package's
 Decision and "at the cost of a dependency NetArchTest already carries" in the Rationale are superseded:
 the IL view now costs no package at all ([ADR-015](015-architecture-fitness-functions.md),
 Amendment (2026-11-24)).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the five banned getters, the scope, the IL scan,
+the attribution, the single framework exemption and the adoption picture are unchanged. The live
+Decision and Rationale still named Mono.Cecil, which the 2026-11-24 Amendment had already retired;
+they now describe the reader the package ships.
+
+1. The Decision's IL-scan bullet says each assembly is opened with the package's own `MetadataModule`
+   over `System.Reflection.Metadata`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.ClockReads.cs:81`;
+   `.../Metadata/MetadataModule.cs:25`) and walked through the package's IL reader
+   (`ArchitectureRules.ClockReads.cs:124`; `.../Metadata/IlReader.cs:58`). No Mono.Cecil or
+   NetArchTest reference remains under `MMCA.Common.Testing.Architecture`.
+2. The Rationale's IL bullet drops "at the cost of a dependency NetArchTest already carries": the IL
+   view costs no package dependency ([ADR-015](015-architecture-fitness-functions.md), Amendment
+   (2026-11-24)), and its anchor widens to the remark that names state machines.
+3. Anchors re-verified against current source: `ArchitectureRules.ClockReads.cs:40-45` (the "How it
+   looks" remark), `:81`, `:83`, `:107`, `:124`; `MetadataModule.cs:25`; `IlReader.cs:58`. The
+   anchors inside the 2026-10-06, 2026-10-07 and 2026-11-23 revisions and the 2026-11-24 Amendment
+   (including `IlReader.cs:52`, now `:58`) stay as written.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the fitness-function style and the shared

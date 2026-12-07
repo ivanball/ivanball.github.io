@@ -12,14 +12,16 @@ handler's own unit of work so it commits atomically with the handler's mutations
 [ADR-100](100-outbox-opt-in-resolved-from-messaging-mode.md) (2026-08-29, v1.170.0), which applies this
 record's three-valued resolution rule to the **producer** side: `MessageBus:EnableOutbox` is `bool?`
 and resolves from the transport the same way `EnableInbox` does here. The two settings read
-identically only in that resolution direction. In the explicit-`false` direction they part: under a
-broker transport `EnableInbox=false` is honoured (the host gets `NoOpInboxStore` plus the startup
+identically when left unset, for an explicit `true` under a broker transport and for an explicit
+`false` under `InProcess`. They part in the remaining two cases. Under a broker transport `EnableInbox=false` is honoured (the host gets `NoOpInboxStore` plus the startup
 warning), whereas `EnableOutbox=false` is refused at registration, because a broker deployment
 publishes exclusively through the outbox and has no other path
 (`EnsureOutboxAvailableForProvider` throws in
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:241-248`, stated on the
-setting itself at `.../Messaging/MessageBusSettings.cs:163-169`). Nothing about the inbox contract
-changes.
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263-270`, called
+at `:80`, stated on the setting itself at `.../Messaging/MessageBusSettings.cs:165-172`). Under
+`InProcess` an explicit `EnableOutbox=true` is honoured (`MessageBusSettings.cs:166-168`), whereas an
+explicit `EnableInbox=true` is ignored and resolves OFF, because that provider wires no inbox
+(`:133-136`, `:149`). Nothing about the inbox contract changes.
 Revised 2026-09-07 (queue and endpoint names are prefixed per application by default, so a
 consumer either pins its pre-upgrade prefix or drains its old queues on cutover).
 Revised 2026-09-11 (a broker-delivered event now restores the publisher's tenant, principal and
@@ -52,6 +54,14 @@ Revised 2026-12-03 (v1.331.0): `IsProcessedAsync` is replaced by one per-message
 `GetProcessedConsumersAsync(messageId)`, that answers for every handler, and `RecordAsync` reads first
 only for a handler that staged its own row, so k handlers cost about k + 1 round trips per message
 instead of up to 3k. See the Revision (2026-12-03) at the end.
+Revised 2026-12-06: the Decision's narrowing note, the Engagement `UserRegistered` entry, the
+migration inventory and the Trade-offs crash-window entry are corrected to current source (per-queue
+delivery rather than a named endpoint, the per-handler index migration present in all seven
+service databases, the `ScopedIntegrationEventHandlerBase` window closed by its own staging), the
+Status records that the inbox and outbox settings also part on an explicit `true` under `InProcess`,
+and anchors are refreshed; the Decision's opt-in lead and MassTransit retry clause gain markers
+(broker default ON, retry owned by the framework receive pipeline) and the unused-inbox cost is
+corrected to two scoped registrations (`EfInboxStore`, `EfInboxRecorder`).
 
 ## Context
 ADR-003 makes integration-event delivery **at-least-once**: the outbox guarantees a published event
@@ -69,7 +79,11 @@ consume edge.
 
 ## Decision
 Add an opt-in **inbox** that records each successfully-processed integration event by its `MessageId`
-and skips redeliveries.
+and skips redeliveries. (**Superseded by the Revision (2026-08-26)**: the inbox is not opt-in for a
+broker transport; left unset it resolves ON for every non-`InProcess` provider and only an explicit
+`EnableInbox=false` turns it off
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`). Since the
+Revision (2026-11-30) the record is per handler, keyed on (`MessageId`, `Consumer`).)
 
 - **Every event carries a `MessageId`.** `BaseDomainEvent` stamps a unique `MessageId`; it is the
   dedup key (the same id the outbox serializes and the broker carries).
@@ -85,7 +99,16 @@ and skips redeliveries.
   A handler that throws rethrows, so MassTransit applies its retry/dead-letter policy and the message
   stays un-recorded (eligible for redelivery). (**Superseded by the Revision (2026-08-26)**: the
   consume path is now `TryBeginAsync` -> handlers -> `CompleteAsync`, with the row STAGED at the
-  start and persisted by whichever save comes first.)
+  start and persisted by whichever save comes first. **Superseded again by the Revisions (2026-11-30)
+  and (2026-12-03)**: `TryBeginAsync`, `CompleteAsync` and `Abandon` no longer exist. `IInboxStore`
+  is `GetProcessedConsumersAsync` plus `RecordAsync`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/IInboxStore.cs:28`, `:41`),
+  and the consumer runs `InboxHandlerLoop.RunAsync`, which skips a handler already recorded for the
+  message and records each handler once it succeeds
+  (`.../Messaging/Consumers/IntegrationEventConsumer.cs:83-90`). MassTransit is no longer part of
+  the stack (ADR-118): retry, redelivery and dead-lettering of a throwing handler belong to the
+  framework receive pipeline, `BrokerReceivePipeline`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:117-124`).)
 - **The inbox lives in the consumer's own database.** Rows are written to the host's outbox data
   source (`Outbox:DataSource` / `Outbox:DatabaseName`), so each service dedups in its own database,
   consistent with database-per-service (ADR-006). Every relational source gets an `InboxMessages`
@@ -106,24 +129,23 @@ still be idempotent** for that narrow window. The inbox removes the routine-dupl
 not make handlers free to be non-idempotent. (**Narrowed by the Revision (2026-08-26), and only
 partly**: a handler that saves through the consumer's own scope to the same physical source commits
 the inbox row in its own transaction, so that window is closed for it. The framework's persisting
-handlers do not take that path: they derive from `ScopedIntegrationEventHandlerBase` and open their own scope per
-delivery
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:14-16`,
-scope created at `:51`), so their saves never carry the staged row, which `CompleteAsync` writes
-only after every handler has succeeded
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:77-81`,
-`:123`). The window therefore remains open for them, as it does for a handler that writes nothing or
-writes to a different source, and handlers must still be idempotent. **Narrowed again by the
-Revision (2026-11-30)**: a `ScopedIntegrationEventHandlerBase` handler now stages its own row in the
-scope it opens, so its first save commits the row with its writes; the window stays open for a handler
-that writes nothing on that scope or writes to a different source.)
+handlers did not take that path under that Revision: they derive from
+`ScopedIntegrationEventHandlerBase` and open their own scope per delivery
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:13-15`,
+scope created at `:76`), so their saves never carried the consumer's staged row, and the window
+stayed open for them (Revision (2026-10-06)). **Narrowed again by the Revision (2026-11-30)**: the
+base now stages its own row through `IInboxRecorder` in the scope it opens (`:81-84`, before
+`HandleScopedAsync` at `:86`), so its first save on that scope commits the row with its writes, and
+it revokes the row when the handler then fails (`:101`). The window stays open for a handler that
+writes nothing on its scope or writes to a different source, and handlers must still be
+idempotent.)
 
 In production `EnableInbox: true` is set explicitly on all four ADC service hosts
-(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:56`,
-`MMCA.ADC.Conference.Service/appsettings.json:71`, `MMCA.ADC.Engagement.Service/appsettings.json:83`,
-`MMCA.ADC.Notification.Service/appsettings.json:95`) and on all three Store service hosts
-(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:58`,
-`MMCA.Store.Catalog.Service/appsettings.json:54`, `MMCA.Store.Identity.Service/appsettings.json:48`),
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:55`,
+`MMCA.ADC.Conference.Service/appsettings.json:68`, `MMCA.ADC.Engagement.Service/appsettings.json:91`,
+`MMCA.ADC.Notification.Service/appsettings.json:94`) and on all three Store service hosts
+(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:56`,
+`MMCA.Store.Catalog.Service/appsettings.json:52`, `MMCA.Store.Identity.Service/appsettings.json:46`),
 so every deployed service host states its posture rather than resting on the transport default the
 Revision (2026-08-26) introduced. Where the `InboxMessages` table comes from differs by repo: each of
 the four ADC per-service migration projects carries a dedicated `AddInboxMessages` migration, whereas
@@ -133,27 +155,42 @@ inside its single `InitialCreate` migration
 `MMCA.Store.Migrations.SqlServer.Catalog/Migrations/20260621192800_InitialCreate.cs:48,213`,
 `MMCA.Store.Migrations.SqlServer.Identity/Migrations/20260621192816_InitialCreate.cs:49,119`),
 because those per-service projects postdate the frozen combined-archive lineage that added the ADC
-migration. Adoption inventory as of 2026-11-23: **five of the seven service hosts consume from the
+migration. Every one of the seven per-service projects in both repos then carries an
+`*_InboxConsumerAndOutboxDeadLetters` migration that drops `IX_InboxMessages_MessageId` and creates
+the unique per-handler `IX_InboxMessages_MessageId_Consumer` the Revision (2026-11-30) introduced
+(`MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261130203959_InboxConsumerAndOutboxDeadLetters.cs:34-35`,
+`:94`;
+`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/Migrations/20261130200528_InboxConsumerAndOutboxDeadLetters.cs:94`),
+so the per-handler index, not the `InitialCreate` one, is the current schema in every service
+database. Adoption inventory as of 2026-12-06: **five of the seven service hosts consume from the
 broker** and so use their inbox for real, three in ADC and two in Store. ADC Identity consumes
 `SpeakerLinkedToUser`, `SpeakerUnlinkedFromUser` and `TicketHolderInvited`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:309-310`, `:314`), ADC Conference consumes `UserRegistered` and `UserDeleted`
-(`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:34-35`) and chains a third broker consumer
-beside them, `RegisterOutputCacheEvictionConsumer()` (`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:37`), and ADC
-Engagement consumes six events, `AttendeeCheckedIn`, `SessionFeedbackSubmitted`,
-`EventFeedbackSubmitted`, `UserDeleted`, `UserRegistered` (on its own named endpoint, so it does not
-compete with Conference for the same queue) and `UserEmailVerified`
-(`MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs:36-42`), the first of which is ADC's first **self-consumption** over the broker: Engagement publishes
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/IdentityBrokerConsumers.cs:25-26`, `:30`, wired
+at `Program.cs:292`), ADC Conference consumes `UserRegistered` and `UserDeleted`
+(`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:25`, `:32`, wired at `Program.cs:364`) and
+chains a third broker consumer beside them, `RegisterOutputCacheEvictionConsumer()`
+(`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:36`), and ADC Engagement consumes six
+events, `AttendeeCheckedIn`, `SessionFeedbackSubmitted`, `EventFeedbackSubmitted`, `UserDeleted`,
+`UserRegistered` and `UserEmailVerified`
+(`MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs:26-31`, wired at `Program.cs:231`). Engagement
+does not compete with Conference for `UserRegistered` or `UserDeleted` because each host receives on
+its own single queue (`EngagementBrokerConsumers.cs:14-19`; `MessageBus:QueueName`
+`mmca-adc-engagement` at `MMCA.ADC.Engagement.Service/appsettings.json:100`), so each event reaches
+both services. The first of the six is ADC's first **self-consumption** over the broker: Engagement publishes
 `AttendeeCheckedIn` and consumes it back, which is precisely the shape a redelivery would double-count,
 so the inbox is load-bearing there rather than decorative. Store Sales consumes three events,
 `ProductVariantChanged`, `ProductInfoChanged` and `CustomerErased`
-(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs:25`, `:28`, `:31`),
-and Store Catalog consumes `OrderFulfilled` and `CustomerErased` plus the output-cache eviction event
-(`MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs:35`, `:39-40`, `:43`), which makes Catalog both publisher and
+(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs:23`, `:26`, `:29`,
+wired at `Program.cs:140`), and Store Catalog consumes `OrderFulfilled` and `CustomerErased` plus the
+output-cache eviction event (`MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs:24`, `:28`, `:31`,
+wired at `Program.cs:111`), which makes Catalog both publisher and
 consumer of that eviction event and therefore exactly the redelivery-doubles-work shape the inbox
 guards. The remaining two hosts (**ADC
 Notification** and **Store Identity**) carry `EnableInbox: true` and the table while
 registering no consumer, so their inboxes are provisioned and unused, which is functionally harmless:
-the flag costs one scoped `EfInboxStore` registration and the table stays empty until one of them
+the flag costs two scoped registrations, `EfInboxStore` and `EfInboxRecorder`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:143`, `:149`),
+plus a `TryAdd` of the system `TimeProvider` (`:153`), and the table stays empty until one of them
 starts consuming. The audit condition the Trade-offs below state (no broker-consuming service lacks
 the flag) holds in both repos, and no host in either repo now leaves the setting to the transport
 default.
@@ -170,19 +207,22 @@ default.
   store to race on.
 - **Off for in-process keeps the monolith simple.** In-process dispatch (ADR-003) never redelivers,
   so a single-process or broker-less deployment needs no inbox: `IsInboxEnabled` resolves OFF for it
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:147`) and
-  `AddBrokerMessaging` returns before registering any inbox store
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:57-60`), so
-  it costs nothing. `NoOpInboxStore` is registered only for a broker host that explicitly opts out
-  (`:137`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`, even
+  for an explicit `EnableInbox=true`) and `AddBrokerMessaging` returns before registering any inbox
+  store (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:72-75`),
+  so it costs nothing. `NoOpInboxStore` is registered only for a broker host that explicitly opts out
+  (`:157`).
 
 ## Trade-offs
 - **Not exactly-once.** The crash-after-handler-before-inbox window reprocesses once, so handlers must
   stay idempotent for it; the inbox narrows the duplicate window, it does not close it. (The
   Revision (2026-08-26) closes it only for a handler that saves through the consumer's own scope to
-  the same physical source. It stays open otherwise, including for every framework handler built on
-  `ScopedIntegrationEventHandlerBase`, which saves on a scope of its own; see the Revision
-  (2026-10-06).)
+  the same physical source. Under that Revision it stayed open otherwise, including for every
+  framework handler built on `ScopedIntegrationEventHandlerBase`, which saves on a scope of its own;
+  see the Revision (2026-10-06). **Narrowed by the Revision (2026-11-30)**: that base now stages its
+  own row in its scope (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:81-84`),
+  so the window is closed for a subclass that saves on that scope and stays open for a handler that
+  writes nothing on it or writes to a different source.)
 - **Opt-in per service.** A broker-consuming service that forgets `EnableInbox` gets no dedup (and no
   `InboxMessages` table), the same audit-the-inventory caveat as ADR-005 / ADR-017 / ADR-020.
   Enabling it also requires the migration that creates the table. (**Superseded**: the Revision
@@ -192,7 +232,10 @@ default.
   retention purge, in addition to the outbox.
 - **Dedup is keyed on `MessageId`, not payload.** Dedup is per-message-identity (the intended
   granularity); a producer that re-published the *same* business action under a *new* `MessageId`
-  would not be deduped by the inbox.
+  would not be deduped by the inbox. (Since the Revision (2026-11-30) the key is the pair
+  (`MessageId`, `Consumer`), under the unique `IX_InboxMessages_MessageId_Consumer`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:999-1001`);
+  it is still message identity per handler, not payload.)
 
 ## Revision (2026-09-07)
 Inbox idempotency is unchanged. The names the consumer endpoints take are not (SEC-Common-53).
@@ -662,3 +705,81 @@ number of round trips the consume path makes.
 4. **Breaking for an implementer of `IInboxStore`.** `IsProcessedAsync` is removed; no consumer
    repository implements the interface. Revision (2026-11-30) items 3 and 6 describe the earlier
    per-handler check and keep their wording.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision changed: the inbox still resolves ON for a broker
+transport, the key is still (`MessageId`, `Consumer`), all seven service hosts still set
+`EnableInbox: true`, and the same five of the seven hosts consume from the broker. What moved is
+live-section text that had fallen behind the Revisions (2026-11-30) and (2026-12-03), one inventory
+claim, and the anchors; older Revision sections keep their original anchors and wording.
+
+1. **The Decision's narrowing note and the Trade-offs crash-window entry now describe the base's own
+   staging as current.** The note said in the present tense that `ScopedIntegrationEventHandlerBase`
+   handlers never carry the row and that `CompleteAsync` writes it after every handler; neither holds
+   since v1.324.0. The base stages its row through `IInboxRecorder` in the scope it opens
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:76`,
+   `:81-84`, before `HandleScopedAsync` at `:86`) and revokes it on failure (`:101`,
+   `RevokeInboxRowAsync` at `:152`, budget at `:63`). The Trade-offs entry, which carried no marker,
+   now says the same.
+2. **The "Check before, record after" bullet's supersede marker gains a second marker.** Its "now"
+   named `TryBeginAsync` and `CompleteAsync`, which no longer exist: `IInboxStore` is
+   `GetProcessedConsumersAsync` plus `RecordAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/IInboxStore.cs:28`, `:41`),
+   driven by `InboxHandlerLoop.RunAsync`
+   (`.../Messaging/Consumers/IntegrationEventConsumer.cs:83-90`).
+3. **Engagement does not use a named endpoint for `UserRegistered`.** The registration takes no
+   endpoint argument (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs:30`);
+   Engagement and Conference do not compete because each host receives on its own single queue
+   (`:14-19`; `MessageBus:QueueName` `mmca-adc-engagement` at
+   `MMCA.ADC.Engagement.Service/appsettings.json:100`). The Revision (2026-11-23) item 2 recorded the
+   earlier named endpoint and keeps its wording.
+4. **The per-handler index is the current schema in every service database.** All four ADC and all
+   three Store migration projects carry an `*_InboxConsumerAndOutboxDeadLetters` migration that drops
+   `IX_InboxMessages_MessageId` and creates `IX_InboxMessages_MessageId_Consumer`
+   (`MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261130203959_InboxConsumerAndOutboxDeadLetters.cs:34-35`,
+   `:94`; the ADC Engagement twin
+   `MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Engagement/Migrations/20261130200528_InboxConsumerAndOutboxDeadLetters.cs:94`),
+   so the Decision's migration inventory says so. The "Dedup is keyed on `MessageId`" Trade-offs
+   entry notes the pair key (`.../Persistence/DbContexts/ApplicationDbContext.cs:999-1001`).
+5. **The inbox and outbox settings also part on an explicit `true`.** Under `InProcess` an explicit
+   `EnableOutbox=true` is honoured
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:166-168`),
+   whereas an explicit `EnableInbox=true` resolves OFF (`:133-136`;
+   `IsInboxEnabled => !MessageBusProviders.IsInProcess(Provider) && (EnableInbox ?? true)` at `:149`).
+   The Status sentence that said they part only on an explicit `false` is corrected.
+6. **`IntegrationEventConsumer<TEvent>` takes its `IServiceProvider` as a required parameter.** The
+   Revision (2026-09-11) recorded it as optional, with omission restoring nothing; today it is a
+   non-nullable constructor parameter documented as required (`IntegrationEventConsumer.cs:37-38`,
+   `:44`), and `ConsumerOriginRestore.Apply` runs unconditionally (`:76`). That Revision keeps its
+   wording.
+7. **The Decision's opt-in lead and its MassTransit retry clause carry markers.** The lead sentence
+   still called the inbox opt-in; it now notes that it resolves ON for any broker transport when
+   unset (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`).
+   The "Check before, record after" bullet's MassTransit retry/dead-letter clause now notes that
+   retry, redelivery and dead-lettering belong to the framework receive pipeline
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:117-124`;
+   MassTransit is excluded per ADR-118).
+8. **An enabled but unused inbox costs two scoped registrations, not one.** `EfInboxStore`
+   (`DependencyInjection.Messaging.cs:143`) and `EfInboxRecorder` (`:149`), plus a `TryAdd` of the
+   system `TimeProvider` (`:153`); the Decision's note on ADC Notification and Store Identity says
+   so. The Status sentence on where the inbox and outbox settings part now names the two cases
+   exactly (explicit `false` under a broker, explicit `true` under `InProcess`;
+   `MessageBusSettings.cs:149`, `:166-168`).
+9. Anchors re-verified against current source: `EnsureOutboxAvailableForProvider` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263-270`
+   (called at `:80`) and the refusal text at `.../Messaging/MessageBusSettings.cs:165-172`
+   (`EnableOutbox` at `:179`, `EnableInbox` at `:139`), both cited by the Status; the Rationale's
+   `IsInboxEnabled` at `MessageBusSettings.cs:149`, early return at
+   `DependencyInjection.Messaging.cs:72-75` and `NoOpInboxStore` at `:157` (`EfInboxStore` at `:143`,
+   `EfInboxRecorder` at `:149`, `InboxDisabledWarningService` at `:162`, `ApplicationNamespace.Resolve`
+   at `:90`); `ScopedIntegrationEventHandlerBase.cs:13-15` (own scope per delivery) and `:76`; the ADC
+   `EnableInbox` lines at Identity `appsettings.json:55`, Conference `:68`, Engagement `:91` and
+   Notification `:94`, and the Store lines at Sales `:56`, Catalog `:52` and Identity `:46`; ADC
+   Identity `IdentityBrokerConsumers.cs:25-26` and `:30` (wired at `Program.cs:292`); ADC Conference
+   `ConferenceBrokerConsumers.cs:25`, `:32` and `:36` (wired at `Program.cs:364`); ADC Engagement
+   `EngagementBrokerConsumers.cs:26-31` (wired at `Program.cs:231`); Store Sales
+   `SalesBrokerConsumers.cs:23`, `:26` and `:29` (wired at `Program.cs:140`); Store Catalog
+   `CatalogBrokerConsumers.cs:24`, `:28` and `:31` (wired at `Program.cs:111`). In
+   `ApplicationDbContext.cs`, `ConfigureInbox` is called at `:662` and defined at `:980`, the
+   `Consumer` property at `:990`, the unique `IX_InboxMessages_MessageId_Consumer` at `:999-1001` and
+   `IX_InboxMessages_ProcessedOn` at `:1006`.

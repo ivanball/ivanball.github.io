@@ -1,21 +1,21 @@
 # ADR-105: The Published Data-Residency Claim as a Build Gate
 
 ## Status
-Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify `PRIVACY.md` (and in Store `infra/DISASTER-RECOVERY.md`) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, `FindRepoRoot` and the shipped API baseline moved.
+Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify `PRIVACY.md` (and in Store `infra/DISASTER-RECOVERY.md`) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, `FindRepoRoot` and the shipped API baseline moved. Revised 2026-12-06: ADC's SQL region is a committed `SQL_LOCATION` literal with no repository-variable override, and its extractor asserts the override is absent and the quoted `SQL_LOCATION="` marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved.
 
 ## Context
 Both deployed apps publish a privacy policy at their repo root, and each has a section that tells a
-user where their personal data is stored (`MMCA.ADC/PRIVACY.md:108-110`, `MMCA.Store/PRIVACY.md:56-58`).
+user where their personal data is stored (`MMCA.ADC/PRIVACY.md:108-110`, `MMCA.Store/PRIVACY.md:57-59`).
 That sentence is a public commitment about a named jurisdiction, and it is one of the few parts of a
 privacy policy that a reader could in principle check against reality.
 
 It is also the part most likely to be quietly wrong. The region a policy names is typed once, by a
 human, at the moment the policy is written. The region where the databases holding that data are
 actually provisioned lives in infrastructure code that moves for reasons having nothing to do with
-the policy: ADC pins its SQL server's region to a default declared inside its deploy workflow,
+the policy: ADC pins its SQL server's region to a literal committed inside its deploy workflow,
 deliberately separate from where its Container Apps run, because the subscription blocks the SQL
 resource provider in the resource group's own location
-(`MMCA.ADC/.github/workflows/deploy.yml:1704-1709`); Store runs single-region and records that region
+(`MMCA.ADC/.github/workflows/deploy.yml:1890-1895`); Store runs single-region and records that region
 as a single sentence in its DR runbook (`MMCA.Store/infra/DISASTER-RECOVERY.md:19`). Either can move
 without anyone opening `PRIVACY.md`, and the failure is silent: nothing breaks, no test goes red, no
 alert fires, and the app keeps serving traffic while the published claim is false. This workspace had
@@ -82,10 +82,15 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
 
 7. **ADC parses its deploy workflow.** `DataResidencyTests`
    (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs:12`, map at `:14`)
-   reads `.github/workflows/deploy.yml`, finds the `SQL_LOCATION_OVERRIDE:-` marker, asserts it is
-   present, and takes the letters and digits that follow it as the region (`:20-31`, marker at `:24`,
-   assertion at `:26-27`). That default is the region ADC's SQL server and database land in
-   (`MMCA.ADC/.github/workflows/deploy.yml:1709`). Its denylist carries one entry, the
+   reads `.github/workflows/deploy.yml` (`:22-38`, file read at `:24`), asserts the workflow carries
+   no `SQL_LOCATION_OVERRIDE` at all (`:26-27`), finds the `SQL_LOCATION="` marker (`:29`), asserts
+   it is present (`:31-32`) and that the quoted marker appears exactly once (`:33-34`), and takes
+   the letters and digits that follow it as the region (`:36-37`). Both checks are literal string
+   searches: an unquoted or single-quoted second assignment, or an override under another variable
+   name, would not trip them. There is deliberately no repository-variable override,
+   because a value read from `vars.*` at run time would be invisible to the test (`:18-21`). That
+   committed literal is the region ADC's SQL server and database land in
+   (`MMCA.ADC/.github/workflows/deploy.yml:1895`). Its denylist carries one entry, the
    pre-migration claim that once contradicted the deployed region (`:16`, explained at `:9-10`).
 
 8. **Store parses its DR runbook.** `DataResidencyTests`
@@ -99,16 +104,16 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
 9. **It runs in the ordinary fitness suite, with no credentials and no cloud calls.** The rule lives
    in each repo's `*.Architecture.Tests` project and executes wherever that repo's `CI.slnf` test
    step runs, like every other architecture rule; in CI that step runs only when the diff is
-   classified as code (`MMCA.ADC/.github/workflows/deploy.yml:432-433`,
-   `MMCA.Store/.github/workflows/deploy.yml:350-351`). The classifier counts the Markdown the
+   classified as code (`MMCA.ADC/.github/workflows/deploy.yml:491-492`,
+   `MMCA.Store/.github/workflows/deploy.yml:416-417`). The classifier counts the Markdown the
    architecture tier reads as code, among them the residency inputs: `PRIVACY.md` in both repos and, in Store, `infra/DISASTER-RECOVERY.md`
-   (`MMCA.ADC/.github/workflows/deploy.yml:206-210`, `MMCA.Store/.github/workflows/deploy.yml:206-211`),
+   (`MMCA.ADC/.github/workflows/deploy.yml:230-234`, `MMCA.Store/.github/workflows/deploy.yml:238-243`),
    so an edit to either residency input runs the rule even when nothing else changed. Unlike the deploy-time gates it never authenticates to Azure and
    never reads live resource state: both of its inputs are committed files.
 
 10. **Adoption is exactly the two deployed apps.** ADC and Store subclass the base; MMCA.Helpdesk
     references the same package
-    (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:24`)
+    (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:23`)
     but declares no `DataResidencyTests` and has no `PRIVACY.md`. MMCA.Common derives from the base only
     through a private probe that pins the comparison helper, deliberately not collected as a test
     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataResidencyTestsBaseTests.cs:5-9,24-31`),
@@ -120,7 +125,7 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
     and `ExtractDeployedRegion`, the static `ContainsRegionClaim`, and the virtual
     `ForbiddenResidencyClaims` are all in the package's
     shipped baseline
-    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:90-92,417-418,653,692`),
+    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:116-118,470-471,723,767`),
     so reshaping the extension point is a reviewable text diff and a breaking change under ADR-015.
 
 ## Rationale
@@ -130,7 +135,7 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
   artifact nothing in the build was reading.
 - **The truth has to be per repo, because the deployments genuinely differ.** ADC's SQL region is set
   independently of its compute region for a subscription-level reason
-  (`MMCA.ADC/.github/workflows/deploy.yml:1704-1708`), while Store's whole footprint is one region
+  (`MMCA.ADC/.github/workflows/deploy.yml:1890-1894`), while Store's whole footprint is one region
   documented in its DR runbook. A single hardcoded extractor would have fit neither; leaving only
   `Map` and `ExtractDeployedRegion` abstract keeps the assertion, the normalization and the
   denylist shared while the parsing stays local.
@@ -155,9 +160,10 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
 ## Trade-offs
 - **It proves the policy agrees with a file, not with Azure.** Both extractors read committed text.
   A database provisioned by hand into another region, a restore into a different geography, or a
-  geo-redundant backup target is invisible to this gate. In ADC's case the marker parsed is a shell
-  default (`MMCA.ADC/.github/workflows/deploy.yml:1709`, override mapped from a repository variable at `:1631`), so a deploy run with `SQL_LOCATION_OVERRIDE`
-  set lands the SQL server in a region the test will never see, and the test still passes.
+  geo-redundant backup target is invisible to this gate. In ADC's case the marker parsed is a
+  committed shell literal (`MMCA.ADC/.github/workflows/deploy.yml:1895`) that no repository variable
+  overrides, so the file is the deploy's input, but nothing compares it with the server Azure
+  actually holds.
 - **A whole-token match is looser than equality.** The assertion is that some whole-token occurrence
   of the region exists in the policy (`DataResidencyTestsBase.cs:37-38`, loop at `:64-76`), so a policy
   naming several regions passes as long as one of them matches, and a match anywhere in the document counts, including in a sentence
@@ -168,16 +174,16 @@ source of truth, and fails the build unless the repo's `PRIVACY.md` states that 
   catalogue of Azure region names, so a region spelling that neither rule anticipates is not
   separated from its neighbour.
 - **The markers are load-bearing strings inside files maintained for other reasons.** Renaming the
-  workflow's override variable, or reflowing the DR sentence so its comma moves, breaks the build in
-  a repo where nobody touched the privacy policy
-  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs:24`,
+  workflow's `SQL_LOCATION` variable or repeating its quoted `SQL_LOCATION="` marker, or reflowing the DR sentence so
+  its comma moves, breaks the build in a repo where nobody touched the privacy policy
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs:29-34`,
   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/DataResidencyTests.cs:24,30-32`). That
   is the intended fail-loud posture, but the cost lands on an unrelated edit.
 - **The gate depends on a hand-kept path list.** Both repos classify any other `*.md` path as
-  docs-only (`MMCA.ADC/.github/workflows/deploy.yml:211`, `MMCA.Store/.github/workflows/deploy.yml:212`),
-  and the `CI.slnf` test step runs only on a code diff (ADC `:432-433`, Store `:350-351`). The residency
-  inputs run the gate only because they are named in the code carve-out just above (ADC `:210`, Store
-  `:211`); a repo that moved its residency truth into a Markdown file not on that list would see an
+  docs-only (`MMCA.ADC/.github/workflows/deploy.yml:235`, `MMCA.Store/.github/workflows/deploy.yml:244`),
+  and the `CI.slnf` test step runs only on a code diff (ADC `:491-492`, Store `:416-417`). The residency
+  inputs run the gate only because they are named in the code carve-out just above (ADC `:234`, Store
+  `:243`); a repo that moved its residency truth into a Markdown file not on that list would see an
   edit to it alone merge without the test, and the drift would surface on the next code pull request.
 - **The suite needs the repo working tree.** `FindRepoRoot` walks up for `{RepoToken}.slnx` and throws
   when it is absent (`ArchitectureMapBase.cs:81-93`), so this rule cannot run from a copied artifact
@@ -284,6 +290,34 @@ anchors moved.
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/ArchitectureMapBase.cs:81-93`), and
    the shipped API entries
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:90-92,417-418,653,692`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the shared base, the Store extractor, the
+code-diff gating of the test step, the residency carve-out in both change classifiers and every
+shipped API member are unchanged; the ADC extractor no longer parses an overridable default, and
+several anchors moved.
+
+1. ADC's SQL region is now a committed literal, `SQL_LOCATION="westus2"`
+   (`MMCA.ADC/.github/workflows/deploy.yml:1895`, rationale comment at `:1890-1894`), and the
+   workflow carries no `SQL_LOCATION_OVERRIDE` and no `AZURE_SQL_LOCATION` mapping. The ADC
+   extractor (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs:22-38`)
+   asserts the override is absent (`:26-27`), finds the `SQL_LOCATION="` marker (`:29`), asserts it
+   is present (`:31-32`) and that the quoted marker appears exactly once (`:33-34`), and takes the
+   letters and digits after it (`:36-37`); its comment records that there is deliberately no
+   repository-variable override (`:18-21`). Context and Decision 7 now describe the literal, the
+   Rationale's anchor is re-pointed to the rationale comment, the first trade-off
+   drops the override run that the test could not see (the file-not-Azure limit stands), and the
+   marker trade-off names the `SQL_LOCATION` variable and the quoted-marker exactly-once assertion.
+2. Anchors re-verified against current source: Store `PRIVACY.md` section 4
+   (`MMCA.Store/PRIVACY.md:57-59`; the section moved down one line since `:56-58` was recorded), ADC `PRIVACY.md`
+   section 6 (unchanged at `MMCA.ADC/PRIVACY.md:108-110`), the code-gated "Run unit & architecture
+   tests (with coverage)" step (`MMCA.ADC/.github/workflows/deploy.yml:491`, its `if` at `:492`;
+   `MMCA.Store/.github/workflows/deploy.yml:416`, its `if` at `:417`), the change-classifier
+   carve-out (ADC comment `:230-233`, carve-out `:234`, generic `*.md` `:235`; Store comment
+   `:238-242`, carve-out `:243`, generic `*.md` `:244`), the Helpdesk package reference
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MMCA.Helpdesk.Architecture.Tests.csproj:23`),
+   and the shipped API entries
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:116-118,470-471,723,767`).
 
 ## Related
 [ADR-009](009-resilience-and-recovery-objectives.md) (the single-region acceptance a consumer must

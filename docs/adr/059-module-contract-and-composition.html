@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -266,15 +266,17 @@
           Amended 2026-11-17: the UI heads read the same <code>Modules</code> switch with the same rule (a module missing from configuration is off), and the Blazor server head forwards its enabled flags to the WebAssembly client through <code>/client-config</code>, so one switch decides a module&#39;s UI on every head (MMCA.Common v1.301.0). See the Revision (2026-11-17) at the end.
           Revised 2026-11-23: ADC <code>EngagementModule</code> registers three stubs (adding <code>IPendingTicketInvitationService</code>) and ADC <code>IdentityModule</code> two (adding <code>IVerifiedUserLookupService</code>), the Trade-offs list of silently degrading stubs names both, the undeclared gRPC edges add Engagement&#39;s verified-user lookup client into Identity and Identity&#39;s ticket-invitation client into Engagement (still five consuming modules), and anchors are refreshed.
           Amended 2026-12-01: the loader adds no per-module <code>modules.{name}.json</code> configuration source and <code>DiscoverAndRegister</code> takes no environment name, <code>ValidateRemoteDependencies</code> is removed (an extracted host never discovers its peers, so it could never fire), <code>ModulesSettings</code> matches module names case-insensitively like the loader, and <code>AddModuleHost</code> no longer registers <code>IOptions&lt;ModulesSettings&gt;</code> (MMCA.Common v1.326.0). See the Revision (2026-12-01) at the end.
-          Amended 2026-12-05: <code>IModule.RegisterDisabledStubs</code> is removed, so a disabled module registers nothing and a contract an enabled module still resolves is the host&#39;s to register (a remote client); the conformance base drops its stub assertion and the consumers delete their <code>Disabled*</code> stubs (owner decision Q1 A). See the Revision (2026-12-05) at the end.</p>
+          Amended 2026-12-05: <code>IModule.RegisterDisabledStubs</code> is removed, so a disabled module registers nothing and a contract an enabled module still resolves is the host&#39;s to register (a remote client); the conformance base drops its stub assertion and the consumers delete their <code>Disabled*</code> stubs (owner decision Q1 A). See the Revision (2026-12-05) at the end.
+          Revised 2026-12-06: the loader fails startup on two modules or two seeders sharing a name and warns on a seeder that names no module, the module host fails startup when every discovered module is disabled (so a module rename in a single-module host fails startup rather than warning), all eight modules subclass the conformance base, the remaining stub language in the Context, Decision, Rationale and Trade-offs is corrected, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s headline claim is that an application is built as a modular monolith and later
           extracted into services without rewriting business logic. ADR-008 states the extracted shape in one
           sentence, &quot;Each service is the monolith with one module enabled&quot;
-          (<code>Website/docs-src/adr/008-service-extraction-topology.md:51</code>). It treats <code>ModuleLoader</code> as
-          <strong>pre-existing context</strong> before deciding the extraction topology (<code>:30</code>), and relies on the
-          <code>Disabled*</code> stubs in its Strangler Fig extraction step, where the combined host keeps running with
-          the extracted module turned off (<code>:57-59</code>). ADR-006 decides the database axis
+          (<code>Website/docs-src/adr/008-service-extraction-topology.md:57</code>). Its Context names <code>ModuleLoader</code> as
+          how the monolith loaded every module in-process (<code>:35-36</code>), and its Strangler Fig extraction step
+          keeps the combined host running with the extracted module turned off while that host registers the
+          module&#39;s contracts as typed gRPC clients, because a disabled module registers nothing (<code>:65-70</code>).
+          ADR-006 decides the database axis
           of the same split. Neither records the composition model itself: how a module declares itself, how a
           host finds it, in what order registrations run, what &quot;disabled&quot; does to the container, and what a
           dependent resolves when its peer is not in the process. That mechanism is what makes the ADR-008
@@ -291,25 +293,30 @@
           <li><strong><code>IModule</code> is four members, two of which have defaults.</strong> <code>Name</code> and
           <code>Register(IServiceCollection, IConfigurationBuilder, ApplicationSettings)</code> are the only members a
           module must supply; <code>Dependencies</code> defaults to an empty list and <code>RequiresDependencies</code> to <code>false</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7,12,17,24,29</code>). A leaf
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7,12,17,25,30</code>). A leaf
           module is therefore two members: <code>TicketsModule</code> implements exactly <code>Name</code> and <code>Register</code>
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/TicketsModule.cs:13-19</code>).</li>
           <li><strong>Discovery is a reflection scan over the assemblies the host names.</strong> <code>moduleAssemblies</code> is a
           required parameter of <code>DiscoverAndRegister</code>, whose five parameters are the service collection, the
           host&#39;s configuration builder, the application settings, the module settings and that list, with no
           environment name
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:56-61</code>), with the reason
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:58-63</code>), with the reason
           written onto the parameter itself (<code>:46-51</code>): an ambient scan sees only assemblies already loaded,
           so a module assembly that is referenced but not yet touched by any code path would be silently
-          absent from discovery. <code>ModuleLoader</code> scans what it is given (<code>ModuleLoader.cs:68-91</code>), keeps every
+          absent from discovery. <code>ModuleLoader</code> scans what it is given (<code>ModuleLoader.cs:70-93</code>), keeps every
           concrete non-abstract, non-interface <code>IModule</code> type and instantiates each through
-          <code>Activator.CreateInstance</code> (<code>ModuleLoader.cs:93-96</code>), and does the same for <code>IModuleSeeder</code>,
-          keyed case-insensitively by <code>ModuleName</code> (<code>ModuleLoader.cs:98-101</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModuleSeeder.cs:8-19</code>). A scan failure is
+          <code>Activator.CreateInstance</code> (<code>ModuleLoader.cs:95-98</code>), and does the same for <code>IModuleSeeder</code>,
+          keyed case-insensitively by <code>ModuleName</code> (<code>ModuleLoader.cs:100-105</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModuleSeeder.cs:8-19</code>). Two modules, or
+          two seeders, whose names match case-insensitively fail startup with an <code>InvalidOperationException</code>
+          naming both types (<code>IndexByName</code>, <code>ModuleLoader.cs:139-158</code>, called at <code>:100-105</code> and <code>:109</code>), and
+          a seeder whose <code>ModuleName</code> names no discovered module logs a Warning, because it can never run
+          (<code>ModuleLoader.cs:165-174,316-317</code>); <code>ModuleLoaderTests.cs:213</code>, <code>:228</code>, <code>:243</code> and <code>:259</code> pin
+          those paths. A scan failure is
           not fatal but logs at Error: a <code>ReflectionTypeLoadException</code> from <code>GetTypes()</code> keeps the types that
-          did load, so the assembly&#39;s loadable modules still register (<code>ModuleLoader.cs:75-82,269-270</code>), and
-          any other exception drops that assembly (<code>ModuleLoader.cs:84-89,266-267</code>); both paths are pinned by
-          <code>ModuleLoaderTests.cs:174-232</code>.</li>
+          did load, so the assembly&#39;s loadable modules still register (<code>ModuleLoader.cs:77-84,322-323</code>), and
+          any other exception drops that assembly (<code>ModuleLoader.cs:86-91,319-320</code>); both paths are pinned by
+          <code>ModuleLoaderTests.cs:177-209</code>.</li>
           <li><strong>A host names one marker assembly per module it runs.</strong> <code>AddModuleHost</code> takes that list as its
           first parameter and hands it to the loader it builds
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:51-53,75-86</code>).
@@ -317,91 +324,102 @@
           registering <code>IOptions&lt;ModulesSettings&gt;</code>, because nothing resolves it (<code>:69-73</code>); only
           <code>ApplicationSettings</code> is an options registration, validated on start (<code>:61-64</code>). Its
           <code>RegisterModules</code> step runs <code>DiscoverAndRegister</code> over exactly that list
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:66-76</code>). The service
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69-81</code>, the call at
+          <code>:73-78</code>), then fails startup when discovery found modules and every one of them is disabled
+          (<code>ThrowWhenNoModuleIsEnabled</code>, <code>:80</code>, defined at <code>:87-100</code>), because such a host would start
+          healthy and serve nothing. The service
           hosts pass the list as <code>MmcaServiceHostOptions.ModuleAssemblies</code>, which the composed call hands to
           <code>AddModuleHost</code> and refuses when empty
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:67-72,100-102</code>):
-          Store (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:38</code>,
-          <code>MMCA.Store.Identity.Service/Program.cs:43</code>, <code>MMCA.Store.Sales.Service/Program.cs:58</code>) and
-          ADC (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:89</code>,
-          <code>MMCA.ADC.Conference.Service/Program.cs:89</code>, <code>MMCA.ADC.Engagement.Service/Program.cs:65</code>,
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:69-74,102-104</code>):
+          Store (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:39</code>,
+          <code>MMCA.Store.Identity.Service/Program.cs:44</code>, <code>MMCA.Store.Sales.Service/Program.cs:59</code>) and
+          ADC (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:83</code>,
+          <code>MMCA.ADC.Conference.Service/Program.cs:95</code>, <code>MMCA.ADC.Engagement.Service/Program.cs:66</code>,
           <code>MMCA.ADC.Notification.Service/Program.cs:65</code>) each name the single assembly of the one module
-          that host enables, so an extracted service&#39;s scan surface equals its own module. Helpdesk calls
-          <code>DiscoverAndRegister</code> with its one module assembly inside a <code>Register</code> step of its
-          <code>AddMmcaApplicationPipeline</code> call
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138</code>, the step at <code>:142-150</code>), and the
+          that host enables, so an extracted service&#39;s scan surface equals its own module. Helpdesk names its
+          one module assembly to <code>AddModuleHost</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31</code>) and runs
+          <code>moduleHost.RegisterModules</code> inside a <code>Register</code> step of its <code>AddMmcaApplicationPipeline</code> call
+          (<code>:138</code>, the step at <code>:140</code>), and the
           unit tests name their own assembly the same way
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Modules/ModuleLoaderTests.cs:42-49</code>).</li>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Modules/ModuleLoaderTests.cs:43-49</code>).</li>
           <li><strong>A composed service-host call owns the host registration order.</strong> <code>AddMmcaServiceHost</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:63</code>) runs, in
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65</code>) runs, in
           this order: the <code>ConfigureConfigurationSources</code> callback first, so every eager bind sees a vault
-          value (<code>:74-77</code>); the Kestrel endpoints with the health-probe listener (<code>:79</code>); Serilog, then the
-          service defaults, then the <code>AfterServiceDefaults</code> callback (<code>:82-84</code>); Redis caching, the optional
-          Redis output cache and the two-level cache (<code>:89-95</code>); the module host, whose loader logs through
-          a bootstrap logger factory (<code>:99-102</code>); the infrastructure health checks with a database required
-          (<code>:104</code>); CORS, API versioning and rate limiting (<code>:106-108</code>); the output cache with a no-cache base
-          policy, then the <code>ConfigureOutputCache</code> callback (<code>:110-114</code>); response compression, the OpenAPI
-          3.1 pin on the <code>v1</code> document and <code>AddCommonOpenApi()</code> (<code>:116-128</code>); forwarded JWT validation, or
-          in-process validation when the host selects <code>ServiceHostAuthentication.TokenIssuer</code> (<code>:130-141</code>);
-          the exception handlers, <code>AddInfrastructure</code> and <code>AddAPI</code> (<code>:143-145</code>); the <code>ConfigureServices</code>
-          callback (<code>:147</code>); the <code>RegisterBrokerTransports</code> callback, because <code>AddBrokerMessaging</code> picks its
-          transport while it registers (<code>:149-150</code>); <code>AddMmcaApplicationPipeline</code> (<code>:152</code>); and last the gRPC
+          value (<code>:76-79</code>); the Kestrel endpoints with the health-probe listener (<code>:81</code>); Serilog, then the
+          service defaults, then the <code>AfterServiceDefaults</code> callback (<code>:84-86</code>); Redis caching, the optional
+          Redis output cache and the two-level cache (<code>:91-97</code>); the module host, whose loader logs through
+          a bootstrap logger factory (<code>:99-104</code>); the infrastructure health checks with a database required
+          (<code>:106</code>); CORS, API versioning and rate limiting (<code>:108-110</code>); the output cache with a no-cache base
+          policy, then the <code>ConfigureOutputCache</code> callback (<code>:112-116</code>); response compression, the OpenAPI
+          3.1 pin on the <code>v1</code> document and <code>AddCommonOpenApi()</code> (<code>:118-130</code>); forwarded JWT validation, or
+          in-process validation when the host selects <code>ServiceHostAuthentication.TokenIssuer</code> (<code>:132-143</code>);
+          the exception handlers, <code>AddInfrastructure</code> and <code>AddAPI</code> (<code>:145-147</code>); MiniProfiler, which
+          registers nothing unless <code>ApplicationSettings:UseMiniProfiler</code> is true (<code>:151</code>); the
+          <code>ConfigureServices</code> callback (<code>:153</code>); the <code>RegisterBrokerTransports</code> callback, because
+          <code>AddBrokerMessaging</code> picks its transport while it registers (<code>:155-156</code>);
+          <code>AddMmcaApplicationPipeline</code> (<code>:158</code>); the profiling decorators over the closed pipeline when the
+          same flag is true (<code>:162-165</code>); and last the gRPC
           service defaults and the per-module health checks, which can only see the modules discovery found
-          (<code>:154-157</code>). The pipeline BODY stays the host&#39;s: the call passes the required <code>ConfigurePipeline</code>
-          callback, with the module host, into <code>AddMmcaApplicationPipeline</code> (<code>:152</code>,
+          (<code>:167-170</code>). The pipeline BODY stays the host&#39;s: the call passes the required <code>ConfigurePipeline</code>
+          callback, with the module host, into <code>AddMmcaApplicationPipeline</code> (<code>:158</code>,
           <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:30-35</code>), so the
           module scans, <code>moduleHost.RegisterModules</code> (and through it <code>ModuleLoader.DiscoverAndRegister</code>), the
           typed gRPC clients and the broker registration run inside the pipeline in the order the host writes
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:129-139</code>). The decorators-last
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:130-140</code>). The decorators-last
           rule is therefore unchanged: the pipeline still runs the decorators after that body and seals, and
           the composed call documents that nothing registered after it may add a command or query handler
-          (<code>ServiceHostBuilderExtensions.cs:53-57</code>). <code>UseMmcaServiceHostAsync</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:43</code>)
-          applies the matching middleware and endpoint order: the OpenAPI registration check (<code>:50</code>),
-          database migration and seeding before anything is mapped (<code>:53</code>), the health endpoints (<code>:55</code>), the
-          shared middleware pipeline (<code>:56</code>), the OpenAPI document (<code>:57</code>), the gRPC reflection service in
-          Development only (<code>:59-64</code>), and disposal of the bootstrap logger factory on <code>ApplicationStopped</code>
-          (<code>:68</code>); the host maps its own gRPC services, hubs and MCP endpoint after it (<code>:12-13</code>).</li>
+          (<code>ServiceHostBuilderExtensions.cs:55-59</code>). <code>UseMmcaServiceHostAsync</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44</code>)
+          applies the matching middleware and endpoint order: the OpenAPI registration check (<code>:51</code>),
+          database migration and seeding before anything is mapped (<code>:54</code>), the health endpoints (<code>:56</code>), the
+          shared middleware pipeline, with the MiniProfiler step inserted when
+          <code>ApplicationSettings:UseMiniProfiler</code> is true (<code>:57-64</code>), the OpenAPI document (<code>:66</code>), the gRPC
+          reflection service in Development only (<code>:68-73</code>), and disposal of the bootstrap logger factory on
+          <code>ApplicationStopped</code> (<code>:77</code>); the host maps its own gRPC services, hubs and MCP endpoint after it
+          (<code>:12-13</code>).</li>
           <li><strong>The composed call deliberately leaves two things to the host.</strong> It does not register the OpenAPI
           document: the host keeps its own <code>builder.Services.AddOpenApi();</code> line, because the XML-comment
           generator attaches a project&#39;s controller summaries only at an <code>AddOpenApi</code> call site compiled in
-          that project (<code>ServiceHostBuilderExtensions.cs:118-128</code>), and <code>UseMmcaServiceHostAsync</code> fails
+          that project (<code>ServiceHostBuilderExtensions.cs:120-129</code>), and <code>UseMmcaServiceHostAsync</code> fails
           startup with <code>InvalidOperationException</code> when no <code>v1</code> document is registered
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostOpenApi.cs:24-37</code>); every adopter
-          keeps the line (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:30</code>). And it makes
+          keeps the line (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:31</code>). And it makes
           no vendor call: Key Vault, the Azure Monitor exporter and a cloud broker transport enter only
           through the callbacks (<code>ServiceHostBuilderExtensions.cs:20-25</code>, <code>MmcaServiceHostOptions.cs:62-84</code>),
           under the boundary ADR-134 records.</li>
           <li><strong>The composed call is opt-in.</strong> It is one package over the same registrations, and a host that
           keeps calling <code>AddModuleHost</code>, the individual registrations and <code>AddMmcaApplicationPipeline</code> in
-          that order is still correct. Helpdesk composes by hand without <code>AddModuleHost</code>: it builds its own
-          <code>ModuleLoader</code> and calls <code>DiscoverAndRegister</code> inside its own pipeline
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:124-128</code>, <code>:138</code>, <code>:142</code>), with its own
-          <code>AddForwardedJwtBearer</code> call (<code>:53</code>), and has no <code>AddModuleHost</code> or <code>AddMmcaServiceHost</code> call. Every
+          that order is still correct. Helpdesk composes by hand without <code>AddMmcaServiceHost</code>: it calls
+          <code>AddModuleHost</code> itself (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31</code>), makes its
+          own <code>AddForwardedJwtBearer</code> call when <code>Authentication:JwtBearer:Authority</code> is set (<code>:58-66</code>),
+          otherwise registering bare <code>AddAuthentication</code> plus <code>AddAuthorizationPolicies</code> (<code>:67-82</code>, the
+          branch the issuer-less seed takes by default), and runs <code>moduleHost.RegisterModules</code> inside its own
+          <code>AddMmcaApplicationPipeline</code> call (<code>:138</code>, <code>:140</code>). Every
           Store and ADC service host calls it on that branch, one citation each: Store
-          Catalog (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>), Identity
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:37</code>) and Sales
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:51</code>); ADC Identity
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:82</code>), Conference
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82</code>), Engagement
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:58</code>) and Notification
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58</code>). <code>IModule</code>,
-          <code>ModuleLoader</code> and the <code>Disabled*</code> stubs are untouched by it. The forwarded-JWT audience rule
+          Catalog (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>), Identity
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:38</code>) and Sales
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52</code>); ADC Identity
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76</code>), Conference
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>), Engagement
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:59</code>) and Notification
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58</code>). <code>IModule</code> and
+          <code>ModuleLoader</code> are untouched by it. The forwarded-JWT audience rule
           counts a composed host that does not select <code>ServiceHostAuthentication.TokenIssuer</code> as a
           forwarded-JWT host, since the composed call makes the guarded <code>AddForwardedJwtBearer</code> call itself
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.ForwardedJwt.cs:8,10,20-23</code>,
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/ForwardedJwtAudienceTestsBase.cs:7-11</code>);
-          the two token issuers select it (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:67</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:120</code>).</li>
+          the two token issuers select it (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:68</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:114</code>).</li>
           <li><strong>Registration order is a Kahn topological sort over the declared names.</strong> The loader sorts before
-          it registers anything (<code>ModuleLoader.cs:104</code>); the sort builds an in-degree map plus a reverse
+          it registers anything (<code>ModuleLoader.cs:113</code>); the sort builds an in-degree map plus a reverse
           adjacency list, seeds a queue with the zero-in-degree modules, and drains it
-          (<code>ModuleLoader.cs:199-249</code>), so a dependency&#39;s DI registrations are always in the container before
+          (<code>ModuleLoader.cs:249-299</code>), so a dependency&#39;s DI registrations are always in the container before
           a dependent&#39;s <code>Register</code> runs. A declared name that no discovered module supplies is skipped while
-          building the graph and never blocks the sort (<code>ModuleLoader.cs:214-215</code>).</li>
+          building the graph and never blocks the sort (<code>ModuleLoader.cs:264-265</code>).</li>
           <li><strong>A cycle is a startup failure that names the cycle.</strong> If fewer modules come out of the sort than
           went in, the remainder is circular and the loader throws <code>InvalidOperationException</code> listing them
-          (<code>ModuleLoader.cs:241-246</code>); <code>ModuleLoaderTests.cs:69-83</code> asserts both the message and the member
+          (<code>ModuleLoader.cs:291-296</code>); <code>ModuleLoaderTests.cs:71-84</code> asserts both the message and the member
           names.</li>
           <li><strong>Enablement is configuration, and absence means off.</strong> <code>ModulesSettings</code> binds the <code>Modules</code>
           section as a name-to-<code>ModuleSettings</code> dictionary keyed case-insensitively, so <code>Modules:catalog</code>
@@ -410,7 +428,7 @@
           <code>IsModuleEnabled</code> returns true only when the key exists <strong>and</strong> <code>Enabled</code> is true
           (<code>ModulesSettings.cs:29-30</code>). A module missing from configuration is therefore treated as disabled,
           even though <code>ModuleSettings.Enabled</code> itself defaults to <code>true</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ModuleSettings.cs:9</code>); <code>ModuleLoaderTests.cs:250-257</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ModuleSettings.cs:9</code>); <code>ModuleLoaderTests.cs:321-327</code>
           pins that behavior.</li>
           <li><strong>The UI heads read the same switch with the same rule.</strong> A UI head registers a module&#39;s UI only
           when <code>UIModuleConfiguration.IsModuleEnabled(configuration, name)</code> says so
@@ -418,52 +436,55 @@
           applies the service hosts&#39; rule: the <code>Modules:{name}</code> key must exist and its <code>Enabled</code> must not be
           false (<code>:34</code>). The Blazor server head forwards the resolved flags (and nothing else from the section)
           to the WebAssembly client as the <code>modules</code> section of <code>/client-config</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:98</code>,
-          built by <code>BuildModulesSection</code> at <code>:124-128</code>), which the client loads into configuration before it registers modules, so the
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:105</code>,
+          built by <code>BuildModulesSection</code> at <code>:138-142</code>), which the client loads into configuration before it registers modules, so the
           interactive client registers exactly the modules its server head rendered. <code>Modules</code> is a reserved
           client-config section name (<code>ClientConfigBuilder.cs:52</code>). A MAUI head has no server head and reads its
           own <code>Modules</code> section. Both sides match names the same way: the UI rule reads <code>IConfiguration</code>,
           whose keys are case-insensitive, and <code>ModulesSettings</code> keys its dictionary with
           <code>StringComparer.OrdinalIgnoreCase</code> (<code>ModulesSettings.cs:18-21</code>).</li>
           <li><strong>Disabled means absence.</strong> For a disabled module the loader never calls <code>Register</code>: it logs the
-          skip, records the name and registers nothing (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>).
+          skip, records the name and registers nothing (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:117-122</code>,
+          pinned by <code>ModuleLoaderTests.cs:102</code>).
           A contract of the disabled module that an enabled module still resolves must be registered by the
           host (a remote client such as a typed gRPC client), and when the dependent sets
           <code>RequiresDependencies</code> the consumer also lists the module under <code>RemoteDependencies</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-24</code>). The framework has no stub path: <code>IModule</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:19-25</code>). The framework has no stub path: <code>IModule</code>
           has no member for one, so the dependent resolves either the real implementation or the host&#39;s
           remote client, and a contract nobody registered fails at resolution rather than answering a
           degraded default.</li>
           <li><strong><code>Dependencies</code> declares the graph; <code>RequiresDependencies</code> decides whether a gap is fatal.</strong> The
           loader computes the module&#39;s disabled dependencies, then narrows them to &quot;unsatisfied&quot; by removing
           any name the consumer listed under <code>Modules:{Module}:RemoteDependencies</code>
-          (<code>ModuleLoader.cs:132-138</code>, <code>ModulesSettings.cs:41-43</code>,
+          (<code>ModuleLoader.cs:182-188</code>, <code>ModulesSettings.cs:41-43</code>,
           <code>ModuleSettings.cs:37</code>). With <code>RequiresDependencies = true</code> an unsatisfied dependency throws at
-          startup with remediation text naming the three options (<code>ModuleLoader.cs:140-148</code>); with the
-          default <code>false</code> the loader logs a warning and the module runs against the stub
-          (<code>ModuleLoader.cs:150-153,260-261</code>). Only the strict branch is under test:
-          <code>ModuleLoaderTests.cs:85-97</code> asserts that a <code>RequiresDependencies = true</code> module with an
-          unsatisfied disabled dependency throws, and <code>ModuleLoaderTests.cs:116-128</code> asserts that the same
+          startup with remediation text naming the three options (<code>ModuleLoader.cs:190-198</code>); with the
+          default <code>false</code> the loader logs a warning that the host must register any of the dependency&#39;s
+          contracts the module resolves, and the module starts (<code>ModuleLoader.cs:200-203,310-311</code>). A
+          disabled dependency declared remote logs at Information instead (<code>:205-208,313-314</code>). Only the
+          strict branch is under test:
+          <code>ModuleLoaderTests.cs:87-98</code> asserts that a <code>RequiresDependencies = true</code> module with an
+          unsatisfied disabled dependency throws, and <code>ModuleLoaderTests.cs:119-130</code> asserts that the same
           strictness passes once that dependency is declared under <code>RemoteDependencies</code>. The default <code>false</code>
           warn-and-continue path has no test of its own.</li>
           <li><strong>A module reads the host&#39;s configuration; the loader adds no source of its own.</strong> The loader
           hands the host&#39;s configuration builder unchanged to each enabled module&#39;s <code>Register</code>
-          (<code>ModuleLoader.cs:40-43,170</code>), and <code>ModuleLoaderTests.cs:130-147</code> pins that it adds no
+          (<code>ModuleLoader.cs:40-43,220</code>), and <code>ModuleLoaderTests.cs:133-149</code> pins that it adds no
           configuration source. A module&#39;s settings therefore live in the host&#39;s <code>appsettings*.json</code> and its
           other configuration sources, so no file a module carries can override Key Vault or environment
-          variables (<code>MMCA.Common/CHANGELOG.md:15</code>).</li>
+          variables (<code>MMCA.Common/CHANGELOG.md:369</code>).</li>
           <li><strong>Composition also shapes the HTTP surface, seeding and health.</strong> <code>AddAPI(modulesSettings)</code>
           installs <code>ModuleControllerFeatureProvider</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:45,70-74</code>), which removes
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:47,72-76</code>), which removes
           from MVC discovery any controller whose assembly name or namespace contains a <code>.{ModuleName}.</code>
           token for a disabled module, so those endpoints are never mapped instead of mapping and then
           failing with a 500
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/ModuleControllerFeatureProvider.cs:33-53,60-82</code>).
-          Seeders run only for enabled modules and in registration order (<code>ModuleLoader.cs:119-122,183-189</code>),
+          Seeders run only for enabled modules and in registration order (<code>ModuleLoader.cs:127-130,233-239</code>),
           invoked from startup database initialization
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:51-54,139</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:51,138</code>).
           <code>AddModuleHealthChecks</code> publishes one <code>module-{Name}</code> check per module, Healthy when enabled and
-          Degraded when disabled (<code>DependencyInjection.cs:220-242</code>).</li>
+          Degraded when disabled (<code>DependencyInjection.cs:220-254</code>, the loops at <code>:236-242</code> and <code>:244-251</code>).</li>
           </ul>
           <p>The module inventory is small and explicit. <strong>MMCA.Store has three:</strong> <code>CatalogModule</code> (leaf,
           <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:13-31</code>), <code>IdentityModule</code>
@@ -485,7 +506,7 @@
           <code>NotificationModule</code> (<code>[&quot;Identity&quot;]</code>, strict,
           <code>MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/NotificationModule.cs:14-31</code>, <code>:20</code>, <code>:23</code>).
           No module in either app registers a stub: <code>IModule</code> has no member for one
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-31</code>).
           <strong>MMCA.Helpdesk has exactly one, <code>TicketsModule</code></strong>: the single-module seed, a leaf that overrides
           neither defaulted member and ships no <code>IModuleSeeder</code>, and is enabled
           by the one host with <code>&quot;Tickets&quot;: { &quot;Enabled&quot;: true }</code>
@@ -497,49 +518,52 @@
           <code>Sales</code> and declares <code>[&quot;Catalog&quot;, &quot;Identity&quot;]</code> as <code>RemoteDependencies</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:27-34</code>), then registers typed
           gRPC clients for the two contracts in the pipeline steps after <code>moduleHost.RegisterModules</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:130,134-135</code>); because the host names
-          only its own module assembly, the peer modules are never discovered there and their stubs are never
-          registered. ADC Engagement declares
-          <code>[&quot;Conference&quot;]</code> remote (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/appsettings.json:44-52</code>,
-          the list at <code>:49</code>) and ADC Notification declares <code>[&quot;Identity&quot;]</code> remote
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:27-35</code>, the list at <code>:33</code>),
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:131,135-136</code>); because the host names
+          only its own module assembly, the peer modules are never discovered there and register nothing.
+          Each ADC host&#39;s <code>Modules</code> section lists only its own module, pinning no peer to <code>false</code>. ADC
+          Engagement declares
+          <code>[&quot;Conference&quot;]</code> remote (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/appsettings.json:53-58</code>,
+          the list at <code>:56</code>) and ADC Notification declares <code>[&quot;Identity&quot;]</code> remote
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:27-32</code>, the list at <code>:30</code>),
           while ADC Conference and ADC Identity each enable one module and declare nothing remote
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-26</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:30-33</code>). Those declarations
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-23</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:29-31</code>). Those declarations
           cover only the peers a module lists in <code>Dependencies</code>. Every ADC host also wires at least one peer
-          gRPC client it declares nowhere: Conference wires Engagement&#39;s <code>IBookmarkCountService</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:358</code>), Engagement wires
+          gRPC client it declares nowhere: Conference wires Engagement&#39;s <code>IBookmarkCountService</code> and
+          verified-participant clients
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362-363</code>), Engagement wires
           Notification&#39;s live-channel client and Identity&#39;s verified-user lookup client
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220-221</code>), Notification wires
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:229-230</code>), Notification wires
           Conference&#39;s event-live validation client
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:120</code>), and Identity wires the
           Engagement, Notification and Conference export clients and Engagement&#39;s ticket-invitation client
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:303-306</code>). The Trade-offs record
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:288-291</code>). The Trade-offs record
           those undeclared edges.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Reflection discovery keeps hosts out of the module registration business.</strong> A host names the
           assemblies and gets whatever <code>IModule</code> types they contain: no per-module registration call, no
           ordering to get right, and no hand-maintained handler list to keep in step with the module
-          (<code>ModuleLoader.cs:93-96</code>). Naming the assemblies is what makes the set discovery sees a property of
+          (<code>ModuleLoader.cs:95-98</code>). Naming the assemblies is what makes the set discovery sees a property of
           the composition root rather than of whatever the runtime happened to load (<code>ModuleLoader.cs:46-51</code>).</li>
           <li><strong>Topological order replaces registration luck.</strong> Cross-module registration depends on ordering,
           and declaring <code>Dependencies</code> makes that ordering explicit and machine-checked instead of implicit
-          in the order the host happens to call things (<code>ModuleLoader.cs:104,199-249</code>).</li>
-          <li><strong>Null-object stubs are what make extraction a hosting change.</strong> Because a disabled module still
-          puts its contract type in the container, the dependent module&#39;s Application and Domain code has no
-          branch for &quot;peer not present&quot;, which is precisely why a module&#39;s non-hosting layers are identical
-          in-process and extracted (<code>ModuleLoader.cs:111</code>, <code>CatalogModule.cs:31-32</code>). An extracted host,
-          which never discovers its peers, registers a real cross-process adapter for the same contract
-          instead (<code>Sales.Service/Program.cs:134-135</code>).</li>
+          in the order the host happens to call things (<code>ModuleLoader.cs:113,249-299</code>).</li>
+          <li><strong>Absence plus a host-registered client is what makes extraction a hosting change.</strong> A disabled
+          module registers nothing (<code>ModuleLoader.cs:117-122</code>), and the dependent module&#39;s Application and
+          Domain code resolves the same contract interface whether the real implementation is in process or
+          the host registered a cross-process adapter for it, which is why a module&#39;s non-hosting layers are
+          identical in-process and extracted. An extracted host, which never discovers its peers, registers
+          that adapter itself (<code>Sales.Service/Program.cs:135-136</code>).</li>
           <li><strong>Two strictness levels, chosen per module.</strong> A module that genuinely cannot function without a
           peer opts into <code>RequiresDependencies = true</code> and fails fast (<code>SalesModule.cs:38</code>,
-          <code>EngagementModule.cs:24</code>, <code>NotificationModule.cs:24</code>); everything else tolerates a missing peer and
-          degrades, which is the safer default for a module whose cross-module call is advisory.</li>
+          <code>EngagementModule.cs:21</code>, <code>NotificationModule.cs:23</code>); everything else starts with a warning when
+          a declared peer is disabled, and any contract of that peer it resolves must be registered by the
+          host or it fails at resolution.</li>
           <li><strong><code>RemoteDependencies</code> keeps strictness usable after extraction.</strong> Without it, every strict module
           would have to be relaxed to run in its own service, losing the check in the very topology that
           needs it most; instead the operator states the dependency is satisfied out of process
-          (<code>ModuleSettings.cs:11-37</code>, <code>ModuleLoader.cs:136-138</code>).</li>
+          (<code>ModuleSettings.cs:11-37</code>, <code>ModuleLoader.cs:186-188</code>).</li>
           <li><strong>Composition lives in configuration, so one build serves N deployments.</strong> The same assemblies run
           as a combined host or as a set of single-module services with no code change; the only difference
           is the <code>Modules</code> section each host reads (<code>ModulesSettings.cs:11</code>, plus the per-service
@@ -548,11 +572,12 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The composition root has to name every module assembly.</strong> Discovery scans exactly the list it is
-          handed (<code>ModuleLoader.cs:56-61</code>), so adding a module to a host is a third edit beside the project
+          handed (<code>ModuleLoader.cs:58-63</code>), so adding a module to a host is a third edit beside the project
           reference and the <code>Modules</code> configuration entry: the assembly list in that host&#39;s <code>Program.cs</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:38</code>). An assembly left out
-          of the list contributes nothing, and the module surfaces as &quot;disabled&quot; (absence equals disabled,
-          <code>ModulesSettings.cs:29-30</code>), not as an error. The trade is deliberate: an ambient scan would make
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:39</code>). An assembly left out
+          of the list contributes nothing: the module is never discovered, so it is neither registered nor
+          recorded as disabled and gets no <code>module-{Name}</code> health check (<code>ModuleLoader.cs:115-122</code>,
+          <code>DependencyInjection.cs:236-251</code>). It is invisible rather than an error. The trade is deliberate: an ambient scan would make
           the same omission depend on whether some code path happened to load the assembly first
           (<code>ModuleLoader.cs:46-51</code>).</li>
           <li><strong>Stubs degraded silently by design (superseded 2026-12-05: stubs are removed, so a contract no
@@ -564,74 +589,92 @@
           section reports itself <code>Complete</code> with nothing in it rather than unavailable
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:52-56</code>),
           so a data-subject export assembled while a module is disabled reads as a complete document.
-          A wrongly disabled module therefore produces plausible wrong answers rather than an error, and the
-          only startup signal is a Degraded <code>module-{Name}</code> health check plus a log line
-          (<code>DependencyInjection.cs:232-239</code>, <code>ModuleLoader.cs:251-252,260-261</code>).</li>
+          A wrongly disabled module therefore produced plausible wrong answers rather than an error, with
+          a Degraded <code>module-{Name}</code> health check and a log line as the only startup signal. Today a disabled
+          module registers nothing, so a contract no host registered fails at resolution
+          (<code>ModuleLoader.cs:117-122</code>), and a single-module host whose one module is disabled fails startup
+          (<code>ModuleHostContext.cs:80,87-100</code>).</li>
           <li><strong>The dependency graph is a hand-written declaration, not a derived fact.</strong> Five modules consume a
           peer over gRPC without listing it in <code>Dependencies</code>. ADC Conference consumes Engagement&#39;s
-          <code>IBookmarkCountService</code> (<code>ConferenceModule.cs:16-32</code> versus <code>Conference.Service/Program.cs:358</code>).
+          <code>IBookmarkCountService</code> and verified-participant contracts (<code>ConferenceModule.cs:13-21</code> versus
+          <code>Conference.Service/Program.cs:362-363</code>).
           ADC Engagement declares only <code>[&quot;Conference&quot;]</code>, and lists only Conference under <code>RemoteDependencies</code>,
           yet its host wires Notification&#39;s live-channel client and Identity&#39;s verified-user lookup client
-          (<code>EngagementModule.cs:21</code> versus
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:220-221</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/appsettings.json:49</code>). ADC Notification declares
+          (<code>EngagementModule.cs:18</code> versus
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:229-230</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/appsettings.json:56</code>). ADC Notification declares
           only <code>[&quot;Identity&quot;]</code>, and lists only Identity under <code>RemoteDependencies</code>, yet its host wires
-          Conference&#39;s event-live validation client (<code>NotificationModule.cs:21</code> versus
+          Conference&#39;s event-live validation client (<code>NotificationModule.cs:20</code> versus
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:120</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:31-34</code>). ADC
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:30</code>). ADC
           <code>IdentityModule</code> declares no <code>Dependencies</code> yet its host wires the Engagement, Notification and
           Conference export clients and Engagement&#39;s ticket-invitation client
-          (<code>MMCA.ADC.Identity.API/IdentityModule.cs:13-28</code> versus
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:303-306</code>). Store Identity consumes
+          (<code>MMCA.ADC.Identity.API/IdentityModule.cs:12-20</code> versus
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:288-291</code>). Store Identity consumes
           the Sales and Catalog export services while its <code>IdentityModule</code> declares no <code>Dependencies</code> at all
-          (<code>MMCA.Store.Identity.API/IdentityModule.cs:16-47</code> versus
-          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:132-133</code>). Neither the
+          (<code>MMCA.Store.Identity.API/IdentityModule.cs:16-38</code> versus
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:133-134</code>). Neither the
           topological sort nor the <code>RequiresDependencies</code> check knows about those edges. Nothing derives
           <code>Dependencies</code> from the interfaces a module actually resolves. What is pinned is the declaration
           against a written expectation: <code>ModuleConformanceTestsBase&lt;TModule&gt;</code> asserts <code>Name</code>, <code>Dependencies</code> and
           <code>RequiresDependencies</code> (read through the <code>IModule</code> interface, so a leaf module is checked against
           the framework defaults too)
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:21</code>, facts at <code>:38-58</code>).
-          That turns a silent edit of a declaration into a red test, but it is opt-in per module and seven of
-          the eight subclass it today: every Store module (Catalog, Identity and Sales) and every ADC module
-          (Conference, Engagement, Identity and Notification,
-          <code>MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/ConferenceModuleTests.cs:10</code>,
-          <code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.API.Tests/EngagementModuleTests.cs:10</code>).
-          Only Helpdesk Tickets has no subclass, so its declaration alone is still unchecked.</li>
+          That turns a silent edit of a declaration into a red test. It is opt-in per module, and all eight
+          modules subclass it: Store Catalog, Identity and Sales
+          (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/SalesModuleTests.cs:12</code>, the other two at
+          <code>:5</code>), the four ADC modules (each at <code>:5</code>, for example
+          <code>MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/ConferenceModuleTests.cs:5</code>) and
+          Helpdesk Tickets
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tickets/TicketsModuleTests.cs:13</code>).</li>
           <li><strong>Nothing at startup proves a declared remote dependency is wired.</strong> <code>RemoteDependencies</code> only
-          relaxes the strictness check (<code>ModuleLoader.cs:136-138</code>); it does not look for the typed gRPC
-          client the host is expected to register after discovery (<code>:128-131</code>). The loader carries no
-          validator for that, because an extracted host names only its own module assembly, never discovers
-          its peers and so never registers their stubs: there is nothing for such a check to re-resolve
-          (<code>MMCA.Common/CHANGELOG.md:15</code>). A forgotten or mistyped client registration therefore leaves the
+          relaxes the strictness check (<code>ModuleLoader.cs:186-188</code>); it does not look for the typed gRPC
+          client the host is expected to register after discovery (<code>:178-181</code>). The loader carries no
+          validator for that, because an extracted host names only its own module assembly and never
+          discovers its peers, so there is no peer registration for such a check to re-resolve
+          (<code>MMCA.Common/CHANGELOG.md:369</code>). A forgotten or mistyped client registration therefore leaves the
           contract with no registration at all, which surfaces as a resolution failure rather than as a
-          silent stub answer.</li>
+          silent default answer.</li>
           <li><strong>Names are strings, matched case-insensitively throughout.</strong> The loader&#39;s own maps key on <code>Name</code>
-          case-insensitively: the seeder lookup and the sort graph (<code>ModuleLoader.cs:101,201-207</code>). The
+          case-insensitively: the module and seeder indexes and the sort graph (<code>ModuleLoader.cs:139-158,251-257</code>). The
           configuration lookup matches the same way: <code>ModulesSettings</code> is a dictionary built on
           <code>StringComparer.OrdinalIgnoreCase</code>, which configuration binding keeps (<code>ModulesSettings.cs:13-21</code>),
           and <code>IsDependencyRemote</code> compares <code>RemoteDependencies</code> entries ignoring case too (<code>:41-43</code>). Casing
-          is therefore not a failure mode, but a rename is: renaming a module without updating every
-          dependent&#39;s <code>Dependencies</code> list and every host&#39;s <code>Modules</code> section yields a module treated as
-          disabled with, at worst, a warning.</li>
+          is therefore not a silent failure mode (two modules or two seeders whose names differ only by case
+          fail startup naming both types, <code>ModuleLoader.cs:139-158</code>), but a rename is: renaming a module
+          without updating every dependent&#39;s <code>Dependencies</code> list and every host&#39;s <code>Modules</code> section yields a
+          module treated as disabled. In a single-module host, which is every Store, ADC and Helpdesk host
+          today, that fails startup because no discovered module is enabled
+          (<code>ModuleHostContext.cs:80,87-100</code>); in a host with other enabled modules it leaves a Degraded
+          health check and log lines. A seeder left on the old name logs a Warning that it will never run
+          (<code>ModuleLoader.cs:165-174</code>).</li>
           <li><strong>Controller filtering does not read &quot;disabled&quot; the way the loader does.</strong> The provider builds its
           disabled set from the entries <strong>present</strong> in the <code>Modules</code> section whose <code>Enabled</code> is false
           (<code>ModuleControllerFeatureProvider.cs:36-39</code>), while the loader treats a module missing from that
           section as disabled (<code>ModulesSettings.cs:29-30</code>). A module simply left out of configuration
           therefore gets no <code>Register</code> call and none of its services, yet keeps its controllers mapped: the
           map-then-500-on-request case this provider exists to prevent
-          (<code>ModuleControllerFeatureProvider.cs:19-25</code>). Every host today enumerates its whole module set and
-          pins each disabled peer to <code>&quot;Enabled&quot;: false</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:20-24</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-26</code>; the Helpdesk seed has
-          only the one module to list, <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-15</code>),
-          so the divergence is latent rather than live. The accepted position is that a host enumerates its
-          modules rather than leaning on the absence rule.</li>
+          (<code>ModuleControllerFeatureProvider.cs:19-25</code>). Store&#39;s hosts enumerate their whole module set and
+          pin each disabled peer to <code>&quot;Enabled&quot;: false</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:20-24</code>), and the Helpdesk
+          seed has only the one module to list
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-15</code>). Each ADC host lists only its
+          own module and pins no peer
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-23</code>), so it leans on the
+          absence rule for its peers; the divergence stays latent while such a host carries no peer module&#39;s
+          controllers, because MVC finds controllers through the host&#39;s referenced assemblies and each ADC
+          service project references only its own module&#39;s <code>.API</code> project, reaching its peers through their
+          <code>.Contracts</code> (and <code>.Shared</code>) projects
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/MMCA.ADC.Conference.Service.csproj:40</code>,
+          <code>:44</code>, <code>:46</code>, <code>:49</code>; the Engagement, Identity and Notification service projects follow the same
+          pattern). The accepted position is
+          that a host enumerates its modules rather than leaning on the absence rule, which Store follows and
+          ADC does not.</li>
           <li><strong>Controller filtering is coupled to assembly and namespace naming.</strong> A disabled module&#39;s
           controllers are found by a <code>.{ModuleName}.</code> substring test on the assembly name or namespace
           (<code>ModuleControllerFeatureProvider.cs:60-82</code>), so a project that does not follow the
           <code>MMCA.{Repo}.{Module}.{Layer}</code> convention keeps its endpoints mapped while its services are absent.</li>
-          <li><strong>Every module is constructed by <code>Activator.CreateInstance</code></strong> (<code>ModuleLoader.cs:95</code>), so a module
+          <li><strong>Every module is constructed by <code>Activator.CreateInstance</code></strong> (<code>ModuleLoader.cs:97</code>), so a module
           type needs a public parameterless constructor and cannot take injected dependencies; anything a
           module needs at registration time has to arrive through the <code>Register</code> parameters.</li>
           </ul>
@@ -961,10 +1004,86 @@
           stubs, the loader&#39;s <code>RegisterDisabledStubs</code> call and the anchors they name (the 2026-12-01
           revision included) are historical.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. <code>IModule</code>, discovery over the host-named assemblies, the Kahn
+          sort, the strictness rules, <code>RemoteDependencies</code>, the controller filter and the health checks are
+          unchanged. The loader gained startup checks the ADR did not record, the module host gained one, the
+          stub language that survived the 2026-12-05 revision is corrected, and line numbers moved.</p>
+          <ol>
+          <li><strong>Duplicate names fail startup and an orphan seeder warns.</strong> <code>IndexByName</code> throws
+          <code>InvalidOperationException</code> naming both types when two modules, or two seeders, share a name
+          compared case-insensitively
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:139-158</code>, called at
+          <code>:100-105</code> and <code>:109</code>), and <code>WarnOnUnmatchedSeeders</code> logs a Warning for a seeder that names no
+          discovered module (<code>:165-174</code>, message at <code>:316-317</code>); both are tested
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Modules/ModuleLoaderTests.cs:213</code>, <code>:228</code>,
+          <code>:243</code>, <code>:259</code>). A disabled dependency declared remote logs at Information, long-standing
+          behavior the ADR had not recorded (<code>ModuleLoader.cs:205-208,313-314</code>).
+          The Decision&#39;s discovery and dependency bullets record them.</li>
+          <li><strong>A host whose discovered modules are all disabled fails startup.</strong> <code>RegisterModules</code> calls
+          <code>ThrowWhenNoModuleIsEnabled</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:80</code>, defined at
+          <code>:87-100</code>). The Trade-off on names no longer says a rename yields &quot;at worst, a warning&quot;: in a
+          single-module host it fails startup.</li>
+          <li><strong>The non-strict path no longer &quot;runs against the stub&quot;.</strong> With <code>RequiresDependencies</code> false the
+          loader warns that the host must register any of the dependency&#39;s contracts the module resolves
+          (<code>ModuleLoader.cs:200-203,310-311</code>). The Rationale bullet &quot;Null-object stubs are what make
+          extraction a hosting change&quot; is rewritten as &quot;Absence plus a host-registered client&quot;, the
+          strictness bullet no longer says other modules degrade, the opt-in bullet no longer names
+          <code>Disabled*</code> stubs, and the per-service paragraph no longer says peer stubs are never registered.</li>
+          <li><strong>The Context reads ADR-008 as it stands</strong>: the &quot;one module enabled&quot; sentence at
+          <code>Website/docs-src/adr/008-service-extraction-topology.md:57</code>, <code>ModuleLoader</code> in its Context at
+          <code>:35-36</code>, and a Strangler Fig step in which the combined host registers the extracted module&#39;s
+          contracts as gRPC clients (<code>:65-70</code>). Related is corrected to match.</li>
+          <li><strong>Helpdesk calls <code>AddModuleHost</code></strong> (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31</code>)
+          and runs <code>moduleHost.RegisterModules</code> as a pipeline step (<code>:140</code>); it does not build its own
+          <code>ModuleLoader</code>. It still makes no <code>AddMmcaServiceHost</code> call.</li>
+          <li><strong>All eight modules are declaration-checked.</strong> Helpdesk adds <code>TicketsModuleTests</code>
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tickets/TicketsModuleTests.cs:13</code>).</li>
+          <li><strong>The composed host gained MiniProfiler steps</strong>: <code>AddMiniProfilerIfEnabled</code> before the services
+          callback and <code>AddApplicationProfiling</code> after the pipeline
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:151,162-165</code>),
+          and the middleware step inserts the profiler when <code>ApplicationSettings:UseMiniProfiler</code> is true
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:57-64</code>).</li>
+          <li><strong>ADC Conference wires a second undeclared Engagement client</strong>, <code>AddEngagementVerifiedParticipantClient</code>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:363</code>); still five consuming
+          modules. Each ADC host&#39;s <code>Modules</code> section lists only its own module, so the controller-filter
+          Trade-off no longer says every host pins its peers to <code>false</code>.</li>
+          <li><strong>An assembly left out of the host&#39;s list is invisible, not &quot;disabled&quot;</strong>: it is never discovered,
+          so it is not recorded in <code>DisabledModuleNames</code> and gets no health check (<code>ModuleLoader.cs:115-122</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:236-251</code>).</li>
+          <li>Anchors re-verified against current source: <code>IModule.cs</code> (members <code>:7,12,17,25,30</code>, interface
+          <code>:7-31</code>); <code>ModuleLoader.cs</code> (signature <code>:58-63</code>, scan <code>:70-93</code>, catch blocks <code>:77-84</code> and
+          <code>:86-91</code>, instantiation <code>:95-98</code>, seeders <code>:100-105</code>, sort call <code>:113</code>, disabled branch
+          <code>:117-122</code>, seeders in order <code>:127-130</code>, host-wiring comment <code>:178-181</code>, dependency check
+          <code>:182-188</code>, strict throw <code>:190-198</code>, warning loop <code>:200-203</code>, <code>Register</code> call <code>:220</code>,
+          <code>SeedAllAsync</code> <code>:233-239</code>, <code>TopologicalSort</code> <code>:249-299</code> with the maps at <code>:251-257</code>, the skip at
+          <code>:264-265</code> and the cycle throw at <code>:291-296</code>, log methods <code>:301-323</code>); <code>ModuleHostContext.cs</code>
+          (<code>RegisterModules</code> <code>:69-81</code>); <code>ServiceHostBuilderExtensions.cs</code> (<code>AddMmcaServiceHost</code> <code>:65</code>
+          through the module checks <code>:167-170</code>, sealed-pipeline doc <code>:55-59</code>, OpenAPI reason <code>:120-129</code>);
+          <code>ServiceHostApplicationExtensions.cs</code> (<code>:44</code> through <code>:77</code>); the service-host <code>AddOpenApi</code>,
+          <code>AddMmcaServiceHost</code> and <code>ModuleAssemblies</code> lines (Store Catalog <code>:31</code>, <code>:33</code>, <code>:39</code>; Store
+          Identity <code>:36</code>, <code>:38</code>, <code>:44</code>; Store Sales <code>:50</code>, <code>:52</code>, <code>:59</code>; ADC Identity <code>:74</code>, <code>:76</code>, <code>:83</code>;
+          ADC Conference <code>:86</code>, <code>:88</code>, <code>:95</code>; ADC Engagement <code>:57</code>, <code>:59</code>, <code>:66</code>; ADC Notification <code>:56</code>,
+          <code>:58</code>, <code>:65</code>); the token issuers (Store <code>:68</code>, ADC <code>:114</code>); the Store Sales pipeline body
+          (<code>:130-140</code>, clients <code>:135-136</code>); the peer gRPC clients (ADC Conference <code>:362-363</code>, Engagement
+          <code>:227-230</code>, Notification <code>:119-120</code>, Identity <code>:288-291</code>, Store Identity <code>:133-134</code>); the ADC
+          <code>Modules</code> blocks (Conference <code>:21-23</code>, Identity <code>:29-31</code>, Engagement <code>:53-58</code>, Notification
+          <code>:27-32</code>); <code>EngagementModule.cs</code> (<code>:18</code>, <code>:21</code>), <code>NotificationModule.cs</code> (<code>:20</code>, <code>:23</code>),
+          <code>ConferenceModule.cs:13-21</code>, ADC <code>IdentityModule.cs:12-20</code>, Store <code>IdentityModule.cs:16-38</code>;
+          <code>DependencyInjection.cs</code> (<code>AddAPI</code> <code>:47</code>, feature provider <code>:72-76</code>, <code>AddModuleHealthChecks</code>
+          <code>:220-254</code>); <code>ClientConfigEndpointExtensions.cs</code> (<code>:105</code>, <code>BuildModulesSection</code> <code>:138-142</code>);
+          <code>ModuleLoaderTests.cs</code> (helper <code>:43-49</code>, cycle <code>:71-84</code>, strict <code>:87-98</code>, disabled <code>:102</code>, remote
+          <code>:119-130</code>, no configuration source <code>:133-149</code>, scan failures <code>:177-209</code>, absent module
+          <code>:321-327</code>); the seeding call (<code>DatabaseInitializationExtensions.cs:51,138</code>); and the v1.326.0
+          CHANGELOG entry (<code>MMCA.Common/CHANGELOG.md:369</code>). The anchors in earlier revisions are left as
+          written and are superseded by these.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-008 (the extraction topology that consumes this model: &quot;Each service is the monolith with one
-          module enabled&quot; is a statement about <code>ModuleLoader</code>, cited there as pre-existing context, while the
-          <code>Disabled*</code> stubs its Strangler Fig step once relied on are removed, 2026-12-05), ADR-006 (the database axis of the same split;
+          module enabled&quot; is a statement about <code>ModuleLoader</code>, which its Context names as how the monolith
+          loaded every module, and its Strangler Fig step has the combined host register the extracted
+          module&#39;s contracts as gRPC clients now that the <code>Disabled*</code> stubs are removed, 2026-12-05), ADR-006 (the database axis of the same split;
           a module&#39;s data source is orthogonal to its composition), ADR-007 (the typed gRPC clients a host registers for a disabled module&#39;s contracts), ADR-014 (<code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, which is why
           module registration is a distinct, ordered startup step, and the step the composed
           <code>AddMmcaServiceHost</code> call keeps as a host callback), ADR-134 (the cloud vendor boundary that keeps
@@ -998,6 +1117,7 @@
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#revision-2026-12-01-1">Revision (2026-12-01)</a></li>
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -57,6 +57,11 @@ long-term-retention restore are not, so the 4 h region-loss RTO is a planning fi
 `dr-freshness` gates key a failed drill to its database; and ADC's recent drill restores are recorded
 against the 1 h single-database RTO. See the Revision (2026-12-02) at the end.
 
+Revised 2026-12-06: the HTTP default's refusal to retry a `CommitOutcomeUnknown` 500 and the full
+`AddTypedGrpcClient` shape (single pipeline, 5-second default deadline, widened breaker predicate,
+concurrency limiter, message-size limits) are recorded, the test coverage and DR-table entries are
+corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.
+
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
 resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -79,38 +84,65 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    default, replaced by the framework's subclass of it
    (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/Forwarding/GatewayRetryForwarderHttpClientFactory.cs:12`)
    only when `MmcaGateway:Retry:Enabled` is set
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:108-110`);
-   [ADR-088](088-gateway-edge-responsibilities.md) records no Polly pipeline on that hop. Two
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:108-111`), and
+   that registration throws at startup when the host already registered a different forwarder
+   factory (`:137-146`); [ADR-088](088-gateway-edge-responsibilities.md) records no Polly pipeline
+   on that hop. Two
    factory-created clients are outside it on purpose. The outbound webhook client clears every
    additional handler a host default adds, the resilience pipeline included
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:101`,
-   reasoning at `:48-50`), because its retries are the internal-command attempts of the webhook
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:106`,
+   reasoning at `:49-51`), because its retries are the internal-command attempts of the webhook
    delivery lane rather than Polly retries, and it is bounded by its own `Webhooks:TimeoutSeconds`
-   (`:87-88`); [ADR-142](142-outbound-webhooks-and-delivery-lane.md) owns the lane's rules. The
+   (`:92-93`); [ADR-142](142-outbound-webhooks-and-delivery-lane.md) owns the lane's rules. The
    gateway's downstream health-probe client removes every resilience handler, because a retry inside
    its probe budget would turn a healthy downstream into a timed-out one
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:190`,
-   `:204-221`). The HTTP default is the
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194`,
+   rationale at `:208-215`, removal at `:216-225`). The HTTP default is the
    global `ConfigureHttpClientDefaults` registration
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57-116`, scoped by its comment at
-   `:54-56`, the handler at `:68-93`), which takes its timeouts, retry budget and sampling window from
-   `HttpResilienceDefaults` (`:70-73`) and switches the retry off for POST and PATCH (`:82`). The
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125`, scoped by its comment at
+   `:55-57`, the handler at `:69-100`), which takes its timeouts, retry budget and sampling window from
+   `HttpResilienceDefaults` (`:71-74`) and switches the retry off for POST and PATCH (`:85`). Its
+   retry predicate also refuses, for every verb, a 429 whose `Retry-After` asks for longer than the
+   8-second `MaxRetryAfterWait`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`, checked by
+   `RetryAfterHeader.ExceedsRetryBudget` at `RetryAfterHeader.cs:78-81` in the same folder) and any response carrying
+   the `CommitOutcomeUnknown` header `X-Commit-Outcome: unknown` (the server sends it with a 500;
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:7`, the check at
+   `:59-62`), because a PUT or DELETE replayed against a write that may already be durable would run
+   twice (`Extensions.cs:91-99`, the condition at `:97`). The
    framework no longer ships a typed HTTP service-client helper: `AddTypedServiceClient` was removed
    in v1.254.0, gRPC through `AddTypedGrpcClient` is the supported cross-service client, and a host
-   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1130`).
+   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1742`).
    `AddTypedGrpcClient` reads the `Grpc`-prefixed members of the same `HttpResilienceDefaults`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:142-168`). Its timeouts
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225`). It first
+   strips the host default's resilience handler, so the client carries exactly one pipeline, its
+   own (`:162-180`). Its timeouts
    are the east-west path's own, not the outbound-HTTP 30s/90s: an 8-second attempt and a 20-second
    total, about ten times the slowest measured east-west gRPC p99 of 784 ms
-   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:67-75`). It shares
-   the HTTP path's retry budget and breaker sampling window (`:32`, `:18`), states its own breaker
-   shape (`:77-93`), and retries only a failure to reach the peer before the request was sent: an
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:74-79`, `:90`),
+   and a unary call whose caller sets no deadline gets a 5-second one, below the attempt timeout, so
+   a hung peer ends the call as `DeadlineExceeded` (`:87`; the interceptor registered at
+   `DependencyInjection.cs:125` and added at `:132`). It shares
+   the HTTP path's retry budget and breaker sampling window (`HttpResilienceDefaults.cs:32`, `:18`),
+   states its own breaker shape (a 0.5 failure ratio, a minimum throughput of 10, a 10-second break,
+   `:92-108`), and retries only a failure to reach the peer before the request was sent: an
    `HttpRequestException` whose `HttpRequestError` is a name-resolution, connect or TLS handshake
-   failure (`DependencyInjection.cs:155-160`). An optional per-client `configureResilience` callback
-   runs after those defaults, so it wins only where it sets a value (`:92-97`, `:166-167`). This is
-   enforced by fitness functions on both halves (`ResilienceHandlerTests` in
-   `MMCA.Common.Grpc.Tests` for gRPC, `ServiceDefaultsRetryTests` in `MMCA.Common.Aspire.Tests` for
-   the HTTP default) so the policy cannot silently regress.
+   failure (`DependencyInjection.cs:203-208`). The breaker predicate is widened to count a
+   peer-failure `grpc-status` (`Unavailable`, `Internal`, `Unknown`, `DeadlineExceeded`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:55`)
+   and an expired deadline as peer failures
+   (`:214-216`, the deadline marked per
+   attempt by a handler added inside the pipeline at `:227-229`). The concurrency limiter is sized
+   at 1000 calls with no queue (`:218-221`; `HttpResilienceDefaults.cs:117`, `:125`), and the
+   channel's send and receive message size are both set to 4 MiB (`DependencyInjection.cs:135-141`;
+   `HttpResilienceDefaults.cs:135`). An optional per-client `configureResilience` callback
+   runs after those defaults, so it wins only where it sets a value (`DependencyInjection.cs:108-113`,
+   invoked last at `:224`). This is
+   enforced by fitness functions on both halves (`ResilienceHandlerTests`,
+   `DependencyInjectionTests`, `GrpcDefaultDeadlineInterceptorTests` and
+   `GrpcCircuitBreakerFaultInjectionTests` in `MMCA.Common.Grpc.Tests` for gRPC,
+   `ServiceDefaultsRetryTests` in `MMCA.Common.Aspire.Tests` for the HTTP default) so the policy
+   cannot silently regress.
 2. **Consumers must declare recovery objectives.** Each consuming app documents, in its own
    `infra/DISASTER-RECOVERY.md`: RTO/RPO per failure scenario, the backup/restore mechanism, and an
    **explicit, written** acceptance of single-region risk (or a multi-region failover plan).
@@ -142,31 +174,47 @@ restore is drilled.
   backups never restored. Forcing a recorded drill closes the §29 gap that documentation alone leaves.
 
 ## Trade-offs
-- The named gate (`ResilienceHandlerTests`, `MMCA.Common.Grpc.Tests`) asserts every option the gRPC
-  client path (`AddTypedGrpcClient`) configures
+- The named gate (`ResilienceHandlerTests`, `MMCA.Common.Grpc.Tests`) asserts the timeout, retry
+  and breaker values the gRPC client path (`AddTypedGrpcClient`) configures
   (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/ResilienceHandlerTests.cs:53-77`), proves
   the per-client override runs after the defaults and that omitting it keeps them (`:80-112`), pins
-  the `Grpc`-prefixed `HttpResilienceDefaults` values (`:176-185`), asserts the gRPC timeouts stay
-  tighter than the HTTP ones while leaving room for both attempts (`:188-195`) and that the
-  configured options pass the library's sampling-window validation (`:199-211`), and checks the retry
-  predicate at runtime (`:116-131`), with a theory proving that only the three before-send
-  `HttpRequestError` values are retried (`:134-158`). Choosing the values is still a review concern;
+  the `Grpc`-prefixed `HttpResilienceDefaults` values (`:176`), asserts the default call deadline
+  sits below the attempt timeout (`:190`), the gRPC timeouts stay tighter than the HTTP ones while
+  leaving room for both attempts (`:266`) and that the configured options pass the library's
+  sampling-window validation (`:277`), and checks the retry predicate at runtime (`:116-131`), with
+  a theory proving that only the three before-send `HttpRequestError` values are retried
+  (`:134-158`). Further tests in the same file cover the breaker, the handler and the limiter: the breaker keeps the HTTP predicate
+  (`:203`), counts only the peer-failure `grpc-status` values (`:223`) and ignores an unmarked
+  cancellation (`:233`); a client under the host defaults carries exactly one resilience handler
+  (`:294`) while other clients keep theirs (`:313`); and the concurrency limiter is sized from the
+  defaults, overridable per client and pinned (`:329`, `:338`, `:354`). Other files in the project
+  pin the rest: the deadline interceptor's registration and the 4 MiB channel message limits
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/DependencyInjectionTests.cs:42`, `:144`,
+  `:164`), the default deadline applied only to a call with none (`GrpcDefaultDeadlineInterceptorTests.cs:29`,
+  `:50`), and the widened breaker opening on a peer-failure status or a hung peer cut by the deadline
+  while a business status leaves it closed (`Resilience/GrpcCircuitBreakerFaultInjectionTests.cs:32`,
+  `:85`, `:111`). Choosing the values is still a review concern;
   a silent change to them is not. A
   separate fault-injection
   test (`ResilienceCircuitBreakerFaultInjectionTests`, same project) drives sustained failures and
   proves the circuit breaker actually trips and short-circuits. The global HTTP default has its own
   runtime gate (`ServiceDefaultsRetryTests`,
   `MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Resilience/ServiceDefaultsRetryTests.cs`): on a
-  503 only the idempotent verbs are retried (`:33`), a POST is not replayed after an attempt timeout
-  (`:46`), and a 429 is retried only within the `Retry-After` budget (`:65`, `:77`).
-- Per-consumer DR docs can drift from reality. The drill-result table is hand-maintained and lags the
-  drills (its last rows are 2026-08-10 in `MMCA.ADC/infra/DISASTER-RECOVERY.md:204` and 2026-07-28 in
-  `MMCA.Store/infra/DISASTER-RECOVERY.md:216-218`), so it is not the operative mitigation: drill
-  recency is enforced from `dr-drill.yml` run history by each consumer's `dr-freshness` deploy gate
-  (`MMCA.ADC/.github/workflows/deploy.yml:1242-1254`, `MMCA.Store/.github/workflows/deploy.yml:1005-1016`).
+  503 only the idempotent verbs are retried (`:34`), a POST is not replayed after an attempt timeout
+  (`:47`), a 429 is retried only within the `Retry-After` budget (`:66`, `:78`), and a 500 carrying
+  the `CommitOutcomeUnknown` header is retried for no verb while an unmarked 500 keeps the idempotent-verb
+  retry (`:95`, `:107`).
+- Per-consumer DR docs can drift from reality. The drill-result tables are hand-maintained and do
+  not record every drill: ADC's table has no rows between 2026-08-10 and 2026-11-09
+  (`MMCA.ADC/infra/DISASTER-RECOVERY.md:289-290`) although its restore-time note cites drills in
+  that span (`:295-296`), and Store's last rows are 2026-07-28
+  (`MMCA.Store/infra/DISASTER-RECOVERY.md:259-261`). So the table is not the operative mitigation:
+  drill recency is enforced from `dr-drill.yml` run history by each consumer's `dr-freshness` deploy
+  gate (`MMCA.ADC/.github/workflows/deploy.yml:1330-1346`,
+  `MMCA.Store/.github/workflows/deploy.yml:1116-1132`).
 - A gRPC client that needs bespoke timeouts passes `AddTypedGrpcClient`'s `configureResilience`
   callback, which adjusts the standard handler after the defaults
-  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:92-97`, `:167`); there is
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:108-113`, `:224`); there is
   still no switch that opts the client out of resilience entirely: intentional friction.
 
 ## Revision (2026-08-18)
@@ -627,3 +675,71 @@ far the drill evidence reaches are recorded.
    criterion (`:202`), but the slowest, 58.7 min, is at the 1 h single-service-database-corruption RTO
    (`:12`, `:230-232`), so that row is a target the drill does not demonstrate with margin. The drill
    workflow allows 90 min for this reason (`:232`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The Decision's three points, the reference objectives, the
+gRPC values (8s attempt, 20s total, one retry, the 0.5 / 10 / 10s breaker), the before-send gRPC
+retry predicate, the POST and PATCH opt-out on the HTTP default, the two factory-created clients
+outside the standard handler, the opt-in YARP connect retry and both consumers' 8-day
+`dr-freshness` gates stand as recorded. Four statements are made more complete, and line positions
+moved.
+
+1. **The HTTP default refuses a commit-outcome-unknown 500 for every verb.** Besides the 429
+   `Retry-After` budget, the retry predicate of the global `ConfigureHttpClientDefaults` handler
+   refuses any response carrying the `CommitOutcomeUnknown` header `X-Commit-Outcome: unknown`
+   (which the server sends with a 500;
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:7`, the check at
+   `:59-62`), so a PUT or DELETE is not replayed against a write that may already be durable
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:91-99`, the condition at `:97`).
+   `ServiceDefaultsRetryTests` pins it
+   (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Resilience/ServiceDefaultsRetryTests.cs:95`,
+   and `:107` for an unmarked 500 keeping the idempotent-verb retry). Decision point 1 and the
+   Trade-offs entry now say so.
+2. **`AddTypedGrpcClient` does more than set timeouts, retry and breaker values.** It removes the
+   host default's resilience handler so the client carries one pipeline
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:162-180`); it puts a
+   5-second deadline on a unary call whose caller set none
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87`, through the
+   interceptor registered at `DependencyInjection.cs:125` and added at `:132`); it widens the
+   breaker predicate to a peer-failure `grpc-status` (`Unavailable`, `Internal`, `Unknown`,
+   `DeadlineExceeded`; `Resilience/GrpcCircuitBreakerPredicate.cs:55`) and an expired deadline
+   (`:214-216`, `:227-229`); it
+   sizes the concurrency limiter at 1000 calls with no queue (`:218-221`;
+   `HttpResilienceDefaults.cs:117`, `:125`); and it sets 4 MiB send and receive message limits
+   (`DependencyInjection.cs:135-141`; `HttpResilienceDefaults.cs:135`). Decision point 1 now names
+   each.
+3. **The gRPC test gate is several tests, not one.** The configuration test at
+   `MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/ResilienceHandlerTests.cs:53-77` asserts the
+   timeout, retry and breaker values only; the breaker predicate, the single handler and the limiter
+   have their own tests (`:203`, `:223`, `:233`, `:294`, `:313`, `:329`, `:338`, `:354`), and the
+   deadline sits below the attempt timeout (`:190`). The Trade-offs entry now lists them.
+4. **The DR tables have gaps rather than only a lag.** ADC's table now runs to 2026-11-30
+   (`MMCA.ADC/infra/DISASTER-RECOVERY.md:293`) but has no rows between 2026-08-10 (`:289`) and
+   2026-11-09 (`:290`), while the doc's restore-time note cites drills in that span (`:295-296`).
+   Store's last rows are still 2026-07-28 (`MMCA.Store/infra/DISASTER-RECOVERY.md:259-261`). The
+   Trade-offs entry now says so; the `dr-freshness` gate remains the operative mitigation.
+5. Anchors re-verified against current source: `ConfigureHttpClientDefaults` at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125` (scoping comment `:55-57`,
+   handler `:69-100`, `HttpResilienceDefaults` values `:71-74`, POST and PATCH excluded `:85`); the
+   `ServiceDefaultsRetryTests` methods at `:34`, `:47`, `:66` and `:78`; the `AddTypedServiceClient`
+   removal at `MMCA.Common/CHANGELOG.md:1742`, under the `## [1.254.0] - 2026-10-24` section at
+   `:1727`; `AddTypedGrpcClient`'s handler at
+   `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225` (predicate
+   `:203-208`, breaker values `:209-212`, `configureResilience` documented at `:108-113` and invoked
+   last at `:224`); `HttpResilienceDefaults` gRPC values at
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:79` (the 784 ms
+   p99 at `:75-76`) and `:90`, breaker `:92-108`, `MaxRetryAttempts` `:32`,
+   `CircuitBreakerSamplingDuration` `:18`; the `ResilienceHandlerTests` pin test at `:176`, the
+   tighter-than-HTTP test at `:266` and the validation test at `:277`; the webhook client's
+   `handlers.Clear()` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:106`
+   (reasoning `:49-51`, timeout `:92-93`); the gateway probe client at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194`
+   (rationale `:208-215`, handler removal `:216-225`); the connect-retry registration at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:108-111`, which
+   throws on a foreign forwarder factory at `:137-146`; and the `dr-freshness` gates at
+   `MMCA.ADC/.github/workflows/deploy.yml:1330-1346` and
+   `MMCA.Store/.github/workflows/deploy.yml:1116-1132` (the `freshness-gate` action pinned to v1.335.0
+   at `:1338` and `:1124`, `window-days: '8'` at `:1342` and `:1128`,
+   `failure-key-job-prefix: 'drill ('` at `:1344` and `:1130`). Citations inside the earlier Revision
+   sections are left as recorded.

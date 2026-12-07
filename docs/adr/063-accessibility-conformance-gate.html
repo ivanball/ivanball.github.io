@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -289,7 +289,10 @@
           Revised 2026-11-23: the gallery is re-measured (twenty-six assertions across twelve classes scanning
           thirty-eight page states, with the route-only scans consolidated into one sweep theory and the
           two-factor and sign-in states added), ADC&#39;s suite is re-measured at 52 scans, and the line anchors are
-          refreshed; no decision changed.</p>
+          refreshed; no decision changed.
+          Revised 2026-12-06: the MMCA.Helpdesk test inventory now records its bUnit and booted-host test project alongside
+          <code>Architecture</code> and <code>Modules</code> (still no E2E project), and the Helpdesk pin anchor is refreshed; the
+          Store suite count (32 scans) is re-measured and unchanged; no decision changed.</p>
           <h2 id="context">Context</h2>
           <p>Accessibility was documented before it was enforced. The narrative guide
           (<a href="../guides/common-ACCESSIBILITY.html">common-ACCESSIBILITY.md</a>, rubric section 21) named WCAG 2.1 AA
@@ -415,9 +418,11 @@
           scans (13 through <code>ScanGridAsync</code>, 39 strict) and Store&#39;s
           <code>Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs:22</code> holds 32 (9 grid, 23 strict).
           <strong>MMCA.Helpdesk adopts none of it</strong>: it pins the package version
-          (<code>MMCA.Helpdesk/Directory.Packages.props:95</code>) but no project references it, and the repo has no E2E
-          test project at all (<code>Tests/</code> holds only <code>Architecture</code> and <code>Modules</code>), so the seed has no browser
-          accessibility gate today.</p>
+          (<code>MMCA.Helpdesk/Directory.Packages.props:94</code>) but no project references it, and the repo has no E2E
+          test project at all (<code>Tests/</code> holds <code>Architecture</code>, <code>Modules</code>, and the bUnit and booted-host project
+          <code>Hosts/UI/MMCA.Helpdesk.UI.Web.Tests</code>, whose references include <code>MMCA.Common.Testing.UI</code>, bunit,
+          <code>Microsoft.AspNetCore.Mvc.Testing</code> and <code>MMCA.Common.Testing</code> but not the E2E package), so the seed has no
+          browser accessibility gate today.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>A named constant is the contract.</strong> Putting the rule set in a shipped, referenced symbol rather
@@ -465,8 +470,9 @@
           gate as backstop, but it does mean &quot;deployed&quot; does not always mean &quot;axe ran on this commit&quot;.</li>
           <li><strong>Consumer breadth is hand-maintained.</strong> Nothing forces a new page into <code>AccessibilityTests</code>, so
           coverage grows by discipline: 52 scans in ADC and 32 in Store today, against far larger page inventories.</li>
-          <li><strong>MMCA.Helpdesk has no accessibility gate.</strong> The reference app demonstrates the framework&#39;s layers but
-          not this contract, so a reader following the seed sees no worked example of adopting the scan.</li>
+          <li><strong>MMCA.Helpdesk has no browser (axe) accessibility gate.</strong> Its only accessibility check is the
+          structural one-h1-per-page fitness test (<code>PageHeadingTests.cs:11</code>). The reference app demonstrates
+          the framework&#39;s layers but not this contract, so a reader following the seed sees no worked example of adopting the scan.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. Citations are re-anchored to current source: the Identity base
@@ -607,6 +613,27 @@
           declarations (ADC <code>:31</code>, Store <code>:22</code>); and the MMCA.Helpdesk pin (<code>Directory.Packages.props:95</code>),
           still referenced by no project.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. No decision or rationale changed: MMCA.Helpdesk still adopts none
+          of the accessibility contract, and Store&#39;s suite count is unchanged. What moved is the description of
+          Helpdesk&#39;s test tree, plus one anchor.</p>
+          <ol>
+          <li>MMCA.Helpdesk&#39;s <code>Tests/</code> no longer holds only <code>Architecture</code> and <code>Modules</code>: it also holds the bUnit
+          and booted-host project <code>Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests</code>, whose references include <code>bunit</code>
+          and <code>MMCA.Common.Testing.UI</code> (<code>MMCA.Helpdesk.UI.Web.Tests.csproj:10</code>, <code>:13</code>), plus
+          <code>Microsoft.AspNetCore.Mvc.Testing</code> and <code>MMCA.Common.Testing</code> for its booted-host conformance tier
+          (<code>:14-17</code>), but not <code>MMCA.Common.Testing.E2E</code>. The repo still has no E2E project and no browser
+          (axe) accessibility gate; its one accessibility check is the structural <code>PageHeadingTests</code> fitness
+          test over MMCA.Common&#39;s <code>PageHeadingTestsBase</code>
+          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Ui/PageHeadingTests.cs:11</code>), which enforces
+          one level-one heading per routable page.</li>
+          <li>Store&#39;s <code>AccessibilityTests</code> is re-measured from its scan calls: 32 scans, 9 through
+          <code>ScanGridAsync</code> (<code>:125</code>, <code>:206</code>, <code>:268</code>, <code>:279</code>, <code>:339</code>, <code>:381</code>, <code>:420</code>, <code>:452</code>, <code>:484</code>) and 23
+          strict. The Decision and Trade-offs counts stand.</li>
+          <li>Anchors re-verified against current source: the MMCA.Helpdesk pin
+          (<code>MMCA.Helpdesk/Directory.Packages.props:94</code>), still referenced by no project, and the Store
+          <code>AccessibilityTests</code> class declaration (<code>Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs:22</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the
           same invariant-over-discipline posture), ADR-058 (runtime conformance suites shipped as subclassable
@@ -637,6 +664,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

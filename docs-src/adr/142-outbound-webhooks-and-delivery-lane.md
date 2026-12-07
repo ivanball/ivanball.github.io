@@ -6,7 +6,8 @@ Accepted (2026-11-12). Released in v1.289.0, `MMCA.Common/CHANGELOG.md:511` (ent
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:16-17`, default false).
 Revised 2026-11-23: the delivery handler's disabled-host failure is now stated (a delivery row run
 where `Webhooks:Enabled` is false fails, retries and dead-letters without sending), and anchors are
-refreshed.
+refreshed. Revised 2026-12-06: Decision 1 names the model contributor (ADR-148) that keeps the table
+unmapped unless webhooks are on, and anchors are refreshed.
 
 ## Context
 An integration event leaves its aggregate through the outbox ([ADR-003](003-outbox-dual-dispatch.md),
@@ -39,7 +40,12 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
 1. **Opt-in registration in three calls.** `AddWebhooks(configuration)` binds the `Webhooks` section with
    data-annotation validation at startup and registers the store, the administration service, the target
    validator, the sender, the secret protector, the DNS resolver and the event catalog
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:67-108`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:68-114`,
+   `:81-87`), plus the table's model contributor
+   ([ADR-148](148-model-contributors-for-optional-framework-tables.md), `:77-79`), which maps
+   `WebhookSubscription` only while `Webhooks:Enabled` is true and only on the source
+   `Webhooks:DataSourceName` names
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/WebhookSubscriptionModelBuilderExtensions.cs:74-87`).
    `AddWebhookEvent<TEvent>(eventType)` publishes one integration event contract under one webhook type
    name and registers its fan-out handler
    (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:17-83`); the name is
@@ -52,7 +58,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    (`DependencyInjection.Webhooks.cs:88-102`;
    `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs:17-22`). With
    `Webhooks:Enabled` false the fan-out stays inert, every administration endpoint answers 404 and no
-   context maps the table (`WebhookServiceCollectionExtensions.cs:33-40`). Under broker messaging the
+   context maps the table (`WebhookServiceCollectionExtensions.cs:34-36`). Under broker messaging the
    fan-out runs only in a host that consumes the event (`DependencyInjection.Webhooks.cs:38-39`).
 
 2. **One subscription entity, scoped by its own store.** `WebhookSubscription` holds the target URL (at
@@ -83,7 +89,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    plaintext secret is generated, stored only protected and returned once, at create or rotate
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Subscriptions/WebhookSubscriptionService.cs:81-87`,
    `:143-146`). After a rotation the previous secret keeps signing beside the new one for
-   `PreviousSecretGraceHours` (default 24, range 0 to 168, `WebhookSettings.cs:58-60`;
+   `PreviousSecretGraceHours` (default 24, range 0 to 168, `WebhookSettings.cs:59-61`;
    `WebhookSubscription.cs:183-198`), so a delivery carries two space-separated signatures during the
    window. Secrets are protected by the host's data-protection key ring under the fixed purpose
    `MMCA.Common.Webhooks.Secret.v1`; an unreadable secret is a `Webhooks.SecretUnreadable` result, never an
@@ -97,7 +103,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    schedules one `DeliverWebhookInternalCommand` per match inside ONE transaction
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookFanOutHandler.cs:60-115`). A
    failed schedule throws so the outbox or the broker redelivers the event (`:117-123`), and an event over
-   `MaxPayloadBytes` (default 65536, range 1024 to 1048576, `WebhookSettings.cs:51-56`) is skipped with one
+   `MaxPayloadBytes` (default 65536, range 1024 to 1048576, `WebhookSettings.cs:52-57`) is skipped with one
    warning (`WebhookFanOutHandler.cs:80-86`). The `webhook-id` is the first 16 bytes of SHA-256 over the
    event id and the subscription id
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookDeliveryId.cs:11-27`), so a
@@ -110,7 +116,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    refused target records a fixed reason and completes the row, since retrying cannot change it; any other
    status (redirects included), a transport failure (timeouts included) or an unreadable secret fails the
    row so it retries with backoff and dead-letters after `MaxAttempts`
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookSendStatus.cs:6-25`). A
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookSendStatus.cs:6-28`). A
    missing, deleted or disabled subscription completes the row without sending
    (`DeliverWebhookInternalCommandHandler.cs:52-57`). Before any read or send, a host with
    `Webhooks:Enabled` false fails the row with `WebhookErrorCodes.DeliveryFailed` and one handler Warning line
@@ -140,18 +146,18 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    sender re-applies the scheme rule at send time, so a stored `http://` row never goes out in plaintext
    on a production host (`HttpWebhookSender.cs:43-52`). `AllowInsecureTargetsInDevelopment` lifts these
    rules only when the environment is Development and is otherwise ignored with one startup warning
-   (`WebhookSettings.cs:69-73`; `WebhookServiceCollectionExtensions.cs:104`).
+   (`WebhookSettings.cs:70-74`; `WebhookServiceCollectionExtensions.cs:109`).
 
 6. **A client that runs its own handler and nothing else.** The `MMCA.Webhooks` client's primary handler
    follows no redirect, uses no proxy, keeps no cookies, propagates no activity headers and connects through
    the callback above; every additional handler a host default adds is cleared and its default loggers are
-   removed (`WebhookServiceCollectionExtensions.cs:87-102`). The reasons are in the registration
-   (`:41-55`): a host-wide resilience pipeline would add a second retry policy beside the queue's, which
+   removed (`WebhookServiceCollectionExtensions.cs:92-107`). The reasons are in the registration
+   (`:49-55`): a host-wide resilience pipeline would add a second retry policy beside the queue's, which
    stays the only one ([ADR-009](009-resilience-and-recovery-objectives.md) still governs the host's other
    clients); the client loggers would write the target URL, which often carries the receiver's token in its
    path; and `traceparent`, `tracestate` and `baggage` would leak internal trace context to a third party.
    The request timeout is `TimeoutSeconds` (default 10, range 1 to 30, `WebhookSettings.cs:25-34`;
-   `WebhookServiceCollectionExtensions.cs:87-88`), and the response body is never read
+   `WebhookServiceCollectionExtensions.cs:92-93`), and the response body is never read
    (`HttpWebhookSender.cs:14-19`).
 
 7. **A dedicated delivery lane.** On a host where the lane is registered, delivery rows are drained by
@@ -160,20 +166,20 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    and its registry are registered only when `Webhooks:Enabled` and `InternalCommands:Enabled` are both
    true (`WebhookDeliveryLane.cs:51-80`). A host that drains the queue with webhooks disabled registers no
    lane, so its shared loop still picks up a delivery row
-   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:608`),
+   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:624`),
    and, when that host called `AddWebhookDelivery()` (a registration independent of `Webhooks:Enabled`,
    `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:94-97`), the real
    handler there fails it without sending (Decision 4,
    `DeliverWebhookInternalCommandHandler.cs:41-50`), spending an attempt and eventually dead-lettering it
    (a host without that call has no handler and dead-letters the row at once,
-   `InternalCommandProcessorTests.cs:354`):
+   `InternalCommandProcessorTests.cs:370`):
    every replica that drains a queue holding delivery rows needs the same `Webhooks:Enabled` value.
    - **One guarded predicate on the shared loop.** The registry `InternalCommandLanes` exists only together
      with the lane (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLanes.cs:3-13`).
      The shared processor reads it once and, only when it is registered, adds `CommandType != excluded` to
      its fetch and its count
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:246-259`,
-     `:288-301`, `:320-324`). A host without the lane polls exactly the pending predicate it polled before.
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:239-242`,
+     `:280-283`, `:296-306`). A host without the lane polls exactly the pending predicate it polled before.
    - **The same row code.** The lane polls with the shared pending predicate, order, batch size and loop,
      and claims, renews and runs rows through the shared processor's row methods, so a delivery executes,
      retries and dead-letters through the same code as any other row
@@ -190,7 +196,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
      the unchanged failure path, with the error code `InternalCommands.ReceiverCoolingDown` and the message
      "Receiver cooling down after a failed delivery." (`:60-64`, `:367-370`, `:519-540`), so it keeps the
      normal retry timeline and dead-letters on the normal attempt budget (`:35-42`). The configured
-     `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs:43-49`) is clamped to
+     `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs:43-50`) is clamped to
      `min(configured, S - TimeoutSeconds - 1 s)`, never below 1 second, where `S` is the shortest span from
      a row's first attempt to its last (when `S` is zero, which is `InternalCommands:MaxAttempts` 1, the
      cooldown is off); that is what guarantees a receiver answering from the moment a row
@@ -208,11 +214,11 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
 
 8. **The gates that keep it true.** In `MMCA.Common/Tests/`: the shared loop carries no command-type
    predicate without a lane and skips only lane rows with one
-   (`Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:590`,
-   `:608`, `:626`, `:662`); the lane claims only its type, charges a cooling receiver's row without renew
-   or handler, retries it on the normal backoff, dead-letters it on its last attempt and never opens or
-   extends a cooldown from a charge
-   (`.../InternalCommandLaneProcessorTests.cs:65`, `:271`, `:295`, `:318`, `:341`); host default handlers
+   (`Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:606`,
+   `:624`, `:642`, `:678`); the lane claims only its type, never opens or extends a cooldown from a
+   charge, charges a cooling receiver's row without renew or handler, retries it on the normal backoff
+   and dead-letters it on its last attempt
+   (`.../InternalCommandLaneProcessorTests.cs:65`, `:273`, `:297`, `:320`, `:343`); host default handlers
    never wrap or replace the webhook client while still wrapping other clients, and the webhook client has
    no logging handler (`Core/MMCA.Common.Infrastructure.Tests/Webhooks/WebhookClientCompositionTests.cs:23`,
    `:39`, `:54`, `:73`, `:85`); the delivery handler stays decorated and a missing store fails startup
@@ -235,10 +241,10 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
   (`WebhookConnectCallback.cs:7-14`).
 - **The lane isolates the shared queue with the smallest change to it.** One SQL predicate, present only
   when the lane is registered, moves the shared fetch window past every delivery row
-  (`InternalCommandProcessor.cs:246-259`). The rest of the change to the shared processor is access, not
+  (`InternalCommandProcessor.cs:239-242`). The rest of the change to the shared processor is access, not
   behaviour: the row methods and the settings became internal so the lane can call them, and the row
-  runner takes an optional failed-attempt callback that the shared loop never passes (`:72`, `:413`,
-  `:476`).
+  runner takes an optional failed-attempt callback that the shared loop never passes (`:72`, `:388-394`,
+  `:457`, `:475`).
 - **The charged cooldown bounds a dead receiver's cost.** A failing receiver costs one real attempt per
   cooldown window per replica; every other due row of that receiver costs one database write and one
   attempt, so its backlog drains on the normal retry budget instead of accumulating
@@ -252,7 +258,7 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
   replica, and a receiver that hangs holds a slot for up to `TimeoutSeconds` (`WebhookSettings.cs:26-31`),
   so `DeliveryConcurrency` or more such receivers can fill the lane. One tenant can hold up to
   `MaxSubscriptionsPerTenant` subscriptions (default 25, range 1 to 500, a soft limit that concurrent
-  creates can exceed, `WebhookSettings.cs:62-67`), so one tenant CAN dominate other tenants' delivery
+  creates can exceed, `WebhookSettings.cs:63-68`), so one tenant CAN dominate other tenants' delivery
   latency. It cannot delay the shared queue.
 - **A slow but succeeding receiver never cools down.** A success closes the cooldown
   (`InternalCommandLaneProcessor.cs:513-516`), and one receiver never runs two rows at once, so its backlog
@@ -265,12 +271,12 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
   delivered after an outage only if the outage ends at least one cooldown before that row's last attempt
   (`InternalCommandLaneProcessor.cs:35-42`, `:89-98`). This is the stated price of the charged fail-fast.
 - **The shared predicate scans past pending delivery rows.** `CommandType != X`
-  (`InternalCommandProcessor.cs:257-259`) has no index of its own; the charged cooldown keeps that backlog
+  (`InternalCommandProcessor.cs:239-242`) has no index of its own; the charged cooldown keeps that backlog
   bounded by event rate times the retry span. Adding `CommandType` to the pending index would be a
   migration in every adopter, because the internal-command table is mapped unconditionally.
 - **The client trace still records the URL path.** Loggers and trace headers are removed, but the HTTP
   client span is not, so a host that exports traces to a shared backend filters the `MMCA.Webhooks` spans
-  itself (`WebhookServiceCollectionExtensions.cs:53-54`).
+  itself (`WebhookServiceCollectionExtensions.cs:54-55`).
 - **The whole event is the payload.** There is no projection step; a contract registered with
   `AddWebhookEvent` is sent in full (`DependencyInjection.Webhooks.cs:21-25`).
 
@@ -297,7 +303,7 @@ dead receiver's backlog stays bounded.
 - **Free deferral during a cooldown.** Deferring a cooling receiver's rows without charging an attempt
   leaves a permanently dead receiver one real attempt per cooldown per replica, so at a 60-second cooldown
   and the default five attempts
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:39`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41`)
   its rows dead-letter at about 0.2 per minute; a subscription receiving more events
   than that accumulates pending rows forever, each one more row the shared predicate scans past. Revisit
   if a subscription is ever disabled on sustained failure (today only 410 does it,
@@ -311,9 +317,9 @@ dead receiver's backlog stays bounded.
 
 ## Consequences
 - **What an adopter adds.** MMCA.Helpdesk is the worked example: `services.AddWebhooks(builder.Configuration)`
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:107`), `.AddWebhookDelivery()` inside the
-  pipeline (`:160`), one `AddWebhookEvent<TicketOpenedIntegrationEvent>("ticket.opened")` in the Tickets
-  module (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:60`),
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115`), `.AddWebhookDelivery()` inside the
+  pipeline (`:150`), one `AddWebhookEvent<TicketOpenedIntegrationEvent>("ticket.opened")` in the Tickets
+  module (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58`),
   `"Webhooks": { "Enabled": true }` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:29-31`)
   with `AllowInsecureTargetsInDevelopment` set only in the Development file
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.Development.json:10-12`), and a sealed
@@ -363,3 +369,35 @@ anchors in the changelog, the lane processor and the shared-loop tests moved.
    `:519-540` (charge), `:542-558` (release), `:560-576` (open cooldown), `:539`, `:573`, `:462`
    (counters); `InternalCommandProcessorTests.cs:590`, `:608`, `:626`, `:662`;
    `DeliverWebhookInternalCommandHandler.cs:106-111` (410 disables the subscription).
+
+## Revision (2026-12-06)
+Re-verified against current source. The eight decisions, the lane design, every default and range, and
+the adopter wiring are unchanged; one registration was not named, and anchors across the registration,
+the shared processor, the settings, the tests, the changelog and the Helpdesk wiring moved.
+
+1. **The table's model contributor is named.** `AddWebhooks` also registers
+   `WebhookSubscriptionModelContributor`
+   ([ADR-148](148-model-contributors-for-optional-framework-tables.md),
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:77-79`),
+   which applies only when `Webhooks:Enabled` is true and the source's name equals
+   `Webhooks:DataSourceName`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/WebhookSubscriptionModelBuilderExtensions.cs:74-87`).
+   That is the mechanism behind "no context maps the table" with webhooks off. Decision 1 now says so.
+2. **The shared-loop test citations are corrected.** Decision 7 cited
+   `InternalCommandProcessorTests.cs:608` for "the shared loop picks up a delivery row" and `:354` for the
+   no-handler dead-letter; after the file grew those lines fall inside other tests. The tests are
+   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:624`
+   (recording handler at `:629`) and `:370`. Decision 8 now lists the lane tests in their file order.
+3. Anchors re-verified against current source: `MMCA.Common/CHANGELOG.md:1123` ([1.289.0]; entries
+   `:1159`, `:1192`, `:1193`, all inside 1.289.0, whose next heading is `:1196`);
+   `WebhookServiceCollectionExtensions.cs:68-114` (AddWebhooks), `:81-87` (registrations), `:34-36`
+   (inert when disabled), `:49-55` (client rationale), `:54-55` (trace span), `:92-107` (client),
+   `:92-93` (timeout), `:109` (insecure-target notice); `InternalCommandProcessor.cs:239-242` (fetch
+   predicate), `:280-283` (count predicate), `:296-306` (excluded type), `:388-394` (optional
+   failed-attempt callback), `:457`, `:475`; `InternalCommandsSettings.cs:41` (`MaxAttempts` 5);
+   `WebhookSettings.cs:43-50`, `:52-57`, `:59-61`, `:63-68`, `:70-74`; `WebhookSendStatus.cs:6-28`;
+   `InternalCommandProcessorTests.cs:606`, `:624`, `:642`, `:678`, `:370`;
+   `InternalCommandLaneProcessorTests.cs:65`, `:273`, `:297`, `:320`, `:343`;
+   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115`, `:150`;
+   `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58`.
+   The Status paragraph's `CHANGELOG.md:511` anchors stand as first written; `:1123` is the current line.

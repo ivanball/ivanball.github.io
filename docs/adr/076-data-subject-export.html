@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -275,16 +275,19 @@
           Revised 2026-11-23: the Context no longer quotes <code>UserOwnershipRule</code> remarks that source has since
           rewritten (they now record the helper as shared by both base handlers), and anchors refreshed after
           MMCA.Common, ADC and Store source moved.
+          Revised 2026-12-06: the export base now records every completed export as one <code>Exported</code> audit-trail
+          row (and fails the export when that write fails), both Identity hosts turn the trail on, so the
+          &quot;no export audit&quot; trade-off is retired; anchors refreshed after MMCA.Common, ADC and Store source moved.
           The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release.
           It is opt-in: an app subclasses <code>ExportUserDataHandlerBase</code> and registers its own
           <code>IUserDataExportSection</code> implementations, and the shipped controller base is subclassed and routed by
           the app. Nothing changes for a host that does not. One section ships with the framework:
           <code>AddInfrastructure</code> registers <code>RefreshSessionUserDataExportSection</code> (section name <code>SignInSessions</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:28</code>,
-          <code>:31</code>) beside the refresh-session store
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:174-178</code>), so every app with
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:29</code>,
+          <code>:32</code>) beside the refresh-session store
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191-202</code>), so every app with
           an export handler includes every session row, revoked and expired included, with its IP address, user
-          agent and device fields, and never the token hashes (<code>RefreshSessionUserDataExportSection.cs:14-20</code>).</p>
+          agent and device fields, and never the token hashes (<code>RefreshSessionUserDataExportSection.cs:14-22</code>).</p>
           <h2 id="context">Context</h2>
           <p>A data-subject access request is a legal obligation with a clock on it: the person asks for a copy of the
           personal data held about them, and the operator has a deadline to hand one over.
@@ -301,8 +304,8 @@
           own, assemble one document. They differed only in which fields they copy and which peers they call.
           Both files still carry those names, and each app still owns its <code>ExportUserDataHandlerTests</code>, but each
           handler is now a thin subclass of the base this record decided on, overriding a role test and a subject
-          projection and nothing else (ADC <code>ExportUserDataHandler.cs:37</code>, <code>:40</code>, <code>:43</code>; Store
-          <code>ExportUserDataHandler.cs:40</code>, <code>:48</code>, <code>:57</code>).</p>
+          projection and nothing else (ADC <code>ExportUserDataHandler.cs:39</code>, <code>:42</code>, <code>:45</code>; Store
+          <code>ExportUserDataHandler.cs:47</code>, <code>:55</code>, <code>:64</code>).</p>
           <p>The duplication was on the record before this decision. <code>UserOwnershipRule</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UserOwnershipRule.cs:20</code>) was hoisted because
           the owner-or-privileged-role idiom had been written out four times across the two apps (account
@@ -312,8 +315,8 @@
           once as a plain helper called by both <code>DeleteUserHandlerBase</code> and <code>ExportUserDataHandlerBase</code>, so the
           two apply the identical decision and the identical error shape (<code>UserOwnershipRule.cs:10-13</code>).
           Deletion got its base class first, <code>DeleteUserHandlerBase</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:96</code>),
-          which calls that helper at <code>DeleteUserHandlerBase.cs:125</code>.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:95</code>),
+          which calls that helper at <code>DeleteUserHandlerBase.cs:124</code>.</p>
           <p><strong>This record supersedes that reasoning for the export half.</strong> It treated a handler as one indivisible
           thing, either app-specific or not. It is two: an orchestration (authorize, load, fan out, degrade,
           envelope) identical in both apps, and projections app-specific in both. The projections being
@@ -331,22 +334,35 @@
           section DTO carrying an <code>Available</code> flag. Every store of personal data that is not the user aggregate
           itself contributes one implementation: an in-process module service, a gRPC adapter to an extracted
           peer, or anything else the app registers. This generalizes ADC&#39;s <code>IUserEngagementExportService</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/IUserEngagementExportService.cs:14</code>),
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/IUserEngagementExportService.cs:15</code>),
           the same contract with one module&#39;s name baked into it. Sections are collected from DI, so adding a
           store of personal data to an app is a registration, not an edit to the export handler.</p>
           <h3 id="exportuserdatahandlerbasetuser-tquery-mirrors-deleteuserhandlerbase"><code>ExportUserDataHandlerBase&lt;TUser, TQuery&gt;</code> mirrors <code>DeleteUserHandlerBase</code></h3>
           <p>The base class (<code>.../Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs</code>) takes generic
           constraints similar to <code>DeleteUserHandlerBase</code> but not identical: both constrain <code>TUser</code> to
           <code>AuditableAggregateRootEntity&lt;UserIdentifierType&gt;</code> and <code>TQuery</code>/<code>TCommand</code> to <code>IUserOwnedRequest</code>
-          (<code>ExportUserDataHandlerBase.cs:54-55</code>), and deletion additionally requires <code>TUser : IErasableUser</code>
-          (<code>DeleteUserHandlerBase.cs:104</code>) because it calls <code>Anonymize()</code>. Export never does, so it does not ask
+          (<code>ExportUserDataHandlerBase.cs:69-70</code>), and deletion additionally requires <code>TUser : IErasableUser</code>
+          (<code>DeleteUserHandlerBase.cs:103</code>) because it calls <code>Anonymize()</code>. Export never does, so it does not ask
           for that interface: a user aggregate can be exportable without being erasable. The base runs the same
-          <code>UserOwnershipRule.CheckOwnership</code> gate with the export error code (<code>ExportUserDataHandlerBase.cs:81-83</code>), and exposes an abstract
-          <code>HasExportPrivilege(string? currentUserRole)</code> hook (<code>:130</code>, the export twin of deletion&#39;s
-          <code>HasDeletePrivilege</code>, <code>DeleteUserHandlerBase.cs:237</code>) so the app supplies its own role
+          <code>UserOwnershipRule.CheckOwnership</code> gate with the export error code <code>User.ExportForbidden</code>
+          (<code>ExportUserDataHandlerBase.cs:102-107</code>), and exposes an abstract
+          <code>HasExportPrivilege(string? currentUserRole)</code> hook (<code>:159</code>, the export twin of deletion&#39;s
+          <code>HasDeletePrivilege</code>, <code>DeleteUserHandlerBase.cs:230</code>) so the app supplies its own role
           vocabulary (ADC evaluates <code>UserRole.IsOrganizer</code>, Store evaluates <code>UserRole.IsAdmin</code>). It then loads the
           owned aggregate, fans out to every registered <code>IUserDataExportSection</code>, and assembles a
           <code>UserDataExportDTO</code>. The subclass keeps the role test, the subject snapshot projection, and the sections.</p>
+          <p>Every completed export is recorded. The base takes an <code>IAuditTrailWriter</code> (<code>:66</code>) and, once the package
+          is assembled and before it is returned, writes one audit-trail row with the operation <code>Exported</code>
+          (<code>:82</code>) against the account&#39;s type and id, with the caller as the actor and none of the exported
+          content (<code>:140-146</code>). A failure to write that row fails the export, so personal data is not released
+          without its access record (<code>:33-39</code>). The writer is inert in a host whose <code>AuditTrail:Enabled</code> is false
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailWriter.cs:18</code>); both Identity
+          hosts call <code>AddAuditTrail</code> and turn the trail on
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:203</code>, <code>appsettings.json:69-70</code>;
+          <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:102</code>, <code>appsettings.json:63-64</code>). The
+          virtual <code>OnExportCompletedAsync</code> tail (<code>ExportUserDataHandlerBase.cs:189</code>) runs after the record is
+          written and is left for app extras such as a metric or a notification (<code>:178-183</code>); neither app
+          overrides it.</p>
           <h3 id="best-effort-per-section-degradation-is-the-contract-not-an-implementation-detail">Best-effort per-section degradation is the contract, not an implementation detail</h3>
           <p>Each section call is caught individually, and a section that throws is returned with <code>Available = false</code>
           rather than failing the export. Both apps already do this; this record promotes it from a shared habit to
@@ -402,7 +418,7 @@
           (ADC <code>:29</code>, Store <code>:31</code>) whose only member is the <code>CreateQuery</code> override (ADC <code>:32-35</code>, Store <code>:34-38</code>).
           Neither app&#39;s <code>UsersController</code> holds an export action any more: Store&#39;s own remarks point at the
           subclass instead (<code>MMCA.Store/.../UsersController.cs:20-22</code>), and ADC&#39;s carries the list, delete and
-          avatar actions under its class-level <code>[Authorize]</code> (<code>MMCA.ADC/.../UsersController.cs:104</code>) with no export
+          avatar actions under its class-level <code>[Authorize]</code> (<code>MMCA.ADC/.../UsersController.cs:105</code>) with no export
           of its own. Both Identity service hosts turn the gate on
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:21</code>,
           <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/appsettings.json:18</code>), so the file download,
@@ -432,11 +448,11 @@
           (<code>MMCA.ADC/.../Identity.Application/Users/UseCases/ExportUserData/EngagementUserDataExportSection.cs:20</code>,
           <code>NotificationUserDataExportSection.cs:18</code>, <code>ConferenceUserDataExportSection.cs:19</code>), registered in that
           order, which is the order they appear in the document
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:74-76</code>), and
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-68</code>), and
           Store two, Sales and Catalog
           (<code>MMCA.Store/.../Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:22</code>,
           <code>CatalogUserDataExportSection.cs:22</code>), both registered in
-          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:40</code>, <code>:45</code>.
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:31</code>, <code>:36</code>.
           MMCA.Helpdesk has no Identity module and does not adopt.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -493,14 +509,17 @@
           <li><strong>There is no asynchronous or large-export path in v1.</strong> The request is synchronous and holds a
           response open while every section runs, so the slowest section paces the whole export and a subject
           with a large history pays for it in wall-clock time on an HTTP request.</li>
-          <li><strong>No export-specific rate limit and no export audit beyond the ownership gate.</strong> The base exposes a
-          virtual <code>OnExportCompletedAsync</code> tail for an access-log row or a metric
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:159</code>),
-          but neither app overrides it, so nothing records that an export was produced. The only bound on how
-          often a privileged caller may produce one is the framework&#39;s global limiter, which both Identity hosts
-          register and which partitions every authenticated request by user id
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:172</code>,
-          <code>:184-187</code>, <code>:189</code>, wired as the <code>GlobalLimiter</code> at <code>:437-438</code>); nothing limits the export endpoint on its own.</li>
+          <li><strong>The access record is a hard dependency of the export.</strong> Because a failed audit-trail write fails
+          the export
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:33-39</code>,
+          <code>:141-146</code>), a trail outage in a host that has the trail on turns into a failed data-subject request,
+          even when every section succeeded. That is the opposite posture to the per-section degradation above,
+          chosen because releasing personal data without a record of who took it is the worse failure.</li>
+          <li><strong>No export-specific rate limit.</strong> The only bound on how often a privileged caller may produce an
+          export is the framework&#39;s global limiter, which both Identity hosts register and which partitions
+          every authenticated request by user id
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:168</code>,
+          <code>:180-183</code>, <code>:185</code>, wired as the <code>GlobalLimiter</code> at <code>:496-497</code>); nothing limits the export endpoint on its own.</li>
           <li><strong>The envelope now moves on the framework&#39;s schedule.</strong> A consumer&#39;s export document shape is no longer
           the consumer&#39;s to version: a change to <code>UserDataExportDTO</code> reaches every app on the next lockstep bump
           (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>), the cost of not writing the orchestration
@@ -604,6 +623,41 @@
           user-id partition key <code>:184-187</code>, the limited-partition call <code>:189</code> and the <code>GlobalLimiter</code> wiring
           <code>:437-438</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the section extension point, the degradation
+          contract, the controller base and both consumers&#39; adoption are unchanged. The export base moved: it now
+          records every completed export on the audit trail, which retires one trade-off and adds another, and
+          anchors in the live sections had drifted; the dated revisions above keep their anchors as written.</p>
+          <ol>
+          <li>The base takes an <code>IAuditTrailWriter</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:66</code>)
+          and writes one <code>Exported</code> row (<code>:82</code>) through <code>RecordAsync</code> (<code>:141-146</code>) after assembling the
+          package and before <code>OnExportCompletedAsync</code> (<code>:148</code>); a failed write fails the export (<code>:33-39</code>).
+          Both Identity hosts turn the trail on (ADC <code>Program.cs:203</code> and <code>appsettings.json:69-70</code>; Store
+          <code>Program.cs:102</code> and <code>appsettings.json:63-64</code>), so both apps record exports. The Decision now states
+          this, and both consumer handlers pass the writer to the base (ADC <code>ExportUserDataHandler.cs:39</code>,
+          Store <code>:47</code>).</li>
+          <li>The trade-off &quot;no export audit beyond the ownership gate&quot; is retired: it said nothing records that
+          an export was produced. <code>OnExportCompletedAsync</code> is now documented for app extras (a metric, a
+          notification) rather than an access-log row (<code>:178-183</code>), and neither app overrides it. A new
+          trade-off names the cost: a trail write failure fails the export. The rate-limit half of the old
+          bullet still holds and stands on its own.</li>
+          <li>Anchors re-verified against current source: <code>ExportUserDataHandlerBase.cs</code> constraints <code>:69-70</code>, the
+          <code>CheckOwnership</code> call <code>:102-107</code> (code <code>User.ExportForbidden</code> at <code>:105</code>), <code>HasExportPrivilege</code>
+          <code>:159</code>, <code>OnExportCompletedAsync</code> <code>:189</code>; <code>DeleteUserHandlerBase.cs</code> class <code>:95</code>, the <code>IErasableUser</code>
+          constraint <code>:103</code>, the <code>CheckOwnership</code> call <code>:124</code>, <code>HasDeletePrivilege</code> <code>:230</code> (<code>Anonymize()</code>
+          <code>:165</code>); <code>RefreshSessionUserDataExportSection.cs</code> class <code>:29</code>, <code>Name = &quot;SignInSessions&quot;</code> <code>:32</code>,
+          remarks <code>:14-22</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code>
+          refresh-session store <code>:191</code> and the <code>SignInSessions</code> section registration <code>:202</code>; in
+          <code>WebApplicationBuilderExtensions.RateLimiting.cs</code> the settings-driven <code>GlobalRateLimitPartition</code>
+          overload <code>:168</code> (the permit-count overload at <code>:160</code> delegates to it), the user-id partition key
+          <code>:180-183</code>, <code>CreateLimitedPartition</code> <code>:185</code> and the <code>GlobalLimiter</code> wiring <code>:496-497</code>; ADC
+          <code>UsersController.cs</code> class-level <code>[Authorize]</code> <code>:105</code>; ADC <code>ExportUserDataHandler.cs</code> base type
+          <code>:39</code>, <code>HasExportPrivilege</code> <code>:42</code>, <code>BuildSubjectSnapshotAsync</code> <code>:45</code>; Store
+          <code>ExportUserDataHandler.cs</code> base type <code>:47</code>, <code>HasExportPrivilege</code> <code>:55</code>, <code>BuildSubjectSnapshotAsync</code>
+          <code>:64</code>; ADC <code>DependencyInjection.cs</code> section registrations <code>:66-68</code>; Store <code>IdentityModule.cs</code> Sales
+          <code>:31</code> and Catalog <code>:36</code>; ADC <code>IUserEngagementExportService.cs:15</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="005-soft-delete-vs-erasure.html">ADR-005</a> (the erasure half of the same privacy obligation, whose
           <code>IAnonymizable</code> opt-in and <code>[Pii]</code> guard are this contract&#39;s mirror: one erases what the other copies),
@@ -616,7 +670,9 @@
           <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (why hoisting a shared envelope is a release
           obligation across every consumer at once), <a href="013-result-pattern.html">ADR-013</a> (the <code>Result</code> the handler
           returns on a denied ownership check, surfaced at the HTTP edge rather than thrown),
-          <a href="004-authentication-dual-fetch.html">ADR-004</a> (the validated principal the ownership gate trusts).</p>
+          <a href="004-authentication-dual-fetch.html">ADR-004</a> (the validated principal the ownership gate trusts),
+          <a href="075-audit-trail.html">ADR-075</a> (the audit trail every completed export now writes its <code>Exported</code> row
+          to, which makes the trail a hard dependency: a failed write fails the export).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -637,6 +693,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -33,6 +33,9 @@ Revision (2026-12-03).
 Revised 2026-12-04 (v1.332.0): confirming an unconfirmed account that holds a password needs proof of
 the account as well as the mailbox, and an external sign-in confirms or links an account only on a
 provider-verified email; see item 10 and the Revision (2026-12-04).
+Revised 2026-12-06: the stored-grant table is now mapped through a model contributor (ADR-148) rather
+than a marker the context resolves, a sign-in link send now queues an internal command and sends from
+the processor, and anchors are refreshed (see Revision below).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -40,11 +43,11 @@ workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collabora
 ## Context
 The framework already owns the hard, uniform parts of identity. `AuthenticationServiceBase<TUser>`
 carries login, registration, refresh-token rotation with reuse detection and revocation
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:74`), the apps
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`), the apps
 subclass it and supply hooks for the pieces that are genuinely theirs (their `User` factory, their
 claim set, their lookups). Password reset ships the same way: a cache-backed, hashed-at-rest,
 single-use token service
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:33`,
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:34`,
 [ADR-091](091-cache-backed-password-reset.md)) plus two handler bases the apps derive from.
 Authorization is a compiled role-to-permission map behind `IPermissionRegistry`
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs:14`,
@@ -70,8 +73,8 @@ either be too thin to use or force fields an app has no column for.
 **Sign-in is a chain no consumer can afford to have changed under it.** ADC and Store both run their
 production sign-in through the shared base. A new mandatory step in that chain is a behaviour change
 in a deployed system, and the framework's own history says so: the 1.188.0 release needed an
-`UPGRADING.md` section with eight items (`MMCA.Common/UPGRADING.md:2225`), one of which (the fallback
-authorization policy, item 1 at `:2231`) broke unannotated endpoints.
+`UPGRADING.md` section with eight items (`MMCA.Common/UPGRADING.md:2593`), one of which (the fallback
+authorization policy, item 1 at `:2599`) broke unannotated endpoints.
 
 **Pages are where apps diverge most.** The framework ships credential pages in `MMCA.Common.UI`, and
 their existence is already the exception rather than the rule. A two-factor enrollment page has to
@@ -100,34 +103,34 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 2. **The sign-in hook is optional, and a host that registers no authenticator is unchanged.**
    `AuthenticationServiceBase` gained `ITwoFactorAuthenticator? twoFactor = null` and
    `IOptions<EmailConfirmationSettings>? emailConfirmationSettings = null`
-   (`.../Auth/AuthenticationServiceBase.cs:80-81`), the optional trailing-parameter shape
+   (`.../Auth/AuthenticationServiceBase.cs:84-85`), the optional trailing-parameter shape
    `ChangePasswordHandlerBase` uses for its `TimeProvider? timeProvider = null`
    (`.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61`). While that argument is null,
-   `ChallengeSecondFactorAsync` (`:855`) takes the authenticator from
-   `AuthenticationValidators.TwoFactor` (`:859`). MMCA.Common registers no `AuthenticationValidators`:
+   `ChallengeSecondFactorAsync` (`:863`) takes the authenticator from
+   `AuthenticationValidators.TwoFactor` (`:867`). MMCA.Common registers no `AuthenticationValidators`:
    the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
-   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:47`)
+   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:42`)
    the container fills `TwoFactor` only when an `ITwoFactorAuthenticator` is registered
-   (`.../Auth/AuthenticationValidators.cs:34-35`, `:45-51`, `:73`; constructor doc
-   `AuthenticationServiceBase.cs:62-67`). A host that builds the bundle itself leaves `TwoFactor`
+   (`.../Auth/AuthenticationValidators.cs:33`, `:43-48`, `:56-63`, `:91`; constructor doc
+   `AuthenticationServiceBase.cs:66-72`). A host that builds the bundle itself leaves `TwoFactor`
    null unless it passes the authenticator. With neither it answers `NotEnrolled`
-   outright (`:860`), so an unadopted consumer pays not even a query, and every existing subclass
+   outright (`:868`), so an unadopted consumer pays not even a query, and every existing subclass
    keeps compiling because it simply passes fewer arguments.
 
 3. **The step-up assertion is a claim, and presence is the whole test.** A verified challenge stamps
-   the `amr`-style `mfa` claim (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:63`)
-   with the method that satisfied it (`:66`, `:69`; the passkey method `:76` belongs to
+   the `amr`-style `mfa` claim (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`)
+   with the method that satisfied it (`:67`, `:70`; the passkey method `:77` belongs to
    [ADR-139](139-passkeys-webauthn-opt-in-sign-in.md)), through the same pass-through token wrapper
    that already stamps `sid`: `CreateAccessTokenForSession`
-   (`.../Auth/AuthenticationServiceBase.cs:818-819`) hands the app's token to
+   (`.../Auth/AuthenticationServiceBase.cs:826`, called at `:461` and `:754`) hands the app's token to
    `AuthSessionIssuer.MintForSession` (`.../Auth/Sessions/AuthSessionIssuer.cs:164`, `:173`), which
-   appends `sid` (`:776`) and `mfa` (`:781`), plus the `auth_time` claim of ADR-139 (`:787`), so the
+   appends `sid` (`:828`) and `mfa` (`:833`), plus the `auth_time` claim of ADR-139 (`:836-841`), so the
    app's
    `CreateAccessToken` hook keeps its signature. `IRequiresMfa`
    (`.../UseCases/Markers/IRequiresMfa.cs:28`) is checked by the decorators through the shared
-   `AuthorizationGate` (`.../UseCases/Decorators/AuthorizationGate.cs:60`), which reads the claim via
+   `AuthorizationGate` (`.../UseCases/Decorators/AuthorizationGate.cs:41`), which reads the claim via
    `ClaimsPrincipalExtensions.HasMultiFactor`
-   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128`) rather than
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:191`) rather than
    widening `ICurrentUserService`. Absence denies; there is no "this account has no second factor so
    let it through" branch. (**Superseded in part by the Revision (2026-11-30)**: `IRequiresMfa` and the
    decorator step-up branch are removed; the claim is stamped as described and read through
@@ -137,7 +140,7 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    `IEmailConfirmationTokenService`
    (`.../Auth/EmailConfirmation/IEmailConfirmationTokenService.cs:15`) mirrors
    `IPasswordResetTokenService` member for member, and the implementation
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:41`)
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:42`)
    mirrors its record shape, hashing, attempt cap and throttle, under its own `emailconfirm:` key
    prefix so issuing a confirmation link cannot invalidate an outstanding reset link.
    `RequireConfirmedEmail` defaults to false
@@ -147,16 +150,20 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    mail abstraction ships with this.
 
 5. **Stored grants union with the compiled registry and can never deny.** `PermissionGrant`
-   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:24`) is a flat
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:26`) is a flat
    `(Role, Permission)` row with no soft-delete flag
    (`PermissionGrant.cs:17`). The DI call is
-   the whole opt-in: `AddStoredPermissionGrants(configuration)` registers the marker
-   `PermissionGrantModelGate`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PermissionGrantModelGate.cs:19`,
-   `.../Infrastructure/DependencyInjection.Auth.cs:182`), and `ApplicationDbContext` resolves that marker
-   with `GetService` and maps the table only when it is present AND this context instance targets the
-   physical source named by `Authentication:PermissionGrants:DataSourceName`
-   (`.../Persistence/DbContexts/ApplicationDbContext.cs:1069-1074`, applied at `:1164-1172`). No consumer calls the model-builder
+   the whole opt-in: `AddStoredPermissionGrants(configuration)` registers the internal
+   `PermissionGrantModelContributor`, an `IModelContributor` in the sense of
+   [ADR-148](148-model-contributors-for-optional-framework-tables.md)
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:191-192`,
+   type at `.../Infrastructure/Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:84`), whose
+   `AppliesTo` matches the physical source named by `Authentication:PermissionGrants:DataSourceName`
+   ordinally (`PermissionGrantModelBuilderExtensions.cs:90-91`). `ApplicationDbContext` resolves the
+   registered contributors, keeps the ones that apply to this context instance's source, and maps
+   their tables (`.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`, applied at `:680`,
+   field documented at `:67-83`). That happens on relational engines only (`:553`), and the applying
+   contributor types join the model cache key (`:100-115`). No consumer calls the model-builder
    extension by hand, a host that never opts in keeps a byte-identical model, and the other databases
    in an opted-in host stay unchanged because one database owns the rows (the refresh-session
    precedent).
@@ -182,31 +189,31 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    takes a consumer-implemented `IUserAdministrationService<TUserDto>`
    (`.../Auth/Administration/IUserAdministrationService.cs:25`), because only the app knows its user
    table. `RolesAdminControllerBase` takes `IRoleAdministrationService`
-   (`.../Auth/Administration/IRoleAdministrationService.cs:29`), which the framework CAN implement in
+   (`.../Auth/Administration/IRoleAdministrationService.cs:40`), which the framework CAN implement in
    full because both halves are framework-owned, so `AddStoredPermissionGrants` registers a default.
    Both bases are gated on capabilities, not role names
    (`.../Controllers/Administration/UsersAdminControllerBase.cs:67`,
-   `.../Controllers/Administration/RolesAdminControllerBase.cs:60`), against
+   `.../Controllers/Administration/RolesAdminControllerBase.cs:69`), against
    `AdministrationPermissions.ManageUsers` / `ManageRoles`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:18`,
    `:21`). The roles base serves three reads and one write, the third read being the catalog an editor
    draws from: `GetCatalogAsync` on the literal route `catalog`, which takes precedence over the
    `{role}` template so no role named "catalog" can shadow it
-   (`.../Controllers/Administration/RolesAdminControllerBase.cs:98`, `:102`), returning
+   (`.../Controllers/Administration/RolesAdminControllerBase.cs:107`, `:111`), returning
    `PermissionCatalogResponse`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/PermissionCatalogResponse.cs:22`) over
    `IRoleAdministrationService.GetCatalogAsync`
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:58`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:69`).
    A consumer routes its subclass at `Admin/Roles`, so the catalog read is `GET Admin/Roles/catalog`.
 
 8. **Three separate DI calls, none of them in `AddInfrastructure`.**
    `AddTwoFactorAuthentication(config)`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:46`),
-   `AddEmailConfirmation(config)` (`:79`) and `AddStoredPermissionGrants(config)` (`:174`) are opted
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48`),
+   `AddEmailConfirmation(config)` (`:83`) and `AddStoredPermissionGrants(config)` (`:183`) are opted
    into one at a time. Registering a service is still not the same as changing behaviour: two-factor
    only reaches sign-in once the host also registers its own `ITwoFactorStore`. The call registers the
-   `ITwoFactorAuthenticator` (`:62`), and the base picks it up through a container-built
-   `AuthenticationValidators` with no change to the app's constructor (`:37-43`; item 2). Email
+   `ITwoFactorAuthenticator` (`:66`), and the base picks it up through a container-built
+   `AuthenticationValidators` with no change to the app's constructor (`:38-45`; item 2). Email
    confirmation only gates sign-in once `RequireConfirmedEmail` is set AND the app's `User` implements
    `IEmailConfirmableUser`
    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IEmailConfirmableUser.cs:22`).
@@ -229,8 +236,8 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     (`TwoFactorAccount.razor.cs:17-21`). It is routable only in a host that calls `AddTwoFactorUI()`
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:24`), and
     MMCA.Store is the one consumer that does
-    (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:71`,
-    `.../MMCA.Store.UI.Web.Client/Program.cs:43`, `.../MMCA.Store.UI/MauiProgram.cs:72`); MMCA.ADC and
+    (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:65`,
+    `.../MMCA.Store.UI.Web.Client/Program.cs:39`, `.../MMCA.Store.UI/MauiProgram.cs:63`); MMCA.ADC and
     MMCA.Helpdesk do not. (The package also ships routable pages outside this decision: the
     credential and notification screens of the Context above and the `Home`, `Forbidden` and
     `NotFound` shell pages. With the three above that is 16 `@page` directives across 15 components,
@@ -244,15 +251,15 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     framework already applies to shared components, two consumers wanting the same one. The two role
     components are non-generic because roles and permissions are strings the framework already owns,
     so there is no app DTO to name
-    (`.../Presentation/MMCA.Common.UI/DependencyInjection.cs:338-339`); the roster is generic instead,
+    (`.../Presentation/MMCA.Common.UI/DependencyInjection.cs:349`); the roster is generic instead,
     over an app-owned DTO that only has to implement `IUserAdminDTO`
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25`), which is
     the one place a routeless component still names app shape. The role pair talks to the controller
     base through `IRoleAdminUIService`
     (`.../UI/Services/Administration/IRoleAdminUIService.cs:22`) and its typed-client implementation
     `RoleAdminService` (`.../UI/Services/Administration/RoleAdminService.cs:24-27`), registered by
-    `AddRoleAdministrationUI()` (`.../UI/DependencyInjection.cs:345`); the roster registers through
-    `AddUserAdministrationUI<TUserDto>()` (`.../UI/DependencyInjection.cs:319`). An app that serves no
+    `AddRoleAdministrationUI()` (`.../UI/DependencyInjection.cs:356`); the roster registers through
+    `AddUserAdministrationUI<TUserDto>()` (`.../UI/DependencyInjection.cs:330`). An app that serves no
     role-administration endpoints registers nothing and renders neither role component, and an app
     that serves no `Admin/Users` endpoints never renders the roster.
 
@@ -265,10 +272,10 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     (`.../Shared/Auth/Permissions/PermissionRegistry.cs:16`, `:55`, `:58`), so the same frozen map
     answers both questions while the hot authorization path keeps a registry that deliberately cannot
     enumerate; `AddPermissions` registers the one instance under both contracts
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:208-209`),
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:210-211`),
     and an unconfigured host falls back to `UnconfiguredPermissionRegistry`
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20-21`,
-    registered at `.../Application/DependencyInjection.cs:141`, `:147`). `SetStoredPermissionsAsync` refuses
+    registered at `.../Application/DependencyInjection.cs:158`, `:164`). `SetStoredPermissionsAsync` refuses
     two things against that list
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-262`,
     `:265-277`): `AdministrationPermissions.ManageRoles`, outright, because granting the key to this
@@ -288,8 +295,8 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     supplies the predicate from the caller's principal, evaluated exactly as
     `PermissionAuthorizationHandler.Holds` evaluates a permission check, and supplies none only on a
     host with no `IPermissionRegistry`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:160`,
-    `:180-189`, documented at `:59-63`). A `null` predicate applies no ceiling, which is for a trusted
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:161`,
+    `:181-189`, documented at `:60-64`). A `null` predicate applies no ceiling, which is for a trusted
     caller with no principal such as a seeder.
 
 12. **The token carries the permissions, so a service that never sees the grants still honours them.**
@@ -298,16 +305,16 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     `AuthClaimTypes.Permission` claim (`permission`,
     `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:24`) per permission granted to
     the token's role, ordinally ordered and de-duplicated against claims the caller already supplied
-    (`TokenService.cs:159-171`); because the registry it resolves is the layered one, stored grants are
+    (`TokenService.cs:164-176`); because the registry it resolves is the layered one, stored grants are
     baked in alongside the compiled ones. Both authorization paths accept that claim: the CQRS
     `AuthorizationGate` passes a request whose permission the registry grants to the caller's roles OR
     that the principal carries as a claim
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:46-48`,
-    over `ClaimsPrincipalExtensions.HasPermissionClaim`,
-    `.../Shared/Auth/ClaimsPrincipalExtensions.cs:95`), and the UI gates a navigation entry on
-    `NavItem.RequiredPermission`
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`,
+    through `ClaimsPrincipalExtensions.HoldsPermission`, which composes the registry check with
+    `HasPermissionClaim`, `.../Shared/Auth/ClaimsPrincipalExtensions.cs:154`, `:159`, `:129`), and the
+    UI gates a navigation entry on `NavItem.RequiredPermission`
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/NavItem.cs:20`,
-    `.../UI/Layout/NavMenu.razor.cs:127`). The deployment consequence is a design rule, not framework
+    `.../UI/Layout/NavMenu.razor.cs:125`). The deployment consequence is a design rule, not framework
     code: where modules run as separate services, the host that mints tokens (the Identity service)
     registers every module's compiled grants so a token carries the full permission set, and the
     stored grants live only in that host, reaching the other services through the claims alone.
@@ -317,16 +324,16 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 
 13. **Versioned Terms of Service acceptance is a fifth completion of the same shape.**
     `AddLegalAcceptance(configuration)`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:139`) is a fourth
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:148`) is a fourth
     separate DI call, like the three of item 8 called by nothing in the framework: it binds only
     `LegalAcceptanceOptions` (section `Legal`, `CurrentTermsVersion`), deliberately registers no
-    `ILegalAcceptanceService` (`:128-130`), and with no version configured changes nothing. The app's
+    `ILegalAcceptanceService` (`:137-139`), and with no version configured changes nothing. The app's
     `User` implements `ILegalAcceptingUser`
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs:21`), the app supplies the
     service, and it routes a subclass of `LegalAcceptanceControllerBase`
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs:45`).
     The version is the server's: at registration the client sends only an `AcceptedTerms` flag and the
-    server stamps its own configured version (`MMCA.Common/CHANGELOG.md:1744`), a `POST` naming any
+    server stamps its own configured version (`MMCA.Common/CHANGELOG.md:2356`), a `POST` naming any
     other version is refused with `Legal.VersionNotCurrent`
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptancePolicy.cs:33`), and
     both controller answers pass through `LegalAcceptancePolicy.Normalize` (`:47`), which re-derives
@@ -335,30 +342,30 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Legal/TermsAcceptanceGate.razor.cs:29`)
     is a layout component the host adds itself; its dialog cannot be dismissed (no backdrop click,
     Escape, close on navigation or close button, `:39-42`), so a user whose accepted version is no
-    longer current re-accepts or signs out. It shipped in 1.223.0 (`MMCA.Common/CHANGELOG.md:1738`).
+    longer current re-accepts or signs out. It shipped in 1.223.0 (`MMCA.Common/CHANGELOG.md:2350`).
     MMCA.ADC adopts it
-    (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:215`,
+    (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:195`,
     `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39`,
     `.../Identity.API/Controllers/LegalAcceptanceController.cs:24`,
     `.../Identity.UI/IdentityUIModule.cs:49`); MMCA.Store and MMCA.Helpdesk do not.
 
 14. **Sign-in links are a sixth completion of the same shape.** `AddSignInLinks(configuration)`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:106`) is another
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:115`) is another
     separate DI call that nothing in the framework makes. It binds `SignInLinkSettings` (section
     `Authentication:SignInLinks`,
     `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:13`) and
     registers `SignInLinkTokenService` behind `ISignInLinkTokenService`
     (`.../Auth/SignInLinks/ISignInLinkTokenService.cs:18`). `Enabled` defaults to false (`:20`), and
     registering the call issues nothing on its own: a link is sent or redeemed only once the app wires
-    the handler bases and a controller AND turns `Enabled` on (`DependencyInjection.Auth.cs:103-104`).
+    the handler bases and a controller AND turns `Enabled` on (`DependencyInjection.Auth.cs:112-113`).
     - **The token follows the email-confirmation design.** The service
-      (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:40`)
+      (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45`)
       lives over `ICacheService` under its own `signinlink:` key prefix. It keeps only the SHA-256 of
       the token, so the token is hashed at rest, and redeeming consumes it, so it is single use. It
       enforces a per-address request throttle and a validation-attempt cap (`:17-24`).
     - **One active token per address AND purpose.** A token is keyed by address, not by account
       (`ISignInLinkTokenService.cs:13-16`), because an invitation goes to an address that may have no
-      account yet. `SignInLinkPurpose` (`:59`) has two values, `SignIn` and `Invite`, each with its
+      account yet. `SignInLinkPurpose` (`:63`) has two values, `SignIn` and `Invite`, each with its
       own lifetime: 15 minutes and 14 days (`SignInLinkSettings.cs:35`, `:39`). Asking for a sign-in
       link therefore never voids an outstanding invitation.
     - **The token rides in the URL fragment.** `SignInLinkSettings.ComposeLink` (`:74`) puts the
@@ -369,44 +376,53 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     - **Redemption waits for an explicit tap.** The `/auth/sign-in-link` page
       (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1`)
       reads the fragment and redeems only on a tap of Continue
-      (`.../Pages/Auth/SignInLinks/SignInLink.razor.cs:23-31`), so a scanner that renders the page with
+      (`.../Pages/Auth/SignInLinks/SignInLink.razor.cs:30-32`), so a scanner that renders the page with
       script enabled still cannot spend the token. It shows a Terms and Privacy consent line when the
-      host publishes a Terms URL (`:79`). After a redeem it lands on
+      host publishes a Terms URL (`:91-92`). After a redeem it lands on
       `SignInSettings.SignInLinkLandingPath`
       (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs:37`).
       `SignInSettings.OfferSignInLink` (`:23`, default false) adds "Email me a sign-in link" to the
       sign-in page.
-    - **Send answers success on every outcome and never creates an account.**
+    - **Send answers the same for every address and never creates an account.**
       `SendSignInLinkHandlerBase`
-      (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:44`)
-      returns success for every case: a disabled feature, a malformed address, an address with no
-      account, a throttled request and a failed send (`:67-113`). By default an address with no account gets
-      no email (`:78-82`): that branch calls the overridable `OnNoAccountAsync` hook (`:139`), a no-op
-      unless the app overrides it to re-issue a pending invitation (`:30-34`), and the answer stays
-      success either way. The endpoint on `SignInLinkControllerBase`
-      (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:35`),
-      `POST sign-in-link`, therefore answers 202 to every well-formed request (`:80-97`). That keeps the
-      anti-enumeration posture `ForgotPasswordHandlerBase` already has. The endpoint and its
-      `POST sign-in-link/redeem` peer (`:108`) are anonymous and sit under the `auth-ip` limiter
-      (`:83`, `:111`).
+      (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:63`)
+      answers the same for every address. A disabled feature answers success (`:84-88`); otherwise
+      the inline call only writes one internal-command queue row and answers success, failing only
+      when the row cannot be queued, which does not depend on the address (`:90-106`). The scheduled
+      execution resolves, issues and sends (`:109-150`): a malformed address, an address with no
+      account and a throttled request each end in success, and a send failure propagates to the
+      processor, which logs and retries the row (`:141-146`). By default an address with no account
+      gets no email (`:122-127`): that branch calls the overridable `OnNoAccountAsync` hook (`:166`,
+      called at `:195`), a no-op unless the app overrides it to re-issue a pending invitation
+      (`:152-162`), and anything the hook throws other than a cancellation is logged and swallowed
+      (`:191-200`, the filter at `:197`). The endpoint
+      on `SignInLinkControllerBase`
+      (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:39`),
+      `POST sign-in-link` (`:86`), therefore answers 202 to a well-formed request whether or not the
+      address holds an account; besides the per-IP rate limit (429) and the `[Idempotent]` filter's
+      409/422 (`:87`), only a malformed payload (400) or a failure to queue the row, which goes to
+      `HandleFailure` (`:101-102`), answers otherwise (`:77-104`). That keeps the anti-enumeration posture
+      `ForgotPasswordHandlerBase` already has. The endpoint and its `POST sign-in-link/redeem` peer
+      (`:114`) are anonymous and sit under the `auth-ip` limiter (`:89`, `:117`).
     - **Redeem spends the token first, and provisions only through a hook.**
       `RedeemSignInLinkHandlerBase`
-      (`.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:58`) consumes the token (`:96-97`) before
-      it looks up the account (`:104`), so a caller with no token learns nothing from how the request
-      fails. When the address has no account, the handler creates one only if the grant carries a
-      `SignInLinkProfile`, and only through the overridable `ProvisionUser` hook (`:183-189`). The
-      default hook refuses (`:147-148`), and a plain sign-in link never carries a profile. Redeeming
-      confirms an unconfirmed address (`:293`). `OnUserProvisionedAsync` (`:157`) and
-      `OnEmailOwnershipProvedAsync` (`:169`) are the app's post-save hooks.
+      (`.../Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:62`) consumes the token
+      (`ValidateAndConsumeAsync`, `:101`) before it looks up the account (`:188`), so a caller with no
+      token learns nothing from how the request fails. When the address has no account, the handler
+      creates one only if the grant carries a `SignInLinkProfile`, and only through the overridable
+      `ProvisionUser` hook (`:144`, called at `:237`). The default hook refuses (`:145`), and a plain
+      sign-in link never carries a profile. Redeeming confirms an unconfirmed address (`:357`).
+      `OnUserProvisionedAsync` (`:154`) and `OnEmailOwnershipProvedAsync` (`:172`) are the app's
+      post-save hooks.
     - **A link never bypasses a second factor.** `IAuthenticationService.SignInVerifiedEmailOwnerAsync`
-      (`.../Auth/IAuthenticationService.cs:174`) is a default member that rejects (`:179-180`), so existing
+      (`.../Auth/IAuthenticationService.cs:190`) is a default member that rejects (`:195-196`), so existing
       implementations keep compiling. `AuthenticationServiceBase` implements it
-      (`.../Auth/AuthenticationServiceBase.cs:558`): it refuses a service account (`:566`), runs the
+      (`.../Auth/AuthenticationServiceBase.cs:570`): it refuses a service account (`:578`), runs the
       app's sign-in gate and refuses any account whose challenge answers anything but `NotEnrolled`
-      (`:578-582`), because owning the
+      (`:590-591`), because owning the
       mailbox does not prove the second factor.
 
-    The same release (`MMCA.Common/CHANGELOG.md:834`, `:854`) also changed the shared credential pages. A
+    The same release (1.273.0, `MMCA.Common/CHANGELOG.md:1446`) also changed the shared credential pages. A
     registration refused with `EmailAlreadyExists`
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor:266-268`) now goes
     straight to `/login`, with the address prefilled. `AuthEmailPrefill`
@@ -467,7 +483,9 @@ opt-in posture above:
 - Adopting the `PermissionGrants` table is a migration in the consumer's Identity database, as
   `RefreshSessions` was. `AddStoredPermissionGrants(configuration)` is what maps it, and only in the
   context whose physical source `Authentication:PermissionGrants:DataSourceName` names
-  (`.../Persistence/DbContexts/ApplicationDbContext.cs:1069-1074`), so a host that never opts in gets no
+  (through `PermissionGrantModelContributor.AppliesTo`,
+  `.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:90-91`, resolved at
+  `.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`), so a host that never opts in gets no
   table in any of its databases and an opted-in host gets it in exactly one.
 - A permission granted by a stored row reaches another service only through a token claim, so it lands
   on the holder's next sign-in rather than within `CacheSeconds`. That is the same latency a role
@@ -764,6 +782,63 @@ confirmation) and to the external sign-in path the shared workflow serves.
 3. Item 10's earlier wording and the dated Revisions keep their values; the upgrade steps are
    `MMCA.Common/UPGRADING.md:49-50`.
 
+## Revision (2026-12-06)
+Re-verified against current source. The opt-in posture is unchanged: every completion is still its
+own `Add*` call, the sign-in collaborators are still optional, stored grants still only widen a role,
+MMCA.Store alone calls `AddTwoFactorUI()`, MMCA.Store and MMCA.ADC both register
+`AuthenticationValidators`, and MMCA.ADC alone
+adopts Terms of Service acceptance. Two mechanisms moved (items 1 and 2 below), one name changed
+(item 3), and the anchors moved with the releases since v1.332.0.
+
+1. Item 5 and the Trade-offs said `AddStoredPermissionGrants` registers a marker,
+   `PermissionGrantModelGate`, that `ApplicationDbContext` resolves with `GetService`. That type no
+   longer exists. The call registers the internal `PermissionGrantModelContributor` as an
+   `IModelContributor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:191-192`,
+   type at `.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:84`, source match at
+   `:90-91`), the extension point of
+   [ADR-148](148-model-contributors-for-optional-framework-tables.md). The context keeps the
+   contributors that apply to its source, on relational engines only
+   (`.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`), applies them at `:680`, and adds
+   their types to the model cache key (`:100-115`). The behaviour holds: a host that never opts in
+   keeps a byte-identical model and one database owns the rows.
+2. Item 14 said the send handler returns success for every case, a failed send included. The inline
+   call now queues one internal command and answers success, failing only when the row cannot be
+   queued; the scheduled execution resolves, issues and sends, and a send failure propagates to the
+   processor, which logs and retries the row
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:90-106`,
+   `:109-150`). The endpoint still answers 202 whether or not the address holds an account
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:77-104`).
+   An exception from `OnNoAccountAsync` other than a cancellation is logged and swallowed
+   (`SendSignInLinkHandlerBase.cs:191-200`, `:197`).
+3. Item 12 named `HasPermissionClaim` as what `AuthorizationGate` calls. The gate calls
+   `ClaimsPrincipalExtensions.HoldsPermission`, which composes the registry check with
+   `HasPermissionClaim`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`;
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154`, `:159`). The
+   registry-OR-claim rule is unchanged.
+4. Anchors re-verified against current source: `AuthenticationServiceBase.cs:78`, `:84-85`, `:66-72`,
+   `:461`, `:570`, `:578`, `:590-591`, `:754`, `:826`, `:863`, `:867`, `:868`;
+   `AuthenticationValidators.cs:33`, `:43-48`, `:56-63`, `:91`; MMCA.Store
+   `Identity.Application/DependencyInjection.cs:42`; `AuthSessionIssuer.cs:828`, `:833`, `:836-841`;
+   `AuthClaimTypes.cs:64`, `:67`, `:70`, `:77`; `ClaimsPrincipalExtensions.cs:129`, `:191`; in
+   `DependencyInjection.Auth.cs` `AddTwoFactorAuthentication` `:48`, `AddEmailConfirmation` `:83`,
+   `AddSignInLinks` `:115`, `AddLegalAcceptance` `:148`, `AddStoredPermissionGrants` `:183`, the
+   `ITwoFactorAuthenticator` registration `:66`, its remarks `:38-45`, the no-`ILegalAcceptanceService`
+   note `:137-139` and the `Enabled` remark `:112-113`; `RolesAdminControllerBase.cs:69`, `:107`,
+   `:111`, `:161`, `:181-189`, `:60-64`; `IRoleAdministrationService.cs:40`, `:69`;
+   `IAuthenticationService.cs:190`, `:195-196`; MMCA.Store `UI.Web/Program.cs:65`,
+   `UI.Web.Client/Program.cs:39`, `MauiProgram.cs:63`; MMCA.ADC `Program.cs:195`;
+   `CHANGELOG.md:2350`, `:2356`, `:1446`; `UPGRADING.md:2593`, `:2599`;
+   `RedeemSignInLinkHandlerBase.cs:62`, `:101`, `:144`, `:145`, `:154`, `:172`, `:188`, `:237`,
+   `:357`; `SignInLinkControllerBase.cs:39`, `:86`, `:89`, `:114`, `:117`;
+   `SignInLinkTokenService.cs:45`; `SignInLinkPurpose` `:63`; `SignInLink.razor.cs:30-32`, `:91-92`;
+   `TokenService.cs:164-176`; `NavMenu.razor.cs:125`; `MMCA.Common.UI/DependencyInjection.cs:330`,
+   `:349`, `:356`; `MMCA.Common.Application/DependencyInjection.cs:158`, `:164`;
+   `AuthorizationExtensions.cs:210-211`; `PasswordResetTokenService.cs:34`;
+   `EmailConfirmationTokenService.cs:42`; `PermissionGrant.cs:26`. The Context, items 2 to 5, 7, 8 and
+   10 to 14 and the Trade-offs now cite these. The dated Revisions and the Amendment keep their values.
+
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored
 grants layer over),
@@ -772,4 +847,6 @@ grants layer over),
 the app's own user row),
 [ADR-050](050-jwt-refresh-token-rotation.md) (the sign-in and token-rotation pipeline the `mfa` claim
 rides),
-[ADR-005](005-soft-delete-vs-erasure.md) (the soft-delete allowlist the grant store joins).
+[ADR-005](005-soft-delete-vs-erasure.md) (the soft-delete allowlist the grant store joins),
+[ADR-148](148-model-contributors-for-optional-framework-tables.md) (the model-contributor extension
+point that maps the grant table).

@@ -46,6 +46,11 @@ runtime boundary test now forbids `MMCA.Common.Aspire`, so both gates enforce th
 `apphost-testing` job installs a pinned Aspire CLI; ADC's package pin now ships the outage base;
 anchors are refreshed (see Revision (2026-11-23)).
 
+Revised 2026-12-06: the ephemeral RS256 key is 3072 bits, the Aspire CLI install is the shared
+`aspire-cli` action, decision 12 records the shipped `MMCA.Common.Testing.E2E` Playwright tier
+and its consumers, ADC's PR-only `integration-tests` job compiles the outage project, and anchors are refreshed (see
+Revision (2026-12-06)).
+
 ## Context
 The AppHost is the only file that states how a whole stack fits together: which project resources
 exist, which database each one owns, which broker they share, where JWKS discovery points, and the
@@ -79,7 +84,7 @@ something that presents as a timeout on an unrelated resource:
    CI runner has no user secrets, so the JwtBearer options factory threw on the first request. Every
    request answered 500, including `/alive`, so the liveness probe never turned Identity healthy and
    every `WaitFor(identity)` edge waited out the twelve-minute budget. The framework already has the
-   channel for the fix (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:413`,
+   channel for the fix (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:414`,
    `WithE2eRsaKeys()`, which forwards `E2E_JWT_PRIVATE_KEY_PEM` / `E2E_JWT_PUBLIC_KEY_PEM` onto
    `Jwt__*` and `Jwks__*`); what it did not have was anything that put a keypair into those
    variables.
@@ -139,11 +144,12 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
    `dotnet dev-certs https --trust` as an explicit step. The framework's own `apphost-testing` job
    needs none, because neither of its sample scenarios needs a development certificate, and its
    header says a consumer stack with an https launch profile adds that step
-   (`MMCA.Common/.github/workflows/ci.yml:1324`, `:1341-1344`). ADC's outage workflow is such a
-   stack and runs the step (`MMCA.ADC/.github/workflows/apphost-tests.yml:64-65`).
+   (`MMCA.Common/.github/workflows/ci.yml:1482`, `:1499-1502`). ADC's outage workflow is such a
+   stack and runs the step (`MMCA.ADC/.github/workflows/apphost-tests.yml:66-67`).
 
 5. **The RS256 keypair is minted when the environment has none.** `EphemeralRsaKeyPair.Create()`
-   (`.../Preconditions/EphemeralRsaKeyPair.cs:42`) generates an RSA-2048 pair and the fixture pushes
+   (`.../Preconditions/EphemeralRsaKeyPair.cs:43`) generates a 3072-bit RSA pair (`KeySizeInBits`
+   at `:39`, passed to `RSA.Create` at `:45`) and the fixture pushes
    it onto `E2E_JWT_PRIVATE_KEY_PEM` / `E2E_JWT_PUBLIC_KEY_PEM` (`:26`, `:32`) before the AppHost is
    built, restoring the previous values on teardown. The AppHost is built in the test process, so the
    test process environment IS the AppHost environment, which is what makes `WithE2eRsaKeys()` see
@@ -171,14 +177,14 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
    (decision 11) uses `Microsoft.Data.SqlClient` for SQL Server only and leaves any other engine to an
    override (`.../Outages/DependencyOutageTestBase.cs:5`, `:310-342`). That provider is already in
    the graph through `MMCA.Common.Testing`; the direct reference exists because the package's own code
-   calls it (`.../MMCA.Common.Testing.Aspire.csproj:28-30`).
+   calls it (`.../MMCA.Common.Testing.Aspire.csproj:24-26`).
 
 8. **The package's layer ceiling is `MMCA.Common.Testing`, enforced at compile time, with a runtime gate for part of it.** It reuses
    `JwtTokenGenerator` and reaches Application and API only through that one edge. The compile-time
    gate is `EnforceTestingAspireLayerBoundary`
-   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:248`), which judges the references
-   this csproj DECLARES (by `DefiningProjectName`, `:258`) rather than the transitive closure the SDK
-   folds into `@(ProjectReference)` before `ResolveProjectReferences` (`:249`, `:252-256`). The
+   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:272`), which judges the references
+   this csproj DECLARES (by `DefiningProjectName`, `:282`) rather than the transitive closure the SDK
+   folds into `@(ProjectReference)` before `ResolveProjectReferences` (`:273`, `:276-280`). The
    runtime gate is `TestingAspireBoundaryTests`
    (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/TestingAspireBoundaryTests.cs:20`),
    one theory (`:27`, `:33-34`) that asserts a subset of that rule against the compiled assembly: it
@@ -187,8 +193,8 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
    without a trailing dot, because a dotted namespace entry matches nothing in the rule engine and the
    segment form covers `MMCA.Common.Aspire` and every namespace under it (`:24-26`). It does not
    forbid Application or Grpc (`:9-10`), which the compile-time gate forbids only as declared
-   references (`MMCA.Common.LayerEnforcement.targets:260`, `:263`), so a transitive arrival of either
-   is caught by neither gate. `MMCA.Common.Aspire` is forbidden by both gates (`:265`). The reason
+   references (`MMCA.Common.LayerEnforcement.targets:284`, `:287`), so a transitive arrival of either
+   is caught by neither gate. `MMCA.Common.Aspire` is forbidden by both gates (`:289`). The reason
    for the ban:
    the probe paths are MIRRORED constants (`.../Probes/AppHostProbePaths.cs:15-41`) precisely so an
    AppHost-tier package never drags the service-defaults graph into a consumer's test project, and a
@@ -196,7 +202,7 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
 
 9. **Skipping is the consuming project's call.** The package takes no dependency on the xUnit
    assertion library (its only xUnit reference is `xunit.v3.extensibility.core`,
-   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/MMCA.Common.Testing.Aspire.csproj:31`), so a
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/MMCA.Common.Testing.Aspire.csproj:27`), so a
    test class writes the skip itself, always with a non-null reason: `Assert.SkipWhen(!Fixture.IsAvailable,
    Fixture.SkipReason ?? "...")`
    (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleAppHostTests.cs:155`) or
@@ -211,12 +217,14 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
 
 10. **The tier runs in CI, blocking, against an in-repo sample.** The `apphost-testing` job carries
     no `continue-on-error`, so a red fails the run, but it is not a required merge check
-    (`MMCA.Common/.github/workflows/ci.yml:1324`, `:1329-1330`).
+    (`MMCA.Common/.github/workflows/ci.yml:1482`, `:1487-1488`). Its install and test steps are
+    guarded on a code change (`:1527`, `:1540`), so a docs-only pull request runs no tier while the
+    job itself still reports.
     `Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests` boots, in its default scenario, a sample
     AppHost with a SQLite file and ONE sample service project declared as TWO resources, each through
     `AddDotnetProject` by the service's csproj path
-    (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:68`,
-    `:83`), so that scenario needs no container runtime (`ci.yml:1337-1338`), and asserts every helper
+    (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:72`,
+    `:87`), so that scenario needs no container runtime (`ci.yml:1495-1496`), and asserts every helper
     against it.
     The two resources are the two cleartext protocol profiles,
     because a cleartext Kestrel endpoint serves one or the other: `sample` runs `HttpProtocols.Http1`
@@ -234,7 +242,7 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     (`.../SampleOutageAppHostFixture.cs:15`, `:21`), and runs a database outage, a broker outage
     that parks one outbox row and asserts it drains, and a raw stop-and-start
     (`SampleOutageTests.cs:30`, `:46`, `:66`). It stops and starts real containers, so the job needs
-    Docker and its budget is 40 minutes (`ci.yml:1328`, `:1338-1341`). Because a SQL Server container
+    Docker and its budget is 40 minutes (`ci.yml:1486`, `:1496-1499`). Because a SQL Server container
     with no data volume comes back from a stop and start with no tables, the sample service keeps its
     own schema: `SampleSchemaKeeper`, a background service, calls `EnsureCreatedAsync` once a second
     (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleService/SampleSchemaKeeper.cs:8-15`,
@@ -249,12 +257,15 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     really is refused, and `AssertH2cAsync`'s own documentation states the scope of its claim.
     The three projects (test, sample AppHost, sample service) sit OUTSIDE `MMCA.Common.slnx`, because
     the fast solution-wide unit loop must not build an orchestrator
-    (`.../SampleAppHost/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost.csproj:12-13`; the
-    lock-file reason the same comment gives at `:10-12` is stale). The
-    sample AppHost's committed lock file holds a single `net11.0` section and no
+    (`.../SampleAppHost/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost.csproj:10-11`; the
+    same comment records the RID-specific lock entry as a property of earlier Aspire versions,
+    `:11-13`). The sample AppHost's committed lock file holds a single `net11.0` section and no
     `Aspire.Dashboard.Sdk` entry (`.../SampleAppHost/packages.lock.json:4`). Building the sample
-    AppHost needs the matching Aspire CLI bundle (ASPIRE013), so the job installs Aspire CLI 17.0.0,
-    pinned by SHA-512, before the test run (`ci.yml:1364-1387`).
+    AppHost needs the matching Aspire CLI bundle (ASPIRE013), so the job installs Aspire CLI 17.0.0
+    before the test run through the shared `aspire-cli` composite action (`ci.yml:1526-1528`, the
+    reason at `:1521-1525`), which holds the version default
+    (`MMCA.Common/.github/actions/aspire-cli/action.yml:22`) and its SHA-512 (`:28`) and refuses the
+    archive unless `sha512sum -c` passes (`:72`).
 
 11. **A dependency outage is a scenario the base runs, not a script each consumer writes.**
     `DependencyOutageTestBase<TFixture>`
@@ -306,6 +317,39 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     so a recovered readiness does not distinguish a database that kept its data from one that came
     back empty.
 
+12. **The browser E2E tier ships the same way, as `MMCA.Common.Testing.E2E`.** Where the AppHost
+    tier proves the composition, the Playwright tier drives a running stack through the UI, and a
+    consumer's E2E project is again a set of subclasses rather than a copied harness (the package is
+    listed in `MMCA.Common/FACTS.md:50`). `E2ETestBase`
+    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/Infrastructure/E2ETestBase.cs:10`) takes
+    one `PlaywrightFixture` per test collection (`.../Infrastructure/PlaywrightFixture.cs:6`,
+    the collection at `:48`). Inherited suites sit under `Workflows/`: identity
+    (`UserLoginTestsBase`, `UserRegistrationTestsBase`, `LogoutTestsBase`, `PasswordResetTestsBase`,
+    `ProfileManagementTestsBase`, `AuthorizationTestsBase`, `AccountDeletionTestsBase`,
+    `.../Workflows/Identity/`), preferences (`.../Preferences/UserPreferencesTestsBase.cs:21`), PWA
+    installability (`.../Pwa/InstallableWebAppTestsBase.cs:22`), keyboard operability
+    (`.../Accessibility/KeyboardOperabilityTestsBase.cs:41`) and pseudo-localization
+    (`.../Globalization/PseudoLocalizationTestsBase.cs:52`). The package also carries page objects
+    for the framework's identity pages (`.../PageObjects/`: login, register, profile, forgot and
+    reset password, role admin) and a MailDev inbox reader (`.../MailDev/MailDevInbox.cs:24`) for the
+    mail-driven journeys. MMCA.ADC derives ten of the eleven suites (its `ProfileManagementTests`
+    derives its own `AdcE2ETestBase` instead,
+    `MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/Identity/ProfileManagementTests.cs:8`); MMCA.Store
+    derives all eleven: the seven identity suites, preferences, PWA, keyboard operability and
+    pseudo-localization
+    (`MMCA.Store/Tests/E2E/MMCA.Store.E2E.Tests/Workflows/Identity/UserLoginTests.cs:7`,
+    `.../Workflows/Identity/ProfileManagementTests.cs:8`,
+    `.../Workflows/Preferences/UserPreferencesTests.cs:18`, `.../Workflows/InstallableWebAppTests.cs:15`,
+    `.../Workflows/CartDrawerKeyboardTests.cs:21`, `.../Workflows/PseudoLocalizationTests.cs:26`).
+    Two gates live on this package:
+    [ADR-063](063-accessibility-conformance-gate.md)'s axe-core contract
+    (`.../Infrastructure/AxeOptions.cs:9`, `AssertNoAccessibilityViolationsAsync` at
+    `.../Infrastructure/PageExtensions.cs:381`) and [ADR-092](092-web-vitals-budget-gate.md)'s Core
+    Web Vitals budget (`.../Infrastructure/WebVitalsCollector.cs:20`,
+    `.../Infrastructure/WebVitalsPageExtensions.cs:12`). Its sibling shipped tiers are the bUnit
+    component tier ([ADR-103](103-bunit-component-test-tier.md)) and the runtime conformance suites
+    ([ADR-058](058-runtime-conformance-suites-as-a-package.md)).
+
 ## Rationale
 Six shapes were weighed. Five rejections are properties the package keeps; the sixth was revisited:
 
@@ -351,7 +395,7 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   the `apphost-smoke` job that ran them, are removed. Each consumer's real AppHost composition is
   exercised instead by its `e2e.yml`, which boots the AppHost for every E2E run, including the
   deploy's chromium `e2e-gate` (`MMCA.ADC/.github/workflows/e2e.yml:34-36`, `:283`;
-  `MMCA.Store/.github/workflows/e2e.yml:313`). ADC's outage tier has the same shape again: a fixture
+  `MMCA.Store/.github/workflows/e2e.yml:321`). ADC's outage tier has the same shape again: a fixture
   with those three overrides plus a builder hook
   (`MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:17`, `:60-63`,
   `:69`, `:76`, `:86`) and a test class over
@@ -359,29 +403,40 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   Revision (2026-11-12).
 - **Cost: this is the slowest tier per assertion, and it blocks the CI run without being a required
   merge check.** The `apphost-testing` job has no `continue-on-error`, so a red fails the MMCA.Common
-  CI run, but it is not a required merge check (`MMCA.Common/.github/workflows/ci.yml:1329-1330`).
+  CI run, but it is not a required merge check (`MMCA.Common/.github/workflows/ci.yml:1487-1488`).
   ADC's outage tier runs from its own workflow, which is neither a required check nor a deploy gate
-  (`MMCA.ADC/.github/workflows/apphost-tests.yml:10`).
+  (`MMCA.ADC/.github/workflows/apphost-tests.yml:10`); it runs weekly, on dispatch, and on a pull
+  request touching the AppHost, `Source/Services/**`, the outage project or
+  `Directory.Packages.props` (`apphost-tests.yml:16-25`). The outage project is also compiled in
+  `deploy.yml`'s `integration-tests` job, which runs on pull requests only (so a push-to-main or
+  dispatched deploy never compiles it) and posts a required status; it restores and builds the
+  project by path without running a test, so a breaking change to what it consumes fails a required
+  check rather than only the non-required outage workflow
+  (`MMCA.ADC/.github/workflows/deploy.yml:993`, the PR-only guard at `:1000`, the required-status
+  comment at `:997-998`, the step at `:1080-1107`, the project at `:1103-1106`).
 - **A real stack, and the framework's outage scenario, need Docker on the runner.** The default
   sample scenario avoids containers on purpose, and its fixture opts OUT of the inherited
   `AppHostEnvironmentRequirement.Docker`
   (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleAppHostFixture.cs:42-43`)
   rather than the other way round. The outage fixture keeps the inherited opt-in plus Docker,
   because it stops real containers (`.../SampleOutageAppHostFixture.cs:9`), so the framework's own job
-  now pays for SQL Server and RabbitMQ image pulls (`ci.yml:1339-1341`). ADC's AppHost starts SQL
+  now pays for SQL Server and RabbitMQ image pulls (`ci.yml:1496-1499`). ADC's AppHost starts SQL
   Server, Redis, RabbitMQ and MailDev (`AdcOutageAppHostFixture.cs:11-12`).
 - **The framework carries one more package** (`MMCA.Common.Testing.Aspire`, listed with the current
   count in `MMCA.Common/FACTS.md:48`), and every `MMCA.Common.*` pin
   in each consumer's `Directory.Packages.props` moves together at the next release
   ([ADR-016](016-lockstep-versioning-masstransit-pin.md)).
 - **Aspire versions are now coupled in one more place.** `Aspire.Hosting.Testing` is pinned at the
-  same 17.0.0 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:518`, against
-  `Aspire.Hosting` at `:509`, with the same-version comment at `:514-517`), because the
+  same 17.0.0 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:473`, against
+  `Aspire.Hosting` at `:464`, with the same-version comment at `:469-472`), because the
   testing host builds the application model the AppHost package produces; a version split between
   them is a model mismatch rather than an upgrade. The C# AppHost packages
-  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:523-524`), and
-  the Aspire CLI the `apphost-testing` job installs to build the sample AppHost is one more copy of
-  that version, bumped with the packages (`MMCA.Common/.github/workflows/ci.yml:1364-1373`).
+  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:478-479`, the
+  comment at `:474-477`), and the Aspire CLI the `apphost-testing` job installs to build the sample
+  AppHost is one more copy of that version, bumped with the packages: the shared `aspire-cli`
+  action holds it with its SHA-512 (`MMCA.Common/.github/actions/aspire-cli/action.yml:22`, `:28`,
+  the pinned pair at `:47-48`), and ADC's outage workflow takes the same action pinned to the
+  v1.335.0 commit (`MMCA.ADC/.github/workflows/apphost-tests.yml:76`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Decision 9 is corrected: it showed
@@ -636,6 +691,66 @@ ADC's pin, and the anchors.
    `ResourcesToAwait` `:76`, `ConfigureBuilder` `:86`. The anchors inside earlier revisions stay as
    written.
 
+## Revision (2026-12-06)
+Re-verified against current source. The AppHost decisions stand: the `apphost-testing` job is
+still blocking with no `continue-on-error` and is not a required merge check, every Aspire entry
+still reads 17.0.0, the compile-time layer target still judges declared references only and forbids
+Domain, Application, Infrastructure, API, Grpc, UI and `MMCA.Common.Aspire`, the package's only
+xUnit reference is still `xunit.v3.extensibility.core`, the default sample scenario still declares
+one service as two resources, and both consumers still state there is no AppHost smoke project.
+What moved is the ephemeral key size, where the Aspire CLI install lives, the record of the E2E tier,
+ADC's pin, and the anchors.
+
+1. **The ephemeral RS256 key is 3072 bits, not 2048.** `EphemeralRsaKeyPair.KeySizeInBits` is 3072
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Preconditions/EphemeralRsaKeyPair.cs:39`),
+   passed to `RSA.Create` (`:45`) by `Create()` (`:43`). Decision 5 now says so.
+2. **The Aspire CLI install is a shared composite action, not an inline step.** The
+   `apphost-testing` job uses `./.github/actions/aspire-cli` (`MMCA.Common/.github/workflows/ci.yml:1526-1528`),
+   which holds the 17.0.0 version default and its SHA-512
+   (`MMCA.Common/.github/actions/aspire-cli/action.yml:22`, `:28`, the pinned pair at `:47-48`) and
+   checks the archive with `sha512sum -c` (`:72`). ADC's outage workflow uses the same action
+   pinned to the v1.335.0 commit (`MMCA.ADC/.github/workflows/apphost-tests.yml:75-76`). The job's
+   install and test steps are guarded on a code change (`ci.yml:1527`, `:1540`). Decision 10 and
+   Trade-offs now say so.
+3. **The sample AppHost csproj comment no longer gives the lock-file reason as current.** It gives
+   the unit-loop reason (`.../SampleAppHost/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost.csproj:10-11`)
+   and records the RID-specific `Aspire.Dashboard.Sdk` lock entry as a property of earlier Aspire
+   versions (`:11-13`), so decision 10 no longer calls that reason stale.
+4. **ADC compiles its outage project in `deploy.yml`'s PR-only `integration-tests` job.** The job
+   (guarded `if: github.event_name == 'pull_request'`, so a push or dispatched deploy run skips it)
+   restores and builds `MMCA.ADC.AppHost.OutageTests` by path without running a test
+   (`MMCA.ADC/.github/workflows/deploy.yml:993`, `:1000`, `:1080-1107`, the project at `:1103-1106`); the tier
+   itself still runs only from `apphost-tests.yml`. Trade-offs now says so.
+5. **The browser E2E tier is recorded (decision 12).** `MMCA.Common.Testing.E2E` ships
+   `E2ETestBase`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/Infrastructure/E2ETestBase.cs:10`), inherited
+   identity, preferences, PWA, keyboard and pseudo-localization suites under `Workflows/`, page
+   objects and `MailDevInbox` (`.../MailDev/MailDevInbox.cs:24`). MMCA.ADC derives ten of the
+   eleven suites and MMCA.Store all eleven (`MMCA.Store/Tests/E2E/MMCA.Store.E2E.Tests/Workflows/CartDrawerKeyboardTests.cs:21`,
+   `.../Workflows/PseudoLocalizationTests.cs:26`). ADR-063 and ADR-092 host their gates on it, and ADR-103 and
+   ADR-058 are its sibling shipped tiers; Related now links them.
+6. **ADC's pin moved on.** ADC pins `MMCA.Common.Testing.Aspire` at 1.338.0
+   (`MMCA.ADC/Directory.Packages.props:192`), which still ships the outage base.
+7. Anchors re-verified against current source: `apphost-testing` job at
+   `MMCA.Common/.github/workflows/ci.yml:1482`, `timeout-minutes: 40` at `:1486`, the BLOCKING,
+   not-a-required-merge-check comment at `:1487-1488`, the default-scenario header at `:1495-1496`,
+   the Docker and 40-minute reason at `:1496-1499`, the consumer `dotnet dev-certs https --trust` note
+   at `:1499-1502`, `MMCA_APPHOST_TESTS` at `:1542` and `--minimum-expected-tests 1` at `:1545`;
+   `WithE2eRsaKeys()` at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:414`
+   (variables read at `:418-419`, forwarded at `:426-428`); `EnforceTestingAspireLayerBoundary` at
+   `MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:272` (`BeforeTargets` at `:273`,
+   the transitive-closure comment at `:276-280`, the `DefiningProjectName` filter at `:282`,
+   Application `:284`, Grpc `:287`, `MMCA.Common.Aspire` `:289`); the package csproj's
+   `Microsoft.Data.SqlClient` at `:24-26`, `xunit.v3.extensibility.core` at `:27` and the
+   `MMCA.Common.Testing` project reference at `:34`; `Aspire.Hosting` at
+   `MMCA.Common/Directory.Packages.props:464`, `Aspire.Hosting.Testing` at `:473`, the same-version
+   comment at `:469-472`, `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` at `:478-479`; the
+   sample AppHost's `sample` and `sample-h2c` resources at `.../SampleAppHost/Program.cs:72`, `:87`
+   and its package references at `.../SampleAppHost/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost.csproj:25-26`;
+   ADC's `apphost-tests.yml` dev-certs step at `:66-67`, `--minimum-expected-tests 1` at `:83` and
+   `MMCA_APPHOST_TESTS` at `:85`; the Store AppHost launch at
+   `MMCA.Store/.github/workflows/e2e.yml:321`. The anchors inside earlier revisions stay as written.
+
 ## Related
 [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md) (the orchestration posture this tier
 tests without changing),
@@ -645,4 +760,7 @@ this record follows),
 [ADR-025](025-startup-warmup-readiness.md) (why a startup gate probes liveness and a test probes
 readiness, and the `optional` tagging the outage base asserts),
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose drain the outage base asserts),
-[ADR-012](012-grpc-host-transport.md) (the h2c listener the exact-HTTP/2 probe exists for).
+[ADR-012](012-grpc-host-transport.md) (the h2c listener the exact-HTTP/2 probe exists for),
+[ADR-063](063-accessibility-conformance-gate.md) and
+[ADR-092](092-web-vitals-budget-gate.md) (the gates hosted on the E2E package, decision 12),
+[ADR-103](103-bunit-component-test-tier.md) (the bUnit tier, a sibling shipped test tier).

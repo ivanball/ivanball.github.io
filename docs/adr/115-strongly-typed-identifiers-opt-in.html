@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html" aria-current="page">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -272,7 +272,9 @@
           13 and 14 were amended and point 15 added accordingly; the alias count is 50 (48 <code>int</code>), see the
           Revision (2026-11-12) at the end. Revised 2026-11-23: anchors refreshed after the Common
           framework files and the ADC Conference alias file they cite moved; behavior, counts and adoption
-          are unchanged.
+          are unchanged. Revised 2026-12-06: <code>NullableStronglyTypedIdValueConverter</code> was removed in v1.330.0
+          (the one converter serves an optional identifier), so the shipped public API surface is 53
+          declarations and the Infrastructure persistence tests 12 methods; anchors refreshed.
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a> and
           <a href="085-identifier-type-aliases-revisited.html">ADR-085</a></strong> by adding the capability those records deferred,
           without a workspace-wide migration. ADR-048&#39;s decision (every entity identity is a primitive named through a
@@ -292,8 +294,8 @@
           <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/MMCA.ADC.Engagement.GlobalUsings.IdentifierType.cs:6</code>);
           the two exceptions are both <code>System.Guid</code> and both in ADC&#39;s Conference module
           (<code>SessionAssetIdentifierType</code> and <code>SpeakerIdentifierType</code>,
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:18</code>
-          and <code>:24</code>). The migration surface is ADR-085&#39;s figure to own: its census is re-measured at each of
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:20</code>
+          and <code>:26</code>). The migration surface is ADR-085&#39;s figure to own: its census is re-measured at each of
           its revisions and has grown well past the August figure.</p>
           <p><strong>None of the three has fired, and this record is not claiming otherwise.</strong> The trigger here is a
           different one: the 2026-09-09 framework gap analysis of what a .NET application framework is expected
@@ -364,8 +366,8 @@
           <code>value.Value</code> and reads the primitive back through <code>From</code>. Dictionary keys are covered too, so
           <code>Dictionary&lt;OrderId, T&gt;</code> serializes exactly like <code>Dictionary&lt;int, T&gt;</code> (<code>:53-70</code>). <code>AddAPI</code> adds
           the factory to <code>JsonSerializerOptions.Converters</code> beside <code>EnumerationJsonConverterFactory</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:66</code>, rationale at
-          <code>:62-65</code>), for the same reason ADR-104 gives: an attribute would have to be repeated on every
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68</code>, rationale at
+          <code>:64-67</code>), for the same reason ADR-104 gives: an attribute would have to be repeated on every
           wrapper a consumer declares.</p>
           </li>
           <li><p><strong>MVC route and query binding goes through a <code>TypeConverter</code>, not through <code>IParsable</code>.</strong> That is
@@ -382,7 +384,7 @@
           </li>
           <li><p><strong>One call is the whole opt-in.</strong>
           <code>services.AddStronglyTypedIds(typeof(OrderId).Assembly)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425</code>) scans the named
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>) scans the named
           assemblies for wrappers, registers the <code>TypeConverter</code> for each, and registers a
           <code>StronglyTypedIdRegistry</code> singleton through <code>TryAddSingleton</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:22</code>). A host
@@ -391,7 +393,7 @@
           <li><p><strong>EF Core maps a wrapper as a PRE-CONVENTION type mapping, registered once on the base
           context.</strong> <code>ApplicationDbContext.ConfigureConventions</code> resolves the registry with <code>GetService</code> and
           applies it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:520-522</code>);
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:637-639</code>);
           <code>StronglyTypedIdModelConfiguration.Apply</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:29</code>)
           declares <code>configurationBuilder.Properties(identifierType).HaveConversion(converterType, comparerType)</code>
@@ -405,12 +407,13 @@
           </li>
           <li><p><strong>The column stays the primitive, so adoption is not a migration.</strong>
           <code>StronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:28</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33</code>)
           writes <code>Value</code> and reads through <code>From</code>; both legs go through a static helper rather than an
           inline lambda body, because a static abstract interface member cannot be invoked inside an
-          expression tree (<code>:22-23</code>, <code>:40-42</code>). <code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>
-          (<code>:56</code>) is the explicit optional-property form, and <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code> (<code>:80</code>)
-          gives snapshot and equality semantics through <code>EqualityComparer&lt;T&gt;.Default</code>, which resolves to the
+          expression tree (<code>:27-28</code>, <code>:40-42</code>). The same converter serves an optional identifier
+          (<code>OrderId?</code>): EF lifts a non-nullable struct converter over <code>Nullable&lt;T&gt;</code> itself, so an unset
+          identifier stays a NULL column and there is no nullable counterpart (<code>:21-25</code>).
+          <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code> (<code>:57</code>) gives snapshot and equality semantics through <code>EqualityComparer&lt;T&gt;.Default</code>, which resolves to the
           record struct&#39;s compiler-generated <code>IEquatable&lt;T&gt;</code> rather than boxing.</p>
           </li>
           <li><p><strong>Filtering, sorting and lookup keep speaking primitives.</strong>
@@ -422,7 +425,7 @@
           there is no <code>&gt;</code> to build a range predicate from, and an ordering operator on a wrapped column is
           refused by <code>ValidateFilters</code> as a 400 rather than silently widening the result set.
           <code>QueryFilterService.ResolveStrategy</code> builds and memoizes the strategy on first use
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:413-424</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:438-449</code>),
           so a consumer never calls <code>RegisterStrategy</code> per identifier. Sorting is untouched: an <code>ORDER BY</code>
           over a converted column is the primitive&#39;s ordering
           (<a href="034-generic-entity-query-layer.html">ADR-034</a> sort keys).</p>
@@ -436,7 +439,7 @@
           <code>TypeConverter</code>-bound parameter as a plain string. Both are registered by <code>AddCommonOpenApi</code>
           on every document the host registers with its own <code>services.AddOpenApi()</code> (since v1.217.0 the
           framework registers no document of its own; see ADR-046)
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:117-118</code>).</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:118-119</code>).</p>
           </li>
           <li><p><strong>Mapperly needs nothing in the normal case and one attribute in the other.</strong> A DTO implements
           <code>IBaseDTO&lt;TIdentifierType&gt;</code> over the SAME identifier type its entity uses, so a wrapper maps to
@@ -462,11 +465,11 @@
           MMCA.Store
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/StronglyTypedIdTests.cs:3</code>)
           and MMCA.Helpdesk
-          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:231</code>).
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:248</code>).
           The first three are satisfied by having nothing to check. Helpdesk&#39;s is not vacuous: it runs
           over <code>TicketCommentId</code>, and adds a fact that the Tickets module declares exactly one wrapper,
-          that type, over <code>int</code> (<code>ArchitectureTests.cs:236-252</code>), inside the template&#39;s child region
-          (<code>:235</code> to <code>:253</code>) so a scaffold with no child collection passes the base vacuously (<code>:226-230</code>). The rule holds every
+          that type, over <code>int</code> (<code>ArchitectureTests.cs:253-269</code>), inside the template&#39;s child region
+          (<code>:252</code> to <code>:270</code>) so a scaffold with no child collection passes the base vacuously (<code>:243-247</code>). The rule holds every
           wrapper any repo declares to the shape the converters,
           comparer and route binding are written against. The rule is deliberately separate from
           <code>ValueObjectsAreImmutableSealedInShared</code>: an identifier is not a <code>ValueObject</code> derivative, it has
@@ -491,13 +494,14 @@
           <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentDTO.cs:8</code>,
           <code>:10</code>), so one module shows both styles side by side.
           The web host opts in with one call over the module&#39;s Shared assembly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:82-86</code>). The adoption needed no
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:88-94</code>). The adoption needed no
           migration, as point 8 predicts: the column stays the <code>int</code> it was, and the newest migration in
-          the Tickets migrations project (<code>20261112163619_AddWebhookSubscriptions</code>) names no comment column.
+          the Tickets migrations project (<code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>) names no
+          comment column.
           The only other implementations anywhere are fixtures in the framework&#39;s own test files, among
           them the design-time wrapper <code>DesignWrappedId</code>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DesignTimeDbContextHelperTests.cs:514</code>).
-          Of the 50 aliases in force across the four repositories on 2026-11-12 (48 <code>int</code>, two
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DesignTimeDbContextHelperTests.cs:579</code>).
+          Of the 50 aliases in force across the four repositories on 2026-12-06 (48 <code>int</code>, two
           <code>System.Guid</code>), none names a wrapper, and
           no consumer needs a version-bump behaviour change:
           without a call to <code>AddStronglyTypedIds</code>, every framework site that reads the registry treats its
@@ -513,14 +517,14 @@
           across <code>StronglyTypedIdTests.cs</code>, <code>StronglyTypedIdSerializationTests.cs</code> and
           <code>StronglyTypedIdTypeConverterTests.cs</code> (equality, the compile-time separation of two
           same-primitive identifiers, parsing, JSON round trips including null, nesting, collections and
-          dictionary keys, and the <code>TypeDescriptor</code> registration, including the nullable-converter refresh). Infrastructure: 13 methods in
-          <code>StronglyTypedIdPersistenceTests.cs</code> (9 facts plus four theories over the three relational
+          dictionary keys, and the <code>TypeDescriptor</code> registration, including the nullable-converter refresh). Infrastructure: 12 methods in
+          <code>StronglyTypedIdPersistenceTests.cs</code> (8 facts plus four theories over the three relational
           engines), including per-engine model assertions for SQLite, SQL Server and PostgreSQL, a SQLite
           round trip that inserts through a real database and reads a generated wrapped <code>int</code> key back, a
           raw-column read proving the stored value is the primitive, and filter and sort translated to SQL;
           beside them, the design-time and model-cache wrapper tests of point 15 in
-          <code>.../Persistence/DataSources/DesignTimeDbContextHelperTests.cs</code> (<code>:209-294</code>) and
-          <code>.../Persistence/DataSources/ModelCacheKeyGateTests.cs</code> (<code>:166-184</code>).
+          <code>.../Persistence/DataSources/DesignTimeDbContextHelperTests.cs</code> (<code>:207-296</code>) and
+          <code>.../Persistence/DataSources/ModelCacheKeyGateTests.cs</code> (<code>:180-198</code>).
           Application: 13 methods across the filter strategy and a Mapperly test mapper that maps both ways in both
           DTO shapes. API: 5 methods over a started in-memory host running the real <code>AddAPI</code> + <code>AddCommonOpenApi</code>
           pipeline (route binding, query binding, the 400 for an unparseable segment, a JSON body, and the
@@ -537,19 +541,19 @@
           same assembly added twice keeps one entry, <code>:244-247</code>) names the same assemblies the host
           passes. When the list is non-empty the design-time helper registers a <code>StronglyTypedIdRegistry</code>
           over it, and when it is empty the model builds exactly as before
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:241-248</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:221-228</code>).
           Helpdesk&#39;s SQL Server migrations factory names the Tickets Shared assembly
           (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>).
           Because the declared set changes the model, it also joins EF&#39;s model cache key:
           <code>ApplicationDbContext</code> resolves the registry while configuring and records its identifier types
-          as one string of assembly-qualified names (<code>ApplicationDbContext.cs:443-448</code>, property at <code>:217</code>,
-          computed once per registry through a weak table at <code>:183</code>), and <code>DataSourceModelCacheKeyFactory</code>
+          as one string of assembly-qualified names (<code>ApplicationDbContext.cs:559-564</code>, property at <code>:125</code>,
+          computed once per registry through a weak table at <code>:97</code>), and <code>DataSourceModelCacheKeyFactory</code>
           puts that string in the key
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:30</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:31</code>).
           Two contexts that declare different wrappers never share a cached model, and two registries
           over the same types do, because the key is the content rather than the registry instance
-          (<code>ApplicationDbContext.cs:214-215</code>). Both design-time members are shipped public API
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:506</code>, <code>:532</code>).</p>
+          (<code>ApplicationDbContext.cs:122-123</code>). Both design-time members are shipped public API
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -631,13 +635,14 @@
           THAN and BETWEEN are refused with a 400 where the same column as a primitive accepted them. That
           is a deliberate narrowing, and it is a behaviour difference a client would notice if a column
           changed type.</li>
-          <li><strong>Public API surface with one consumer.</strong> The 55 declarations these types add across Shared,
+          <li><strong>Public API surface with one consumer.</strong> The 53 declarations these types add across Shared,
           Infrastructure, API and Testing.Architecture are in the shipped baselines (<code>PublicAPI.Shipped.txt</code>
           in each of the four packages) and are frozen under
           <a href="015-architecture-fitness-functions.html">ADR-015</a>&#39;s RS0016/RS0017 gate; the two design-time
           members of Decision point 15 shipped with v1.289.0
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:506</code>, <code>:532</code>).
-          Removing any of it later is a breaking change to the package surface.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).
+          Removing any of it later is a breaking change to the package surface, recorded as one in
+          <code>MMCA.Common/CHANGELOG.md</code>, as v1.330.0 did for the nullable converter (<code>:201</code>, <code>:207</code>).</li>
           <li><strong>EF discovery needs the type list up front.</strong> The mapping has to be declared pre-convention, and
           at <code>ConfigureConventions</code> time no entity type exists yet, so the framework cannot discover wrappers
           from the model. <code>AddStronglyTypedIds</code> therefore takes assemblies: a host that declares a wrapper in
@@ -851,6 +856,70 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the framework still ships the
+          capability, the aliases are still the default, and adoption is still one identifier in the
+          reference app. The alias count (50, 48 <code>int</code> and two <code>System.Guid</code>) still holds. The persistence
+          converter set, the public API count and the Infrastructure test count moved with one v1.330.0
+          removal, and the live anchors were re-pointed; the dated anchors in the earlier revisions stay as
+          recorded.</p>
+          <ol>
+          <li><strong>There is one EF value converter, and it serves optional identifiers too.</strong>
+          <code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code> was removed as a breaking change in
+          v1.330.0 (<code>MMCA.Common/CHANGELOG.md:201</code>, <code>:207</code>) and no longer exists in MMCA.Common.
+          <code>StronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33</code>)
+          is the only converter: EF lifts a non-nullable struct converter over <code>Nullable&lt;T&gt;</code> itself, so an
+          unset <code>OrderId?</code> stays a NULL column (<code>:21-25</code>). Decision point 8 is updated; the Revision
+          (2026-11-23) statement that behavior was unchanged predates the removal.</li>
+          <li><strong>The public API surface is 53 declarations, all shipped.</strong> Infrastructure&#39;s
+          <code>PublicAPI.Shipped.txt</code> carries 10 <code>StronglyTyped</code> lines (down from 12, the removed class and its
+          constructor), Shared 32, API 6 and Testing.Architecture 5; no <code>PublicAPI.Unshipped.txt</code> carries
+          any of them. The Trade-offs bullet now says 53.</li>
+          <li><strong>The Infrastructure persistence tests are 12 methods, not 13</strong>: four theories (<code>:24</code>, <code>:37</code>,
+          <code>:51</code>, <code>:69</code>) and eight facts (<code>:80</code> to <code>:235</code>) in
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/StronglyTypedIdPersistenceTests.cs</code>.
+          Decision point 14 is updated.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Context: the two <code>System.Guid</code> aliases are <code>SessionAssetIdentifierType</code> at
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:20</code>
+          and <code>SpeakerIdentifierType</code> at <code>:26</code>.</li>
+          <li>Decision point 4: <code>AddAPI</code> adds the factory at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68</code>, rationale at
+          <code>:64-67</code> (<code>:62</code> is the <code>EnumerationJsonConverterFactory</code> registration).</li>
+          <li>Decision point 6: <code>AddStronglyTypedIds</code> is
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>; it builds the
+          registry (<code>:481</code>), calls <code>StronglyTypedIdTypeConverters.Register</code> (<code>:484</code>) and registers the
+          singleton through <code>TryAddSingleton</code> (<code>:486</code>).</li>
+          <li>Decision point 7: <code>ConfigureConventions</code> (<code>ApplicationDbContext.cs:608</code>) resolves and applies
+          the registry at <code>:637-639</code> (comment <code>:632-636</code>), below the restrict-by-default delete
+          convention registered at <code>:630</code>.</li>
+          <li>Decision point 8: comparer <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code> at
+          <code>StronglyTypedIdValueConverter.cs:57</code>, static-helper rationale <code>:27-28</code>, constructor legs
+          <code>:40-42</code>.</li>
+          <li>Decision point 9: <code>QueryFilterService.ResolveStrategy</code> is <code>QueryFilterService.cs:438-449</code>
+          (<code>StronglyTypedIdFilterStrategy.TryCreate</code> at <code>:446</code>).</li>
+          <li>Decision point 10: <code>AddCommonOpenApi</code> (<code>WebApplicationBuilderExtensions.cs:109</code>) registers the
+          two transformers at <code>:118-119</code>.</li>
+          <li>Decision point 12: Helpdesk&#39;s subclass is <code>ArchitectureTests.cs:248</code>; its exactly-one fact runs
+          <code>:253-269</code>, inside the child region marked at <code>:252</code> and <code>:270</code>, with the vacuous-pass note at
+          <code>:243-247</code>.</li>
+          <li>Decision point 13: the web host opts in at
+          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:88-94</code>; the newest Tickets migration
+          is <code>20261130191802_InboxConsumerAndOutboxDeadLetters</code> (after <code>20261124001713_AddTraceFlags</code>),
+          and neither names a comment column; <code>DesignWrappedId</code> is declared at
+          <code>DesignTimeDbContextHelperTests.cs:579</code>.</li>
+          <li>Decision point 14: the design-time wrapper tests run <code>DesignTimeDbContextHelperTests.cs:207-296</code>
+          and the model-cache wrapper facts <code>ModelCacheKeyGateTests.cs:180-198</code>.</li>
+          <li>Decision point 15: <code>DesignTimeDbContextHelper.cs:221-228</code> registers the registry when the list
+          is non-empty; in <code>ApplicationDbContext.cs</code> the key is recorded at <code>:559-564</code>, the property is
+          <code>:125</code>, the weak table <code>:97</code> and the content-not-instance note <code>:122-123</code>;
+          <code>DataSourceModelCacheKeyFactory.cs:31</code> puts the key in the tuple.</li>
+          <li>Decision point 15 and Trade-offs: the design-time members sit at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code> and <code>:626</code>.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -874,6 +943,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-12">Revision (2026-11-12)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             </ul>
           </nav>
         </aside>

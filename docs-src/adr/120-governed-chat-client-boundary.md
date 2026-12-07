@@ -72,6 +72,10 @@ still gets the bound settings (with the provider and endpoint checks skipped) an
 Revised 2026-12-05 (MMCA.Common v1.335.0): the content policy inspects tool results, the input
 estimate counts tool calls and results with no pluggable estimator, and `Ai:CacheTtl` bounds a cached
 response's lifetime.
+Revised 2026-12-06: the Anthropic SDK pin is 13.16.0 (v1.330.0), ADC's Conference host no longer
+registers the `MMCA.Common.AI` meter itself because `MMCA.Common.Aspire` exports it,
+`PiiRedactionGuardrail`'s JSON rewriting lives in the internal `JsonStringValues` helper both content
+policies share, and anchors are refreshed.
 
 ## Context
 Rubric section 16, AI-Native Application Architecture, asks one question of a product feature that
@@ -93,15 +97,16 @@ folded into the prompt contract (`:93-94`), the 256-token output ceiling is one 
 (`:71`) set on the request (`:116`) and clamped again by `Ai:MaxOutputTokens` at the framework
 boundary, `ModelId` (`:74`) and `PromptVersion` (`:85`) read through the injected contract rather
 than standing as independent literals, nothing in the module constructs an `HttpClient` for Anthropic
-(`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:41-55`), and Infrastructure is the only
+(`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:46-59`), and Infrastructure is the only
 layer that names the package (`MMCA.ADC.Conference.Infrastructure.csproj:19`, reason at `:15-18`).
 Token counters come off the framework meter `MMCA.Common.AI` rather than a meter named for the
-feature (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:254`, meter registration
-at `:273-274`). That division is the whole point of this record: ADR-111 names the alternative in
+feature (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:254`); the host registers
+no meter of its own, because `MMCA.Common.Aspire` exports the `MMCA.Common.AI` meter and trace source
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`, `:73`, `:92`). That division is the whole point of this record: ADR-111 names the alternative in
 its own trade-offs, where one feature, one provider and one model leave no general model-calling
 abstraction, so a second AI feature inherits the conventions by imitation rather than by
 construction. ADC scored M2/I5 on section 16 in the 2026-09-04 cycle, before the package existed,
-and scores M4/I9 on it now (`Website/docs-src/governance/adc-ArchitectureScorecard.md:80`); Store
+and scores M4/I9 on it now (`Website/docs-src/governance/adc-ArchitectureScorecard.md:82`); Store
 and Helpdesk have no feature that calls a model, so the category is N/A for them.
 
 Imitation is the wrong transport for this particular set of rules. Every one of them is a property
@@ -129,8 +134,8 @@ start, and the evaluation harness ships beside the package.**
    (`MMCA.Common/Source/Core/MMCA.Common.AI/MMCA.Common.AI.csproj:11`) for the hosting environment,
    the distributed cache, the configuration binder and the options validation pipeline, plus exactly
    one runtime package: `Microsoft.Extensions.AI` (`:30`), pinned per framework through
-   `$(MmcaExtensionsVersion)` (`MMCA.Common/Directory.Packages.props:163`: 10.11.1 on net10.0 at
-   `:53`, 11.0.1 on net11.0 at `:65`). The csproj states the reason in place
+   `$(MmcaExtensionsVersion)` (`MMCA.Common/Directory.Packages.props:145`: 10.11.1 on net10.0 at
+   `:50`, 11.0.1 on net11.0 at `:61`). The csproj states the reason in place
    (`MMCA.Common.AI.csproj:15-29`): everything the package governs is expressed in
    `Microsoft.Extensions.AI` primitives, so it needs nothing from Domain, Application or
    Infrastructure, must stay installable by a host that has taken none of them, and must not pin a
@@ -139,62 +144,62 @@ start, and the evaluation harness ships beside the package.**
 2. **A provider is an adapter package contributing one factory, selected by name and validated at
    startup.** `IAiProviderFactory` (`MMCA.Common.AI/Providers/IAiProviderFactory.cs:20`) is the whole
    provider boundary: a `Name` a configuration file selects by (`:26`) and a `Create` that hands back
-   an ungoverned `IChatClient` (`:34`). Two adapters ship, each one factory and one registration
+   an ungoverned `IChatClient` (`:43`). Two adapters ship, each one factory and one registration
    call: `MMCA.Common.AI.Anthropic` (`AnthropicAiProviderFactory.cs:14`, name at `:17`, the SDK's own
    `AsIChatClient` at `:48`, `AddAnthropicAiProvider()` at `DependencyInjection.cs:26`) over the
-   official Anthropic SDK (`MMCA.Common.AI.Anthropic.csproj:13`, pinned at 13.12.0,
-   `Directory.Packages.props:170`), and `MMCA.Common.AI.OpenAI` (`OpenAiProviderFactory.cs:18`, name
-   at `:21`, `GetChatClient(model).AsIChatClient()` at `:49-51`, `AddOpenAiProvider()` at
+   official Anthropic SDK (`MMCA.Common.AI.Anthropic.csproj:13`, pinned at 13.16.0,
+   `Directory.Packages.props:152`), and `MMCA.Common.AI.OpenAI` (`OpenAiProviderFactory.cs:18`, name
+   at `:21`, `GetChatClient(model).AsIChatClient()` at `:45-47`, `AddOpenAiProvider()` at
    `DependencyInjection.cs:26`) over `Microsoft.Extensions.AI.OpenAI` and the official OpenAI SDK
    (`MMCA.Common.AI.OpenAI.csproj:13-14`; `Microsoft.Extensions.AI.OpenAI` on
-   `$(MmcaExtensionsVersion)` and `OpenAI` at 2.15.0, `Directory.Packages.props:175-176`).
-   `Ai:Provider` is a plain string (`AiSettings.cs:56`) matched case-insensitively against the
+   `$(MmcaExtensionsVersion)` and `OpenAI` at 2.15.0, `Directory.Packages.props:157-158`).
+   `Ai:Provider` is a plain string (`AiSettings.cs:59`) matched case-insensitively against the
    registered factory names (`Providers/AiProviderValidator.cs:41-42`), and
-   `CreateProviderChatClient` (`DependencyInjection.cs:241`) matches the factory and asks it to build
-   the client (`:246-249`). A name with no factory behind it is refused at boot, not on a user's first request:
+   `CreateProviderChatClient` (`DependencyInjection.cs:293`) matches the factory and asks it to build
+   the client (`:298-301`). A name with no factory behind it is refused at boot, not on a user's first request:
    `AiProviderValidator` (`AiProviderValidator.cs:16`) is an `IValidateOptions<AiSettings>` the
-   configuration overload registers (`DependencyInjection.cs:94`) and `ValidateOnStart` runs
-   (`:128`), with the registered names, or the adapter packages when there are none, in the message
-   (`AiProviderValidator.cs:48-63`). `Ai:Endpoint` (`AiSettings.cs:85`) routes either adapter through
+   configuration overload registers (`DependencyInjection.cs:95`) and `ValidateOnStart` runs
+   (`:129`), with the registered names, or the adapter packages when there are none, in the message
+   (`AiProviderValidator.cs:48-63`). `Ai:Endpoint` (`AiSettings.cs:88`) routes either adapter through
    an AI gateway, a regional endpoint or a compatible server (`AnthropicAiProviderFactory.cs:43-46`,
-   `OpenAiProviderFactory.cs:44-47`). Because every call carries `Ai:ApiKey` in its headers, an
+   `OpenAiProviderFactory.cs:40-43`). Because every call carries `Ai:ApiKey` in its headers, an
    enabled host's endpoint must be an absolute URI and must be https outside Development, or options
-   validation fails at startup (`ValidateEndpoint` at `AiSettings.cs:209-229`, called at `:183`); the
+   validation fails at startup (`ValidateEndpoint` at `AiSettings.cs:234-254`, called at `:201`); the
    Development answer comes from the host environment, stamped onto the settings by a
-   `PostConfigure` (`DependencyInjection.cs:125-126`) and failing closed (`AiSettings.cs:236-239`).
+   `PostConfigure` (`DependencyInjection.cs:126-127`) and failing closed (`AiSettings.cs:256-264`).
 
 3. **The dependency direction is build-gated in both directions.** `EnforceAiLayerBoundary`
-   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:86`) runs for `MMCA.Common.AI` and
-   for every `MMCA.Common.AI.*` project (`:88`), so the adapters and the testing package inherit the
+   (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:108`) runs for `MMCA.Common.AI` and
+   for every `MMCA.Common.AI.*` project (`:110`), so the adapters and the testing package inherit the
    rule, and fails the build if any of them takes a `ProjectReference` on Domain, Application,
-   Infrastructure, API, Grpc or UI (`:90-99`). The other direction is a runtime fitness function:
+   Infrastructure, API, Grpc or UI (`:111-121`). The other direction is a runtime fitness function:
    `AiDependencyIsolationTestsBase`
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/AiDependencyIsolationTestsBase.cs:19`)
    asserts that no layer outside a `*.Infrastructure` assembly or the boundary itself names
    `Anthropic`, `Microsoft.Extensions.AI`, `OpenAI` or `Azure.AI`
    (`Rules/Layering/ArchitectureRules.Ai.cs:38-44`, rule at `:50`), and that nothing outside
-   Infrastructure references the governed package at all (`:75`, check at `:83`). The boundary
+   Infrastructure references the governed package at all (`:74`, check at `:82`). The boundary
    assembly is classified by name with the `MMCA.Common.AI.` prefix (`:19`, classification at
-   `:99-107`), which is what admits the adapter packages and `MMCA.Common.AI.Testing` to it; the
+   `:97-105`), which is what admits the adapter packages and `MMCA.Common.AI.Testing` to it; the
    type-level rule matches the undotted namespace root `MMCA.Common.AI` (`:25`), because the rule engine
    matches whole namespace segments and an entry ending in a dot would match nothing (`:13-14`). A prompt or a
    bound must not become a type Domain or Application depends on.
 
 4. **Governance is a pipeline of delegating clients, ordered outermost first.**
-   `AddMmcaChatClient(IConfiguration)` (`DependencyInjection.cs:88`) builds `BoundedChatClient` ->
+   `AddMmcaChatClient(IConfiguration)` (`DependencyInjection.cs:89`) builds `BoundedChatClient` ->
    optional `GuardrailChatClient` (present only when the host registers at least one
    `IChatGuardrail` or one `IChatRequestRedactor`) -> `UsageRecordingChatClient` -> optional
    `DistributedCache` -> `OpenTelemetry` -> `PromptTagging` -> `Logging` -> the provider client
-   (registration at `:149-186`, order documented at `:22-41`). Bounds are outermost so a call the
+   (registration at `:153-199`, order documented at `:22-41`). Bounds are outermost so a call the
    configuration forbids is refused before it is inspected, logged, cached or counted, and a
    guardrail block is refused before it is counted. `PromptTaggingChatClient`
    (`Chat/PromptTaggingChatClient.cs:21`) is composed just inside the OpenTelemetry layer
-   (`DependencyInjection.cs:185`) so the activity it decorates is that layer's own `gen_ai` span: it
+   (`DependencyInjection.cs:198`) so the activity it decorates is that layer's own `gen_ai` span: it
    copies `mmca.prompt.name`, `mmca.prompt.version` and `mmca.prompt.hash` onto it (`:63`) and only
    ever onto an activity from the framework's own source (`:56-57`), so a host with no listener gets
-   no stray tags. Telemetry rides the same name as the meter (`DependencyInjection.cs:183`), and
+   no stray tags. Telemetry rides the same name as the meter (`DependencyInjection.cs:196`), and
    prompt and completion text reach traces only on a host positively identified as Development
-   (`:179`, gate at `:264-268`), which fails closed.
+   (`:192`, `:197`, gate at `:316-320`), which fails closed.
 
 5. **What a call may do is configuration, and the outermost client enforces it.** `BoundedChatClient`
    (`MMCA.Common/Source/Core/MMCA.Common.AI/Chat/BoundedChatClient.cs:70`) clamps `MaxOutputTokens`
@@ -213,16 +218,16 @@ start, and the evaluation harness ships beside the package.**
    (`OpenAiProviderFactory.cs:27-32`).
 
 6. **Tools are off by default, and "on" means a policy said yes.** While `Ai:AllowTools` is false,
-   tools and the tool mode are stripped from the request (`BoundedChatClient.cs:201-205`). While it
-   is true, `FilterTools` (`:241-278`) offers a tool only when EVERY registered `IChatToolPolicy`
-   (`Guardrails/IChatToolPolicy.cs:23`) returns `Allowed` (`BoundedChatClient.cs:261`), so policies
+   tools and the tool mode are stripped from the request (`BoundedChatClient.cs:250-254`). While it
+   is true, `FilterTools` (`:290-327`) offers a tool only when EVERY registered `IChatToolPolicy`
+   (`Guardrails/IChatToolPolicy.cs:23`) returns `Allowed` (`BoundedChatClient.cs:310`), so policies
    compose by intersection and a new concern can only ever remove tools; `Denied` is the enum's zero
    value (`Guardrails/ToolAuthorization.cs:13`), so a policy that forgets to answer refuses. A tool
    that marks itself consequential (`Guardrails/ChatToolPolicy.cs:30`) clears one more bar: the
    request has to name it in the confirmed list (`:43`, read at `:78-109`, checked at
-   `BoundedChatClient.cs:269`), per request and never per session. With no policy registered every
-   tool is stripped (`:251-254`), so the layer fails closed, and that combination is refused at
-   registration instead (`DependencyInjection.cs:221-228`).
+   `BoundedChatClient.cs:318`), per request and never per session. With no policy registered every
+   tool is stripped (`:300-303`), so the layer fails closed, and that combination is refused at
+   registration instead (`DependencyInjection.cs:241-248`).
 
 7. **A host that inspects nothing does not start.** `GuardrailChatClient`
    (`Chat/GuardrailChatClient.cs:31`) runs every registered `IChatRequestRedactor`
@@ -233,28 +238,31 @@ start, and the evaluation harness ships beside the package.**
    (`InspectStreamedUpdateAsync`, a default interface member that allows so an implementation written
    earlier keeps compiling, `:57-60`; the per-update loop at `GuardrailChatClient.cs:99-116`), with
    the first block throwing `ChatGuardrailException`. `Ai:RequireGuardrail` defaults to true
-   (`AiSettings.cs:122`), and an enabled host that registered no prompt-injection defense, an
+   (`AiSettings.cs:125`), and an enabled host that registered no prompt-injection defense, an
    `IChatGuardrail` or `IChatRequestRedactor` whose implementation type implements the marker
    `IPromptInjectionGuardrail` (`Guardrails/IPromptInjectionGuardrail.cs:21`), is refused at
    registration with the one-line fix in the message (`DependencyInjection.cs:144-146`, the
-   descriptor test at `:253`, both refusals in `RefuseAnUngovernedHost` at `:210`). The framework
+   descriptor test at `:264-278`, both refusals in `RefuseAnUngovernedHost` at `:221`). The framework
    ships two content policies. The first,
-   `PiiRedactionGuardrail` (`Guardrails/PiiRedactionGuardrail.cs:40`), removes email addresses and
+   `PiiRedactionGuardrail` (`Guardrails/PiiRedactionGuardrail.cs:41`), removes email addresses and
    North American phone numbers from every outgoing message, including reasoning text, tool results
-   and the arguments of tool calls (`:71-81`, `:123-157`, `RedactText` at `:192`), whether those
+   and the arguments of tool calls (`:72-82`, `:124-158`, `RedactText` at `:177`), whether those
    arrive as strings or as `JsonElement` values, where only string values are rewritten and property
-   names, numbers and booleans are copied as they are (`:159-164`, `RedactJson` at `:200`,
-   `WriteRedacted` at `:212-244`). Two kinds of item pass through unchanged: a reasoning block that
+   names, numbers, booleans and nulls are copied as they are (`RedactArgument` at `:160-165`, through
+   the internal `JsonStringValues` helper both shipped policies share,
+   `Guardrails/JsonStringValues.cs:16`, `Rewrite` at `:40`, `WriteRewritten` at `:52-84`, the copied
+   values at `:79-83`).
+   Two kinds of item pass through unchanged: a reasoning block that
    carries `ProtectedData` (a signed thinking block) is never rebuilt, because an edited signed
-   block is rejected when the conversation is sent back (`:118-120`, `:125`), and an item with
-   nothing to redact passes through by reference (`:109`, `:156`). A rebuilt item keeps
+   block is rejected when the conversation is sent back (`:119-121`, `:126`), and an item with
+   nothing to redact passes through by reference (`:110`, `:157`). A rebuilt item keeps
    `AdditionalProperties`, `Annotations` and a tool item's `InformationalOnly` and `Exception`
-   (`:136`, `:148-149`), copied by the internal helper both shipped policies share
+   (`:137`, `:149-150`), copied by the internal helper both shipped policies share
    (`Guardrails/ContentMetadata.cs:22`), but not `RawRepresentation`, the provider's original
-   object, which still holds the unredacted text (`:112-115`, `ContentMetadata.cs:13-16`). It
-   leaves the application's own `Instructions` alone (`:35-37`), and is registered as one singleton
+   object, which still holds the unredacted text (`:113-116`, `ContentMetadata.cs:13-16`). It
+   leaves the application's own `Instructions` alone (`:36-38`), and is registered as one singleton
    under both contracts by `AddPiiRedactionGuardrail()`
-   (`Guardrails/GuardrailServiceCollectionExtensions.cs:33`, `:37-41`).
+   (`Guardrails/GuardrailServiceCollectionExtensions.cs:34`, `:38-42`).
    Contact details are one of the two judgements the framework is willing to make for every
    application: they are never evidence for anything a model is asked, so the judgement does not
    change between applications.
@@ -284,7 +292,7 @@ start, and the evaluation harness ships beside the package.**
    keeps its metadata, a tool result also its call id (`RedactContent` at `:384-395`, `RebuildResult`
    at `:398`), and both policies keep
    `ChatMessage.CreatedAt` on the message they rebuild (`:373`, `PiiRedactionGuardrail.cs:98`),
-   since v1.261.0 (`MMCA.Common/CHANGELOG.md:1558`, L244). A configured pattern that does not compile fails the host at
+   since v1.261.0 (`MMCA.Common/CHANGELOG.md:1614`, L244). A configured pattern that does not compile fails the host at
    startup rather than on a user's request (`ContentPolicySettings.cs:101`, `ValidateOnStart` at
    `Guardrails/GuardrailServiceCollectionExtensions.cs:69-72`), and
    `AddContentPolicyGuardrail(IConfiguration)` (`GuardrailServiceCollectionExtensions.cs:64`)
@@ -295,8 +303,8 @@ start, and the evaluation harness ships beside the package.**
    (`ContentPolicySettings.cs:75`) by design: which responses to refuse is a domain judgement, so the
    framework ships the mechanism and each host supplies its patterns or its own response gate (the
    reason is on the type and the property, `:22-30`, `:66-72`). `PiiRedactionGuardrail` ships from
-   MMCA.Common v1.207.0 and `ContentPolicyGuardrail` from v1.208.0 (`MMCA.Common/CHANGELOG.md:2868`,
-   `:2822`), and the tool-result inspection from v1.335.0 (`MMCA.Common/CHANGELOG.md:31`).
+   MMCA.Common v1.207.0 and `ContentPolicyGuardrail` from v1.208.0 (`MMCA.Common/CHANGELOG.md:2924`,
+   `:2878`), and the tool-result inspection from v1.335.0 (`MMCA.Common/CHANGELOG.md:87`).
 
 8. **The configuration surface is one section, validated, and the switch is the registration.**
    `AiSettings` (`MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23`) binds `Ai` (`:26`) and
@@ -304,7 +312,7 @@ start, and the evaluation harness ships beside the package.**
    (`:88`), `MaxOutputTokens` (`:95`, default 1024 at `:29`), `Timeout` (`:101`, default 30 seconds at
    `:32`), `AllowTools` (`:108`), `RequireGuardrail` (`:125`), `EnableCache` (`:131`), `CacheTtl`
    (`:143`, the lifetime of a cached response, default one hour at `:42`, applied by the namespaced
-   cache wrapper because the caching client writes no expiry of its own, `DependencyInjection.cs:179-189`)
+   cache wrapper because the caching client writes no expiry of its own, `DependencyInjection.cs:176-190`)
    and `PerCallInputTokenBudget` (`AiSettings.cs:151`). `Provider`, `Model` and `ApiKey` are required, and the
    `Endpoint` rules checked, only once `Enabled` is true (`:171-226`, early exit at `:173-176`), so
    the section ships in every appsettings file; `CacheTtl` must be positive (`:220-225`). When `Ai:Enabled` is false the host still gets the
@@ -333,19 +341,19 @@ start, and the evaluation harness ships beside the package.**
     `RecordedResponses` (`RecordedResponses.cs:20`), which reads and writes a `ChatResponse` through
     `AIJsonUtilities.DefaultOptions` (`:26-27`), the abstraction's own JSON shape and never a vendor
     wire format, so a provider swap cannot invalidate a corpus (`:9-19`); `GoldenReplayTestsBase`
-    (`GoldenReplayTestsBase.cs:24`), which replays every case through the subclass's real code path
-    with a fresh client per case (`:88`), collects failures rather than stopping at the first
-    (`:64-70`) and fails an EMPTY corpus, because an evaluation that evaluates nothing passes forever
+    (`GoldenReplayTestsBase.cs:31`), which replays every case through the subclass's real code path
+    with a fresh client per case (`:133`), collects failures rather than stopping at the first
+    (`:84-101`) and fails an EMPTY corpus, because an evaluation that evaluates nothing passes forever
     (`:104-113`); every `GoldenReplayCase` records the hash of the prompt contract it was recorded
     against (`GoldenReplayCase.cs:19`), and the base fails, naming each stale case, when that hash
     differs from the `CurrentContract` the subclass supplies (`GoldenReplayTestsBase.cs:40`, the fact
     at `:56`), so a prompt change cannot pass against recordings of the old prompt; and `PromptContractPinTestsBase` (`PromptContractPinTestsBase.cs:25`), whose two
     facts fail a contract with no recorded hash (`:39`) and a recorded hash that no longer matches
     (`:60`), against a pin file the subclass names (`:36`). The package takes the governed package
-    and no vendor SDK (`MMCA.Common.AI.Testing.csproj:35`, reason at `:25-33`). The framework then
+    and no vendor SDK (`MMCA.Common.AI.Testing.csproj:31`, reason at `:21-29`). The framework then
     subclasses both bases over a reference contract nobody deploys
     (`MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Evaluation/ReferencePrompts.cs:30`), a three-case
-    corpus (`ReferenceGoldenReplayTests.cs:17`, cases at `:20`) and a pin file
+    corpus (`ReferenceGoldenReplayTests.cs:23`, cases at `:29`) and a pin file
     (`ReferencePromptContractTests.cs:11`, path at `:17`, the recorded hash at
     `Evaluation/Golden/prompt-versions.json:2`), so the gate and the prompt-change protocol run on
     every MMCA.Common pull request rather than only in the repos that consume them.
@@ -384,7 +392,7 @@ start, and the evaluation harness ships beside the package.**
   does not exist. A boolean everyone has to remember to check is the version of this that fails.
 - **A refusal at registration beats a finding at review.** "We shipped a model call and nothing
   inspects it" and "we turned tools on and nothing decides which" are both deployment failures now,
-  with the fix in the message (`DependencyInjection.cs:200-203`). A bound nobody reaches is not a
+  with the fix in the message (`DependencyInjection.cs:215-220`). A bound nobody reaches is not a
   bound, and the tenth user is the wrong person to discover it.
 - **Hashing the prompt is what makes a model dependency evaluable at all.** Recorded golden answers
   are valid for one exact combination of name, version, model and text. Deriving the identity from
@@ -410,7 +418,7 @@ start, and the evaluation harness ships beside the package.**
 - **Off by absence puts a null on the consumer.** Because no client is registered when `Ai:Enabled`
   is false, a feature resolves the client with `GetService` and holds a nullable dependency: ADC's
   registration does exactly that and its scoring service takes `IChatClient?`
-  (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:41-55`, `GetService` at `:53`,
+  (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:46-59`, `GetService` at `:57`,
   `SessionScoringService.cs:48`). The disabled path is a branch the consumer writes, not a flag the
   framework reads for it.
 - **A provider is now two references and a name, not one.** A host has to add the adapter package
@@ -420,20 +428,21 @@ start, and the evaluation harness ships beside the package.**
   a surprise at the first call.
 - **Spend is queried under framework names, and the `provider` dimension changed value.** ADC's token
   counters report on `MMCA.Common.AI` under the framework's counter names, so the App Insights spend
-  alert and any saved query key on those rather than on a per-service meter
-  (`MMCA.ADC.Conference.Service/Program.cs:273-274`). Reading the tag from the client's metadata also
-  moves the value from `Anthropic` to `anthropic`, which a saved query has to follow in the same
-  release (`MMCA.Common/UPGRADING.md:1923-1925`).
+  alert and any saved query key on those rather than on a per-service meter; the host adds no meter of
+  its own, since `MMCA.Common.Aspire` exports `MMCA.Common.AI`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`, `:92`). Reading the tag
+  from the client's metadata also moves the value from `Anthropic` to `anthropic`, which a saved query
+  has to follow in the same release (`MMCA.Common/UPGRADING.md:2291-2293`).
 - **An enabled host is refused at startup, not on a first request.** Options validation fails a blank
-  `Ai:Provider`, `Ai:Model` or `Ai:ApiKey` (`AiSettings.cs:160-181`), a `Timeout` at or below zero or
-  above the one-hour cap (`:188-200`, cap at `:39`), a provider name no factory matches
+  `Ai:Provider`, `Ai:Model` or `Ai:ApiKey` (`AiSettings.cs:178-199`), a `Timeout` at or below zero or
+  above the one-hour cap (`:206-218`, cap at `:39`), a provider name no factory matches
   (`Providers/AiProviderValidator.cs:32-34`), and an `Ai:Endpoint` that is relative (since v1.207.0)
-  or, outside Development, not https (`AiSettings.cs:209-229`; the https rule is a breaking change of
-  v1.313.0, `MMCA.Common/CHANGELOG.md:64`, `MMCA.Common/UPGRADING.md:73`). `Ai:RequireGuardrail` true
+  or, outside Development, not https (`AiSettings.cs:234-254`; the https rule is a breaking change of
+  v1.313.0, `MMCA.Common/CHANGELOG.md:676`, `MMCA.Common/UPGRADING.md:441`). `Ai:RequireGuardrail` true
   and `Ai:AllowTools` with no `IChatToolPolicy` are both registration failures, and a content-policy
   pattern that does not compile fails the host too (Decision item 7). Pinning the model refuses per
   call instead: a `PromptContract` that disagrees with `Ai:Model` becomes a refused call
-  (`MMCA.Common/UPGRADING.md:1927-1938`). That is the intended direction, and each default that can
+  (`MMCA.Common/UPGRADING.md:2295-2306`). That is the intended direction, and each default that can
   refuse was a breaking one.
 - **The input budget is an estimate, and says so.** It reads the instructions, message and reasoning
   text, tool results and tool-call arguments, so images, tool schemas, provider-side additions and
@@ -444,7 +453,7 @@ start, and the evaluation harness ships beside the package.**
   (`DependencyInjection.cs:36-39`). The provider span is absent on a hit, so the two are
   distinguishable, but a spend graph read without that context over-reports.
 - **The framework ships two content policies, and both are narrow.** Contact-detail redaction
-  (`PiiRedactionGuardrail.cs:40`) and the injection and blocked-response policy
+  (`PiiRedactionGuardrail.cs:41`) and the injection and blocked-response policy
   (`ContentPolicyGuardrail.cs:82`) are shipped because neither judgement varies by application: a
   phone number is never evidence for anything a model is asked, and an imperative aimed at the model
   is never the input's own argument. The built-in marker list stays deliberately small (eight
@@ -480,24 +489,24 @@ start, and the evaluation harness ships beside the package.**
   free-standing model literal and no per-service meter; its output ceiling is one named constant
   (`:71`) that `Ai:MaxOutputTokens` clamps again.
 - **Upgrading across this release is a mapped change, not a silent one.**
-  `MMCA.Common/UPGRADING.md:1893-1942` carries the old-to-new table (`:1916-1921`) (the removed `AiProvider` enum, the
+  `MMCA.Common/UPGRADING.md:2261-2310` carries the old-to-new table (`:2284-2289`) (the removed `AiProvider` enum, the
   `string? configuredProvider` constructor, the factory), the four mechanical steps for a host on the
   Anthropic provider, the `provider` tag casing change and the three new default bounds.
 - **ADC runs on the adapter package, the shipped guardrails and the harness.** The Conference module
   references `MMCA.Common.AI` alone (`MMCA.ADC.Conference.Infrastructure.csproj:19`); the host
   references the adapter (`MMCA.ADC.Conference.Service.csproj:33`) and calls
-  `AddAnthropicAiProvider()` (`MMCA.ADC.Conference.Service/Program.cs:240`),
+  `AddAnthropicAiProvider()` (`MMCA.ADC.Conference.Service/Program.cs:239`),
   `AddConferenceAiGuardrails(configuration)` (`:252`) and `AddMmcaChatClient` (`:254`).
-  `AddConferenceAiGuardrails` (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:90`)
-  registers `AddPiiRedactionGuardrail()` (`:100`), `AddContentPolicyGuardrail(configuration)` (`:101`)
-  and the module's own `SessionScoreResponseGuardrail` (`:104`). The golden suite runs on the shipped
+  `AddConferenceAiGuardrails` (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:85`)
+  registers `AddPiiRedactionGuardrail()` (`:96`), `AddContentPolicyGuardrail(configuration)` (`:97`)
+  and the module's own `SessionScoreResponseGuardrail` (`:104-105`). The golden suite runs on the shipped
   bases (`GoldenReplayTests.cs:35`, `PromptContractTests.cs:180`).
 - **Store and Helpdesk adopt nothing.** Section 16 remains N/A for both until a product feature of
   theirs calls a model.
 - **Section 16 scores M4/I9 for ADC.** Token usage, model id and prompt version reach telemetry
   through one shared source, the per-call ceiling is clamped by configuration at the framework
   boundary, and `GuardrailChatClient` is composed because `AddConferenceAiGuardrails` registers three
-  guardrails (`Website/docs-src/governance/adc-ArchitectureScorecard.md:80`). The framework side of
+  guardrails (`Website/docs-src/governance/adc-ArchitectureScorecard.md:82`). The framework side of
   that is the shipped `PiiRedactionGuardrail`, `ContentPolicyGuardrail` and the
   `Ai:RequireGuardrail` default; the ADC side is the registration above.
 
@@ -688,6 +697,62 @@ tool-role message and a tool result as untrusted input, matched and redacted lik
 default one hour at `:42`) is the lifetime the namespaced cache wrapper gives every cached response
 (`DependencyInjection.cs:176-189`). Consumer changes are in `MMCA.Common/UPGRADING.md` under 1.335.0.
 The earlier revisions keep their anchors as written.
+
+## Revision (2026-12-06)
+Re-verified against current source. No decision changed in direction; the pipeline, the refusals,
+the guardrails' behavior and ADC's registrations are unchanged. The Anthropic SDK pin moved, ADC's
+host no longer registers the framework meter itself, the PII policy's JSON rewriting moved into a
+shared helper, and most anchors moved.
+
+1. Decision item 2 states the Anthropic SDK pin as 13.16.0
+   (`MMCA.Common/Directory.Packages.props:152`), shipped in v1.330.0
+   (`MMCA.Common/CHANGELOG.md:241`). The other AI pins are unchanged in value:
+   `Microsoft.Extensions.AI` and `Microsoft.Extensions.AI.OpenAI` on `$(MmcaExtensionsVersion)`
+   (`:145`, `:157`; 10.11.1 at `:50`, 11.0.1 at `:61`) and `OpenAI` 2.15.0 (`:158`).
+2. The Context and the Trade-offs no longer cite a meter registration in ADC's Conference host:
+   no `MMCA.ADC/Source` code file calls `AddMeter` or registers the `MMCA.Common.AI` meter or trace
+   source by name, and the meter and trace
+   source are exported by `MMCA.Common.Aspire`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`, `:73`, `:92`). The
+   old anchor (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:273-274`) is now
+   `AddAuditTrail` (`:274`).
+3. Decision item 7 states that `PiiRedactionGuardrail` rewrites `JsonElement` string values through
+   the internal `JsonStringValues` helper it shares with `ContentPolicyGuardrail`
+   (`MMCA.Common/Source/Core/MMCA.Common.AI/Guardrails/JsonStringValues.cs:16`, `Rewrite` at `:40`,
+   `WriteRewritten` at
+   `:52-84`, numbers, booleans and nulls copied at `:79-83`; called at
+   `PiiRedactionGuardrail.cs:163` and `ContentPolicyGuardrail.cs:393`). The PII policy's own
+   `RedactJson` and `WriteRedacted` no longer exist.
+4. Anchors re-verified against current source: `AiSettings` (`Provider` at `:59`, `Endpoint` at
+   `:88`, `RequireGuardrail` at `:125`, required fields at `:178-199`, `ValidateEndpoint` at
+   `:234-254` called at `:201`, `Timeout` checks at `:206-218`, the fail-closed Development check at
+   `:256-264`); `MMCA.Common.AI/DependencyInjection.cs` (overload at `:89`, provider validator at
+   `:95`, `PostConfigure` at `:126-127`, `ValidateOnStart` at `:129`, pipeline at `:153-199`, cache
+   at `:176-190`, sensitive-data flag at `:192` and `:197`, source name at `:196`, prompt tagging at
+   `:198`, `RefuseAnUngovernedHost` at `:221` with its refusals at `:226-239` and `:241-248` and its
+   remark at `:215-220`, `IsPromptInjectionGuardrail` at `:264-278`, `CreateProviderChatClient` at
+   `:293` with match and build at `:298-301`, `IsDevelopmentHost` at `:316-320`);
+   `IAiProviderFactory.Create` (`:43`); `OpenAiProviderFactory` (endpoint at `:40-43`, client build
+   at `:45-47`); `MMCA.Common.LayerEnforcement.targets` (`EnforceAiLayerBoundary` at `:108`,
+   condition at `:110`, refusal at `:111-121`); `ArchitectureRules.Ai.cs` (second rule at `:74`,
+   check at `:82`, classification at `:97-105`); `BoundedChatClient` (strip at `:250-254`,
+   `FilterTools` at `:290-327`, `Allowed` at `:310`, confirmation at `:318`, no-policy strip at
+   `:300-303`); `PiiRedactionGuardrail` (class at `:41`, patterns at `:72-82`, content switch at
+   `:124-158`, `RedactArgument` at `:160-165`, `RedactText` at `:177`, `ProtectedData` at
+   `:119-121` and `:126`, pass-through at `:110` and `:157`, metadata at `:137` and `:149-150`,
+   `RawRepresentation` at `:113-116`, `Instructions` at `:36-38`);
+   `GuardrailServiceCollectionExtensions` (`AddPiiRedactionGuardrail` at `:34`, registrations at
+   `:38-42`); `MMCA.Common.AI.Testing` (`ProjectReference` at csproj `:31`, reason at `:21-29`,
+   `GoldenReplayTestsBase` at `:31`, failures at `:84-101`, per-case client at `:133`,
+   `ReferenceGoldenReplayTests` at `:23`, cases at `:29`); the CHANGELOG entries for the tool-result
+   inspection (`MMCA.Common/CHANGELOG.md:87`), the https rule (`:676`), L244 (`:1614`),
+   `ContentPolicyGuardrail` (`:2878`) and `PiiRedactionGuardrail` (`:2924`); `MMCA.Common/UPGRADING.md`
+   (`[1.207.0]` at `:2261-2310`, table at `:2284-2289`, casing note at `:2291-2293`, defaults at
+   `:2295-2306`; https rule at `:441`); ADC's wiring (`Program.cs:239`, Conference
+   `DependencyInjection.cs` client registration at `:46-59`, `GetService` at `:57`,
+   `AddConferenceAiGuardrails` at `:85`, registrations at `:96`, `:97`, `:104-105`); and the ADC
+   section 16 row (`Website/docs-src/governance/adc-ArchitectureScorecard.md:82`, still M4/I9). The
+   earlier revisions keep their anchors as written.
 
 ## Related
 [ADR-111](111-ai-session-scoring-governance.md) (the record this one extends: every scoring-specific

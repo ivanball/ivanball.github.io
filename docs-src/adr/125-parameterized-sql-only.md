@@ -1,7 +1,7 @@
 # ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate
 
 ## Status
-Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0.
+Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the `CA2100` suppression on `SaveChangesAsync`, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0.
 
 ## Context
 The supported way to read data is the repository plus specification contract
@@ -25,9 +25,9 @@ Two call sites that look identical, opposite safety, and the difference is three
 The framework also runs on four engines ([ADR-018](018-polyglot-persistence.md)), and one of them has
 no SQL command surface at all, so "raw SQL" cannot be offered as a capability every host has. Before
 v1.192.0 the landing shape for a raw scalar read was four keyless `ValReturn<T>` entities mapped to no
-table and queried by nobody (`MMCA.Common/CHANGELOG.md:3033-3039`); the pair of additions this record
-covers shipped in v1.192.0 (`MMCA.Common/CHANGELOG.md:2918`, the interface at `:2988-2997` and the
-fitness base at `:2998-3001`).
+table and queried by nobody (`MMCA.Common/CHANGELOG.md:3645-3651`); the pair of additions this record
+covers shipped in v1.192.0 (`MMCA.Common/CHANGELOG.md:3530`, the interface at `:3600-3609` and the
+fitness base at `:3610-3613`).
 
 ## Decision
 Give raw SQL exactly one door whose signature makes the unsafe call uncompilable, and ban the four raw
@@ -45,14 +45,14 @@ EF members in module code with a fitness test rather than a guideline.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/EFRawSqlQueryExecutor.cs:29`)
   resolves the host's default physical source (`:51`), and it is registered only when that default
   source is on a relational engine
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:459`, registration at
-  `:461`). A Cosmos-default host has no registration, so a service that injects the interface there
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:511`, registration at
+  `:513`). A Cosmos-default host has no registration, so a service that injects the interface there
   fails with an unresolved-service error rather than on its first statement. The interface
   (`IRawSqlQueryExecutor.cs:17-23`), the executor (`EFRawSqlQueryExecutor.cs:19-25`) and the
-  registration method (`DependencyInjection.cs:440-446`) all document the missing registration and
+  registration method (`DependencyInjection.cs:492-498`) all document the missing registration and
   its timing: at container build in Development, where the default host validates the container, and
   on first resolution elsewhere (`IRawSqlQueryExecutor.cs:21-22`, `EFRawSqlQueryExecutor.cs:23-24`,
-  `DependencyInjection.cs:444-445`). No host in the four repos sets `ValidateOnBuild` itself, and the
+  `DependencyInjection.cs:496-497`). No host in the four repos sets `ValidateOnBuild` itself, and the
   hosts that register the executor build through `WebApplication.CreateBuilder` (for example
   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:13`), so the container is validated at
   startup only where the default builder turns validation on (the Development environment), and
@@ -61,8 +61,8 @@ EF members in module code with a fitness test rather than a guideline.
   `IDbContextFactory` and calls EF's `Database.SqlQuery<T>` on it (`EFRawSqlQueryExecutor.cs:52`), so
   the read shares the caller's connection and any transaction an `ITransactional` command opened. It is
   registered scoped, by the call that follows the singleton `IQueryableExecutor` and deliberately not a
-  singleton itself (`DependencyInjection.cs:117`, the sibling at `:112` and the reason at `:114-116`;
-  the scoped registration itself at `:461`), and is `internal sealed` (`EFRawSqlQueryExecutor.cs:29`),
+  singleton itself (`DependencyInjection.cs:118`, the sibling at `:113` and the reason at `:115-117`;
+  the scoped registration itself at `:513`), and is `internal sealed` (`EFRawSqlQueryExecutor.cs:29`),
   so the abstraction is the only public surface.
 - **The ban is a test, not a paragraph.** `ModuleCode_UsesParameterizedSqlOnly`
   (`RawSqlConventionTestsBase.cs:67`) scans the `.cs` files of every mapped module and fails on member
@@ -82,19 +82,19 @@ EF members in module code with a fitness test rather than a guideline.
   the `SET IDENTITY_INSERT` statement has no parameterized form, because a T-SQL identifier cannot be a
   command parameter, and the schema and table names are read off EF model metadata rather than caller
   input
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:424-426`,
-  the OFF statement built at `:428` and run at `:443`, or best-effort through `TryToggleOffAsync` at
-  `:439` when the save fails, both built from the identity group's schema and table). The statement
-  comes from the engine's explicit-key insert dialect (selected at `DbContextFactory.cs:296-297`,
-  passed in at `:366` and received by the call site's method at `:389`), and SQL Server
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:423-425`,
+  the OFF statement built at `:427` and run at `:442`, or best-effort through `TryToggleOffAsync` at
+  `:438` when the save fails, both built from the identity group's schema and table). The statement
+  comes from the engine's explicit-key insert dialect (selected at `DbContextFactory.cs:295-296`,
+  passed in at `:365` and received by the call site's method at `:388`), and SQL Server
   is the one engine that implements it
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/SQLServerDataSourceEngine.cs:162-163`).
   The call site restates the same reasoning in a plain comment above the ON statement
-  (`DbContextFactory.cs:423`), with no analyzer suppression on the method that issues it. The same
+  (`DbContextFactory.cs:422`), with no analyzer suppression on the method that issues it. The same
   reasoning appears a third time as a `CA2100` suppression on `SaveChangesAsync`
-  (`DbContextFactory.cs:272-273`), the method that selects the dialect, rather than on the method
-  that runs the statement. The allow-list reason itself still says the call site carries a matching
-  `S2077` suppression (`RawSqlConventionTests.cs:29-30`), which no longer matches the source.
+  (`DbContextFactory.cs:271-272`), the method that selects the dialect, rather than on the method
+  that runs the statement, and the allow-list reason names that `CA2100` suppression on
+  `SaveChangesAsync` as the matching one (`RawSqlConventionTests.cs:29-30`).
   MMCA.ADC declares no override, so it inherits the empty list
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/RawSqlConventionTests.cs:14-16`, with
   the reason written in its class documentation at `:10-12`), and MMCA.Store declares the empty list
@@ -102,7 +102,7 @@ EF members in module code with a fitness test rather than a guideline.
   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/RawSqlConventionTests.cs:18`).
   MMCA.Helpdesk leaves the list un-overridden on purpose, so the scaffold hands an adopter an empty list
   rather than an inherited exemption
-  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:186-190`).
+  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:203-207`).
   The three application repos therefore start at zero: the rule blocks every new raw call site rather than
   ratcheting down from an inherited set.
 - **All four repos subclass the same body.** MMCA.Common declares no business modules, so its subclass
@@ -114,7 +114,7 @@ EF members in module code with a fitness test rather than a guideline.
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:51-54`). MMCA.Store
   takes the base scan unchanged too
   (`RawSqlConventionTests.cs:12`, `:15`), and so does MMCA.Helpdesk
-  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:191-194`).
+  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:208-211`).
 
 ## Rationale
 - **A signature outranks a guideline.** Both halves of this decision aim at the same thing from
@@ -339,6 +339,38 @@ base and the CHANGELOG grew through v1.315.0 (`MMCA.Common/CHANGELOG.md:7`).
    `:1293` (header `:1240`, item M229). `EFRawSqlQueryExecutor.cs` (`:29`, `:51`, `:52`) and the
    consumer subclass anchors for Common, Store and Helpdesk still hold as cited. The earlier
    revisions and Status sentences keep their anchors as recorded on their dates.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the `FormattableString`-only contract, the
+conditional relational registration and its timing, the fitness base, the one-entry `AllowedFiles`
+ratchet and every consumer subclass are unchanged. One statement no longer matched source and is
+corrected in place, and anchors moved as `DependencyInjection.cs`, `DbContextFactory.cs`, the
+Helpdesk architecture tests and the CHANGELOG changed through v1.338.0 (`MMCA.Common/CHANGELOG.md:7`).
+
+1. The Common allow-list reason no longer mentions an `S2077` suppression: it says
+   `DbContextFactory` carries the matching `CA2100` suppression on `SaveChangesAsync` with the same
+   reasoning (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawSqlConventionTests.cs:29-30`),
+   which matches the attribute at `DbContextFactory.cs:271-272`. The Decision bullet no longer calls
+   that comment stale; the 2026-11-23 revision's note is left as recorded on its date.
+2. Anchors re-verified against current source: `DependencyInjection.cs` call site `:118`, sibling
+   `:113`, reason `:115-117`, `AddRawSqlQueryExecutor` summary `:492-498` (timing wording
+   `:496-497`, method `:502`), relational check `:511`, scoped registration `:513`;
+   `DbContextFactory.cs` `CA2100` suppression `:271-272` (on `SaveChangesAsync` at `:273`), dialect
+   selection `:295-296`, passed into `SaveExplicitKeyGroupsAsync` at `:365`, that method's dialect
+   parameter `:388`, plain comment `:422`, ON statement `:423-425`, OFF statement built `:427` and
+   run `:442`, `TryToggleOffAsync` called at `:438` and defined at `:461`;
+   `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` comment
+   `:203-207`, class `:208-211` (still no `AllowedFiles` override); `MMCA.Common/CHANGELOG.md`
+   v1.192.0 header `:3530`, `IRawSqlQueryExecutor` entry `:3600-3609` (still ending on the original
+   `NotSupportedException` sentence at `:3609`), `RawSqlConventionTestsBase` entry `:3610-3613`,
+   `ValReturn<T>` removal `:3645-3651` (its `IRawSqlQueryExecutor` mention at `:3648`); the v1.218.0
+   header `:2430`, its Breaking summary `:2434` and the conditional registration bullet `:2437`; the
+   v1.247.0 failure-path toggle-off entry is `:1905` (header `:1852`, item M229), still without
+   naming `TryToggleOffAsync`. `RawSqlConventionTestsBase.cs` (`:40`, `:67`, `:82`, `:116`),
+   `SQLServerDataSourceEngine.cs:162-163`, `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:13`,
+   the ADC (`:14-16`), Store (`:12`, `:15`, `:18`) and Common (`:17-22`, `:25-32`) subclasses and
+   `AdcArchitectureMap.cs:51-54` still hold as cited. The earlier revisions and Status sentences keep
+   their anchors as recorded on their dates.
 
 ## Related
 [ADR-055](055-repository-and-specification-contract.md) (the repository plus specification path this

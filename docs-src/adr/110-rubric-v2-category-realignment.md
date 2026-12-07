@@ -11,7 +11,10 @@ dates moved to the 2026-10-18 re-scores, the articles no longer name the old tit
 the drift prompt is now a tracked harness file. Revised 2026-10-26: evidence dates moved to the
 2026-10-22 re-scores, which lowered MMCA.Common's section 10 row from M4/I9 to M4/I8. Revised
 2026-11-23: evidence dates moved to the 2026-10-29 re-scores at v1.265.1 with every cited value
-unchanged, and the backlog headers are recorded as carrying the framework pin as well.
+unchanged, and the backlog headers are recorded as carrying the framework pin as well. Revised
+2026-12-06: evidence dates moved to the 2026-11-23 re-scores at v1.315.0, which lowered MMCA.Common's
+section 16 row from M4/I9 to M4/I8; every header now also carries a 2026-11-24 facts re-verification
+line, and the messaging rationale no longer names MassTransit, which left MMCA.Common in v1.316.0.
 
 ## Context
 The 34-category Architecture Evaluation Criteria
@@ -59,7 +62,7 @@ two overlap-heavy categories in place and adding criteria to eleven others.**
    and stating the scope-out in the scorecard's N/A note (Sigma-weight 79). MMCA.Common was scoped
    out the same way at the rebase and is no longer: it scores the category from 2026-09-11, first at
    M2/I5 when `MMCA.Common.AI` shipped under [ADR-120](120-governed-chat-client-boundary.md), and at
-   M3/I6 from 2026-09-15 (M4/I9 as of 2026-10-29, `Website/docs-src/governance/common-ArchitectureScorecard.md:80`), so its weight-2 row rejoined both denominators (Sigma-weight 82).
+   M3/I6 from 2026-09-15 (M4/I8 as of 2026-11-23, `Website/docs-src/governance/common-ArchitectureScorecard.md:81`), so its weight-2 row rejoined both denominators (Sigma-weight 82).
    MMCA.ADC scores it: its AI
    session-scoring feature calls the Anthropic Messages API in production, so the weight-2 category
    is live in both of its denominators from the 2026-09-04 re-score
@@ -90,10 +93,10 @@ two overlap-heavy categories in place and adding criteria to eleven others.**
    its weight-2 row re-enters both denominators and its sum returns to 81. Since the rebase, every
    repo has re-scored section 10 against the v2 criteria, so no row carries a merged-prior figure:
    MMCA.Common re-scored it on 2026-09-04 and confirmed it, and its row reads M4/I8 after the
-   2026-10-29 re-score (`Website/docs-src/governance/common-ArchitectureScorecard.md:74`); MMCA.Store's row reads M3/I8
-   (`Website/docs-src/governance/store-ArchitectureScorecard.md:51`); MMCA.ADC's row scores it on the
-   v2 criteria at M3/I8 (`Website/docs-src/governance/adc-ArchitectureScorecard.md:74`, evidence as of
-   2026-10-29 per `:5`). MMCA.Common's section 16 scope-out ended on 2026-09-11, taking its sum to 82.
+   2026-11-23 re-score (`Website/docs-src/governance/common-ArchitectureScorecard.md:75`); MMCA.Store's row reads M3/I8
+   (`Website/docs-src/governance/store-ArchitectureScorecard.md:53`); MMCA.ADC's row scores it on the
+   v2 criteria at M3/I8 (`Website/docs-src/governance/adc-ArchitectureScorecard.md:76`, evidence as of
+   2026-11-23 per `:5`). MMCA.Common's section 16 scope-out ended on 2026-09-11, taking its sum to 82.
 
 6. **Landing order.** The rubric, the three scorecards, the three backlogs, and this record land in
    one Website PR, because the workflow reads its category list from the scorecard rows and a rubric
@@ -107,7 +110,8 @@ Replacing in place preserves every `#NN` citation in the backlogs, every `§NN` 
 scorecard history, the command document's Part A/B/C dispatch split, and the literal 34 in the
 command, workflow, and agent prompts. The two slots chosen were the two whose criteria were already scored elsewhere, so
 the information loss is limited to relocating a handful of lines. Messaging earns a weight-3 slot
-because a MassTransit plus Service Bus system with an outbox has its operational heart in exactly
+because a broker-backed system with an outbox (native transports over the vendor SDKs, ADR-118) has
+its operational heart in exactly
 the concerns §6 conflated with in-process dispatch. AI-native earns a slot because an explicit,
 criteria-backed scope-out is more honest than silence where the category does not apply, and the
 category is scored the day a feature calls a model, which for MMCA.ADC is the day the rubric shipped
@@ -118,9 +122,10 @@ scorecard rows for a decision three lines can record.
 - The index trend line carries a denominator change. The headers recorded both the old and the
   new fractions only in the 2026-09-04 cycle where it happened (the rubric v2 PR, Website `b697c84`,
   and the same-day MMCA.ADC re-score, Website `994fad9`); today both the scorecard and the backlog
-  headers carry the current fractions alone, with the evidence date and the framework pin, and only
-  the scorecard adds the rubric version (no backlog header names one), so a cross-boundary comparison
-  has to read the scorecard's version line rather than a header note.
+  headers carry the current fractions alone, with the evidence date and the framework pin plus a
+  separate "Facts re-verified" line naming the later framework version at which the scores were
+  re-checked unchanged, and only the scorecard adds the rubric version (no backlog header names one),
+  so a cross-boundary comparison has to read the scorecard's version line rather than a header note.
 - §10 is scored at carried figures that were earned against different criteria until the first
   re-score, which the row says explicitly. Store's §10 sits at implementation 8, so its
   implementation-band priority rises from 2 to 3 with the weight before any new evidence is read.
@@ -231,3 +236,47 @@ prompt entries, and the description of the backlog headers.
    `feature-flags-cqrs-pipeline.md:277`, `:413`; `architecture-fitness-functions.md:169`, `:579`,
    `:682-683`; `34-category-architecture-rubric.md:61`; `ArchitectureEvaluationCriteria.md:768`;
    `DriftAnalysis-prompt.md:158`, `:164`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the 34-category numbering, the section 10 and
+section 16 replacements, the three weight sums and the MMCA.ADC and MMCA.Store values this record
+cites are unchanged; what moved is the evidence date of the three scorecards, MMCA.Common's section
+16 implementation score, the facts re-verification line on every header, the messaging rationale,
+and the line positions of the scorecard rows and article Notes.
+
+1. The scorecards were re-scored on 2026-11-23 at v1.315.0, all three still on rubric version 2
+   (`Website/docs-src/governance/common-ArchitectureScorecard.md:5`, `adc-ArchitectureScorecard.md:5`,
+   `store-ArchitectureScorecard.md:5`). Items 2 and 5 of the Decision now carry the 2026-11-23 date.
+2. MMCA.Common's section 16 row now reads weight 2, M4/I8, 8/16 (`common-ArchitectureScorecard.md:81`),
+   down from the M4/I9 the 2026-11-23 revision recorded; the scorecard summary attributes it to two
+   partial criteria, guardrails and evaluation (`:16`). Decision item 2 now reads M4/I8. Its weight-2
+   row stays in both denominators (Sigma-weight 82, from 328/4 at `:10`). The section 10 rows are
+   unchanged in value: MMCA.Common M4/I8 (`:75`), MMCA.ADC M3/I8 (`adc-ArchitectureScorecard.md:76`),
+   MMCA.Store M3/I8 (`store-ArchitectureScorecard.md:53`). MMCA.ADC section 16 still reads M4/I9
+   (`adc-ArchitectureScorecard.md:82`, Sigma-weight 81 from 324/4 at `:11`); MMCA.Store section 16
+   is N/A (`store-ArchitectureScorecard.md:59`, Sigma-weight 79 from 316/4 at `:11`).
+3. Every scorecard and backlog header now carries, beside the evidence date and framework pin
+   (v1.315.0), a "Facts re-verified 2026-11-24 against MMCA.Common v1.318.0" line stating that scores
+   are unchanged from the evidence date (`common-ArchitectureScorecard.md:6`,
+   `adc-ArchitectureScorecard.md:7`, `store-ArchitectureScorecard.md:7`;
+   `Website/docs-src/governance/common-RemediationBacklog.md:5`, `adc-RemediationBacklog.md:5`,
+   `store-RemediationBacklog.md:5`). The backlog headers at `:3` still name no rubric version. The
+   first Trade-offs bullet now names the second line.
+4. The Rationale no longer describes the messaging stack as MassTransit plus Service Bus: MassTransit
+   left MMCA.Common in v1.316.0 (`MMCA.Common/CHANGELOG.md:579`), and the broker transports are
+   framework code over the vendor SDKs (`MMCA.Common/Directory.Packages.props:164-167`, ADR-118).
+5. The article mentions of the former titles still say "former" and still sit in the Notes blocks
+   (`Website/docs-src/articles/feature-flags-cqrs-pipeline.md:377`, Notes from `:294`;
+   `architecture-fitness-functions.md:752-753`, Notes from `:618`). The one body sentence outside a
+   Notes block is now at `architecture-fitness-functions.md:171`. The rubric article's Part C label
+   (`34-category-architecture-rubric.md:61`, rubric `ArchitectureEvaluationCriteria.md:768`) and the
+   drift prompt entries (`Docs/Planning/Drift/DriftAnalysis-prompt.md:158`, `:164`, the latter still
+   reading N/A in both apps) are unchanged.
+6. Anchors re-verified against current source: `common-ArchitectureScorecard.md:5`, `:6`, `:10`, `:16`,
+   `:75`, `:81`; `adc-ArchitectureScorecard.md:5`, `:7`, `:11`, `:76`, `:82`;
+   `store-ArchitectureScorecard.md:5`, `:7`, `:11`, `:53`, `:59`; `common-RemediationBacklog.md:3`,
+   `:5`; `adc-RemediationBacklog.md:3`, `:5`; `store-RemediationBacklog.md:3`, `:5`;
+   `feature-flags-cqrs-pipeline.md:294`, `:377`; `architecture-fitness-functions.md:171`, `:618`,
+   `:752-753`; `34-category-architecture-rubric.md:61`; `ArchitectureEvaluationCriteria.md:768`;
+   `DriftAnalysis-prompt.md:158`, `:164`; `MMCA.Common/CHANGELOG.md:579`;
+   `MMCA.Common/Directory.Packages.props:164-167`.

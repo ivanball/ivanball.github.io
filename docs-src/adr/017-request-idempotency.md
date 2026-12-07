@@ -28,6 +28,10 @@ superseded); the auth POST inventory adds `revoke/current` and `view-as/end`, an
 refreshed. Revised 2026-12-03 (MMCA.Common v1.331.0): the stored record also binds the concrete path
 and query, so a key reused against another resource behind the same route template gets the same
 422, and the 30-second lock lease is recorded as not renewed; see Revision (2026-12-03).
+Revised 2026-12-06: the shared `[Idempotent]` inventory adds the machine-client promote and revoke,
+sign-in-link and webhook-subscription disable and enable POSTs, the shared `[NonIdempotent]`
+inventory adds the machine-client, machine-token, passkey, sign-in-link redeem, two-factor and
+webhook-subscription secret POSTs, and anchors are refreshed; see Revision (2026-12-06).
 
 ## Context
 Write endpoints (POST / PUT / PATCH) are exposed to **client retries and double-submits**: a flaky
@@ -52,9 +56,9 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   `idempotency:{SHA-256(subject | method | route template | client key)}`, where the subject is the
   caller's user id from `FindUserIdValue()` (the `sub` claim, falling back to
   `ClaimTypes.NameIdentifier`,
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`) or,
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`) or,
   unauthenticated, `anon:{remote address}` (`anon:unknown` when there is no address,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600-601`). Keying on the bare
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603`). Keying on the bare
   client-supplied value made the key space global: two callers who happened to choose the same value
   shared an entry, so one user's serialized response body was replayed to another, and because
   services can share a single cache instance the collision also reached across endpoints and across
@@ -66,16 +70,16 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   cross-restart replay holds only when a distributed backing is configured. A later request with the same
   key replays the cached response and adds an `X-Idempotent-Replay: true` header so clients can tell a
   replay from a fresh execution. The replay also re-emits the stored `Location` and `ETag` headers
-  (`IdempotencyFilter.cs:386-392`, fields at `IdempotencyRecord.cs:25-26`); `Location` is resolved
-  for `Created`, `CreatedAtRoute` and `CreatedAtAction` results (`IdempotencyFilter.cs:507-528`).
+  (`IdempotencyFilter.cs:434-442`, fields at `IdempotencyRecord.cs:31-32`); `Location` is resolved
+  for `Created`, `CreatedAtRoute` and `CreatedAtAction` results (`IdempotencyFilter.cs:563-584`).
 - **The key is bound to the request body and the concrete request target.** Every record carries a
   SHA-256 `RequestBodyHash` and a SHA-256 `RequestTargetHash` of the path plus query string exactly as
   received (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:27-33`,
-  computed at `IdempotencyFilter.cs:142-144` and `:208-212`). The cache key holds only the route
+  computed at `IdempotencyFilter.cs:143-145` and `:209-213`). The cache key holds only the route
   template, so the target hash is what tells `PUT /orders/1` from `PUT /orders/2`. A request reusing a
   key with a different body, or against a different target, is not replayed: it gets **422** with an
-  "Idempotency-Key reuse" `ProblemDetails` (body check `IdempotencyFilter.cs:411-417`, result `:341-350`;
-  target check `:421-428`, result `:359-368`), a status distinct from the in-flight 409 because the
+  "Idempotency-Key reuse" `ProblemDetails` (body check `IdempotencyFilter.cs:412-418`, result `:342-351`;
+  target check `:422-429`, result `:360-369`), a status distinct from the in-flight 409 because the
   client must pick a new key rather than retry. Each refusal increments `idempotency.conflict` tagged
   `kind=body_mismatch` or `kind=target_mismatch` (`IdempotencyMetrics.cs:24`, `:29`).
 - **The lock spans execute-and-store, and it is an `IDistributedLock` when one is registered.** The
@@ -86,16 +90,16 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   the process-local `InProcessDistributedLock` (which warns once that it is degraded) otherwise. The
   Redis lock is the single-instance `SET key token NX PX ttl` acquire with a compare-and-delete release
   script, held for a 30s time-to-live with a 5s wait for the current holder
-  (`IdempotencyFilter.cs:100`, `:107`). The lease is not renewed: an action that runs longer than 30s
+  (`IdempotencyFilter.cs:101`, `:108`). The lease is not renewed: an action that runs longer than 30s
   is no longer exclusive for the rest of its run, so a duplicate arriving after the lease lapses
   executes too (`IdempotentAttribute.cs:15-18`). Idempotent actions are expected to be short. A duplicate that cannot
   acquire within that wait, and finds nothing cached when it gives up, gets **409 Conflict** with a
   retry-with-the-same-key `ProblemDetails`: the original is still running somewhere, so executing would
-  be the double write this filter exists to prevent (`IdempotencyFilter.cs:262-271`).
+  be the double write this filter exists to prevent (`IdempotencyFilter.cs:281-290`).
 - **Infrastructure faults fail open.** When the lock backend throws, the action runs without the lock
-  (`IdempotencyFilter.cs:254-259`); a cache read fault counts as a miss (`:363-368`) and a store fault
-  is logged and swallowed (`:452-456`). Each increments the `idempotency.degraded` counter
-  (`IdempotencyMetrics.cs:46-47`).
+  (`IdempotencyFilter.cs:273-279`); a cache read fault counts as a miss (`:402-407`) and a store fault
+  is logged and swallowed (`:503-507`). Each increments the `idempotency.degraded` counter
+  (`IdempotencyMetrics.cs:52`, `RecordDegraded` at `:74`).
 - **The striped semaphore is the fallback for a host that registers no lock.** Without an
   `IDistributedLock` the filter serializes on a striped `SemaphoreSlim` (`KeyedSemaphoreStripe`, the
   same double-check pattern), which is correct for a single replica and for tests. Striping is
@@ -141,10 +145,10 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
 - **Response-shape coupling.** Only a 2xx `ObjectResult` or a body-less 2xx `StatusCodeResult` is cached,
   and the cached body is the serialized value, so an endpoint whose response depends on per-request state
   (other than the body) will replay the original, not a freshly-computed response. Of the response
-  headers, only `Location` and `ETag` are part of the record (`IdempotencyRecord.cs:25-26`); any other
+  headers, only `Location` and `ETag` are part of the record (`IdempotencyRecord.cs:31-32`); any other
   header the original wrote is not replayed.
 - **A lock or cache outage removes the guard rather than the endpoint.** Failing open
-  (`IdempotencyFilter.cs:254-259`) keeps writes available when Redis is down, at the price that
+  (`IdempotencyFilter.cs:273-279`) keeps writes available when Redis is down, at the price that
   duplicates arriving during the outage are not serialized; `idempotency.degraded` is the signal that
   this is happening.
 - **A key is only ever replayed to the caller that produced it.** Scoping to the subject means a
@@ -405,6 +409,66 @@ unchanged. Two points are now part of the Decision above, and the auth POST inve
    replaying a cached 204 would report a session as ended when the store was never touched
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-202`), so
    every POST on `AuthControllerBase` is still `[NonIdempotent]`.
+
+## Revision (2026-12-06)
+Re-verified against current source. The opt-in, the caller-scoped cache key, the body and target
+binding, the 30s lock lease with its 5s wait, the 24h default retention, the 409 for an in-flight
+duplicate and the fail-open posture are unchanged; the anchors in the Decision and Trade-offs moved
+and are re-pointed in place. The shared declaration inventory recorded in the earlier Revisions is
+incomplete, and their anchors are stale. Those sections are left as written.
+
+1. **The shared `[Idempotent]` inventory is wider than the Revision (2026-10-07) lists.** Besides
+   forgot-password and reset-password, send-email-confirmation and confirm-email, the entity create
+   POST and update PUT, the legal-acceptance POST and the `NotificationsController` POST, three more
+   shared bases declare it: `MachineClientsControllerBase` on promote and revoke
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:133-134`,
+   `:158-159`), `SignInLinkControllerBase` on the sign-in-link POST
+   (`.../Controllers/SignInLinks/SignInLinkControllerBase.cs:86-87`), and
+   `WebhookSubscriptionsControllerBase` on disable and enable
+   (`.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:155-156`, `:176-177`).
+2. **The shared `[NonIdempotent]` declarations hold.** Every POST on `AuthControllerBase` and the
+   only POST on `OAuthControllerBase` is still `[NonIdempotent]`; `UsersAdminControllerBase` still
+   declares its view-as, lock and unlock POSTs `[NonIdempotent]` itself, and neither the ADC
+   `UsersAdminController` nor the Store `AdminUsersController` declares an `[HttpPost]` or
+   `[NonIdempotent]` of its own; `UserAccountAuthControllerBase` still declares no POST. The earlier
+   Revisions also leave out the other shared `[NonIdempotent]` POSTs, each of which returns a
+   secret, a token pair or a single-use challenge: `MachineClientsControllerBase` create and rotate
+   (`.../Controllers/MachineClients/MachineClientsControllerBase.cs:75`, `:106`), the
+   `MachineTokenControllerBase` token POST (`.../Controllers/MachineClients/MachineTokenControllerBase.cs:46`),
+   four `PasskeysControllerBase` POSTs (`.../Controllers/Passkeys/PasskeysControllerBase.cs:63`,
+   `:111`, `:230`, `:255`), the `SignInLinkControllerBase` redeem POST
+   (`.../Controllers/SignInLinks/SignInLinkControllerBase.cs:115`), four `TwoFactorControllerBase`
+   POSTs (`.../Controllers/TwoFactor/TwoFactorControllerBase.cs:121`, `:152`, `:192`, `:221`) and
+   `WebhookSubscriptionsControllerBase` create and rotate-secret
+   (`.../Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:80`, `:135`). So
+   `SignInLinkControllerBase`, `MachineClientsControllerBase` and
+   `WebhookSubscriptionsControllerBase` each declare both ways within one base.
+3. Anchors re-verified against current source: in `IdempotencyFilter.cs` the 24h default is at
+   `:84` (applied at `:497`), the lock time-to-live and wait at `:101` and `:108`, the buffering
+   guard at `:125-126`, the no-key `next()` at `:135-140`, `ReadIdempotencyKey` blank-to-null at
+   `:175`, the lock fault at `:273-279`, the lock-wait 409 path at `:281-290`, the 422 titles at
+   `:346` and `:364`, the cache read fault at `:402-407`, the body and target checks at `:412-418`
+   and `:422-429` (null-tolerant for old records at `:420-422`), the replay headers at `:434-442`,
+   the store fault at `:503-507`, `ResolveLocation` at `:563-584` and the anonymous subject at
+   `:602-603`; `idempotency.degraded` is at `IdempotencyMetrics.cs:52` with `RecordDegraded` at
+   `:74`, and the conflict kinds remain at `:24` and `:29`; the record's `Location` and `ETag` are
+   at `IdempotencyRecord.cs:31-32`; `FindUserIdValue` is at
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`. In
+   `.../Controllers/AuthControllerBase.cs`, login `:76-77`, register `:101-102`, refresh
+   `:165-166`, `session/end` `:202-203`, revoke `:224-225`, `revoke/current` `:254-255`,
+   `view-as/end` `:405-407` and the per-session revoke `:458-459`; the OAuth exchange is at
+   `.../Controllers/OAuthControllerBase.cs:313-314`; in
+   `.../Controllers/Administration/UsersAdminControllerBase.cs`, view-as `:160` (`[NonIdempotent]`
+   at `:162`), lock `:224-225` and unlock `:257-258`; the `UserAccountAuthControllerBase` PUTs are
+   at `.../Controllers/UserAccountAuthControllerBase.cs:85` and `:111`; forgot-password and
+   reset-password at `.../Controllers/PasswordResetAuthControllerBase.cs:80-81` and `:104-105`;
+   send-email-confirmation and confirm-email at
+   `.../Controllers/EmailConfirmationControllerBase.cs:85-86` and `:113-114`; the entity create
+   POST at `.../Controllers/AggregateRootEntityControllerBase.cs:75-76`, the entity update PUT at
+   `.../Controllers/CrudEntityControllerBase.cs:89-90`, the legal-acceptance POST at
+   `.../Controllers/Legal/LegalAcceptanceControllerBase.cs:93-94` and the `NotificationsController`
+   POST at `.../Controllers/Notifications/NotificationsController.cs:43-44`. The passthrough tests
+   remain at `IdempotencyFilterPassthroughTests.cs:46`, `:68` and `:85`.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

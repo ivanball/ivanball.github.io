@@ -15,6 +15,11 @@ Revised 2026-10-21: anchors refreshed after the outbox releases through v1.247.0
 Revised 2026-10-26: a terminal unresolvable-type miss now stamps `LockedUntil` to the current time
 instead of clearing it, so the dead-letter retention window runs from the last failed attempt.
 Revised 2026-11-23: anchors refreshed after the outbox releases through v1.309.0.
+Revised 2026-12-06: the broker half now runs on the framework's own transports (MassTransit is
+banned, ADR-118), so the draining registration is an `IBrokerConsumerBuilder` member and no fault
+consumer is registered, and a terminal unresolvable-type miss now stamps `DeadLetteredOn` rather than
+saturating `RetryCount`, clears `LockedUntil`, and starts the dead-letter retention window from
+`DeadLetteredOn`.
 
 ## Context
 ADR-010 splits event evolution into a signal and a discipline. The signal (`SchemaVersion`, a
@@ -25,8 +30,10 @@ upcaster against, nowhere to register one, and no pipeline that would apply it. 
 enforced by convention plus review, and ADR-010's own Trade-offs section named building the extension
 point as follow-up work.
 
-The gap matters on both delivery paths the framework supports. On the broker path, MassTransit binds
-consumers by .NET message type, so a retired contract keeps arriving as its old type until every
+The gap matters on both delivery paths the framework supports. On the broker path, the framework's
+own broker topology binds each subscription to one event's wire name (its `[EventName]` declared
+name, or its CLR full name, in kebab case) and deserializes the body to that subscription's .NET
+type, so a retired contract keeps arriving as its old type until every
 producer has moved and every queue has drained; without an upcaster pipeline, a consumer either keeps
 handlers for both shapes or breaks. On the in-process path (`InProcessMessageBus` in monolith mode),
 outbox rows written before an upgrade deserialize to the old type and dispatch as-is. In both cases
@@ -42,10 +49,10 @@ support and no fitness function watching it.
    the registry store and route upcasters by runtime type; the generic interface supplies those
    members as default interface implementations so an author writes exactly one method. The
    abstraction lives in Application, not Domain (upcasting is a consumer-side concern) and not
-   Infrastructure (both delivery paths need it, and Application must stay MassTransit-free per the
-   microservice-extraction rules).
+   Infrastructure (both delivery paths need it, and the microservice-extraction rules keep
+   Application free of any broker client).
 2. **A chaining registry with envelope preservation.** `EventUpcasterRegistry`
-   (`Source/Core/MMCA.Common.Application/Services/EventUpcasterRegistry.cs`) indexes upcasters by
+   (`Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs`) indexes upcasters by
    source type and follows chains (V1 to V2 to V3) to the terminal contract, walking by each
    upcaster's declared `TargetType` so the constructor's acyclicity validation is what bounds the
    walk. After every hop the registry stamps `MessageId` and `DateOccurred` from the pre-hop
@@ -57,14 +64,17 @@ support and no fitness function watching it.
 3. **Both delivery paths consult the registry.** `DomainEventDispatcher` upcasts the
    integration-event branch to the terminal type before selecting `IIntegrationEventHandler<>`
    implementations (domain-event dispatch is untouched: intra-module handlers migrate with the
-   code). Broker hosts register `RegisterUpcastedIntegrationEventConsumer<TOld>()`
-   (`Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumerExtensions.cs`),
-   which binds a dedicated `UpcastingIntegrationEventConsumer<TOld>` to the retired type: it dedups on
-   the original `MessageId`, upcasts to the terminal contract, and dispatches that contract's handlers,
-   rethrowing failures so the standard retry policy applies. It also registers the retired type's
-   `FaultIntegrationEventConsumer<TOld>` unless the call opts out, the same default as the plain
-   registration. The existing
-   `IntegrationEventConsumer<TEvent>` hot path is untouched.
+   code). Broker hosts register `RegisterUpcastedIntegrationEventConsumer<TOld>()`, a member of
+   `IBrokerConsumerBuilder`
+   (`Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs`, implemented
+   in `Messaging/Consumers/BrokerConsumerBuilder.cs`), which binds a dedicated
+   `UpcastingIntegrationEventConsumer<TOld>` to the retired type: it dedups on the original
+   `MessageId`, upcasts to the terminal contract, and dispatches that contract's handlers, rethrowing
+   failures so the framework receive pipeline's retry and redelivery apply. No separate fault
+   consumer is registered: a message that exhausts its retries and redeliveries is dead-lettered by
+   that pipeline, which logs it and counts it (`broker.fault.count`). Registering the same event both
+   as a current and as a retired contract throws. The existing `IntegrationEventConsumer<TEvent>` hot
+   path is untouched.
 4. **Registration follows the accumulate-across-modules idiom.**
    `services.AddEventUpcaster<TSource, TTarget, TUpcaster>()`
    (`Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs:81`) registers the upcaster as a
@@ -107,8 +117,9 @@ x.RegisterUpcastedIntegrationEventConsumer<ProductVariantChanged>(); // the old 
   contract is draining" is readable at the composition root, and deleting the line is the retirement
   step ADR-010 already prescribes.
 - **Declared-type keying matches ADR-010.** `SchemaVersion` is informational on the wire (it
-  round-trips out, not back in); the upcaster reads the declared .NET type, which is what both
-  transport bindings already key on.
+  round-trips out, not back in); the upcaster reads the declared .NET type. The registry keys on that
+  type, and each broker subscription is closed over it, even though the broker routes by the event's
+  wire name (its `[EventName]` identity or CLR full name) rather than by the type itself.
 
 ## Trade-offs
 - **The upcast walk advances by declared target type, not runtime type.** A misbehaving upcaster
@@ -116,7 +127,8 @@ x.RegisterUpcastedIntegrationEventConsumer<ProductVariantChanged>(); // the old 
   infinite loop; the cost is that the registry trusts the declaration, which the compile-time
   constraints on `AddEventUpcaster` make safe.
 - **About 25 lines of compiled-invoker plumbing are duplicated** between `DomainEventDispatcher`
-  (Application) and `UpcastingIntegrationEventConsumer` (Infrastructure), accepted to avoid growing
+  (Application) and the internal `UpcastDispatch` helper that `UpcastingIntegrationEventConsumer`
+  calls (Infrastructure), accepted to avoid growing
   Application's public surface with a shared invoker service.
 - **Outbox type-name aliasing is deliberately out of scope.** `OutboxMessage.DeserializeEvent`
   resolves by assembly-qualified name and dead-letters an unresolvable type. That is not a gap this
@@ -282,3 +294,68 @@ inside the earlier revisions are left as recorded.
    `ResolveEventType` at `:178` (defined at `:199`), and the fallback is at `:209`, all unchanged.
    `AddEventUpcaster` remains at `DependencyInjection.Extensibility.cs:81` (singleton via
    `TryAddEnumerable` at `:86`).
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision, the upcaster abstraction, the chaining registry
+with envelope preservation, the registration idiom and the fitness functions are unchanged, and the
+migration recipe still matches the API (`AddBrokerMessaging` takes an
+`Action<IBrokerConsumerBuilder>? configureConsumers` callback,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:65`). What moved
+is the broker half, now framework code over vendor SDKs
+([ADR-118](118-message-transport-library-policy.md)), and the outbox's dead-letter state. Anchors
+inside the earlier revisions are left as recorded.
+
+1. **The broker binds by wire name, not by .NET type.** Each subscription is keyed by the event's
+   wire name, its `[EventName]` declared name or its CLR full name in kebab case
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:25-29`), and
+   the topology indexes subscriptions by that name (`Messaging/Broker/BrokerTopology.cs:36`). The
+   consumer is still closed over the .NET type
+   (`Messaging/Consumers/BrokerConsumerBuilder.cs:36-44`) and the registry still keys on it
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs:110`).
+   Context, Decision item 1 and the declared-type Rationale bullet now say so; the extraction rule
+   they cite is that Application references no broker client.
+2. **The draining registration is a builder member, and no fault consumer exists.**
+   `RegisterUpcastedIntegrationEventConsumer<TEvent>()` is declared on `IBrokerConsumerBuilder`
+   (`Messaging/Broker/IBrokerConsumerBuilder.cs:40`) and implemented at
+   `Messaging/Consumers/BrokerConsumerBuilder.cs:25-27`; `IntegrationEventConsumerExtensions.cs` now
+   holds only `RegisterOutputCacheEvictionConsumer` (`:28`). No `FaultIntegrationEventConsumer`
+   type exists and the call has no opt-out: the framework receive pipeline dead-letters, logs and
+   counts `broker.fault.count` (`IBrokerConsumerBuilder.cs:11-13`). Registering one event both as a
+   current and a retired contract throws at `BrokerConsumerBuilder.cs:51-58` and again at
+   `Messaging/Broker/BrokerTopology.cs:25-34`. The consumer is an `IBrokerMessageConsumer`
+   (`Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:30-34`), takes the original
+   `MessageId` before upcasting (`:67-69`), upcasts to the terminal contract (`:82`) and runs the
+   inbox handler loop (`:92-99`), whose failures rethrow to the pipeline
+   (`Messaging/Consumers/InboxHandlerLoop.cs:97-104`).
+3. **The duplicated invoker plumbing moved into `UpcastDispatch`.** The Infrastructure copy is the
+   internal static class at `Messaging/Consumers/UpcastDispatch.cs:15` (`BuildInvoker` at `:39`),
+   called at `UpcastingIntegrationEventConsumer.cs:90`; it is still duplicated against
+   `DomainEventDispatcher.BuildInvoker`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:136`).
+4. **Correction to the 2026-10-26 and 2026-11-23 revisions: a terminal unresolvable-type miss is a
+   stamped dead letter.** `HandleUnresolvableType`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:1196`)
+   still schedules one retry through the normal backoff on the first miss when `MaxRetries` is
+   above 1 (`:1202-1209`); with `MaxRetries` of 1 the first miss is already terminal. The
+   terminal miss increments `RetryCount` (`:1213`) and calls `DeadLetter` with the
+   `type_unresolvable` reason (`:1214`, constant at `:105`), which stamps `DeadLetteredOn` and
+   `DeadLetterReason` and clears `LockedUntil` (`:1232-1237`); `ProcessedOn` stays null (XML doc at
+   `:1185-1189`). There is no `RetryCount < MaxRetries` poll filter: the poll and the backlog gauge
+   exclude rows by `DeadLetteredOn == null` (`PendingCandidates` at `:374-377`, `CountPendingAsync`
+   at `:299` with the predicate at `:315-317`), and exhausted retries dead-letter through the same
+   method (`:801`). The dead-letter sweep keys on `DeadLetteredOn`
+   (`.../Persistence/Outbox/Administration/OutboxCleanupService.cs:180`, predicate at `:189-192`).
+   The counter is tagged `event_type` and `reason` `type_unresolvable` (`:1215-1218`).
+5. **Anchors re-verified against current source:** `EventUpcasterRegistry` is at
+   `Services/Events/EventUpcasterRegistry.cs:30` (the Decision section carries the new path), its
+   self-map and duplicate-source checks throw at `:59-79`, the cycle check at `:150`, the walk
+   advances by the declared `TargetType` at `:119`, and `MessageId` and `DateOccurred` are stamped
+   per hop at `:171-178`. `IEventUpcasterRegistry` is registered at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:49`. In
+   `OutboxProcessor.cs`, the `DeserializeEvent` call is at `:691` and the `HandleUnresolvableType`
+   call at `:694`. In
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs`,
+   `FromDomainEvent` (`:180`) stores `GetStorageName` at `:188`, `DeserializeEvent` (`:217`) calls
+   `ResolveEventType` at `:219` (defined at `:240`, delegating to `ResolveStoredEventType` at
+   `:250`), and the `Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)` fallback is
+   at `:260`.

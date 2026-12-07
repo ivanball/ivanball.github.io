@@ -26,6 +26,8 @@ from ADC, Store and Helpdesk (nothing derived from or referenced them, and their
 drifted from the model); no module declares a DbContext class of any kind.
 Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path databases run at S2
 Standard instead of Basic while `conferenceMode` is on; anchors refreshed.
+Revised 2026-12-06: the retired `AtlDevCon` downgrade runbook is no longer cited as evidence (ADC
+#392 deleted it; `infra/DISASTER-RECOVERY.md` records its retirement), and anchors are refreshed.
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -48,7 +50,7 @@ Adopt **database-per-service**: each service owns its own physical database with
   module's entity configurations alone (rule stated at `MMCA.Helpdesk/AGENTS.md:64`). ADC
   Notification still owns the `ADC_Notification` database, but its `PushNotification` and
   `UserNotification` entities live in MMCA.Common
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:141-142`), so its module
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149`), so its module
   projects are API, Application and Shared only, with no Infrastructure project. The default engine is SQL Server (`SQLServerDbContext`); ADR-018
   later added `SqliteDbContext` and `CosmosDbContext`, and ADR-113 added `PostgreSQLDbContext`, each
   a sealed subclass of the abstract `ApplicationDbContext`. The singleton `PhysicalDbContextFactory`
@@ -60,14 +62,15 @@ Adopt **database-per-service**: each service owns its own physical database with
 - **ADC** runs `ADC_Identity`, `ADC_Conference`, `ADC_Engagement`, `ADC_Notification`: locally on
   the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
   `ADC_Conference` and `ADC_Engagement` move to S2 Standard while `conferenceMode` is on
-  (`MMCA.ADC/infra/main.bicep:215-217`, `:1308-1310`). Those four are the
-  entire application data estate: the legacy `AtlDevCon` database was exported to the bacpac blob
-  `sql-archive/AtlDevCon-20260902.bacpac` and dropped on 2026-09-02, and `infra/main.bicep` no
+  (`MMCA.ADC/infra/main.bicep:235-238`, `:1552-1554`). Those four are the
+  entire application data estate: the legacy `AtlDevCon` database was exported to a bacpac blob in the
+  `sql-archive` container and dropped on 2026-09-02, and `infra/main.bicep` no
   longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
   versioning were off), so there is no restore path to the pre-cutover `AtlDevCon` data; its contents
   had already been copied into the per-service databases at cutover, and those four databases keep
-  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1271`, `MMCA.ADC/infra/main.bicep:1323`,
-  `MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103`, `MMCA.ADC/infra/DISASTER-RECOVERY.md:27`).
+  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1515-1521`, `MMCA.ADC/infra/main.bicep:1567`,
+  `MMCA.ADC/infra/DISASTER-RECOVERY.md:27`). The downgrade, export and drop runbook that carried out
+  the archive is retired, with git history keeping it (`MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32`).
 - **Per-source outbox.** Each database has its own `OutboxMessages`; the `OutboxProcessor` drains
   only the sources its host owns, so no service ever sees another's rows.
 - **Cross-service references are scalar IDs, not FKs.** `CrossDataSourceDegradeConvention` removes
@@ -232,3 +235,35 @@ conference mode, and its anchors moved. The earlier revisions keep the anchors t
    `P1Y` at `:1328-1330` (values unchanged); `MMCA.Helpdesk/AGENTS.md:64`,
    `MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md:103` and
    `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` are unchanged.
+
+## Revision (2026-12-06)
+Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+one instance per database, no module DbContext class, and four per-service `ADC_*` databases with
+PITR plus LTR as the only restore path (two of them at S2 Standard while `conferenceMode` is on).
+What moved is the evidence: ADC #392 deleted `MMCA.ADC/infra/POST-CUTOVER-atldevcon-downgrade.md`,
+so every earlier revision's citation of it (`:103`) is superseded by this revision, and the anchors
+moved. The earlier revisions keep the anchors they recorded.
+
+1. The Decision bullet no longer cites the deleted downgrade runbook. Its replacement evidence is
+   `MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32`, which records that the downgrade, export and drop
+   runbook was retired once the archive was done (RUN-7) and that git history keeps it; the bacpac
+   deletion it records at `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` is unchanged (`:26-29`). The
+   tracked `MMCA.ADC/infra/` directory now holds `DISASTER-RECOVERY.md`, `OPERATIONS.md`,
+   `SQL-MANAGED-IDENTITY.md`, `foundation.bicep`, `main.bicep` and `workbooks/`.
+2. Anchors re-verified against current source: the abstract `ApplicationDbContext` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:44`
+   (was `:53`), with the four sealed engine contexts unchanged at `SQLServerDbContext.cs:15`,
+   `PostgreSQLDbContext.cs:24`, `SqliteDbContext.cs:12` and `CosmosDbContext.cs:15`, and
+   `PhysicalDbContextFactory.cs:19` unchanged; the comment placing `PushNotification` and
+   `UserNotification` in MMCA.Common at
+   `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:148-149` (was `:141-142`);
+   `conferenceScaledDatabaseNames` at `MMCA.ADC/infra/main.bicep:235-238` (was `:215-217`), with the
+   `S2` / `Standard` versus `Basic` (capacity 5) sku expression at `:1552-1554` (was `:1308-1310`);
+   `serviceDatabaseNames` at `MMCA.ADC/infra/main.bicep:1535-1540`, the four names at `:1536-1539`
+   (was `:1292-1295`), and locally at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:37-40`
+   (unchanged); the `AtlDevCon` archived-and-dropped note at `MMCA.ADC/infra/main.bicep:1515-1521`
+   (was `:1271`), with the 2026-10-03 bacpac deletion sentence at `:1520-1521` (was `:1276-1277`)
+   and the second mention in the LTR comment at `:1565-1566` (was `:1321-1322`); the
+   `serviceDatabaseLtr` policy at `MMCA.ADC/infra/main.bicep:1567` (was `:1323`), weekly `P4W`,
+   monthly `P12M`, yearly `P1Y` at `:1572-1574` (was `:1328-1330`, values unchanged);
+   `MMCA.Helpdesk/AGENTS.md:64` is unchanged.

@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:1818). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta name="description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2430). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)">
-  <meta property="og:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:1818). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta property="og:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2430). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)">
-  <meta name="twitter:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:1818). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta name="twitter:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2430). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"130 · Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)","item":"https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-130-per-engine-data-source-strategy-engine-facts-instead-of-branching-on-the-enum">ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (<code>MMCA.Common/CHANGELOG.md:1818</code>). Revised
+          <p>Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (<code>MMCA.Common/CHANGELOG.md:2430</code>). Revised
           2026-10-06: the release status now records v1.218.0 as shipped. Refines <a href="018-polyglot-persistence.html">ADR-018</a> (engine as
           a routing decision) and <a href="113-postgresql-as-a-first-class-engine.html">ADR-113</a> (the fourth engine)
           without changing <a href="006-database-per-service.html">ADR-006</a> (one sealed context class per engine, one
@@ -272,7 +272,12 @@
           branching test&#39;s failure message names this record (the stale-entry test&#39;s does not); anchors
           refreshed after the v1.315.0 release.
           Revised 2026-12-05 (v1.335.0): the branching gate&#39;s engine list is pinned to the <code>DataSource</code> enum,
-          and adding an engine includes extending it.</p>
+          and adding an engine includes extending it.
+          Revised 2026-12-06: adding an engine is stated as a full checklist (engine class and registry
+          line, plus the enum value, context, configuration types, three settings classes including
+          <code>TenantDataSourceOverrideSettings</code>, the validator&#39;s checks, and for a migrated engine its
+          migrations-assembly properties and a design-time <code>Create</code> method, plus the branching gate&#39;s member
+          list and allow-list); anchors refreshed after the v1.338.0 release.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common persists through four engines named by one shipped public enum, <code>DataSource</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs:6</code>):
@@ -304,22 +309,23 @@
           value stays the engine&#39;s identity (<code>:20-21</code>).</p>
           </li>
           <li><p><strong>The registry is static.</strong> <code>DataSourceEngines</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:19</code>)
-          holds the four engines in one array (<code>:22-28</code>), indexes them in a frozen dictionary (<code>:30-31</code>), and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:23</code>)
+          holds the four engines in one array (<code>:26-32</code>), indexes them in a frozen dictionary (<code>:34-35</code>), and
           exposes <code>For(DataSource)</code>, which throws <code>InvalidOperationException</code> for an unregistered value
-          (<code>:40-43</code>), and <code>All</code> (<code>:34</code>). Its remarks record why it is not a DI service (<code>:9-12</code>) and that a
-          fifth engine is one class plus one line in the array (<code>:15-16</code>).</p>
+          (<code>:44-47</code>), and <code>All</code> (<code>:38</code>). Its remarks record why it is not a DI service (<code>:9-12</code>) and that
+          routing a fifth engine is one class plus one line in the array, while the engine as a whole also
+          needs the rest of the checklist under Consequences (<code>:15-20</code>).</p>
           </li>
           <li><p><strong>The enum and its ordinals stay.</strong> <code>DataSource</code> is unchanged; the registry is keyed by it
-          (<code>DataSourceEngines.cs:30-31</code>), so configuration, <code>[UseDataSource]</code> attributes and anything that
+          (<code>DataSourceEngines.cs:34-35</code>), so configuration, <code>[UseDataSource]</code> attributes and anything that
           persisted or serialized an ordinal keep working.</p>
           </li>
           <li><p><strong>Capabilities are only the facts that differ.</strong> <code>DataSourceEngineCapabilities</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngineCapabilities.cs:23-28</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngineCapabilities.cs:24-29</code>)
           has five members, and its remarks state the rule (<code>:5-7</code>): anything that splits the engines exactly
           along the relational line is one <code>IsRelational</code> flag, which covers same-source <code>.Include()</code>,
           transactions, raw SQL, indexes, foreign-key delete behavior, <code>Any(predicate)</code> translation and the
-          framework&#39;s own tables (<code>:15-19</code>). The other four are <code>Migrations</code> (a three-value <code>MigrationPolicy</code>,
+          framework&#39;s own tables (<code>:15-20</code>). The other four are <code>Migrations</code> (a three-value <code>MigrationPolicy</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/MigrationPolicy.cs:8-20</code>),
           <code>ConnectionStringRequired</code>, <code>NullsSortFirstAscending</code>, and <code>RowVersion</code> (a three-value
           <code>RowVersionStrategy</code>,
@@ -386,12 +392,12 @@
           </tbody></table></div>
           <p>Sources: <code>SQLServerDataSourceEngine.cs:29</code>, <code>:42-46</code>, <code>:49</code>, <code>:114</code>;
           <code>PostgreSQLDataSourceEngine.cs:27</code>, <code>:40-44</code>, <code>:47</code>, <code>:113</code>; <code>SqliteDataSourceEngine.cs:26</code>,
-          <code>:39-43</code>, <code>:46</code>, <code>:112</code>; <code>CosmosDataSourceEngine.cs:28</code>, <code>:42-46</code>, <code>:49</code>, <code>:114</code> (all under
+          <code>:39-43</code>, <code>:46</code>, <code>:112</code>; <code>CosmosDataSourceEngine.cs:27</code>, <code>:41-45</code>, <code>:48</code>, <code>:126</code> (all under
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/</code>). Cosmos builds
-          no soft-delete filter (<code>CosmosDataSourceEngine.cs:117</code>).</p>
+          no soft-delete filter (<code>CosmosDataSourceEngine.cs:129</code>).</p>
           </li>
           <li><p><strong>Call sites read the engine.</strong> A context exposes its engine as <code>ApplicationDbContext.Engine</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:59</code>).
           The resolver orders substitution by <code>SubstitutionPriority</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs:36</code>)
           and reads migration policy, migrations assemblies and connection strings through the engine
@@ -399,7 +405,7 @@
           <code>PhysicalDataSource.UsesMigrations</code> switches on <code>Migrations</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/PhysicalDataSource.cs:42</code>);
           the row-version mapping and stamp read <code>RowVersion</code>
-          (<code>ApplicationDbContext.cs:740</code>,
+          (<code>ApplicationDbContext.cs:837</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs:67</code>);
           include support reads <code>IsRelational</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceService.cs:32</code>);
@@ -412,33 +418,34 @@
           </li>
           <li><p><strong>Outbox support is the engine&#39;s relational flag.</strong> <code>ApplicationDbContext.SupportsOutbox</code> is gone;
           the outbox routing decision reads <code>context.Engine.Capabilities.IsRelational</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:83</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:117</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:70</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:259</code>).</p>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:283</code>,
+          and its synchronous <code>SavedChanges</code> at <code>:149</code>).</p>
           </li>
           <li><p><strong>Explicit-key insert is engine-neutral at the API.</strong> <code>IUnitOfWork.RequestIdentityInsert</code> is renamed
           <code>RequestExplicitKeyInsert</code>, with no alias
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:45</code>,
-          documented at <code>:38-44</code>), and so are <code>IDbContextFactory</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:52</code>,
+          documented at <code>:45-51</code>), and so are <code>IDbContextFactory</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/IDbContextFactory.cs:40</code>)
           and <code>DbContextFactory</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:325</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:324</code>).
           The engine-specific half is <code>IExplicitKeyInsertDialect</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IExplicitKeyInsertDialect.cs:13</code>),
           which finds the per-table groups (<code>:21</code>, grouped as <code>ExplicitKeyInsertGroup</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/ExplicitKeyInsertGroup.cs:12</code>)
           and builds the toggle statement (<code>:28</code>); the factory keeps the engine-neutral rounds (<code>:5-11</code>) and
-          uses the dialect only when the engine has one (<code>DbContextFactory.cs:296</code>). SQL Server is its own
+          uses the dialect only when the engine has one (<code>DbContextFactory.cs:295</code>). SQL Server is its own
           dialect (<code>SQLServerDataSourceEngine.cs:19</code>, <code>:49</code>) and emits <code>SET IDENTITY_INSERT [schema].[table] ON</code> or <code>OFF</code>
           (<code>:163</code>); the other three return <code>null</code>, so the save runs unchanged.</p>
           </li>
           <li><p><strong>Raw SQL is registered only where it can run.</strong> <code>AddRawSqlQueryExecutor</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:450</code>, called at <code>:117</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:502</code>, called at <code>:118</code>)
           resolves the host&#39;s framework default engine and registers <code>IRawSqlQueryExecutor</code> only when that
-          engine is relational (<code>:459-462</code>). A Cosmos-default host gets no registration, so a service that
+          engine is relational (<code>:511-514</code>). A Cosmos-default host gets no registration, so a service that
           injects the executor fails at resolution instead of on its first statement: at container build in
           Development, where the default host validates the container, and on first resolution elsewhere
-          (<code>:440-446</code>).
+          (<code>:492-498</code>).
           Both branches are tested
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionInfrastructureTests.cs:160</code>,
           <code>:181</code>).</p>
@@ -453,8 +460,14 @@
           and <code>DataSourceEntrySettings</code> still carry one named property per engine (for example
           <code>ConnectionStringSettings.cs:18</code>, <code>:28</code>, <code>:40</code>, <code>:43</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceEntrySettings.cs:22</code>,
-          <code>:28</code>, <code>:40</code>, <code>:58</code>), and each engine reads its own (<code>SQLServerDataSourceEngine.cs:52-70</code>). A fifth
-          engine adds one property per settings class.</p>
+          <code>:28</code>, <code>:40</code>, <code>:58</code>), and so does the per-tenant <code>TenantDataSourceOverrideSettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:151</code>,
+          <code>:154-163</code>); each engine reads its own from all three (<code>SQLServerDataSourceEngine.cs:52-70</code>). A
+          fifth engine adds one connection-string property per settings class. A migrated engine also has a
+          migrations-assembly property on <code>DataSourceEntrySettings</code> (<code>DataSourceEntrySettings.cs:37</code>, <code>:55</code>,
+          <code>:64</code>) and, where it takes a top-level assembly as SQL Server and PostgreSQL do, on
+          <code>ConnectionStringSettings</code> (<code>ConnectionStringSettings.cs:37</code>, <code>:49</code>); the engine names and reads
+          them (<code>IDataSourceEngine.cs:38</code>, <code>:64</code>, <code>:69</code>; <code>SQLServerDataSourceEngine.cs:35</code>, <code>:73-84</code>).</p>
           </li>
           </ul>
           <p>A source-scanning fitness test keeps new branches out:
@@ -465,17 +478,19 @@
           settings defaults, the design-time helper, the configuration shim bases, <code>IndexBuilderExtensions</code>&#39;
           default parameter, framework-default engine requests and <code>FrameworkDefaultEngine</code>), each entry
           carrying its reason, and <code>:88</code> fails on an allow-list entry that no longer has a hit, so the list
-          cannot go stale. The branching test&#39;s failure message names this record (<code>:21</code>, <code>:84</code>); the
+          cannot go stale. The branching test&#39;s failure message names this record (<code>:20</code>, <code>:85</code>); the
           stale-entry message tells the reader to remove the entry and does not name it (<code>:97-99</code>). The
           detector&#39;s engine names are a constant regex alternation, <code>DataSourceMembers</code> (<code>:27</code>), because a
-          generated regex needs a constant pattern, and <code>Detector_NamesEveryDataSourceMember</code> (<code>:111-123</code>) pins
+          generated regex needs a constant pattern, and <code>Detector_NamesEveryDataSourceMember</code> (<code>:111-122</code>) pins
           that list to <code>Enum.GetNames&lt;DataSource&gt;()</code>, so a new engine fails the gate until the detector names it
-          (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:32</code>).</p>
+          (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:63</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
-          <li><strong>One place per engine.</strong> An engine&#39;s behavior is now one class, and a fifth engine is one class
-          plus one registry line (<code>DataSourceEngines.cs:15-16</code>); a missed branch can no longer hide in a
-          call site, because call sites no longer hold engine branches.</li>
+          <li><strong>One place per engine.</strong> An engine&#39;s behavior is now one class, and routing a fifth engine is one
+          class plus one registry line (<code>DataSourceEngines.cs:15-16</code>); the code around it (enum value,
+          context, configuration types, settings properties, the validator, the design-time helper and the
+          branching gate) is still a known list (<code>:16-20</code> and Consequences below), but a missed
+          branch can no longer hide in a call site, because call sites no longer hold engine branches.</li>
           <li><strong>Static because the consumers have no container.</strong> Model-building conventions,
           <code>EntityTypeConfiguration.ApplyEngineConventions</code>, <code>SoftDeleteFilterSql</code> and <code>IndexBuilderExtensions</code>
           run where no service provider is reachable (<code>DataSourceEngines.cs:9-11</code>), and the engines are
@@ -483,12 +498,12 @@
           that half the callers cannot use and no extensibility.</li>
           <li><strong>Fewer, truer capabilities.</strong> A flag per relational feature would be seven booleans that always
           move together; one <code>IsRelational</code> flag says what is actually true today
-          (<code>DataSourceEngineCapabilities.cs:14-20</code>), and a capability gets its own member only when an engine
+          (<code>DataSourceEngineCapabilities.cs:14-21</code>), and a capability gets its own member only when an engine
           genuinely answers differently (PostgreSQL&#39;s null ordering, SQL Server&#39;s required connection string,
           the three row-version strategies).</li>
           <li><strong>Fail at resolution, not at first statement.</strong> Registering the raw-SQL executor conditionally
           turns a call-time <code>NotSupportedException</code> on Cosmos into a resolution failure, caught at container
-          build in Development and on first resolution elsewhere (<code>DependencyInjection.cs:440-446</code>). In
+          build in Development and on first resolution elsewhere (<code>DependencyInjection.cs:492-498</code>). In
           Development that is a startup failure, the stance of
           <a href="070-fail-fast-configuration-contract.html">ADR-070</a>; elsewhere it is a lazy first-use failure,
           which ADR-070 rules out for configuration, but still earlier than the first statement.</li>
@@ -502,24 +517,24 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Breaking for consumers.</strong> The <code>RequestIdentityInsert</code> rename has no alias
-          (<code>IUnitOfWork.cs:45</code>); a Cosmos-default host that injects <code>IRawSqlQueryExecutor</code> now fails at
+          (<code>IUnitOfWork.cs:52</code>); a Cosmos-default host that injects <code>IRawSqlQueryExecutor</code> now fails at
           resolution (container build in Development, first resolution elsewhere,
-          <code>DependencyInjection.cs:440-446</code>, <code>:459-462</code>); and a SQLite consumer with migrations sees a model diff on
+          <code>DependencyInjection.cs:492-498</code>, <code>:511-514</code>); and a SQLite consumer with migrations sees a model diff on
           the outbox, internal-command and push-notification filtered indexes and needs a migration.</li>
           <li><strong>Static means not replaceable.</strong> A consumer cannot substitute or add an engine; the registry is
-          internal (<code>DataSourceEngines.cs:19</code>) and so is the contract (<code>IDataSourceEngine.cs:18</code>). That is
+          internal (<code>DataSourceEngines.cs:23</code>) and so is the contract (<code>IDataSourceEngine.cs:18</code>). That is
           the intended scope, since the enum is closed.</li>
           <li><strong><code>IsRelational</code> is coarse by design.</strong> An engine that is relational but lacks one of the features
-          it stands for (<code>DataSourceEngineCapabilities.cs:15-19</code>) would force the flag to split.</li>
+          it stands for (<code>DataSourceEngineCapabilities.cs:15-20</code>) would force the flag to split.</li>
           <li><strong>Settings stay engine-shaped.</strong> Each engine is a named property on each settings class
-          (<code>ConnectionStringSettings.cs:18-49</code>), so a fifth engine touches every settings class and its
-          validator, not just the engine.</li>
+          (<code>ConnectionStringSettings.cs:18-49</code>, <code>TenancySettings.cs:154-163</code>), so a fifth engine touches
+          every settings class and its validator, not just the engine.</li>
           <li><strong>The gate is textual.</strong> <code>DataSourceBranchingFitnessTests</code> matches source text, so a branch written
           without naming an engine value or an engine context type (for example on a provider-name string)
           passes it; review still owns that case.</li>
           <li><strong>Cosmos carries an unused quoting answer.</strong> It returns brackets from <code>QuoteColumn</code>
-          (<code>CosmosDataSourceEngine.cs:114</code>) only because the interface requires one; it builds no filtered
-          index (<code>:117</code>).</li>
+          (<code>CosmosDataSourceEngine.cs:126</code>) only because the interface requires one; it builds no filtered
+          index (<code>:129</code>).</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
@@ -542,7 +557,7 @@
           along the relational line (<code>DataSourceEngineCapabilities.cs:5-7</code>). Revisit when an engine splits
           them.</li>
           <li><strong>Keep <code>SupportsOutbox</code> as its own override.</strong> Rejected because the outbox needs exactly the
-          relational tables <code>IsRelational</code> already describes (<code>DataSourceEngineCapabilities.cs:18-19</code>); a second
+          relational tables <code>IsRelational</code> already describes (<code>DataSourceEngineCapabilities.cs:19-20</code>); a second
           answer to the same question can disagree with the first.</li>
           </ul>
           <h2 id="consequences">Consequences</h2>
@@ -551,12 +566,24 @@
           Cosmos-default host, remove any <code>IRawSqlQueryExecutor</code> dependency; on SQLite with migrations, add a
           migration for the re-quoted filtered indexes.</li>
           <li><strong>Adding an engine.</strong> Append to <code>DataSource</code> (never insert, <code>IDataSourceService.cs:17-21</code>), write
-          one <code>IDataSourceEngine</code>, add it to <code>DataSourceEngines.Registered</code> (<code>DataSourceEngines.cs:22-28</code>),
-          add one property per settings class, and add the member (and its context-type name) to
-          <code>DataSourceMembers</code> in <code>DataSourceBranchingFitnessTests</code> (<code>:27</code>, <code>:161-163</code>), which
-          <code>Detector_NamesEveryDataSourceMember</code> fails until it is there (<code>:111-123</code>).</li>
-          <li><strong>What to watch.</strong> Allow-list growth in <code>DataSourceBranchingFitnessTests</code>: a new entry is a new
-          engine-specific site outside the strategy and needs the same justification as the existing ones.</li>
+          one <code>IDataSourceEngine</code>, add it to <code>DataSourceEngines.Registered</code> (<code>DataSourceEngines.cs:26-32</code>),
+          and complete the rest of the registry&#39;s checklist (<code>:15-20</code>): a sealed context class, a
+          configuration interface and base class, a connection-string property on <code>ConnectionStringSettings</code>,
+          <code>DataSourceEntrySettings</code> and <code>TenantDataSourceOverrideSettings</code>, and the new property in
+          <code>ConnectionStringSettingsValidator</code>&#39;s two any-connection-string checks, which are <code>||</code> chains with
+          no per-engine case
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/ConnectionStringSettingsValidator.cs:57-61</code>,
+          <code>:71-74</code>). A migrated engine also needs its migrations-assembly properties (see the settings
+          bullet) and a <code>DesignTimeDbContextHelper</code> <code>Create</code> method; Cosmos, which never migrates, has none
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:64</code>,
+          <code>:86</code>, <code>:107</code>). Then add the member (and its context-type name) to <code>DataSourceMembers</code> in
+          <code>DataSourceBranchingFitnessTests</code> (<code>:27</code>, <code>:161-163</code>), which <code>Detector_NamesEveryDataSourceMember</code>
+          fails until it is there (<code>:111-122</code>), and allow-list the new engine&#39;s strategy class, sealed
+          context and configuration shim base as the existing four are (<code>:34-51</code>), or the branching test
+          fails on the new engine&#39;s own <code>DataSource</code> reference (<code>:76-85</code>).</li>
+          <li><strong>What to watch.</strong> Allow-list growth in <code>DataSourceBranchingFitnessTests</code> beyond the three
+          per-engine entries a new engine brings: any other new entry is a new engine-specific site outside
+          the strategy and needs the same justification as the existing ones.</li>
           </ul>
           <h2 id="revision-2026-10-06">Revision (2026-10-06)</h2>
           <ul>
@@ -672,6 +699,51 @@
           <code>:181</code>; and the fitness tests sit at <code>DataSourceBranchingFitnessTests.cs:76</code> (branching) and
           <code>:88</code> (stale entries).</li>
           </ol>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The engine contract, the registry, the capabilities table (every
+          engine&#39;s values), the call sites that read engine facts and the raw-SQL registration are unchanged;
+          the fifth-engine checklist now covers what the code requires, the per-tenant settings class is
+          named, and line anchors moved.</p>
+          <ol>
+          <li><strong>Adding an engine.</strong> The registry&#39;s remarks say one class plus one <code>Registered</code> line covers
+          routing only, and list what else a fifth engine needs: a <code>DataSource</code> value, a sealed context
+          class, a configuration interface and base class, connection-string properties on
+          <code>ConnectionStringSettings</code>, <code>DataSourceEntrySettings</code> and <code>TenantDataSourceOverrideSettings</code>, a
+          <code>ConnectionStringSettingsValidator</code> case and a <code>DesignTimeDbContextHelper</code> <code>Create</code> method
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngines.cs:14-21</code>).
+          That list is incomplete against the code, so the Consequences checklist goes further: a migrated
+          engine also has migrations-assembly properties (<code>DataSourceEntrySettings.cs:37</code>, <code>:55</code>, <code>:64</code>;
+          <code>ConnectionStringSettings.cs:37</code>, <code>:49</code>); only a migrated engine needs a design-time <code>Create</code>
+          method (<code>DesignTimeDbContextHelper.cs:64</code>, <code>:86</code>, <code>:107</code>, none for Cosmos); the validator has no
+          per-engine case, only two <code>||</code> chains the new property joins
+          (<code>ConnectionStringSettingsValidator.cs:57-61</code>, <code>:71-74</code>); and the branching gate needs the
+          engine&#39;s strategy class, sealed context and configuration shim base allow-listed
+          (<code>DataSourceBranchingFitnessTests.cs:34-51</code>). The Decision, Rationale and Consequences now say so
+          instead of &quot;one class plus one line&quot;.</li>
+          <li><strong>Per-tenant settings.</strong> <code>TenantDataSourceOverrideSettings</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:151</code>)
+          carries one connection-string property per engine (<code>:154-163</code>), and each engine reads it
+          (<code>SQLServerDataSourceEngine.cs:66-70</code>); the settings bullet and trade-off now name it.</li>
+          <li>Anchors re-verified against current source: the v1.218.0 release heading is
+          <code>MMCA.Common/CHANGELOG.md:2430</code> (cited in the Status block; the anchors in the earlier revisions
+          are left as written) and the v1.335.0 section starts at <code>:63</code>; the registry class at
+          <code>DataSourceEngines.cs:23</code>, <code>Registered</code> at <code>:26-32</code>, the frozen dictionary at <code>:34-35</code>, <code>All</code> at
+          <code>:38</code> and <code>For</code> at <code>:44-47</code>; the capabilities record at <code>DataSourceEngineCapabilities.cs:24-29</code>,
+          the <code>IsRelational</code> description at <code>:14-21</code> (its feature list <code>:15-20</code>, the framework tables
+          <code>:19-20</code>); the Cosmos engine&#39;s priority, capabilities, dialect, quoting and filter at
+          <code>CosmosDataSourceEngine.cs:27</code>, <code>:41-45</code>, <code>:48</code>, <code>:126</code> and <code>:129</code> (the SQL Server, PostgreSQL
+          and SQLite anchors are unchanged); <code>ApplicationDbContext.Engine</code> at <code>ApplicationDbContext.cs:59</code>
+          and its row-version read at <code>:837</code>; the outbox routing reads <code>IsRelational</code> at
+          <code>InProcessEventBus.cs:117</code> and <code>DomainEventSaveChangesInterceptor.cs:283</code> and <code>:149</code>
+          (<code>BrokerEventBus.cs:70</code> unchanged); <code>RequestExplicitKeyInsert</code> at <code>IUnitOfWork.cs:52</code> (documented
+          at <code>:45-51</code>) and <code>DbContextFactory.cs:324</code>, with the dialect use at <code>:295</code>
+          (<code>IDbContextFactory.cs:40</code> unchanged); <code>AddRawSqlQueryExecutor</code> declared at
+          <code>DependencyInjection.cs:502</code> (called at <code>:118</code>), the relational check and registration at
+          <code>:511-514</code> and its doc comment at <code>:492-498</code>; and in <code>DataSourceBranchingFitnessTests.cs</code> the
+          <code>Remedy</code> constant at <code>:20</code>, the branching message at <code>:85</code> and
+          <code>Detector_NamesEveryDataSourceMember</code> at <code>:111-122</code> (<code>:27</code>, <code>:76</code>, <code>:88</code>, <code>:97-99</code> and <code>:161-163</code>
+          unchanged).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one sealed context per engine),
           <a href="018-polyglot-persistence.html">ADR-018</a> (engines behind one model and the resolver),
@@ -705,6 +777,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

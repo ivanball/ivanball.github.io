@@ -28,7 +28,10 @@ module describe a nav group (icon, initially expanded, order) by key and order i
 2026-11-23: records the ninth contract member (`NavGroups`) in the member count, the framework's
 `TwoFactorUIModule` adopter and its page gate, the shared `GetMmcaRazorComponentAssemblies` helper
 that replaced the per-host assembly wiring, declared nav ordering in the Trade-offs, the Store MAUI
-module's device settings page, and anchors that moved.
+module's device settings page, and anchors that moved. Revised 2026-12-06: records that the delete
+confirmation now goes through `IAppDialogService` (a third `ConfirmAsync` overload carries its test
+id), that `AddUIModule` runs the framework's own assembly scan rather than Scrutor, the fifth ADC and
+fourth Store MAUI layout components, and anchors that moved.
 
 Amended 2026-11-17 (MMCA.Common v1.301.0): the notification-page gate is unconditional (a host that
 registers no `NotificationUIModule` answers the notification routes with the not-found page, and the
@@ -70,7 +73,7 @@ Ship the application shell in the framework package and let each module plug int
   (`MMCA.Common.UI/Common/NavItem.cs:20`, ADR-027). The resource type
   is positional rather than optional so a nav entry cannot be declared with a literal title.
   `RequiredPermission` is matched against the principal's permission claims
-  (`AuthClaimTypes.Permission`, compared ordinally, `MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:95-98`),
+  (`AuthClaimTypes.Permission`, compared ordinally, `MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:129-132`),
   so an entry states the capability it needs rather than the role a given host grants it through.
 - **The router discovers module pages at runtime from the registrations.** `Routes.razor` injects
   `IEnumerable<IUIModule>` (`MMCA.Common.UI/Routes.razor:7`) and hands
@@ -103,38 +106,40 @@ Ship the application shell in the framework package and let each module plug int
   dedicated `Forbidden` page rather than a bare alert (`Routes.razor:28-51`, `RedirectToLogin` at `:42`,
   `Forbidden` at `:48`).
 - **The nav menu is assembled from the registrations, trimmed per user.** `NavMenu` injects the same
-  enumeration (`MMCA.Common.UI/Layout/NavMenu.razor:9`), flattens every module's `NavItems`, drops
+  enumeration (`MMCA.Common.UI/Layout/NavMenu.razor:8`), flattens every module's `NavItems`, drops
   items whose `RequiredRole`, `RequiredClaim` or `RequiredPermission` the current principal does not
   carry (the three filters compose, each skipped when its property is null,
-  `MMCA.Common.UI/Layout/NavMenu.razor.cs:125-127`), and splits the remainder into the General, My
-  Account and Administration sections (`:130-132`).
+  `MMCA.Common.UI/Layout/NavMenu.razor.cs:123-125`), and splits the remainder into the General, My
+  Account and Administration sections (`:128-130`).
 - **Five component extension points render module-supplied types.** `MainLayout` reads the five
-  component lists off the registrations (`MMCA.Common.UI/Layout/MainLayout.razor:192-196`) and renders
+  component lists off the registrations (`MMCA.Common.UI/Layout/MainLayout.razor:191-195`) and renders
   them through `DynamicComponent`. The top app bar has two slots that differ only in who sees them:
   `PublicAppBarComponentTypes` render for every visitor, signed in or not, ahead of the culture and
-  theme controls (`:44-47`), and `AppBarComponentTypes` render inside `AuthorizeView` for a signed-in
-  user only (`:51-59`, the loop at `:55-58`); the mobile quick-actions row repeats both in the same
-  order and with the same gate (`NavMenu.razor:44-47`, `:50-57`). Content headers render inside the
-  main landmark directly above the page body (`MainLayout.razor:90-93`), footer components inside the
-  page's one `contentinfo` footer (`:146-149`), and layout components at the root of the layout
-  (`:154-157`), so a module can add a search box or an icon with a badge, a banner above the page, its
+  theme controls (`:43-46`), and `AppBarComponentTypes` render inside `AuthorizeView` for a signed-in
+  user only (`:51-64`, the loop at `:54-57`); the mobile quick-actions row repeats both in the same
+  order and with the same gate (`NavMenu.razor:42-45`, `:48-55`). Content headers render inside the
+  main landmark directly above the page body (`MainLayout.razor:89-92`), footer components inside the
+  page's one `contentinfo` footer (`:145-148`), and layout components at the root of the layout
+  (`:153-156`), so a module can add a search box or an icon with a badge, a banner above the page, its
   own footer links, or a drawer without touching the layout. The not-found page renders the first
   registered `NotFoundContentType` in place of its default content
   (`MMCA.Common.UI/Pages/NotFound.razor:24-27`, `:49`).
 - **The layout contains a failing page and clears stale toasts.** `MainLayout` renders the page body
-  inside an `ErrorBoundary` (`MMCA.Common.UI/Layout/MainLayout.razor:97-109`), so a page that throws
-  while rendering shows a page-error state with a Retry button in its place (`:101-108`) instead of
+  inside an `ErrorBoundary` (`MMCA.Common.UI/Layout/MainLayout.razor:96-108`), so a page that throws
+  while rendering shows a page-error state with a Retry button in its place (`:100-107`) instead of
   ending the whole circuit. The router keeps the layout instance across navigations, so the layout
-  subscribes to `LocationChanged` (`:202`) and recovers the boundary on every navigation
-  (`:207-212`), giving the next page a fresh attempt. The layout also always renders
-  `StaleToastSweeper` (`:152-153`), which removes toasts left over from the page being left; no
+  subscribes to `LocationChanged` (`:201`) and recovers the boundary on every navigation
+  (`:209`, `:211`), giving the next page a fresh attempt. The layout also always renders
+  `StaleToastSweeper` (`:152`), which removes toasts left over from the page being left; no
   setting turns it on or off.
-- **Registration is one call.** `AddUIModule<TModule>()` runs the Scrutor scan for the module's entity
-  services and then registers the descriptor as a singleton `IUIModule`
-  (`MMCA.Common.UI/DependencyInjection.cs:485-495`, the scan at `:488-492`, the descriptor at `:494`);
+- **Registration is one call.** `AddUIModule<TModule>()` runs the framework's own assembly scan
+  (`services.AddAssignableTypes(...)`, linked into MMCA.Common.UI from
+  `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`) for the module's
+  entity services and then registers the descriptor as a singleton `IUIModule`
+  (`MMCA.Common.UI/DependencyInjection.cs:496-506`, the scan at `:499-503`, the descriptor at `:505`);
   modules with extra services register the descriptor directly with `AddSingleton<IUIModule, TModule>()`
   after their own registrations (`MMCA.Common.UI/Notifications/DependencyInjection.cs:39`,
-  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs:90`).
+  `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs:94`).
   `AddTwoFactorUI()` registers its descriptor with
   `TryAddEnumerable(ServiceDescriptor.Singleton<IUIModule, TwoFactorUIModule>())`, so a host that
   calls it from two places registers the module once
@@ -144,52 +149,55 @@ Ship the application shell in the framework package and let each module plug int
   component library. For toasts and yes/no confirmation a framework contract stands in front of the
   vendor (other vendor types, such as the `MudDataGrid<TDto>` a list page exposes through
   `DataGridListPageBase.GridRef`, are referenced directly:
-  `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:177`): `IToastService` and `IAppDialogService`
+  `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:204`): `IToastService` and `IAppDialogService`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IToastService.cs`,
   `IAppDialogService.cs`, namespace `MMCA.Common.UI.Common.Interfaces`). `IToastService` carries the
   five severities every component library exposes and is fire-and-forget by design (during SSR
   pre-render there is no toast host, so the call is a silent no-op); `IAppDialogService` is
-  `ConfirmAsync` in two overloads, the second adding a `destructive` flag that draws the confirming
-  button in the error color for a delete, a lock or a sign-out
-  (`MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:30`, `:45`). Dismissing the prompt counts as
-  declining, so a caller only ever branches on `true`. Both overloads open `ConfirmationDialog`
-  (`MMCA.Common.UI/Services/MudAppDialogService.cs:16-21`), which renders Cancel first and focused, so
-  a stray Enter declines, and answers Escape and a backdrop dismissal as Cancel
-  (`MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:6`, `:14-15`, `:24-27`, `:92`).
+  `ConfirmAsync` in three overloads, the second adding a `destructive` flag that draws the confirming
+  button in the error color for a delete, a lock or a sign-out, the third also taking the confirming
+  button's test id (`MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:30`, `:45`, `:59`).
+  Dismissing the prompt counts as declining, so a caller only ever branches on `true`. Every overload
+  ends in `ConfirmationDialog`: the four-argument one delegates to the destructive overload as the
+  non-destructive case, and the other two open the dialog
+  (`MMCA.Common.UI/Services/MudAppDialogService.cs:15`, `:18-19`, `:22-23`, `:26-27`), which renders
+  Cancel first and focused, so a stray Enter declines, and answers Escape and a backdrop dismissal as
+  Cancel (`MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:6`, `:14-15`, `:24-27`, `:92`).
   Both facades are registered by one extracted call, `AddCommonUiFacades()`, which
   TryAdd-registers `MudToastService` and `MudAppDialogService` over MudBlazor's `ISnackbar` and
-  `IDialogService` (`MMCA.Common.UI/DependencyInjection.cs:276-279`). The same call also
-  TryAdd-registers `IPendingToastService` (`:280`), a toast parked in `sessionStorage` that survives
-  a `forceLoad` navigation; its implementation names no vendor type (it wraps `IJSRuntime`,
-  `MMCA.Common.UI/Services/PendingToastService.cs:13`), and the layout's `PendingToastHost`
-  (`MainLayout.razor:20`) shows it through `IToastService`
+  `IDialogService` (`MMCA.Common.UI/DependencyInjection.cs:295-301`, the two at `:297`, `:298`). The
+  same call also TryAdd-registers `IPendingToastService` (`:299`), a toast parked in `sessionStorage`
+  that survives a `forceLoad` navigation; its implementation names no vendor type (it wraps
+  `IJSRuntime`, `MMCA.Common.UI/Services/PendingToastService.cs:14`), and the layout's
+  `PendingToastHost` (`MainLayout.razor:19`) shows it through `IToastService`
   (`MMCA.Common.UI/Components/Notifications/PendingToastHost.razor:3`). `AddUIShared` calls it
-  (`DependencyInjection.cs:185`), the Helpdesk Web head calls it directly
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:25`), and so does the shipped bUnit base
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:54`),
+  (`DependencyInjection.cs:194`), the Helpdesk Web head calls it directly
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:42`), and so does the shipped bUnit base
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:56`),
   so a component test resolves the contracts without pulling in the rest of the shared-UI surface.
   The framework helpers that raise a toast take the toast facade
-  (`MMCA.Common.UI/Common/ResultUiExtensions.cs:255-257`, `:276-278`, and
+  (`MMCA.Common.UI/Common/ResultUiExtensions.cs:267-269`, `:291-293`, and
   `ListPageActions.DeleteWithConfirmationAsync` at `MMCA.Common.UI/Pages/Common/ListPageActions.cs:32`,
   its toast parameter at `:36`).
-  The delete confirmation is the component-side exception: `DeleteWithConfirmationAsync` asks its
+  The delete confirmation goes through the facade too: `DeleteWithConfirmationAsync` asks its
   question through the `DeleteConfirmation` component it is handed (`ListPageActions.cs:33`, `:47`),
-  and that component injects MudBlazor's `IDialogService` directly rather than going through
-  `IAppDialogService` (`MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2`), though it opens
-  the same `ConfirmationDialog`, destructive and with its own `confirm-delete` test id (`:9`,
-  `:27-34`), so a delete prompt and a facade prompt have one shape. Richer,
+  and that component injects `IAppDialogService`
+  (`MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2`) and calls the test-id overload,
+  destructive and with its own `confirm-delete` test id (`:9`, `:27-33`), so a delete prompt and any
+  other confirmation have one shape and one service
+  (`MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:6-7`). Richer,
   entity-specific dialogs are inline, visibility-bound `<MudDialog @bind-Visible>` components rather
   than either service (for example
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/ShipOrderDialog.razor:4-9`).
 
 - **Blazor Web heads feed the same enumeration to the endpoint side.** Both hosts pass
   `app.GetMmcaRazorComponentAssemblies(clientAssembly)` to `MapRazorComponents<App>()`'s
-  `AddAdditionalAssemblies` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:162`, `:165`;
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:121`, `:124`). The framework helper
+  `AddAdditionalAssemblies` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:154`, `:157`;
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:115`, `:118`). The framework helper
   concatenates MMCA.Common.UI, MMCA.Common.UI.Web and the head's client assembly with the assembly of
   every registered `IUIModule` and removes duplicates, first occurrence kept
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:225-243`,
-  `.Distinct()` at `:241`), so the router's view and the endpoint's view of the routable assemblies
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:228-246`,
+  the module `.Concat` at `:243`, `.Distinct()` at `:244`), so the router's view and the endpoint's view of the routable assemblies
   come from one source.
 
 Adoption today is every module UI in both apps plus the framework's own and its test host: ADC
@@ -198,32 +206,35 @@ Conference, Identity and Engagement
 `Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs:19`,
 `Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs:22`); Store Catalog, Sales and Identity
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/CatalogUIModule.cs:16`,
-`Sales/MMCA.Store.Sales.UI/SalesUIModule.cs:17`, `Identity/MMCA.Store.Identity.UI/IdentityUIModule.cs:14`),
+`Sales/MMCA.Store.Sales.UI/SalesUIModule.cs:18`, `Identity/MMCA.Store.Identity.UI/IdentityUIModule.cs:15`),
 where the Catalog shop search and the Sales cart button are the public app bar components, because a
-signed-out shopper searches and fills a browser cart too (`CatalogUIModule.cs:31`, `SalesUIModule.cs:33`);
+signed-out shopper searches and fills a browser cart too (`CatalogUIModule.cs:32`, `SalesUIModule.cs:37`),
+and Sales also contributes its `CartDrawer` as a layout component (`SalesUIModule.cs:39`) and
+`OrphanOrderRecovery` as a content header (`SalesUIModule.cs:44`), while Catalog contributes
+`StoreFooterLinks` as footer content (`CatalogUIModule.cs:35`);
 the framework's own two modules, the notification module
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs:15`) and the
 two-factor module, which contributes a My Account nav item and the `MultiFactorRequiredListener`
 layout component (`MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/TwoFactorUIModule.cs:16`,
 `:24`, `:28`) and which Store registers through `AddTwoFactorUI()` in all three of its heads
-(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:71`,
-`MMCA.Store.UI.Web.Client/Program.cs:43`, `MMCA.Store.UI/MauiProgram.cs:72`) while ADC does not; and
+(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:65`,
+`MMCA.Store.UI.Web.Client/Program.cs:39`, `MMCA.Store.UI/MauiProgram.cs:63`) while ADC does not; and
 the backend-less component gallery, whose stub descriptor is the only reason its `/components` page is
 routable (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/GalleryUIModule.cs:14`,
-registered at `GalleryHost.cs:126`; by default the gallery also registers `NotificationUIModule` at
-`:100` and calls `AddTwoFactorUI()` at `:116`, each behind a configuration gate that defaults to true,
-`Gallery:NotificationUI` at `:97` and `Gallery:TwoFactorUI` at `:113`, which the not-found routing
+registered at `GalleryHost.cs:139`; by default the gallery also registers `NotificationUIModule` at
+`:113` and calls `AddTwoFactorUI()` at `:129`, each behind a configuration gate that defaults to true,
+`Gallery:NotificationUI` at `:110` and `Gallery:TwoFactorUI` at `:126`, which the not-found routing
 tests set to false to leave that module out). Two adopters are **host-only**: ADC's `DeviceUIModule` adds the
 MAUI-only device settings page plus the `DeepLinkListener`, `BiometricGate`,
-`PushRegistrationListener` and `NativeThemeSync` layout components
-(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs:18`, `:30`, registered at
-`MauiProgram.cs:178`), and Store's `MauiUIModule` contributes a device settings nav item and page plus
-the `DeepLinkListener`, `BiometricGate` and `NativeThemeSync` layout components
-(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:20`, `:27-30`, `:38`, `:40-45`, registered
-at `MauiProgram.cs:107`). MMCA.Helpdesk deliberately does **not** adopt this: the seed's Blazor head
+`PushRegistrationListener`, `NativeThemeSync` and `AppActionTitleRefresher` layout components
+(`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs:19`, `:23-26`, `:33`, registered at
+`MauiProgram.cs:168`), and Store's `MauiUIModule` contributes a device settings nav item and page plus
+the `DeepLinkListener`, `BiometricGate`, `NativeThemeSync` and `CartDrawerStatusBar` layout components
+(`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:22`, `:29-32`, `:40-41`, `:48`, registered
+at `MauiProgram.cs:102`). MMCA.Helpdesk deliberately does **not** adopt this: the seed's Blazor head
 owns its own `Routes.razor` and `MainLayout` and never calls `AddUIShared`, because it has no
-`ApiSettings`-backed client pipeline (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:34-36`);
-it registers the facades on their own with `AddCommonUiFacades()` instead (`:25`, reason at `:22-24`).
+`ApiSettings`-backed client pipeline (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:51-53`);
+it registers the facades on their own with `AddCommonUiFacades()` instead (`:42`, reason at `:39-41`).
 
 ## Rationale
 - **One composition model across both tiers.** A module already declares its server-side surface
@@ -258,9 +269,8 @@ it registers the facades on their own with `AddCommonUiFacades()` instead (`:25`
 - **The facades narrow what a vendor change touches.** Call sites that raise a toast or confirm
   through `IToastService` / `IAppDialogService` change with the two implementations, not one by one,
   and a bUnit test answers an `IAppDialogService` confirmation with a stub instead of driving a
-  rendered dialog. The delete confirmation is outside that boundary (`DeleteConfirmation.razor:2`,
-  `:33`), so a vendor change also touches that component, and a test of a delete flow cannot answer
-  it through the facade stub.
+  rendered dialog. The delete confirmation is inside that boundary (`DeleteConfirmation.razor:2`,
+  `:27-33`), so a delete flow is answered through the same facade stub.
 
 ## Trade-offs
 - **`Assembly` is required even when it adds no route.** A module must return an assembly whether or
@@ -283,7 +293,7 @@ it registers the facades on their own with `AddCommonUiFacades()` instead (`:25`
   protection still comes from `AuthorizeRouteView` and the pages' own attributes (`Routes.razor:28-51`).
 - **Blazor Web heads read the assemblies in two places.** The router's `AdditionalAssemblies`
   (`Routes.razor:12`) and the endpoint's `AddAdditionalAssemblies` (fed by
-  `GetMmcaRazorComponentAssemblies`, `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:225-243`)
+  `GetMmcaRazorComponentAssemblies`, `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:228-246`)
   are separate consumers of the same `IUIModule` registrations. Both live in the framework, so no
   host repeats the enumeration, but a change to how modules contribute assemblies has two places to
   agree.
@@ -537,6 +547,49 @@ moved.
    `MauiProgram.cs:178`; Store `MauiUIModule.cs:20`, `MauiProgram.cs:107`; `GalleryHost.cs:126`; the
    Helpdesk Web head (`AddCommonUiFacades()` `:25`, reason `:22-24`, no-`AddUIShared` note `:34-36`).
    The earlier revisions' anchors are left as written there.
+
+## Revision (2026-12-06)
+Re-verified against current source. The composition model, the router and its page gates, the nav
+trimming and ordering, the layout's error containment, the vendor choice and the Helpdesk
+non-adoption are unchanged; the delete confirmation moved behind the dialog facade, the registration
+scan is no longer Scrutor, both MAUI host modules grew a layout component, and many anchors moved.
+
+1. **The delete confirmation goes through `IAppDialogService`.** `DeleteConfirmation` injects the
+   facade (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2`)
+   and calls a third `ConfirmAsync` overload, destructive and with its `confirm-delete` test id
+   (`:9`, `:27-33`; `MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:59`). The four-argument
+   overload delegates to the destructive one, and the other two open `ConfirmationDialog`
+   (`MMCA.Common.UI/Services/MudAppDialogService.cs:18-19`, `:22-23`, `:26-27`). The Decision no
+   longer names a component-side exception, and the Rationale's facade bullet now places the delete
+   flow inside the boundary. The 2026-10-07 and 2026-11-17 revisions record the exception as it
+   stood on those dates.
+2. **The module scan is the framework's own.** `AddUIModule<TModule>()` calls
+   `services.AddAssignableTypes(...)` (`MMCA.Common.UI/DependencyInjection.cs:499-503`), defined in
+   `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59` and linked into
+   the project (`MMCA.Common.UI.csproj:34`); the Decision no longer calls it a Scrutor scan.
+3. **The MAUI host modules grew.** ADC's `DeviceUIModule` also registers `AppActionTitleRefresher`
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs:33`), and Store's `MauiUIModule` also
+   registers `CartDrawerStatusBar` (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:40-41`).
+   The adopter list also names Store Sales' `CartDrawer` layout component (`SalesUIModule.cs:39`)
+   and `OrphanOrderRecovery` content header (`SalesUIModule.cs:44`), and Store Catalog's
+   `StoreFooterLinks` footer component (`CatalogUIModule.cs:35`).
+4. Anchors re-verified against current source: `ClaimsPrincipalExtensions.cs:129-132`;
+   `NavMenu.razor` (inject `:8`, quick actions `:42-45`, `:48-55`); `NavMenu.razor.cs` (filters
+   `:123-125`, section split `:128-130`); `MainLayout.razor` (`PendingToastHost` `:19`, public app
+   bar `:43-46`, signed-in block `:51-64` with the loop at `:54-57`, content headers `:89-92`,
+   `ErrorBoundary` `:96-108`, Retry `:100-107`, footer `:145-148`, `StaleToastSweeper` `:152`,
+   layout root `:153-156`, list reads `:191-195`, `LocationChanged` `:201`, recovery `:209`, `:211`);
+   `DependencyInjection.cs` (`AddUIShared` call `:194`, `AddCommonUiFacades` `:295-301`,
+   `AddUIModule` `:496-506`); ADC Engagement `DependencyInjection.cs:94`;
+   `DataGridListPageBase.cs:204`; `ResultUiExtensions.cs:267-269`, `:291-293`;
+   `PendingToastService.cs:14`; `BunitComponentTestBase.cs:56`; `BlazorWebHostExtensions.cs:228-246`
+   (`.Concat` `:243`, `.Distinct()` `:244`); ADC Web `Program.cs:154`, `:157`; Store Web
+   `Program.cs:115`, `:118`; Store `AddTwoFactorUI()` (Web `:65`, client `:39`, `MauiProgram.cs:63`);
+   Store `CatalogUIModule.cs:32`, `SalesUIModule.cs:18`, `:37`, `IdentityUIModule.cs:15`; ADC
+   `DeviceUIModule.cs:19`, `:23-26`, `MauiProgram.cs:168`; Store `MauiUIModule.cs:22`, `:29-32`,
+   `:48`, `MauiProgram.cs:102`; `GalleryHost.cs` (gates `:110`, `:126`, registrations `:113`, `:129`,
+   `:139`); the Helpdesk Web head (`AddCommonUiFacades()` `:42`, reason `:39-41`, no-`AddUIShared`
+   note `:51-53`). The earlier revisions' anchors are left as written there.
 
 ## Related
 ADR-059 (the server-side `IModule` contract this mirrors in the presentation layer), ADR-056 (the

@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -277,13 +277,15 @@
           Revised 2026-10-28: Store&#39;s new <code>BestSellerService</code> and <code>CheckoutApiService</code> raise the <code>IdempotentReadRetry</code> call sites to twelve across nine files and the direct <code>AuthenticatedServiceBase</code> count to twenty-three, and Store anchors are refreshed; <code>CheckoutApiService</code> mints one key per guest action (three) and <code>CartStateService</code> one per add request, merged guest-cart lines included.</p>
           <p>Amended 2026-11-17 (MMCA.Common v1.301.0): reads go straight through <code>SendGetAsync&lt;T&gt;</code>, because the optional client read cache is removed (ADR-026, Revision 2026-11-17), and <code>UpdateAsync</code> sends an <code>Idempotency-Key</code> minted once beside <code>If-Match</code>, so a retried update whose response was lost replays the stored 204 instead of answering 412. See the Revision (2026-11-17) at the end.</p>
           <p>Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory <code>&quot;APIClient&quot;</code> call is recorded as anonymous on Blazor Server (so Store&#39;s <code>CustomerLookupService</code> now derives from the root), the root&#39;s 401 renewal hand-off, Store&#39;s quote keys and the list page&#39;s out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.
-          Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.</p>
+          Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
+          Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
           pairs bound by <code>QueryFilterModelBinder</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:12,20</code>, the
-          key parsing at <code>:117-151</code>).
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:25</code>, the
+          key matching in <code>IsFilterKey</code> at <code>:112-115</code> and the property extraction in <code>GetFilterPropertyName</code>
+          from <code>:122</code>).
           It says nothing about who calls that surface or how.</p>
           <p>In practice the calling half is just as decided, and just as load-bearing, but it was never recorded.
           Every Blazor and MAUI head in both applications reaches the API through one hand-written class
@@ -301,31 +303,33 @@
           <p>Client-side entity data access goes through one hand-written base hierarchy in <code>MMCA.Common.UI</code>.</p>
           <ul>
           <li><strong>One HTTP root: <code>AuthenticatedServiceBase</code></strong>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:17</code>). It owns
-          the named <code>&quot;APIClient&quot;</code> (<code>ApiClientName</code>, <code>:37</code>), the bearer attachment
-          (<code>CreateAuthenticatedClientAsync</code>, <code>:67-91</code>, tolerating the SSR pre-render case where JS interop is
-          unavailable, <code>:85-88</code>), the explicit-token variant used to replay a 401 with a freshly refreshed
-          token (<code>CreateClientWithToken</code>, <code>:132-139</code>, the client end of ADR-051), the retry policy, and the
-          idempotency-key mint. The bearer is read from the component&#39;s own token store because the
-          handlers <code>IHttpClientFactory</code> builds resolve in a separate DI scope (<code>:61-66</code>). That is also why
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:21</code>). It owns
+          the named <code>&quot;APIClient&quot;</code> (<code>ApiClientName</code>, <code>:43</code>), the bearer attachment
+          (<code>CreateAuthenticatedClientAsync</code>, <code>:73-97</code>, tolerating the SSR pre-render case where JS interop is
+          unavailable, <code>:91-94</code>), the explicit-token variant used to replay a 401 with a freshly refreshed
+          token (<code>CreateClientWithToken</code>, <code>:138-145</code>, the client end of ADR-051), the retry policy, the
+          idempotency-key mint, and the central dispatch every typed base and most derived services send
+          through (<code>SendRequestAsync</code>, <code>:171</code> and <code>:201</code>, over <code>CreateRequestClientAsync</code>, <code>:232-257</code>). The
+          bearer is read from the component&#39;s own token store because the handlers <code>IHttpClientFactory</code>
+          builds resolve in a separate DI scope (<code>:67-72</code>). That is also why
           <code>CreateAuthenticatedClientAsync</code> registers the store the bearer came from with
-          <code>AuthDelegatingHandler.TrackTokenOwner</code> (<code>:82</code>): the handler reports a 401 to a bearer-carrying
+          <code>AuthDelegatingHandler.TrackTokenOwner</code> (<code>:88</code>): the handler reports a 401 to a bearer-carrying
           request to that store for one renewal attempt and passes the 401 through unreplayed
-          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:20-33</code>), and a derived service that
-          replays the request reads the renewed token (<code>StorageRenewsRejectedTokens</code>, <code>:100</code>;
-          <code>ReadRenewedAccessTokenAsync</code>, <code>:111</code>) instead of refreshing a second time (the token lifecycle
-          itself is ADR-051&#39;s). The client itself is registered once, in <code>AddUIShared</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:150-173</code>): base address from <code>ApiSettings</code>
-          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:162</code>), <code>Accept: application/json</code> (<code>:170</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
-          pinned to the shared 90-second budget (<code>:168</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
+          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:21-28</code>, the report at <code>:244</code>), and a
+          derived service that replays the request reads the renewed token (<code>StorageRenewsRejectedTokens</code>,
+          <code>:106</code>; <code>ReadRenewedAccessTokenAsync</code>, <code>:117</code>) instead of refreshing a second time (the token
+          lifecycle itself is ADR-051&#39;s). The client itself is registered once, in <code>AddUIShared</code>
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:159-182</code>): base address from <code>ApiSettings</code>
+          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:171</code>), <code>Accept: application/json</code> (<code>:179</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
+          pinned to the shared 90-second budget (<code>:177</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
           so the BCL&#39;s uncoordinated 100-second default cannot cut a call off mid-policy. When
-          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:146-147</code>, the opt-in same-origin proxy a WebAssembly
+          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:155-156</code>, the opt-in same-origin proxy a WebAssembly
           client receives from its Server host), one more handler, <code>SameOriginProxyRequestHandler</code>, is added
-          innermost (<code>:175-181</code>, the add at <code>:180</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
+          innermost (<code>:184-190</code>, the add at <code>:189</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
           attached and stamps the proxy&#39;s CSRF header; without it the chain keeps only the two handlers
-          <code>AddUIShared</code> adds (<code>:172-173</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
+          <code>AddUIShared</code> adds (<code>:181-182</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
           standard resilience and service-discovery handlers through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57-116</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>).</li>
           <li><strong>Typed CRUD is <code>EntityServiceBase&lt;TEntityDTO, TIdentifierType&gt;</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35</code>), implementing
           <code>IEntityService&lt;TEntityDTO, TIdentifierType&gt;</code> (<code>.../MMCA.Common.UI/Common/Interfaces/IEntityService.cs:20</code>).
@@ -333,70 +337,84 @@
           Kiota or NSwag client generator appears in any of the four repos&#39; <code>Directory.Packages.props</code>.</li>
           <li><strong>The client owns query-string construction for the dynamic query contract.</strong>
           <code>GetPagedAsync</code> builds <code>pageNumber</code>, <code>pageSize</code>, <code>sortColumn</code>, <code>sortDirection</code>, <code>includeChildren</code>
-          (<code>EntityServiceBase.cs:79-86</code>, in <code>GetPagedAsync</code> at <code>:70</code>), adds <code>includeFKs=True</code> only when a subclass overrides
-          <code>PagedIncludeFKs</code> (<code>:49</code>, applied at <code>:88-91</code>), and emits exactly the bracketed filter pairs the
-          server binder parses, escaping every component (<code>:93-104</code>, the pairs at <code>:99</code> and <code>:101</code>).
-          <code>GetAllAsync</code> (<code>:52-67</code>), <code>GetAllForLookupAsync</code> (<code>:116-124</code>) and <code>GetByIdAsync</code> (<code>:127-143</code>, taking
-          <code>id</code>, <code>includeChildren</code> and the caller&#39;s <code>CancellationToken</code>) cover the remaining reads. A read for a
-          missing entity is a <code>NotFound</code> failure, not a default value (<code>:139-142</code>): the caller tells it apart
+          (<code>EntityServiceBase.cs:101-108</code>, in <code>GetPagedAsync</code> at <code>:92</code>), adds <code>includeFKs=True</code> only when a subclass overrides
+          <code>PagedIncludeFKs</code> (<code>:49</code>, applied at <code>:110-113</code>), and emits exactly the bracketed filter pairs the
+          server binder parses, escaping every component (<code>:115-126</code>, the pairs at <code>:121</code> and <code>:123</code>).
+          <code>GetAllAsync</code> (<code>:59-89</code>), <code>GetAllForLookupAsync</code> (<code>:138-146</code>) and <code>GetByIdAsync</code> (<code>:149-165</code>, taking
+          <code>id</code>, <code>includeChildren</code> and the caller&#39;s <code>CancellationToken</code>) cover the remaining reads.
+          <code>GetAllAsync</code> never returns a silently truncated set: when the GET-all answer is cut at the
+          server&#39;s <code>ApplicationSettings.MaxPageSize</code> (the controller&#39;s GET-all reads one page of
+          <code>MaxPageSize</code> rows,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:110</code>, page size
+          at <code>:124</code>, the cap clamped at <code>:59-64</code>; its paging metadata reports more rows than it carried),
+          the whole set is read again through <code>/paged</code> in stable id order by <code>PagedReadAll</code> (<code>:78-88</code>,
+          remarks at <code>:52-57</code>, the page URL built by <code>AllPagesUrl</code>, <code>:262-265</code>). A read for a
+          missing entity is a <code>NotFound</code> failure, not a default value (<code>:161-164</code>): the caller tells it apart
           from a transport failure through <code>ResultUiExtensions.IsNotFound</code>
-          (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs:306</code>) rather than by asking for a null.</li>
+          (<code>.../MMCA.Common.UI/Common/ResultUiExtensions.cs:352</code>) rather than by asking for a null.</li>
           <li><strong>Reads go straight to the API; there is no client read cache.</strong> All four reads dispatch through
-          <code>SendGetAsync&lt;T&gt;</code> (<code>EntityServiceBase.cs:226-233</code>, called at <code>:64</code>, <code>:107</code>, <code>:121</code> and <code>:142</code>), a
-          GET through the same retry policy and <code>Result</code> dispatch as the writes, exposed as a protected
-          member so a derived service&#39;s own read (a storefront page, a filtered lookup) takes the same path
-          (<code>:213-217</code>). Caching stays on the server&#39;s two tiers (ADR-026, Revision 2026-11-17, records the
-          removal of the optional client tier), so a write carries no client-side invalidation step.</li>
+          <code>SendGetAsync&lt;T&gt;</code> (<code>EntityServiceBase.cs:248-255</code>, called at <code>:71</code>, <code>:129</code>, <code>:143</code> and <code>:164</code>, and
+          at <code>:84</code> for the paged re-read), a GET through the same retry policy and <code>Result</code> dispatch as the
+          writes, exposed as a protected member so a derived service&#39;s own read (a storefront page, a
+          filtered lookup) takes the same path (<code>:235-239</code>). Caching stays on the server&#39;s two tiers
+          (ADR-026, Revision 2026-11-17, records the removal of the optional client tier), so a write
+          carries no client-side invalidation step.</li>
           <li><strong>Retry is owned by the client base, not by a resilience handler.</strong> <code>RetryPolicy</code>
-          (<code>AuthenticatedServiceBase.cs:35</code>, built by <code>BuildRetryPolicy</code>, <code>:286-302</code>) is a static Polly
-          policy: three retries after the initial attempt (<code>:295</code>), on a retryable <code>HttpRequestException</code> or
+          (<code>AuthenticatedServiceBase.cs:41</code>, built by <code>BuildRetryPolicy</code>, <code>:414-430</code>) is a static Polly
+          policy: three retries after the initial attempt (<code>:423</code>), on a retryable <code>HttpRequestException</code> or
           a retryable response, with 0.5s / 1s / 2s exponential backoff plus up to 250 ms of jitter
-          (<code>DefaultBackoff</code>, <code>:244-246</code>, documented at <code>:239</code>) so a fleet of clients does not re-converge
+          (<code>DefaultBackoff</code>, <code>:372-374</code>, documented at <code>:367</code>) so a fleet of clients does not re-converge
           on one instant; the three backoff waits come to 3.5 s plus under 750 ms of jitter, so under
-          4.25 s in all (<code>:244-246</code>, three retries at <code>:295</code>), except that a 429 whose <code>Retry-After</code> is
-          waited out in place of the backoff (below) can wait up to eight seconds per retry. Every retried response is disposed in <code>onRetry</code> (<code>:297-301</code>, the
-          dispose at <code>:299</code>) so only the
-          final one reaches the caller. <code>IsRetryableResponse</code> (<code>:155-174</code>) retries 5xx <strong>except</strong> 501 and
-          505 (permanent verdicts, <code>:157</code>) and adds 408 and 429 (the server explicitly inviting a later
-          attempt, <code>:172-173</code>), but only for a request that is safe to send again: <code>IsReplaySafe</code>
-          (<code>:186-200</code>, checked at <code>:167</code>) answers false for a POST or PATCH carrying no <code>Idempotency-Key</code>,
-          so a keyless write that got a response is never replayed. A 429 is bounded by its own
+          4.25 s in all (<code>:372-374</code>, three retries at <code>:423</code>), except that a 429 whose <code>Retry-After</code> is
+          waited out in place of the backoff (below) can wait up to eight seconds per retry. Every retried response is disposed in <code>onRetry</code> (<code>:425-429</code>, the
+          dispose at <code>:427</code>) so only the
+          final one reaches the caller. <code>IsRetryableResponse</code> (<code>:278-302</code>) retries 5xx <strong>except</strong> 501 and
+          505 (permanent verdicts, <code>:280</code>) and adds 408 and 429 (the server explicitly inviting a later
+          attempt, <code>:300-301</code>), but only for a request that is safe to send again: <code>IsReplaySafe</code>
+          (<code>:314-328</code>, checked at <code>:295</code>) answers false for a POST or PATCH carrying no <code>Idempotency-Key</code>,
+          so a keyless write that got a response is never replayed. A 500 the server marked as a commit
+          with an unknown outcome (<code>CommitOutcomeUnknown</code>) is never retried, keyed or not, because the write
+          may already be durable and the server stores no idempotency record for a non-2xx, so a resend
+          under the same key would run it again (<code>:285-288</code>, remarks at <code>:272-276</code>). A 429 is bounded by its own
           <code>Retry-After</code>: one asking for longer than <code>HttpResilienceDefaults.MaxRetryAfterWait</code> (eight
           seconds, <code>HttpResilienceDefaults.cs:40</code>, well past the longest backoff step) is not retried at all
-          (<code>RetryAfterHeader.ExceedsRetryBudget</code>, checked at <code>:162</code>, defined at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:75-78</code>, which reads only
+          (<code>RetryAfterHeader.ExceedsRetryBudget</code>, checked at <code>:290</code>, defined at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:78</code>, which reads only
           a 429), so a rate-limited action surfaces at once instead of holding the user for the rest of the
           window (the test is a strict &quot;longer than&quot;, so a <code>Retry-After</code> of exactly eight seconds is still
-          retried, <code>RetryAfterHeader.cs:78</code>); a shorter or equal one is waited out exactly in place of the
-          backoff (<code>RetryDelay</code>, <code>:259-267</code>, used at <code>:296</code>), while a 5xx, and a 429 with no <code>Retry-After</code>,
-          keeps the backoff (<code>:264-267</code>). The exception arm
+          retried, <code>RetryAfterHeader.cs:81</code>); a shorter or equal one is waited out exactly in place of the
+          backoff (<code>RetryDelay</code>, <code>:387-395</code>, used at <code>:424</code>), while a 5xx, and a 429 with no <code>Retry-After</code>,
+          keeps the backoff (<code>:392-395</code>). The exception arm
           sees no request, so <code>AuthDelegatingHandler</code>, the outermost of the handlers <code>AddUIShared</code> registers
           on <code>&quot;APIClient&quot;</code> (on a host that calls <code>AddServiceDefaults</code> the service-discovery handler wraps
-          it, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:94</code>; the default resilience
-          handler that call adds to every factory client, <code>:68</code>, is taken back off this one client by
+          it, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:101</code>; the default resilience
+          handler that call adds to every factory client, <code>:69</code>, is taken back off this one client by
           <code>AddMmcaBlazorWebHost</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:108</code>,
-          through <code>RemoveApiClientResilienceHandler</code>, <code>:260-271</code>,
+          through <code>RemoveApiClientResilienceHandler</code>, <code>:263</code>,
           so every render mode runs one 90 s <code>HttpClient.Timeout</code> under these retries), stamps each transport failure that passes through it with the request&#39;s replay safety
-          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:139</code>, through <code>MarkReplaySafety</code>,
-          <code>AuthenticatedServiceBase.cs:219-220</code>, under <code>ReplaySafeDataKey</code>, <code>:208</code>). <code>IsRetryableException</code>
-          (<code>:230-234</code>, wired at <code>:292</code>) then resends a keyless POST or PATCH only when it failed before it
+          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:178</code>, in the catch at <code>:174</code>, through <code>MarkReplaySafety</code>,
+          <code>AuthenticatedServiceBase.cs:347-348</code>, under <code>ReplaySafeDataKey</code>, <code>:336</code>). <code>IsRetryableException</code>
+          (<code>:358-362</code>, wired at <code>:420</code>) then resends a keyless POST or PATCH only when it failed before it
           was sent (name resolution, the TCP connect or the TLS handshake), since any later failure may
           have reached the handler; every other request, and an exception no handler marked, keeps the
-          retry. Every dispatch runs through <code>SendRequestAsync</code> (<code>EntityServiceBase.cs:271-289</code> for the
-          value-returning overload, <code>:301-317</code> for the body-less one, both taking an optional idempotency key
-          and <code>If-Match</code> value), which passes the caller&#39;s <code>CancellationToken</code> into the policy (<code>:285</code>,
-          <code>:313</code>) so cancellation aborts the wait between attempts instead of sleeping out the backoff budget.</li>
+          retry. Every dispatch the framework bases make (<code>EntityServiceBase</code> and <code>ChildEntityServiceBase</code>)
+          runs through <code>SendRequestAsync</code>, which lives on the root
+          (<code>AuthenticatedServiceBase.cs:171</code> for the value-returning overload, <code>:201</code> for the body-less
+          one, both taking an optional idempotency key and <code>If-Match</code> value) and passes the caller&#39;s
+          <code>CancellationToken</code> into the policy (<code>:185</code>, <code>:213</code>) so cancellation aborts the wait between
+          attempts instead of sleeping out the backoff budget.</li>
           <li><strong>The <code>Idempotency-Key</code> is minted client-side and survives retries.</strong> <code>NewIdempotencyKey()</code> returns a
-          compact GUID (<code>AuthenticatedServiceBase.cs:59</code>); the header name is the shared constant
+          compact GUID (<code>AuthenticatedServiceBase.cs:65</code>); the header name is the shared constant
           <code>IdempotencyHeaders.IdempotencyKey</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/IdempotencyHeaders.cs:19</code>).
-          <code>AddAsync</code> and <code>UpdateAsync</code> supply one (<code>EntityServiceBase.cs:146-160</code>, the mint at <code>:158</code>;
-          <code>:169-185</code>, the mint at <code>:182</code> beside the <code>If-Match</code> value at <code>:183</code>); reads and deletes send none
-          (<code>SendGetAsync</code>, <code>:226-233</code>; <code>DeleteAsync</code>, <code>:199-208</code>). A create is not naturally idempotent, and
+          <code>AddAsync</code> and <code>UpdateAsync</code> supply one (<code>EntityServiceBase.cs:168-182</code>, the mint at <code>:180</code>;
+          <code>:191-207</code>, the mint at <code>:204</code> beside the <code>If-Match</code> value at <code>:205</code>), and so do both
+          <code>ChildEntityServiceBase.PostAsync</code> overloads (below); reads and deletes send none
+          (<code>SendGetAsync</code>, <code>:248-255</code>; <code>DeleteAsync</code>, <code>:221-230</code>). A create is not naturally idempotent, and
           an update keyed once means a <code>PUT</code> whose first attempt landed and only lost its response is
           replayed by the server&#39;s idempotency filter (the stored 204) instead of being re-run against the
-          version it just replaced, which would answer 412 (<code>:175-178</code>). The key is set as a <strong>default header
-          on the single <code>HttpClient</code> that serves every attempt</strong> (<code>CreateRequestClientAsync</code>, <code>:323-348</code>, the
-          header added at <code>:333</code>), which is what
+          version it just replaced, which would answer 412 (<code>:197-200</code>). The key is set as a <strong>default header
+          on the single <code>HttpClient</code> that serves every attempt</strong> (<code>CreateRequestClientAsync</code>,
+          <code>AuthenticatedServiceBase.cs:232-257</code>, the header added at <code>:242</code>), which is what
           makes the value constant across the retry burst and therefore dedupable by the ADR-017 filter.
           These properties are pinned by tests
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/EntityServiceBaseIdempotencyRetryTests.cs</code>):
@@ -405,23 +423,23 @@
           501-not-retried / 429-retried edges (<code>:210</code>, <code>:225</code>).</li>
           <li><strong>The <code>If-Match</code> precondition is set the same way, from the DTO&#39;s own concurrency token.</strong>
           <code>UpdateAsync</code> is the only verb that sends one: it passes <code>ConcurrencyTagOf(entity)</code>
-          (<code>EntityServiceBase.cs:183</code>) into the dispatch, and that helper (<code>:193-196</code>) renders an
+          (<code>EntityServiceBase.cs:205</code>) into the dispatch, and that helper (<code>:215-218</code>) renders an
           <code>IConcurrencyAware</code> DTO&#39;s <code>RowVersion</code> as a weak entity tag and answers null when the DTO type
           carries no token. The header rides on the same per-operation <code>HttpClient</code> as the idempotency key
-          (<code>CreateRequestClientAsync</code>, <code>:336-345</code>, added at <code>:344</code> under the shared name
-          <code>ConcurrencyETag.IfMatchHeaderName</code>), so every retry attempt states the same precondition rather
-          than a later attempt succeeding against a version the caller never saw; when the first attempt
-          landed and only its response was lost, the idempotency key sent beside it lets the server replay
-          the stored outcome instead of re-checking the precondition against the version that attempt just
-          wrote (<code>:340-343</code>). This is the client end of
+          (<code>CreateRequestClientAsync</code>, <code>AuthenticatedServiceBase.cs:245-254</code>, added at <code>:253</code> under the
+          shared name <code>ConcurrencyETag.IfMatchHeaderName</code>), so every retry attempt states the same
+          precondition rather than a later attempt succeeding against a version the caller never saw; when
+          the first attempt landed and only its response was lost, the idempotency key sent beside it lets
+          the server replay the stored outcome instead of re-checking the precondition against the version
+          that attempt just wrote (<code>:247-252</code>). This is the client end of
           <a href="035-optimistic-concurrency.html">ADR-035</a>: the <code>If-Match</code> header is the only route the token travels,
           and a DTO carrying none sends no header and is refused instead of overwriting another editor&#39;s
-          change (<code>:163-168</code>).</li>
+          change (<code>EntityServiceBase.cs:185-190</code>).</li>
           <li><strong>The dispatch returns a <code>Result</code>; it does not throw</strong> (2026-08-27, v1.164.0). <code>SendRequestAsync</code>
           wraps the whole send-and-read in <code>HttpResultExecutor.ExecuteAsync</code> and hands the response to
           <code>ProblemDetailsResultReader</code>, in both the value-returning overload
-          (<code>EntityServiceBase.cs:271</code>, composition at <code>:279-288</code>) and the body-less one (<code>:301</code>, at
-          <code>:309-316</code>). The reader turns a non-success response back into the errors the server described,
+          (<code>AuthenticatedServiceBase.cs:171</code>, composition at <code>:179-188</code>) and the body-less one (<code>:201</code>, at
+          <code>:209-216</code>). The reader turns a non-success response back into the errors the server described,
           with the original <code>ErrorType</code> preserved when the payload carries the MMCA error array, and the
           executor turns a call that never got a response (connection, DNS, socket, timeout) into a failure
           of its own. A page therefore branches on a <code>Result</code> instead of catching, and sees the business
@@ -430,57 +448,69 @@
           pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a domain exception
           before falling back to <code>EnsureSuccessStatusCode</code>: that helper is deleted, not deprecated, and the
           framework no longer ships a domain exception type for a client to rethrow into
-          (<code>MMCA.Common/CHANGELOG.md:15</code>). <code>ChildEntityServiceBase</code> was converted in the same pass
-          (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:36</code>, <code>:52</code>, <code>:70</code>).</li>
+          (<code>MMCA.Common/CHANGELOG.md:15</code>). <code>ChildEntityServiceBase</code> dispatches through the same
+          <code>SendRequestAsync</code> (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:45</code>, <code>:61</code>, <code>:83</code>).</li>
           <li><strong>Join entities use <code>ChildEntityServiceBase</code></strong>
-          (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:18</code>), the many-to-many sibling: two
-          <code>PostAsync</code> overloads, one reading the created DTO back (<code>:35</code>) and one for an endpoint answering
-          204 (<code>:51</code>), plus <code>DeleteByIdAsync</code> (<code>:69</code>). A join row that is not there answers 404, which arrives
+          (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20</code>), the many-to-many sibling: two
+          <code>PostAsync</code> overloads, one reading the created DTO back (<code>:44</code>) and one for an endpoint answering
+          204 (<code>:60</code>), plus <code>DeleteByIdAsync</code> (<code>:80</code>). A join row that is not there answers 404, which arrives
           as an <code>ErrorType.NotFound</code> failure, so the caller can still separate &quot;nothing to remove&quot; from &quot;the
-          remove failed&quot; (<code>:61-65</code>). It shares the bearer helper and the same <code>Result</code> dispatch but
-          deliberately issues its calls directly, <strong>outside</strong> <code>RetryPolicy</code> and with no idempotency key.</li>
-          <li><strong>Non-CRUD services take the root directly and reuse the same policy.</strong> Services whose endpoints are
-          not entity CRUD derive from <code>AuthenticatedServiceBase</code> itself and call the inherited <code>RetryPolicy</code>
-          by hand, minting a key where the endpoint is <code>[Idempotent]</code> (for example
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LivePollUIService.cs:92,155,201</code>
-          and <code>.../SessionQuestionUIService.cs:72,104,141</code>).</li>
+          remove failed&quot; (<code>:66-69</code>). It shares the bearer helper, the <code>Result</code> dispatch and the retry policy
+          with <code>EntityServiceBase</code>: each join POST mints an <code>Idempotency-Key</code> once per call and holds it
+          across every retry attempt (<code>:48</code>, <code>:64</code>, remarks at <code>:37-43</code>), because the join creates are
+          <code>[Idempotent]</code> endpoints, and the join DELETE runs through the same policy with no key, since a
+          DELETE is replay-safe (<code>:74-79</code>).</li>
+          <li><strong>Non-CRUD services take the root directly and reuse the same dispatch.</strong> Services whose endpoints
+          are not entity CRUD derive from <code>AuthenticatedServiceBase</code> itself and call the inherited
+          <code>SendRequestAsync</code>, passing a key from <code>NewIdempotencyKey()</code> where the endpoint is <code>[Idempotent]</code>
+          (for example
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LivePollUIService.cs:71,108,136</code>
+          and <code>.../SessionQuestionUIService.cs:56,77,97</code>). A dispatch <code>SendRequestAsync</code> cannot express
+          builds its client through <code>CreateRequestClientAsync</code> and runs the inherited <code>RetryPolicy</code> by hand
+          (ADC&#39;s <code>SessionSelectionService</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Sessions/Selection/SessionSelectionService.cs:42-45</code>).
+          Not every derived dispatch is retried: Store&#39;s guest claim and cancel build a client through
+          <code>CreateAuthenticatedClientAsync</code> and send once under <code>HttpResultExecutor</code>, with no
+          <code>SendRequestAsync</code> and no <code>RetryPolicy</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Checkout/CheckoutApiService.cs:133-141</code>,
+          <code>:152-161</code>).</li>
           <li><strong>Read services that run a GET on their own client reuse the same policy.</strong>
           <code>IdempotentReadRetry</code>
           (<code>.../MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18</code>) is a public static class whose only
           entry point is a GET (<code>GetAsync</code>, <code>:35-44</code>), run through the very policy object the root exposes
-          (<code>AuthenticatedServiceBase.SharedRetryPolicy</code>, <code>AuthenticatedServiceBase.cs:46</code>, over <code>RetryPolicy</code>
-          at <code>:35</code>; taken at <code>IdempotentReadRetry.cs:24</code>), so the two paths cannot drift. It takes whatever
+          (<code>AuthenticatedServiceBase.SharedRetryPolicy</code>, <code>AuthenticatedServiceBase.cs:52</code>, over <code>RetryPolicy</code>
+          at <code>:41</code>; taken at <code>IdempotentReadRetry.cs:24</code>), so the two paths cannot drift. It takes whatever
           <code>HttpClient</code> the caller hands it. Some callers create the named <code>&quot;APIClient&quot;</code> straight from the
           factory without inheriting the root (Store&#39;s <code>ProductVariantLookupService</code>, whose constructor
-          takes only the factory,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:21</code>,
+          takes the factory and <code>IOptions&lt;ApiSettings&gt;</code> but no token store,
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:23</code>,
           and <code>BestSellerService</code>). Such a bare-factory client leaves the bearer to <code>AuthDelegatingHandler</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:172</code>), which attaches the token held by its own
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:181</code>), which attaches the token held by its own
           handler-scope storage to a request with no <code>Authorization</code> header
-          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:192-199</code>). That storage resolves in
+          (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:231-236</code>). That storage resolves in
           the <code>IHttpClientFactory</code> handler scope, which in a browser host is not the instance the component
-          holds (<code>AuthDelegatingHandler.cs:29-31</code>, <code>AuthenticatedServiceBase.cs:61-66</code>), and on Blazor
+          holds (<code>AuthDelegatingHandler.cs:30-34</code>, <code>AuthenticatedServiceBase.cs:67-72</code>), and on Blazor
           Server its token store is empty, so the read goes out anonymous (as recorded at
-          <code>CustomerLookupService.cs:23-25</code>). A permission-gated read therefore derives from the root and
+          <code>CustomerLookupService.cs:24-25</code>). A permission-gated read therefore derives from the root and
           takes its client from <code>CreateAuthenticatedClientAsync</code> before calling the helper, as Store&#39;s
           <code>CustomerLookupService</code> does
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:21-25</code>,
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:30</code>,
           base at <code>:33</code>, client at <code>:42</code> and <code>:89</code>). Without the helper such a GET would get only the shared handler&#39;s
           single retry on a host that calls <code>AddServiceDefaults</code> (see Trade-offs), and one attempt on a head
           that does not. Twelve call sites across nine files in the two apps use it. In ADC, seven across six
           files: four lookup services
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:96</code>,
-          <code>.../Services/Events/EventLookupService.cs:102</code>,
-          <code>.../Services/Categories/CategoryItemLookupService.cs:54</code>, and
-          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:31,54</code>)
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:78</code>,
+          <code>.../Services/Events/EventLookupService.cs:79</code>,
+          <code>.../Services/Categories/CategoryItemLookupService.cs:93</code>, and
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:74,94</code>)
           plus <code>.../Services/SessionLive/LiveEventService.cs:58</code> and
           <code>.../Services/HappeningNow/NowNextService.cs:26</code>. In Store, five across three files: four in its
           two Sales lookup services
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:44,96</code>
-          and <code>.../Services/Lookups/ProductVariantLookupService.cs:48,102</code>), which enrich the admin grids
+          and <code>.../Services/Lookups/ProductVariantLookupService.cs:44,94</code>), which enrich the admin grids
           (the variant lookup also serves the storefront through <code>BestSellerService</code>,
           <code>.../Services/Storefront/BestSellerService.cs:26,53</code>, and the public guest order page,
-          <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs:40</code>), and one in <code>BestSellerService</code>
+          <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs:46</code>), and one in <code>BestSellerService</code>
           (<code>.../Services/Storefront/BestSellerService.cs:39</code>), which fills the storefront&#39;s Best Sellers
           rows: the home page&#39;s
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Home/StoreHome.razor.cs:38</code>) and
@@ -517,22 +547,25 @@
           <strong>Twenty production services derive from <code>EntityServiceBase</code></strong>: eleven in ADC, ten of them in
           Conference
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/</code>:
-          <code>Activities/ActivityService.cs:11</code>, <code>Categories/CategoryItemService.cs:11</code>,
-          <code>Categories/ConferenceCategoryService.cs:11</code>, <code>Events/EventService.cs:33</code> (base at <code>:38</code>),
-          <code>Partners/PartnerService.cs:11</code>, <code>Questions/QuestionService.cs:11</code>, <code>Rooms/RoomService.cs:13</code>,
+          <code>Activities/ActivityService.cs:11</code>, <code>Categories/CategoryItemService.cs:15</code> (base at <code>:19</code>),
+          <code>Categories/ConferenceCategoryService.cs:15</code> (base at <code>:19</code>), <code>Events/EventService.cs:34</code> (base at <code>:40</code>),
+          <code>Partners/PartnerService.cs:11</code>, <code>Questions/QuestionService.cs:11</code>, <code>Rooms/RoomService.cs:14</code>,
           <code>Sessions/SessionService.cs:11</code>, <code>Speakers/SpeakerService.cs:18</code> (base at <code>:22</code>), <code>Sponsors/SponsorService.cs:11</code>)
           plus Identity&#39;s <code>UserListService</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Services/UserListService.cs:21</code>), eight in
           Store
-          (<code>Catalog.UI/Services/ProductService.cs:28</code> (base at <code>:29</code>), <code>CategoryService.cs:24</code> and
-          <code>Reviews/ReviewService.cs:24</code>; <code>Sales.UI/Services/Orders/OrderService.cs:19</code>,
+          (<code>Catalog.UI/Services/ProductService.cs:30</code> (base at <code>:34</code>), <code>CategoryService.cs:24</code> and
+          <code>Reviews/ReviewService.cs:24</code>; <code>Sales.UI/Services/Orders/OrderService.cs:21</code>,
           <code>ShoppingCarts/ShoppingCartService.cs:18</code>, <code>Inventory/InventoryItemService.cs:20</code>;
           <code>Identity.UI/Services/CustomerService.cs:25</code> and <code>UserListService.cs:22</code>), and one inside
           the framework itself
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/PushNotificationService.cs:15</code>,
           base at <code>:19</code>).
-          <strong>Four derive from <code>ChildEntityServiceBase</code></strong>, all in ADC Conference and all in one file
-          (<code>.../Services/Common/ChildEntityServices.cs:23,36,49,62</code>). <strong>Twenty-nine more take
+          <strong>Three derive from <code>ChildEntityServiceBase</code></strong> (recounted 2026-12-06), all in ADC Conference and
+          all in one file (<code>.../Services/Common/ChildEntityServices.cs:21-22,34-35,47-48</code>:
+          <code>SessionSpeakerService</code>, <code>SessionCategoryItemService</code> and <code>SpeakerCategoryItemService</code>; the same
+          file&#39;s <code>ChildEntityDeletePath</code>, <code>:62</code>, is a static helper that builds the parent-id query suffix
+          the join DELETEs require, not a service). <strong>Twenty-nine more take
           <code>AuthenticatedServiceBase</code> directly</strong> (each cited at its base clause): sixteen in ADC, ten of them
           in Engagement, five in Conference (four files:
           <code>Services/Feedback/OrganizerFeedbackService.cs</code> declares two of them, at <code>:17</code> and <code>:72</code>, next to
@@ -551,24 +584,27 @@
           <code>CustomerLookupService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:33</code>,
           see the <code>IdempotentReadRetry</code> bullet), <code>CartStateService</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:46</code>,
-          base at <code>:55</code>), which uses the inherited <code>RetryPolicy</code> (for example <code>:156</code>, <code>:309</code>, <code>:596</code>) and
-          <code>NewIdempotencyKey()</code> under the same rule: one key per add request, reused by every attempt (<code>:589</code>
-          in <code>SendAddItemAsync</code>, <code>:583</code>, which runs once per user add at <code>:113</code> and once per line, <code>:659</code>, when
-          <code>MergeGuestCartAsync</code>, <code>:621</code>, merges a guest cart; <code>:302</code> per checkout, shared by the checkout
-          PUT at <code>:309</code> and the payment POST at <code>:346</code>). It also mints one per quote request in
-          <code>FetchQuoteAsync</code> (<code>:756</code>, the key at <code>:773</code>, sent through <code>CheckoutApiService.QuoteRequest</code>), but
-          that key is not a dedup key: the quote writes nothing, its endpoint is <code>[NonIdempotent]</code> and the
-          server ignores the key and re-prices on every attempt, so the key only lets the client retry
-          policy resend the POST (<code>:771-772</code>). <code>CheckoutApiService</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:48</code>,
+          base at <code>:58</code>), which sends its writes mostly through the inherited <code>SendRequestAsync</code> (for example
+          <code>:155</code>, <code>:286</code>, <code>:564</code>; the inherited <code>RetryPolicy</code> is still run by hand at <code>:381</code>, <code>:436</code> and
+          <code>:740</code>) and uses <code>NewIdempotencyKey()</code> under the same rule: one key per add request, reused by
+          every attempt (<code>:561</code> in <code>SendAddItemAsync</code>, <code>:555</code>, which runs once per user add at <code>:116</code> and
+          once per line, <code>:625</code>, when <code>MergeGuestCartAsync</code>, <code>:587</code>, merges a guest cart; <code>:282</code> per
+          checkout, shared by the checkout PUT at <code>:286</code> and the payment POST at <code>:318</code>). It also mints one
+          per quote request in <code>FetchQuoteAsync</code> (<code>:722</code>, the key at <code>:739</code>, sent through
+          <code>CheckoutApiService.QuoteRequest</code>, <code>:742</code>), but that key is not a dedup key: the quote writes
+          nothing, its endpoint is <code>[NonIdempotent]</code> and the server ignores the key and re-prices on every
+          attempt, so the key only lets the client retry policy resend the POST (<code>:737-738</code>).
+          <code>CheckoutApiService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Checkout/CheckoutApiService.cs:23</code>,
           base at <code>:26</code>) mints one key per keyed guest action, three in all: order placement
-          (<code>PlaceGuestOrderAsync</code>, <code>:88</code>, key at <code>:90</code>), the guest Stripe payment session
-          (<code>CreateGuestPaymentSessionAsync</code>, <code>:129</code>, key at <code>:136</code>) and the guest order-link request
-          (<code>RequestGuestOrderLinkAsync</code>, <code>:193</code>, key at <code>:195</code>). Its two other guest writes,
-          <code>ClaimGuestOrderAsync</code> (<code>:157</code>) and <code>CancelGuestOrderAsync</code> (<code>:172</code>), send no key. Its pricing
-          read <code>GetQuoteAsync</code> (<code>:49</code>, on a client from <code>CreateAuthenticatedClientAsync</code>, <code>:56</code>) mints a key
-          too (<code>:51</code>, built by <code>QuoteRequest</code>, <code>:77</code>), for the same retry-only reason (<code>:67-72</code>).</p>
+          (<code>PlaceGuestOrderAsync</code>, <code>:78</code>, key at <code>:80</code>), the guest Stripe payment session
+          (<code>CreateGuestPaymentSessionAsync</code>, <code>:109</code>, key at <code>:116</code>) and the guest order-link request
+          (<code>RequestGuestOrderLinkAsync</code>, <code>:168</code>, key at <code>:170</code>). Its two other guest writes,
+          <code>ClaimGuestOrderAsync</code> (<code>:132</code>) and <code>CancelGuestOrderAsync</code> (<code>:147</code>), send no key. Its pricing
+          read <code>GetQuoteAsync</code> (<code>:44</code>, dispatched through <code>SendRequestAsync</code>, <code>:48</code>) mints a key too (<code>:46</code>,
+          carried by the message <code>QuoteRequest</code> builds, <code>:51</code>, <code>:67</code>), for the same retry-only reason
+          (<code>:60-61</code>).</p>
           <h3 id="the-list-page-contract-datagridlistpagebasetdto">The list-page contract: <code>DataGridListPageBase&lt;TDto&gt;</code></h3>
           <p>The consumer side of that data-access contract is equally uniform, and is recorded here rather than
           separately because the two are used as a pair: a list page inherits the base and hands it a fetch
@@ -578,76 +614,76 @@
           abstract partial class whose column-filter state lives in the sibling
           <code>DataGridListPageBase.ColumnFilters.cs</code>) owns:</p>
           <ul>
-          <li><strong>Server-side paging through MudDataGrid <code>ServerData</code>.</strong> <code>LoadServerDataAsync</code> (<code>:918</code>) is a thin
-          entry point over <code>LoadPagedAsync</code> (<code>:1004</code>) and <code>FetchPagedAsync</code> (<code>:1071</code>). A page can run its
-          own asynchronous step before every fetch through the <code>OnBeforeFetchAsync</code> hook (<code>:944</code>, called at
-          <code>:1083</code>). The fetch flattens the
+          <li><strong>Server-side paging through MudDataGrid <code>ServerData</code>.</strong> <code>LoadServerDataAsync</code> (<code>:1051</code>) is a thin
+          entry point over <code>LoadPagedAsync</code> (<code>:1137</code>) and <code>FetchPagedAsync</code> (<code>:1204</code>). A page can run its
+          own asynchronous step before every fetch through the <code>OnBeforeFetchAsync</code> hook (<code>:1077</code>, called at
+          <code>:1216</code>). The fetch flattens the
           grid&#39;s filter definitions into a dictionary keyed by column, with the newest row winning when the
-          user stacks two filters on one column (<code>ExtractGridFilters</code>, <code>:1566</code>), then lets the page&#39;s
+          user stacks two filters on one column (<code>ExtractGridFilters</code>, <code>:1699</code>), then lets the page&#39;s
           own filter callback (search box, status dropdown) edit it through <code>ApplyAdditionalFilters</code>
-          (<code>:1600</code>): an injected filter that collides with a grid column filter does not overwrite it
-          but moves to the aliased key <code>QueryFilterKeys.Alias(key, SearchTag)</code> (<code>Name~search</code>, <code>:1620</code>),
+          (<code>:1733</code>): an injected filter that collides with a grid column filter does not overwrite it
+          but moves to the aliased key <code>QueryFilterKeys.Alias(key, SearchTag)</code> (<code>Name~search</code>, <code>:1753</code>),
           which the server resolves to the same property and ANDs, so one column can carry two keys. It
-          resolves sort from <code>GridState</code> (<code>ResolveSortParameters</code>, called in the paged fetch at <code>:1090</code>,
-          defined at <code>:1637</code>: it reads the grid&#39;s own <code>SortDefinition</code> through <code>ExtractSortParameters</code>,
-          <code>:1624</code>, and falls back to the sort restored from the query string when the grid has not
+          resolves sort from <code>GridState</code> (<code>ResolveSortParameters</code>, called in the paged fetch at <code>:1223</code>,
+          defined at <code>:1770</code>: it reads the grid&#39;s own <code>SortDefinition</code> through <code>ExtractSortParameters</code>,
+          <code>:1757</code>, and falls back to the sort restored from the query string when the grid has not
           picked one up yet, which is the normal case on a first fetch with a URL-driven sort), and converts
-          the grid&#39;s zero-based page to the API&#39;s one-based <code>pageNumber</code> (<code>:1141</code>).</li>
-          <li><strong>A page past the end falls back to the last page.</strong> <code>FetchWithinRangeAsync</code> (<code>:1118-1162</code>)
+          the grid&#39;s zero-based page to the API&#39;s one-based <code>pageNumber</code> (<code>:1274</code>).</li>
+          <li><strong>A page past the end falls back to the last page.</strong> <code>FetchWithinRangeAsync</code> (<code>:1265</code>)
           refetches the last page when the requested one comes back empty while <code>TotalItems</code> is above zero
-          (a hand-typed or stale <code>?p=</code> past the end, or rows deleted since), and <code>MovePagerToRows</code>
-          (<code>:1174</code>, called at <code>:1105</code>) moves the pager to the page whose rows the grid receives, so the
-          grid never shows no rows under a non-empty total.</li>
+          (a hand-typed or stale <code>?p=</code> past the end, or rows deleted since, the refetch at <code>:1292</code>), and
+          <code>MovePagerToRows</code> (<code>:1307</code>, called at <code>:1238</code>) moves the pager to the page whose rows the grid
+          receives, so the grid never shows no rows under a non-empty total.</li>
           <li><strong>The newest load owns the grid.</strong> MudDataGrid applies whichever <code>ServerData</code> call completes last,
           so a superseded paged call does not hand back its own result: <code>NewestPagedResultAsync</code>
-          (<code>:1054</code>, tracking <code>_newestPagedLoad</code>, <code>:127</code>) answers it with the newest load&#39;s result. A load
-          checks it is still current (<code>IsCurrentLoad</code>, <code>:1540</code>) and <code>ThrowIfSuperseded</code> (<code>:1547</code>) after
+          (<code>:1187</code>, tracking <code>_newestPagedLoad</code>, <code>:142</code>) answers it with the newest load&#39;s result. A load
+          checks it is still current (<code>IsCurrentLoad</code>, <code>:1673</code>) and <code>ThrowIfSuperseded</code> (<code>:1680</code>) after
           each fetch, so only the newest load writes rows, flags and the empty state.</li>
           <li><strong>Cancellation-token management.</strong> Each fetch swaps in a fresh source before tearing down the
           previous one, tolerating the <code>ObjectDisposedException</code> race a debounced reload after disposal would
-          otherwise raise (<code>ResetCancellationTokenAsync</code>, <code>:1506</code>); during SSR pre-render the token
+          otherwise raise (<code>ResetCancellationTokenAsync</code>, <code>:1639</code>); during SSR pre-render the token
           additionally times out after <code>PrerenderFetchTimeoutMs</code> (5000 ms) so a cold backend cannot block the
-          page load (<code>:113</code>, <code>CreateFetchCts</code>, <code>:1427-1438</code>).</li>
-          <li><strong>An opt-in virtualized fetch path.</strong> A page that overrides <code>VirtualizeGrid</code> (<code>:200</code>, default
-          false) binds MudDataGrid <code>VirtualizeServerData</code> to <code>LoadVirtualizedServerDataAsync</code> (<code>:1223</code>), which
+          page load (<code>:128</code>, <code>CreateFetchCts</code>, <code>:1560</code>, the timeout applied at <code>:1567</code>).</li>
+          <li><strong>An opt-in virtualized fetch path.</strong> A page that overrides <code>VirtualizeGrid</code> (<code>:227</code>, default
+          false) binds MudDataGrid <code>VirtualizeServerData</code> to <code>LoadVirtualizedServerDataAsync</code> (<code>:1356</code>), which
           maps the requested row window onto the same page-based fetch delegate (one or two pages, trimmed to
-          the window) through the same <code>RunFetchAsync</code> (<code>:1241</code>) and <code>ExtractGridFilters</code> (<code>:1249</code>), so a page
+          the window) through the same <code>RunFetchAsync</code> (<code>:1374</code>) and <code>ExtractGridFilters</code> (<code>:1382</code>), so a page
           switches to virtualization without a second API contract. A virtualized grid renders no pager, so
-          the pager-restore workarounds are skipped for it (<code>RestoreGridStateAsync</code>, <code>:778</code>).</li>
+          the pager-restore workarounds are skipped for it (<code>RestoreGridStateAsync</code>, <code>:905</code>, the skip at <code>:911</code>).</li>
           <li><strong>A <code>LoadFailed</code> flag that distinguishes error-with-retry from genuinely empty</strong> (<code>:55</code>). The paged
-          grid, virtualized grid and mobile paths share one fetch wrapper, <code>RunFetchAsync</code> (<code>:1320</code>), which
-          clears the flag (<code>:1329</code>) and sets it on a thrown fetch of the current load (<code>:1365</code>); a thrown fetch
-          from a superseded load returns its cancelled result and leaves the flag alone (<code>:1354-1359</code>), since
-          it describes a query nobody is showing. <code>FailedFetch</code> (<code>:1383</code>) sets it on a failed <code>Result</code>
-          (<code>:1386</code>). A failed fetch renders zero rows, which is visually identical to an empty list once the
+          grid, virtualized grid and mobile paths share one fetch wrapper, <code>RunFetchAsync</code> (<code>:1453</code>), which
+          clears the flag (<code>:1462</code>) and sets it on a thrown fetch of the current load (<code>:1498</code>); a thrown fetch
+          from a superseded load returns its cancelled result and leaves the flag alone (<code>:1487</code>), since
+          it describes a query nobody is showing. <code>FailedFetch</code> (<code>:1516</code>) sets it on a failed <code>Result</code>
+          (<code>:1519</code>). A failed fetch renders zero rows, which is visually identical to an empty list once the
           error snackbar expires, so pages branch on this flag in <code>NoRecordsContent</code> instead of showing the
           &quot;no records&quot; state.</li>
           <li><strong>An <code>EmptyConfirmed</code> flag for the genuinely empty case</strong> (<code>:66-70</code>). It is true only when the
-          newest load completed with <code>TotalItems == 0</code> (set at <code>:1034</code>, <code>:1109</code>, <code>:1277</code> and <code>:1479</code>, cleared by
-          <code>RunFetchAsync</code> at <code>:1330</code>) and only while the renderer is interactive, and a page binds it to
+          newest load completed with <code>TotalItems == 0</code> (set at <code>:1167</code>, <code>:1242</code>, <code>:1410</code> and <code>:1612</code>, cleared by
+          <code>RunFetchAsync</code> at <code>:1463</code>) and only while the renderer is interactive, and a page binds it to
           <code>ListNoRecordsContent.EmptyConfirmed</code>, so the &quot;no records&quot; text does not flash before a non-empty
           page arrives.</li>
           <li><strong>Viewport-driven mobile card state.</strong> <code>IsMobile</code> (<code>:75</code>) flips from the browser-viewport observer
-          (<code>NotifyBrowserViewportChangeAsync</code>, <code>:410</code>) below the 960 px sidebar-collapse threshold, and
+          (<code>NotifyBrowserViewportChangeAsync</code>, <code>:444</code>) below the 960 px sidebar-collapse threshold, and
           the card view has its own paged fetch path (<code>MobileItems</code> / <code>MobileTotalItems</code> /
-          <code>MobileCurrentPage</code> / <code>MobilePageSize</code>, <code>:78-81</code>; <code>LoadMobileDataAsync</code>, <code>:1444</code>).</li>
+          <code>MobileCurrentPage</code> / <code>MobilePageSize</code>, <code>:93-96</code>; <code>LoadMobileDataAsync</code>, <code>:1577</code>).</li>
           <li><strong>List state persisted and restored three ways.</strong> <code>ListPageState</code>
           (<code>.../MMCA.Common.UI/Services/ListPageStateService.cs:9</code>) carries page, page size, mobile page, sort,
           density, filters and scroll position; <code>ListPageStateService</code> (<code>:63</code>) holds it in memory and mirrors
           it to <code>sessionStorage</code>, and <code>ListPageQueryStateService</code>
           (<code>.../MMCA.Common.UI/Services/ListPageQueryStateService.cs:28</code>) encodes it into the URL. The URL is
           the source of truth on initialization, with the in-memory entry as the fallback and scroll position
-          read only from it (<code>DataGridListPageBase.cs:259-304</code>); writes go to all three (<code>SaveCurrentState</code>,
-          <code>:1689</code>). Column filter state is restored and persisted through the <code>ColumnFilters</code> partial
+          read only from it (<code>DataGridListPageBase.cs:286-331</code>); writes go to all three (<code>SaveCurrentState</code>,
+          <code>:1822</code>). Column filter state is restored and persisted through the <code>ColumnFilters</code> partial
           (<code>ResolveColumnFilters</code>, <code>DataGridListPageBase.ColumnFilters.cs:49</code>); a save that passes no
-          column filters, as the mobile card path does (<code>:1486</code>), keeps the saved ones (<code>:1712</code>). Deferred writes are dropped once the user has navigated away, because the route is
+          column filters, as the mobile card path does (<code>:1619</code>), keeps the saved ones (<code>:1845</code>). Deferred writes are dropped once the user has navigated away, because the route is
           pinned at initialization rather than read from the live URI at write time (<code>_ownRoutePath</code>, field at
-          <code>:1806</code>, pinned at <code>:264</code>; <code>IsOwnRouteCurrent</code>, <code>:1832-1833</code>).</li>
+          <code>:1939</code>, pinned at <code>:291</code>; <code>IsOwnRouteCurrent</code>, <code>:1967</code>).</li>
           </ul>
-          <p><strong>Twenty application types inherit this base</strong>: thirteen in ADC (seven directly, six through the abstract
-          <code>Pages/Common/EventFilteredListPageBase.cs:24</code>) and seven in Store, nineteen of them routable list
+          <p><strong>Twenty application types inherit this base</strong>: thirteen in ADC (six directly, seven through the abstract
+          <code>Pages/Common/EventFilteredListPageBase.cs:25</code>) and seven in Store, nineteen of them routable list
           pages plus ADC&#39;s non-routable <code>AttendeeSearchPanel</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs:16</code>).
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs:18</code>).
           The framework itself adds one more: the generic <code>UserAdminList&lt;TUser&gt;</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/UserAdminList.razor:4</code>), which
           binds <code>EmptyConfirmed</code> like the application pages (<code>:182</code>).
@@ -688,44 +724,44 @@
           for the binder, <code>EntityServiceBaseTests.cs</code> for the emitter) rather than end to end.</li>
           <li><strong>Retry budgets stack across hops, and are deliberately bounded rather than eliminated.</strong> A host that
           calls <code>AddServiceDefaults</code> applies the standard resilience handler to every factory client through
-          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:57-116</code>),
+          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>),
           including <code>&quot;APIClient&quot;</code>. Because the UI base already makes up to four attempts, the shared
           per-hop retry count is pinned to <strong>one</strong>
-          (<code>HttpResilienceDefaults.cs:32</code>, reasoned at <code>:23-31</code>, applied at <code>Extensions.cs:73</code>), with the reason stated in both
+          (<code>HttpResilienceDefaults.cs:32</code>, reasoned at <code>:23-31</code>, applied at <code>Extensions.cs:74</code>), with the reason stated in both
           places: full budgets at every hop turned a backend brownout into an up-to-16x request storm. The
           shared handler also never replays a POST or PATCH
-          (<code>options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch)</code>, <code>Extensions.cs:82</code>), because a
+          (<code>options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch)</code>, <code>Extensions.cs:85</code>), because a
           timed-out attempt may still be running server-side and the handler does not look for an
-          idempotency key (even on <code>&quot;APIClient&quot;</code>, where the UI base&#39;s create does carry one), so a client
-          create is retried only by the UI base, under its key. It also refuses to retry a 429 whose
-          <code>Retry-After</code> exceeds <code>MaxRetryAfterWait</code> (<code>Extensions.cs:88-92</code>, wrapping the handler&#39;s own
-          <code>ShouldHandle</code> with the same <code>RetryAfterHeader.ExceedsRetryBudget</code> check the UI base uses), so a
-          rate-limited request is retried at neither layer rather than held open for the rest of the
-          window. The cost is that the effective attempt count for a UI action is a product of two layers and cannot be
-          read off either one alone.</li>
+          idempotency key (even on <code>&quot;APIClient&quot;</code>, where the UI base&#39;s creates and join POSTs do carry one),
+          so a client create is retried only by the UI base, under its key. It also wraps the handler&#39;s own
+          <code>ShouldHandle</code> (<code>Extensions.cs:94-99</code>) to refuse two responses the UI base refuses too: a 429
+          whose <code>Retry-After</code> exceeds <code>MaxRetryAfterWait</code> (the same <code>RetryAfterHeader.ExceedsRetryBudget</code>
+          check, <code>:96</code>), so a rate-limited request is retried at neither layer rather than held open for
+          the rest of the window, and a 500 marked <code>CommitOutcomeUnknown</code> (<code>:97</code>, reasoned at <code>:91-93</code>), so
+          a PUT or DELETE is not run again against a write that may be durable. The cost is that the
+          effective attempt count for a UI action is a product of two layers and cannot be read off either
+          one alone.</li>
           <li><strong>The retry policy is <code>static</code> and not configurable.</strong> <code>RetryPolicy</code> is a <code>protected static readonly</code>
-          field (<code>AuthenticatedServiceBase.cs:35</code>), so its counts and delays are compile-time constants shared
+          field (<code>AuthenticatedServiceBase.cs:41</code>), so its counts and delays are compile-time constants shared
           by every service in the process. A per-endpoint or per-environment retry profile would need a change
           to the framework, not configuration.</li>
-          <li><strong>Only <code>AddAsync</code> and <code>UpdateAsync</code> get an idempotency key automatically.</strong> Any non-CRUD write (a hand-written POST on
-          a service deriving from <code>AuthenticatedServiceBase</code>, such as <code>CartStateService</code>) has to mint and
-          attach the key itself, and nothing fails the build if it does
-          not. The omission mostly costs resilience rather than correctness: <code>RetryPolicy</code> never replays a
-          keyless POST or PATCH that got a response (<code>IsReplaySafe</code>, <code>AuthenticatedServiceBase.cs:186-200</code>),
-          and resends one that failed in transport only when it failed before it was sent, provided
-          <code>AuthDelegatingHandler</code> saw the failure and marked it (<code>IsRetryableException</code>, <code>:230-234</code>; the mark
-          at <code>AuthDelegatingHandler.cs:135-141</code>, the call at <code>:139</code>). An exception raised outside that handler carries no mark and
-          keeps the retry (<code>:231</code>), so the guarantee is &quot;not resent once the handler saw it fail&quot;, not an
-          absolute no-duplicate rule; any other transient fault on such a write surfaces to the user instead
-          of being absorbed. Both <code>ChildEntityServiceBase.PostAsync</code> overloads (<code>ChildEntityServiceBase.cs:35</code>, <code>:51</code>)
-          are such writes and send no key today.</li>
-          <li><strong><code>ChildEntityServiceBase</code> calls are not retried.</strong> Join add and remove operations get the bearer
-          token and domain-error extraction but no transient-fault handling, so a blip surfaces to the user
-          where the same blip on the parent entity would be absorbed.</li>
+          <li><strong>Only the framework bases&#39; creates, updates and join POSTs get an idempotency key automatically.</strong>
+          <code>EntityServiceBase.AddAsync</code> and <code>UpdateAsync</code> and both <code>ChildEntityServiceBase.PostAsync</code>
+          overloads mint one (<code>EntityServiceBase.cs:180</code>, <code>:204</code>; <code>ChildEntityServiceBase.cs:48</code>, <code>:64</code>).
+          Any non-CRUD write (a hand-written POST on a service deriving from <code>AuthenticatedServiceBase</code>,
+          such as <code>CartStateService</code>) has to pass a key to <code>SendRequestAsync</code> itself, and nothing fails the
+          build if it does not. The omission mostly costs resilience rather than correctness: <code>RetryPolicy</code>
+          never replays a keyless POST or PATCH that got a response (<code>IsReplaySafe</code>,
+          <code>AuthenticatedServiceBase.cs:314-328</code>), and resends one that failed in transport only when it
+          failed before it was sent, provided <code>AuthDelegatingHandler</code> saw the failure and marked it
+          (<code>IsRetryableException</code>, <code>:358-362</code>; the mark at <code>AuthDelegatingHandler.cs:174-178</code>, the call at
+          <code>:178</code>). An exception raised outside that handler carries no mark and keeps the retry (<code>:359</code>),
+          so the guarantee is &quot;not resent once the handler saw it fail&quot;, not an absolute no-duplicate
+          rule; any other transient fault on such a write surfaces to the user instead of being absorbed.</li>
           <li><strong>The list-page base is deep.</strong> It coordinates render-mode-aware persistence, three state stores, JS
           interop for scroll tracking, and two MudDataGrid v9 parameter-setter workarounds
-          (<code>RestoreCurrentPageAfterRowsPerPageReset</code>, <code>DataGridListPageBase.cs:711</code>, and the
-          <code>RestoreGridStateAsync</code> safety net, <code>:772</code>). That depth is the price of twenty pages behaving
+          (<code>RestoreCurrentPageAfterRowsPerPageReset</code>, <code>DataGridListPageBase.cs:844</code>, and the
+          <code>RestoreGridStateAsync</code> safety net, <code>:905</code>). That depth is the price of twenty pages behaving
           identically, but it makes the base itself the hardest type in the UI package to change safely.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -1060,6 +1096,119 @@
           <code>HttpResultExecutor.ExecuteAsync</code> and read through <code>ProblemDetailsResultReader</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:271</code>, <code>:279</code>,
           <code>:286</code>; <code>:301</code>, <code>:309</code>, <code>:314</code>).</p>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The hierarchy, the three-retry policy and its backoff, the
+          idempotency-key mint for creates and updates, the <code>If-Match</code> carriage, the <code>Result</code> dispatch, the
+          <code>EntityServiceBase</code> (twenty) and <code>IdempotentReadRetry</code> (twelve in nine files) counts, the
+          twenty list-page inheritors and the list-page contract are unchanged; the join-entity base was
+          recorded wrongly, the dispatch moved to the root, two behaviors were unrecorded, two counts were
+          wrong, and anchors moved.</p>
+          <ol>
+          <li><strong><code>ChildEntityServiceBase</code> calls are keyed and retried.</strong> The Decision bullet said the base
+          issues its calls outside <code>RetryPolicy</code> with no idempotency key, and the Trade-offs said its
+          POSTs send no key and its calls are not retried. Source says both <code>PostAsync</code> overloads
+          dispatch through the inherited <code>SendRequestAsync</code> with a key minted once per call
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:44-48</code>,
+          <code>:60-64</code>), which runs <code>RetryPolicy</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:185</code>,
+          <code>:213</code>), and <code>DeleteByIdAsync</code> goes through the same policy with no key (<code>:80-85</code>, remarks at
+          <code>:74-79</code>). The Decision bullet now says so, the idempotency bullet names the join POSTs, the
+          idempotency-key trade-off names them among the automatic keys, and the &quot;not retried&quot; trade-off
+          is removed.</li>
+          <li><strong><code>SendRequestAsync</code> and <code>CreateRequestClientAsync</code> live on <code>AuthenticatedServiceBase</code></strong>
+          (<code>AuthenticatedServiceBase.cs:171</code>, <code>:201</code>, <code>:232-257</code>), not on <code>EntityServiceBase</code>, so the
+          dispatch, <code>Result</code> and <code>If-Match</code> bullets cite the root. The non-CRUD bullet no longer says
+          those services call <code>RetryPolicy</code> by hand: <code>LivePollUIService</code> and <code>SessionQuestionUIService</code>
+          pass keys to the inherited <code>SendRequestAsync</code>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LivePollUIService.cs:71,108,136</code>;
+          <code>.../SessionQuestionUIService.cs:56,77,97</code>), and a hand-run policy remains only where
+          <code>SendRequestAsync</code> cannot express the dispatch (for example
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Sessions/Selection/SessionSelectionService.cs:42-45</code>),
+          and the dispatch bullet now limits its &quot;every dispatch&quot; claim to the framework bases, because
+          Store&#39;s guest claim and cancel send once through <code>CreateAuthenticatedClientAsync</code> with no
+          <code>SendRequestAsync</code> and no retry (<code>CheckoutApiService.cs:133-141</code>, <code>:152-161</code>). Store&#39;s <code>CartStateService</code> likewise sends most writes through <code>SendRequestAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:155</code>,
+          <code>:286</code>, <code>:318</code>, <code>:564</code>) and runs <code>RetryPolicy</code> by hand only at <code>:381</code>, <code>:436</code> and <code>:740</code>;
+          <code>CheckoutApiService.GetQuoteAsync</code> dispatches through <code>SendRequestAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Checkout/CheckoutApiService.cs:48</code>).</li>
+          <li><strong>A <code>CommitOutcomeUnknown</code> 500 is never retried.</strong> The retry bullet listed the response rules
+          without it: <code>IsRetryableResponse</code> refuses such a 500 whatever the request, keyed or not
+          (<code>AuthenticatedServiceBase.cs:285-288</code>, remarks at <code>:272-276</code>), and the shared Aspire handler&#39;s
+          <code>ShouldHandle</code> wrap refuses it too
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:97</code>, reasoned at <code>:91-93</code>). The
+          retry bullet and the stacked-retry trade-off now record it.</li>
+          <li><strong><code>GetAllAsync</code> re-reads a truncated set.</strong> When the GET-all answer is cut at the server&#39;s
+          <code>ApplicationSettings.MaxPageSize</code> (server side
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:110</code>, page
+          size <code>:124</code>, cap <code>:59-64</code>), the whole set is read again through <code>/paged</code> in stable id
+          order (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:78-88</code>,
+          remarks at <code>:52-57</code>, <code>AllPagesUrl</code> at <code>:262-265</code>). The query bullet now records it.</li>
+          <li><strong>Three services derive from <code>ChildEntityServiceBase</code></strong>, not four:
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:21-22</code>,
+          <code>:34-35</code> and <code>:47-48</code>; <code>:62</code> is the static <code>ChildEntityDeletePath</code> helper. No other derivative
+          exists in ADC, Store, Common or Helpdesk source.</li>
+          <li><strong>ADC&#39;s thirteen list pages split six direct and seven through <code>EventFilteredListPageBase</code></strong>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs:25</code>),
+          not seven and six: <code>ActivityList</code>, <code>PartnerList</code>, <code>PublicSpeakerList</code>, <code>RoomList</code>,
+          <code>SessionList</code>, <code>SpeakerList</code> and <code>SponsorList</code> take the event-filtered base. The totals hold.</li>
+          <li><strong>Store&#39;s <code>ProductVariantLookupService</code> constructor takes the factory and
+          <code>IOptions&lt;ApiSettings&gt;</code></strong>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:23</code>),
+          not the factory alone; it still takes no token store, so the bare-factory point stands.</li>
+          <li>Anchors re-verified against current source: <code>QueryFilterModelBinder.cs</code> class <code>:25</code> (key
+          matching <code>IsFilterKey</code> <code>:112-115</code>, property extraction <code>GetFilterPropertyName</code> <code>:122</code>); the
+          <code>EntityServiceBase</code> adoption list&#39;s <code>CategoryItemService.cs:15</code> and
+          <code>ConferenceCategoryService.cs:15</code> (bases <code>:19</code>), <code>EventService.cs:34</code> (base <code>:40</code>),
+          <code>RoomService.cs:14</code>, Store <code>ProductService.cs:30</code> (base <code>:34</code>) and <code>OrderService.cs:21</code>; in <code>AuthenticatedServiceBase.cs</code> the class <code>:21</code>,
+          <code>RetryPolicy</code> <code>:41</code>, <code>ApiClientName</code> <code>:43</code>, <code>SharedRetryPolicy</code> <code>:52</code>, <code>NewIdempotencyKey</code>
+          <code>:65</code>, <code>CreateAuthenticatedClientAsync</code> <code>:73-97</code> (<code>TrackTokenOwner</code> call <code>:88</code>, SSR catch
+          <code>:91-94</code>, separate-scope doc <code>:67-72</code>), <code>StorageRenewsRejectedTokens</code> <code>:106</code>,
+          <code>ReadRenewedAccessTokenAsync</code> <code>:117</code>, <code>CreateClientWithToken</code> <code>:138-145</code>, <code>IsRetryableResponse</code>
+          <code>:278-302</code> (501/505 <code>:280</code>, <code>ExceedsRetryBudget</code> <code>:290</code>, <code>IsReplaySafe</code> check <code>:295</code>,
+          5xx/408/429 <code>:300-301</code>), <code>IsReplaySafe</code> <code>:314-328</code>, <code>ReplaySafeDataKey</code> <code>:336</code>,
+          <code>MarkReplaySafety</code> <code>:347-348</code>, <code>IsRetryableException</code> <code>:358-362</code> (unmarked <code>:359</code>, wired
+          <code>:420</code>), <code>DefaultBackoff</code> <code>:372-374</code> (doc <code>:367</code>), <code>RetryDelay</code> <code>:387-395</code> (used <code>:424</code>),
+          <code>BuildRetryPolicy</code> <code>:414-430</code> (three retries <code>:423</code>, <code>onRetry</code> <code>:425-429</code>, dispose <code>:427</code>),
+          <code>CreateRequestClientAsync</code> key <code>:242</code>, <code>If-Match</code> <code>:253</code>, comment <code>:247-252</code>; in
+          <code>EntityServiceBase.cs</code> <code>GetAllAsync</code> <code>:59-89</code>, <code>GetPagedAsync</code> <code>:92</code> (query <code>:101-108</code>, FKs
+          <code>:110-113</code>, filters <code>:115-126</code>, pairs <code>:121</code>/<code>:123</code>), <code>GetAllForLookupAsync</code> <code>:138-146</code>,
+          <code>GetByIdAsync</code> <code>:149-165</code> (NotFound comment <code>:161-164</code>), <code>AddAsync</code> <code>:168-182</code> (mint <code>:180</code>),
+          <code>UpdateAsync</code> <code>:191-207</code> (remarks <code>:185-190</code>, comment <code>:197-200</code>, mint <code>:204</code>, <code>If-Match</code>
+          <code>:205</code>), <code>ConcurrencyTagOf</code> <code>:215-218</code>, <code>DeleteAsync</code> <code>:221-230</code>, <code>SendGetAsync</code> <code>:248-255</code>
+          (doc <code>:235-239</code>, calls <code>:71</code>, <code>:84</code>, <code>:129</code>, <code>:143</code>, <code>:164</code>); <code>ResultUiExtensions.IsNotFound</code>
+          <code>:352</code>; <code>RetryAfterHeader.ExceedsRetryBudget</code> <code>:78</code> (strict test <code>:81</code>); the UI
+          <code>DependencyInjection.cs</code> registration <code>:159-182</code> (flag <code>:155-156</code>, base address <code>:171</code>, timeout
+          <code>:177</code>, <code>Accept</code> <code>:179</code>, handlers <code>:181-182</code>, proxy <code>:184-190</code>, add <code>:189</code>); in <code>Extensions.cs</code>
+          <code>ConfigureHttpClientDefaults</code> <code>:58-125</code>, <code>AddStandardResilienceHandler</code> <code>:69</code>, retry count
+          <code>:74</code>, <code>DisableFor</code> <code>:85</code>, the <code>ShouldHandle</code> wrap <code>:94-99</code> and service discovery <code>:101</code>;
+          <code>RemoveApiClientResilienceHandler</code> <code>BlazorWebHostExtensions.cs:263</code> (call <code>:108</code> holds); in
+          <code>AuthDelegatingHandler.cs</code> the 401 doc <code>:21-28</code>, the separate-scope doc <code>:30-34</code>, the
+          replay-safety catch <code>:174</code> and mark <code>:178</code>, the bearer attach <code>:231-236</code> and the 401 report
+          <code>:244</code>; <code>ChildEntityServiceBase.cs</code> class <code>:20</code>; the ADC lookup sites
+          <code>SpeakerLookupService.cs:78</code>, <code>EventLookupService.cs:79</code>, <code>CategoryItemLookupService.cs:93</code>,
+          <code>SessionLookupService.cs:74,94</code>; Store&#39;s <code>ProductVariantLookupService.cs:44,94</code>,
+          <code>GuestOrderDetail.razor.cs:46</code>, <code>CustomerLookupService.cs:30</code> (anonymous note <code>:24-25</code>);
+          <code>CheckoutApiService.cs</code> <code>GetQuoteAsync</code> <code>:44</code> (key <code>:46</code>), <code>QuoteRequest</code> <code>:67</code> (remark
+          <code>:60-61</code>), <code>PlaceGuestOrderAsync</code> <code>:78</code> (key <code>:80</code>), <code>CreateGuestPaymentSessionAsync</code> <code>:109</code>
+          (key <code>:116</code>), <code>ClaimGuestOrderAsync</code> <code>:132</code>, <code>CancelGuestOrderAsync</code> <code>:147</code>,
+          <code>RequestGuestOrderLinkAsync</code> <code>:168</code> (key <code>:170</code>); <code>CartStateService.cs</code> class <code>:48</code>, base <code>:58</code>,
+          keys <code>:282</code> (checkout) and <code>:561</code> (add request, in <code>SendAddItemAsync</code> <code>:555</code>), user add <code>:116</code>,
+          <code>MergeGuestCartAsync</code> <code>:587</code> per line <code>:625</code>, <code>FetchQuoteAsync</code> <code>:722</code> (key <code>:739</code>, comment
+          <code>:737-738</code>); <code>AttendeeSearchPanel.razor.cs:18</code>; and in <code>DataGridListPageBase.cs</code>
+          <code>PrerenderFetchTimeoutMs</code> <code>:128</code>, <code>_newestPagedLoad</code> <code>:142</code>, <code>VirtualizeGrid</code> <code>:227</code>, the
+          restore <code>:286-331</code> (route pinned <code>:291</code>), the viewport observer <code>:444</code>,
+          <code>RestoreCurrentPageAfterRowsPerPageReset</code> <code>:844</code>, <code>RestoreGridStateAsync</code> <code>:905</code> (virtualized
+          skip <code>:911</code>), <code>LoadServerDataAsync</code> <code>:1051</code>, <code>OnBeforeFetchAsync</code> <code>:1077</code> (called <code>:1216</code>),
+          <code>LoadPagedAsync</code> <code>:1137</code>, <code>NewestPagedResultAsync</code> <code>:1187</code>, <code>FetchPagedAsync</code> <code>:1204</code>,
+          <code>FetchWithinRangeAsync</code> <code>:1265</code> (page conversion <code>:1274</code>), <code>MovePagerToRows</code> <code>:1307</code> (called
+          <code>:1238</code>), <code>LoadVirtualizedServerDataAsync</code> <code>:1356</code>, <code>RunFetchAsync</code> <code>:1453</code> (cleared <code>:1462</code>,
+          set <code>:1498</code>, superseded catch <code>:1487</code>), <code>FailedFetch</code> <code>:1516</code> (set <code>:1519</code>), <code>CreateFetchCts</code>
+          <code>:1560</code>, <code>LoadMobileDataAsync</code> <code>:1577</code>, <code>ResetCancellationTokenAsync</code> <code>:1639</code>, <code>IsCurrentLoad</code>
+          <code>:1673</code>, <code>ThrowIfSuperseded</code> <code>:1680</code>, <code>ExtractGridFilters</code> <code>:1699</code>, <code>ApplyAdditionalFilters</code>
+          <code>:1733</code> (alias <code>:1753</code>), <code>ExtractSortParameters</code> <code>:1757</code>, <code>ResolveSortParameters</code> <code>:1770</code>,
+          <code>SaveCurrentState</code> <code>:1822</code> (column filters kept <code>:1845</code>), the <code>_ownRoutePath</code> field <code>:1939</code>,
+          <code>IsOwnRouteCurrent</code> <code>:1967</code> and the mobile properties <code>:93-96</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1098,6 +1247,7 @@
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

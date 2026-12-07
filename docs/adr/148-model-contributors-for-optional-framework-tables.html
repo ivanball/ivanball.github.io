@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-148: Model Contributors for Optional Framework Tables (the Base Context Stays Closed) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:7, the entry at :31); the generated EF model of every framework table…">
+  <meta name="description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:427, the entry at :451); the generated EF model of every framework…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-148: Model Contributors for Optional Framework Tables (the Base Context Stays Closed)">
-  <meta property="og:description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:7, the entry at :31); the generated EF model of every framework table…">
+  <meta property="og:description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:427, the entry at :451); the generated EF model of every framework…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-148: Model Contributors for Optional Framework Tables (the Base Context Stays Closed)">
-  <meta name="twitter:description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:7, the entry at :31); the generated EF model of every framework table…">
+  <meta name="twitter:description" content="Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (MMCA.Common/CHANGELOG.md:427, the entry at :451); the generated EF model of every framework…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)","item":"https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -115,7 +115,7 @@
         <li><a href="013-result-pattern.html">013 · Result Pattern over Exceptions for Flow Control</a></li>
         <li><a href="014-cqrs-decorator-pipeline.html">014 · CQRS Handlers with a Decorator Pipeline</a></li>
         <li><a href="015-architecture-fitness-functions.html">015 · Architecture Invariants Enforced as Fitness Functions</a></li>
-        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning and the MassTransit-v8 Pin</a></li>
+        <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
         <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
@@ -217,7 +217,7 @@
         <li><a href="115-strongly-typed-identifiers-opt-in.html">115 · Strongly Typed Identifiers as an Opt-In Capability, Aliases Still the Default</a></li>
         <li><a href="116-identity-completions-opt-in.html">116 · Identity Completions Ship as Opt-In Base Classes, Not as Framework Features</a></li>
         <li><a href="117-apphost-integration-test-base.html">117 · AppHost Integration Testing as a Shipped Package</a></li>
-        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (MassTransit v8 Pin and Exit Strategy)</a></li>
+        <li><a href="118-message-transport-library-policy.html">118 · Message Transport Library Policy (Native Transports After the MassTransit Exit)</a></li>
         <li><a href="119-restrict-delete-by-default.html">119 · Delete Behavior Is an Explicit Business Rule (Restrict by Default)</a></li>
         <li><a href="120-governed-chat-client-boundary.html">120 · Governed Language-Model Boundary (MMCA.Common.AI)</a></li>
         <li><a href="121-ephemeral-in-process-work-queue.html">121 · Ephemeral In-Process Work Queue (Bounded Channel plus Hosted Drain)</a></li>
@@ -257,11 +257,13 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-148-model-contributors-for-optional-framework-tables-the-base-context-stays-closed">ADR-148: Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:7</code>, the entry at
-          <code>:31</code>); the generated EF model of every framework table is unchanged by it, so no consumer needed a
+          <p>Accepted (2026-11-30). Released in MMCA.Common v1.324.0 (<code>MMCA.Common/CHANGELOG.md:427</code>, the entry at
+          <code>:451</code>); the generated EF model of every framework table is unchanged by it, so no consumer needed a
           migration for this change. Builds on <a href="006-database-per-service.html">ADR-006</a> (one sealed context class per
           engine, one instance per database) and <a href="018-polyglot-persistence.html">ADR-018</a> (relational engines beside
-          Cosmos DB).</p>
+          Cosmos DB). Revised 2026-12-06: the context is 1111 lines at v1.338.0 (890 at v1.324.0), and the
+          rationale now says that a new framework table still adds an <code>Enable*</code> flag to <code>DesignTimeDbContextOptions</code>
+          and an <code>AddContributorWhen</code> line to the design-time helper; the decision is unchanged.</p>
           <h2 id="context">Context</h2>
           <p>Nine framework features own an optional table: the job store, the change trail, refresh sessions,
           stored permission grants, view-as grants, feature-flag overrides, passkeys, machine clients and webhook
@@ -303,11 +305,11 @@
           </ul>
           <p><code>ApplicationDbContext.OnConfiguring</code> resolves every registered contributor from the root provider, keeps
           the ones whose <code>AppliesTo</code> accepts the context&#39;s physical source, and orders them by phase with a stable
-          sort (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:332-336</code>,
-          held in <code>_modelContributors</code> at <code>:83</code>). <code>OnModelCreating</code> (<code>:426</code>) runs the <code>BeforeEntityPasses</code> set
-          (<code>:431</code>), the three entity passes (<code>:433-435</code>), the outbox, inbox and internal-command tables
-          (<code>:438-444</code>), then the <code>AfterEntityPasses</code> set (<code>:448</code>), through one loop (<code>ApplyModelContributors</code>,
-          <code>:457-464</code>). The context is 890 lines after the change.</p>
+          sort (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:553-557</code>,
+          held in <code>_modelContributors</code> at <code>:83</code>). <code>OnModelCreating</code> (<code>:647</code>) runs the <code>BeforeEntityPasses</code> set
+          (<code>:652</code>), the three entity passes (<code>:654-656</code>), the outbox, inbox and internal-command tables
+          (<code>:659-665</code>), then the <code>AfterEntityPasses</code> set (<code>:669</code>), through one loop (<code>ApplyModelContributors</code>,
+          <code>:678-685</code>). The context was 890 lines at v1.324.0 and is 1111 lines at v1.338.0.</p>
           <h3 id="which-feature-registers-which-contributor">Which feature registers which contributor</h3>
           <p>Each contributor is registered as a singleton by the call that turns its feature on, so the registration
           is the opt-in:</p>
@@ -322,7 +324,7 @@
           <tbody><tr>
           <td>Stored permission grants</td>
           <td>After (<code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:87</code>)</td>
-          <td><code>AddStoredPermissionGrants</code> (<code>.../DependencyInjection.Auth.cs:176</code>, registration at <code>:185</code>)</td>
+          <td><code>AddStoredPermissionGrants</code> (<code>.../DependencyInjection.Auth.cs:183</code>, registration at <code>:191-192</code>)</td>
           </tr>
           <tr>
           <td>Feature-flag overrides</td>
@@ -351,23 +353,24 @@
           </tr>
           <tr>
           <td>Refresh sessions</td>
-          <td>After (<code>.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:124</code>)</td>
-          <td><code>AddInfrastructure</code> (<code>.../DependencyInjection.cs:59</code>, at <code>:180</code>)</td>
+          <td>After (<code>.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:143</code>)</td>
+          <td><code>AddInfrastructure</code> (<code>.../DependencyInjection.cs:59</code>, at <code>:196-197</code>)</td>
           </tr>
           <tr>
           <td>View-as grants</td>
           <td>After (<code>.../Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:76</code>)</td>
-          <td><code>AddInfrastructure</code> (at <code>:207</code>)</td>
+          <td><code>AddInfrastructure</code> (at <code>:223-224</code>)</td>
           </tr>
           <tr>
           <td>Passkeys</td>
           <td>After (<code>.../Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:75</code>)</td>
-          <td><code>AddInfrastructure</code> (at <code>:218</code>)</td>
+          <td><code>AddInfrastructure</code> (at <code>:234-235</code>)</td>
           </tr>
           </tbody></table></div>
           <p>All paths are under <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/</code>. The three <code>AddInfrastructure</code>
           contributors are registered unconditionally and decide in <code>AppliesTo</code> from their settings (for example
-          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, <code>.../DependencyInjection.cs:177</code>).
+          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, bound at <code>.../DependencyInjection.cs:187-188</code>
+          and named beside the registration at <code>:193-195</code>).
           <code>TryAddEnumerable</code> keeps a repeated <code>AddX</code> from registering a contributor twice; the feature-flag call
           uses its contributor&#39;s descriptor as its own &quot;already registered&quot; marker
           (<code>.../DependencyInjection.FeatureFlags.cs:59-65</code>).</p>
@@ -376,9 +379,9 @@
           source name, <code>ModelContributorKey</code>, the strongly typed identifier key and the design-time flag
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:26-33</code>).
           <code>ModelContributorKey</code> is the assembly-qualified type names of the applying contributors in application
-          order (<code>ApplicationDbContext.cs:107-108</code>), which replaces the nine-bit gate mask. Types, never instance
+          order (<code>ApplicationDbContext.cs:114-115</code>), which replaces the nine-bit gate mask. Types, never instance
           state, which is sound only because <code>Configure</code> may depend on nothing but its type and the engine
-          (<code>ApplicationDbContext.cs:99-104</code>): every model difference a setting makes shows up as a type joining or
+          (<code>ApplicationDbContext.cs:105-112</code>): every model difference a setting makes shows up as a type joining or
           leaving the key. <code>ModelCacheKeyGateTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/ModelCacheKeyGateTests.cs:50</code>)
           proves the key moves with every framework contributor.</p>
@@ -394,7 +397,7 @@
           today.</p>
           <h3 id="relational-engines-only">Relational engines only</h3>
           <p>Cosmos DB never runs the base model pipeline, so <code>OnConfiguring</code> resolves no contributors there and the
-          Cosmos cache key is never split by them (<code>ApplicationDbContext.cs:329-336</code>; <code>IModelContributor.cs:36-37</code>).</p>
+          Cosmos cache key is never split by them (<code>ApplicationDbContext.cs:550-557</code>; <code>IModelContributor.cs:36-37</code>).</p>
           <h3 id="the-gate-the-model-is-proved-unchanged-not-argued">The gate: the model is proved unchanged, not argued</h3>
           <p><code>FrameworkModelSnapshotTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/ModelSnapshots/FrameworkModelSnapshotTests.cs:35</code>)
@@ -403,7 +406,7 @@
           <code>Default</code> source, every optional table on a named source; <code>:41-51</code>, <code>:54-69</code>) and compares it with a
           committed golden per runtime: eighteen golden files beside the test, regenerated only deliberately with
           <code>MMCA_UPDATE_MODEL_SNAPSHOTS=1</code> (<code>:26</code>). The goldens were generated before the refactor and are
-          byte-identical after it (<code>MMCA.Common/CHANGELOG.md:31</code>). Three guard facts sit beside them: the
+          byte-identical after it (<code>MMCA.Common/CHANGELOG.md:451</code>). Three guard facts sit beside them: the
           every-table configuration really maps all nine tables (<code>:80-96</code>), the job table stays out of a named
           source (<code>:98-109</code>), and registering the contributors in reverse produces the same golden, so a host&#39;s
           <code>AddX</code> order cannot change its model (<code>:111-122</code>).</p>
@@ -411,7 +414,10 @@
           <ul>
           <li><strong>The base context is closed to new optional tables.</strong> A tenth table is a new contributor and a
           registration in its feature&#39;s <code>AddX</code>; <code>ApplicationDbContext</code>, the cache key factory and the
-          design-time helper&#39;s loop need no edit.</li>
+          design-time helper&#39;s host-contributor loop need no edit. A framework table also adds an <code>Enable*</code>
+          flag to <code>DesignTimeDbContextOptions</code>, an <code>AddContributorWhen</code> line to the helper&#39;s explicit list and a
+          regenerated golden (see Consequences); at design time a host table needs only
+          <code>AddModelContributor(...)</code>, beside its runtime registration.</li>
           <li><strong>The gate lives with the feature.</strong> Which database a table belongs to is the feature&#39;s setting, and
           <code>AppliesTo</code> sits beside the mapping it gates, instead of a <code>Resolve*Gate</code> method in a file that has to
           know every feature&#39;s settings type.</li>
@@ -461,6 +467,28 @@
           <code>TryAddEnumerable</code> registration in its <code>AddX</code>, an <code>Enable*</code> flag and an <code>AddContributorWhen</code> line in the
           design-time helper, and a regenerated, reviewed golden.</li>
           </ul>
+          <h2 id="revision-2026-12-06">Revision (2026-12-06)</h2>
+          <p>Re-verified against current source. The decision, the phase order, the cache key, the nine
+          contributors and their phases and registering calls are unchanged; line anchors moved as
+          <code>ApplicationDbContext</code> grew, and two statements were made precise.</p>
+          <ol>
+          <li>The context line count is now dated: 890 lines at v1.324.0, 1111 lines at v1.338.0 (<code>wc -l</code> of
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs</code>).</li>
+          <li>The Rationale&#39;s &quot;the design-time helper&#39;s loop need no edit&quot; now names the host-contributor loop
+          (<code>.../Design/DesignTimeDbContextHelper.cs:211-215</code>) and agrees with Consequences: a new framework
+          table adds an <code>AddContributorWhen</code> line to the explicit list at <code>:192-209</code>, an <code>Enable*</code> flag on
+          <code>DesignTimeDbContextOptions</code> (<code>.../Design/DesignTimeDbContextOptions.cs:41-157</code>) and a regenerated
+          golden.</li>
+          <li>Anchors re-verified against current source: contributor resolution <code>ApplicationDbContext.cs:553-557</code>
+          (guard comment <code>:550-552</code>), <code>OnModelCreating</code> <code>:647</code>, Before set <code>:652</code>, entity passes <code>:654-656</code>,
+          outbox/inbox/internal-command <code>:659-665</code>, After set <code>:669</code>, <code>ApplyModelContributors</code> <code>:678-685</code>,
+          <code>ModelContributorKey</code> <code>:114-115</code>, purity note <code>:105-112</code>; refresh-session phase
+          <code>RefreshSessionModelBuilderExtensions.cs:143</code>; <code>AddStoredPermissionGrants</code>
+          <code>DependencyInjection.Auth.cs:183</code> (registration <code>:191-192</code>); <code>AddInfrastructure</code> registrations
+          <code>DependencyInjection.cs:196-197</code>, <code>:223-224</code>, <code>:234-235</code>, refresh-session settings <code>:187-188</code> and
+          <code>:193-195</code>; the model-contributors CHANGELOG entry <code>MMCA.Common/CHANGELOG.md:451</code> (under
+          <code>[1.324.0]</code> at <code>:427</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine, which this record keeps),
           <a href="018-polyglot-persistence.html">ADR-018</a> (why Cosmos DB is out of scope),
@@ -485,6 +513,7 @@
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
+            <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
