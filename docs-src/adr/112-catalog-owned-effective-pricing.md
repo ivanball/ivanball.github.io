@@ -37,6 +37,9 @@ its in-memory callers; anchors refreshed
 after the Catalog domain, checkout, order, export, Catalog controller, Catalog persistence and Catalog
 service host edits moved them.
 
+Revised 2026-12-08: anchors refreshed after the `Order` aggregate split into partial files moved
+`ApplyCharges` into `Order.Checkout.cs` and shifted the order total and savings properties.
+
 ## Context
 MMCA.Store sells product variants, and a variant's price is one `Money` on the variant row
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30`).
@@ -120,12 +123,12 @@ of any reference to `Catalog.Shared`. The three values land on `OrderLine.UnitPr
 and `EnsurePromotionLabelIsValid` (50 characters) (`OrderInvariants.cs:76,98-116,125-129`). Only
 `UnitPrice` is money owed for the merchandise: the line total and the order `Subtotal` follow from it
 alone. The payment total is `Order.Total`, which adds the shipping and tax quoted at checkout to the
-subtotal (`Order.cs:145-154`, `ApplyCharges` at `:535-570`; quoted at `CheckOutHandler.cs:100-102` and
+subtotal (`Order.cs:138-147`, `ApplyCharges` at `Order.Checkout.cs:55-90`; quoted at `CheckOutHandler.cs:100-102` and
 applied at `:183`), so the amount charged follows from the frozen unit prices plus that quote.
 
 **What the order saved is derived, not stored.** `OrderLine.Savings` and `Order.TotalSavings` are
 computed on read from the frozen pair and excluded from the EF mapping (`OrderLine.cs:68`,
-`Order.cs:175`; ignored at `OrderLineConfiguration.cs:47` and `OrderConfiguration.cs:119`): a stored total could only ever disagree with the two numbers it restates. Both places
+`Order.cs:168`; ignored at `OrderLineConfiguration.cs:47` and `OrderConfiguration.cs:119`): a stored total could only ever disagree with the two numbers it restates. Both places
 that show a saving read the frozen columns back off the order rather than off an event payload. The
 receipt email is scheduled by the `OrderPaid` handler, not written by it: `OrderPaidHandler` writes a
 `SendOrderPaidEmailInternalCommand` carrying the order id alone (ADR-114,
@@ -418,6 +421,18 @@ revisions stay as written.
    `CatalogPermissions.cs:29` unchanged; and
    `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66` (`ProductsPolicy`,
    `TimeSpan.FromSeconds(60)`, comment `:63-64`).
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the frozen pricing columns, the payment total rule
+and the derived savings are unchanged. `Order` is now split across partial files, so `ApplyCharges`
+lives in `Order.Checkout.cs` rather than `Order.cs`, and the order anchors in the live Decision moved.
+Anchors inside the earlier dated revisions stay as written.
+
+1. Anchors re-verified against current source:
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:138-147` (`Total` `:138`,
+   `Subtotal` `:141`, `ShippingCost` `:144`, `TaxAmount` `:147`) and `:168` (`TotalSavings`);
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Checkout.cs:55-90`
+   (`ApplyCharges`, which sets `ShippingCost`, `TaxAmount` and `Total` at `:84-87`).
 
 ## Related
 - [ADR-006](006-database-per-service.md), [ADR-008](008-service-extraction-topology.md): each service

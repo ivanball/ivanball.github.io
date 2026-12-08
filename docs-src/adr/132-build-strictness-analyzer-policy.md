@@ -20,6 +20,8 @@ and integration count floors and several Common job floors rise, the ADC and Sto
 now carry a count floor, Common's RabbitMQ and Azure Service Bus emulator floors are recorded, the
 comparison script no longer passes (the consumer props block differs), and the props, `.editorconfig`
 and workflow anchors are re-pointed.
+Revised 2026-12-08: SonarAnalyzer moves to `10.38.0.16364` in Common, ADC and Store (Helpdesk
+stays on `10.37.0.15768`), and the props and workflow anchors are re-pointed.
 
 ## Context
 Four repos (`MMCA.Common`, `MMCA.ADC`, `MMCA.Store`, `MMCA.Helpdesk`) share one framework, one set of
@@ -64,11 +66,12 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    (`MMCA.Common/build/facts/facts.csproj:5`) and turn off `TreatWarningsAsErrors`,
    `EnforceCodeStyleInBuild` and `RunAnalyzers` (`MMCA.Common/build/facts/facts.csproj:14-16`,
    `MMCA.Common/build/perfgate/perfgate.csproj:14-16`). The packages are pinned
-   through Central Package Management (`MMCA.Common/Directory.Packages.props:317`, `:323-326`, PublicApiAnalyzers at `:322`;
+   through Central Package Management (`MMCA.Common/Directory.Packages.props:319`, `:325-328`, PublicApiAnalyzers at `:324`;
    `MMCA.ADC/Directory.Packages.props:94-98`; `MMCA.Store/Directory.Packages.props:83-86`, `:95`;
    `MMCA.Helpdesk/Directory.Packages.props:31-35`). The pins are per repo and are not required to
-   match; today all four carry the same versions (Meziantou `3.0.344`, Threading `18.12.1`,
-   Roslynator `5.0.1`, SonarAnalyzer `10.37.0.15768`, StyleCop `1.3.180`, a stable release).
+   match; today all four carry the same Meziantou `3.0.344`, Threading `18.12.1`, Roslynator
+   `5.0.1` and StyleCop `1.3.180` (a stable release), and differ on SonarAnalyzer: `10.38.0.16364`
+   in Common, ADC and Store, `10.37.0.15768` in Helpdesk.
 3. **Every analyzer diagnostic defaults to error severity.** The shared `.editorconfig` block sets
    `dotnet_analyzer_diagnostic.severity = error` (`MMCA.Common/.editorconfig:314`, the same line in
    `MMCA.ADC/.editorconfig:314`, `MMCA.Store/.editorconfig:314` and `MMCA.Helpdesk/.editorconfig:314`);
@@ -107,32 +110,32 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    `:114`) with a per-leg floor of `11250` (`:193`, rationale at `:178-182`), and its release run
    covers both frameworks in one pass with `22500` (`MMCA.Common/.github/workflows/release.yml:150`).
    ADC carries `6800` on its `net11.0` unit run (`MMCA.ADC/.github/workflows/deploy.yml:507`,
-   rationale at `:497-503`) and again on its `net10.0` leg (`:686`, step at `:683`), Store `3800`
+   rationale at `:497-503`) and again on its `net10.0` leg (`:690`, step at `:687`), Store `3800`
    (`MMCA.Store/.github/workflows/deploy.yml:429`, rationale from `:421`), Helpdesk `235`
    (`MMCA.Helpdesk/.github/workflows/ci.yml:166`, rationale at `:158`). The integration tiers carry
-   their own (ADC `650` at `MMCA.ADC/.github/workflows/deploy.yml:1122`, Store `350` at
-   `MMCA.Store/.github/workflows/deploy.yml:909`), as do Common's gallery E2E (`ci.yml:519`, `145`),
-   Redis (`:1113`, `14`), per-engine PostgreSQL and SQL Server (`:1173`, `20`; `:1284`, `5`),
-   RabbitMQ (`:1225`, `8`), AWS LocalStack (`:1344`, `18`), Google Cloud emulator (`:1410`, `14`),
-   Azure Service Bus emulator (`:1470`, `6`) and AppHost (`:1545`, `1`) jobs, Common's Helpdesk
-   canary (`ci.yml:823`, `40`), ADC's AppHost tests
+   their own (ADC `650` at `MMCA.ADC/.github/workflows/deploy.yml:1139`, Store `350` at
+   `MMCA.Store/.github/workflows/deploy.yml:909`), as do Common's gallery E2E (`ci.yml:531`, `145`),
+   Redis (`:1125`, `14`), per-engine PostgreSQL and SQL Server (`:1185`, `20`; `:1296`, `5`),
+   RabbitMQ (`:1237`, `8`), AWS LocalStack (`:1356`, `18`), Google Cloud emulator (`:1422`, `14`),
+   Azure Service Bus emulator (`:1482`, `6`) and AppHost (`:1557`, `1`) jobs, Common's Helpdesk
+   canary (`ci.yml:835`, `40`), ADC's AppHost tests
    (`MMCA.ADC/.github/workflows/apphost-tests.yml:83`, `1`, rationale at `:13`), both consumers'
-   cross-service jobs (ADC `11` and `3`, `MMCA.ADC/.github/workflows/cross-service-tests.yml:126`,
-   `:191`; Store `6` and `2`, `MMCA.Store/.github/workflows/cross-service-tests.yml:141`, `:203`) and
+   cross-service jobs (ADC `11` and `3`, `MMCA.ADC/.github/workflows/cross-service-tests.yml:135`,
+   `:200`; Store `6` and `2`, `MMCA.Store/.github/workflows/cross-service-tests.yml:141`, `:203`) and
    both consumers' browser E2E runs (ADC `223`, `MMCA.ADC/.github/workflows/e2e.yml:488`, rationale
    at `:461-470`; Store `165`, `MMCA.Store/.github/workflows/e2e.yml:519`, rationale at `:501-510`).
    Two runs deliberately carry no count floor. ADC's live AI judge has none because without its API
-   key every case skips (`MMCA.ADC/.github/workflows/deploy.yml:793`, note at `:794-796`), while the
+   key every case skips (`MMCA.ADC/.github/workflows/deploy.yml:797`, note at `:798-800`), while the
    gating golden-replay and prompt-contract step in the same job keeps a floor of `1`
-   (`MMCA.ADC/.github/workflows/deploy.yml:791`, step at `:784`, rationale at `:785-786`). Common's
+   (`MMCA.ADC/.github/workflows/deploy.yml:795`, step at `:788`, rationale at `:789-790`). Common's
    weekly load tier runs its test executable with no `--minimum-expected-tests`
-   (`MMCA.Common/.github/workflows/load-tests.yml:64`) and instead checks that all three scenario
-   summaries were written (`:66-72`); it is not a merge gate (`:10-12`).
+   (`MMCA.Common/.github/workflows/load-tests.yml:76`) and instead checks that all three scenario
+   summaries were written (`:78-84`); it is not a merge gate (`:13-15`).
 7. **CI enforces line-coverage floors per tier, not on the merged report.** Common gates the
    unit, architecture and bUnit tier with generated code excluded at `68.3` percent
-   (`MMCA.Common/.github/workflows/ci.yml:647`, the floor and comparison on one line), merging the
-   two per-framework unit reports first (`:637-644`), and says why the merged all-tier report is not
-   used: the gallery E2E tier dilutes it (`:629`, rationale at `:626-631`). ADC gates its own code
+   (`MMCA.Common/.github/workflows/ci.yml:659`, the floor and comparison on one line), merging the
+   two per-framework unit reports first (`:649-656`), and says why the merged all-tier report is not
+   used: the gallery E2E tier dilutes it (`:641`, rationale at `:638-643`). ADC gates its own code
    (filtered to `MMCA.ADC.*` minus the test, `*.Service` host and `*.Contracts` assemblies,
    `MMCA.ADC/.github/workflows/deploy.yml:545`) at `55.5` percent line coverage (`:547`, comparison at
    `:549`) and adds an Application-layer branch floor of `77.5` percent (filter `:574`, floor `:583`,
@@ -143,14 +146,14 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    at `51.6` percent line (`:468`, `:470`) and `72.8` percent Application-layer branch (`:501`, `:503`),
    which also fails when the report covers fewer than three Application assemblies (`:495`). Both
    consumers also gate the integration tier on an Infrastructure+API line floor (ADR-147): ADC
-   `42.5` percent (`MMCA.ADC/.github/workflows/deploy.yml:1151`, filter `:1143`, at least six
-   assemblies `:1146`, rationale `:1126-1132`), Store `33.0` percent
+   `42.5` percent (`MMCA.ADC/.github/workflows/deploy.yml:1168`, filter `:1160`, at least six
+   assemblies `:1163`, rationale `:1143-1149`), Store `33.0` percent
    (`MMCA.Store/.github/workflows/deploy.yml:937`, filter `:929`, at least five assemblies `:932`,
    rationale `:913-918`). Every consumer floor fails closed when its coverage file is missing
-   (`MMCA.ADC/.github/workflows/deploy.yml:538-540`, `:568-570`, `:1136-1138`;
+   (`MMCA.ADC/.github/workflows/deploy.yml:538-540`, `:568-570`, `:1153-1155`;
    `MMCA.Store/.github/workflows/deploy.yml:462`, `:489`, `:922-924`). Common also runs a
    non-required CRAP-score risk ratchet over the unit and Testcontainers reports
-   (`MMCA.Common/.github/workflows/ci.yml:649-656`, step at `:683`, ADR-147), which is outside this
+   (`MMCA.Common/.github/workflows/ci.yml:661-667`, job at `:668`, step at `:695`, ADR-147), which is outside this
    floor policy.
    Helpdesk has no coverage floor in its CI. The
    values are configuration and change by ratchet; current test counts and measured coverage belong
@@ -414,6 +417,38 @@ the browser E2E floors, the comparison result, and nearly every anchor.
    `MMCA.Common/build/perfgate/perfgate.csproj:14-16`, the script anchors (`:12-13`, `:39`, `:48`,
    `:77`, `:101`, `:110`, `:114`), `MMCA.ADC/.github/workflows/apphost-tests.yml:13`, and
    `MMCA.Common/.github/dependabot.yml:19-25`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The policy shape and every count and coverage floor value are
+unchanged: warnings as errors, five analyzer packages on every non-`.dcproj` project, Common's
+source-only PublicApiAnalyzers group, error-by-default severity, the shared `.editorconfig` block
+above the marker, and the floors recorded in the 2026-12-06 revision. What moved is one analyzer pin
+and most props and workflow anchors.
+
+1. SonarAnalyzer.CSharp is now `10.38.0.16364` in Common, ADC and Store
+   (`MMCA.Common/Directory.Packages.props:327`, `MMCA.ADC/Directory.Packages.props:97`,
+   `MMCA.Store/Directory.Packages.props:86`); Helpdesk stays on `10.37.0.15768`
+   (`MMCA.Helpdesk/Directory.Packages.props:34`), so the four repos no longer match on that pin. The
+   other four pins are unchanged and identical across the repos, and Common's PublicApiAnalyzers
+   `5.6.0` (`MMCA.Common/Directory.Packages.props:324`) is unchanged. Decision 2 records it.
+2. Anchors re-verified against current source: pins `MMCA.Common/Directory.Packages.props:319`,
+   `:325-328`, PublicApiAnalyzers `:324`. Common `ci.yml` gallery E2E `:531`, Helpdesk canary
+   `:835`, Redis `:1125`, PostgreSQL `:1185`, RabbitMQ `:1237`, SQL Server `:1296`, AWS LocalStack
+   `:1356`, Google Cloud emulator `:1422`, Azure Service Bus emulator `:1482`, AppHost `:1557`;
+   coverage floor and comparison `:659`, merge `:649-656`, rationale `:638-643`, dilution `:641`,
+   CRAP ratchet comment `:661-667`, job `:668`, step `:695`. Common load tier
+   `MMCA.Common/.github/workflows/load-tests.yml:76` (step `:70`), scenario-count check `:78-84`,
+   not-a-gate note `:13-15`. ADC `net10.0` unit floor `MMCA.ADC/.github/workflows/deploy.yml:690`,
+   step `:687`; AI golden replay step `:788`, rationale `:789-790`, floor `:795`, live judge
+   `:797`, note `:798-800`; integration floor `:1139` (step `:1130`, rationale `:1134-1135`);
+   Infrastructure+API coverage floor `:1168`, comparison `:1170`, filter `:1160`, assembly count
+   `:1163`, rationale `:1143-1149`, fail-closed `:1153-1155`. ADC cross-service
+   `MMCA.ADC/.github/workflows/cross-service-tests.yml:135`, `:200`. Unchanged and confirmed:
+   Common unit floor `ci.yml:193`, ADC `net11.0` unit floor `deploy.yml:507` and rationale
+   `:497-503`, `MMCA.ADC/Directory.Packages.props:94-98`,
+   `MMCA.Store/Directory.Packages.props:83-86`, `:95`, `MMCA.Helpdesk/Directory.Packages.props:31-35`,
+   and the ADC unit coverage anchors `:538-540`, `:545`, `:547`, `:549`, `:568-570`, `:574`,
+   `:577`, `:583`, `:585`.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (fitness tests, the other executable-convention

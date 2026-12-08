@@ -278,7 +278,9 @@
           reworded in place.
           Revised 2026-12-06: <code>ISensitiveFileSaver</code> joins the default set (27 contracts, 22 overridden by
           <code>AddMauiDeviceCapabilities</code>, which now requires a staging folder name), and <code>AttachMmcaAppLifecycle</code>
-          applies app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op.</p>
+          applies app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op.
+          Revised 2026-12-08: <code>AddMauiDeviceCapabilities</code> also registers the MAUI-only <code>IStagedFileViewer</code>
+          (a further non-capability service, outside the 27 contracts), and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
           (Android/iOS/MacCatalyst/Windows), Blazor Server SSR, and WebAssembly. Native device capabilities
@@ -306,7 +308,7 @@
           <code>IBiometricAuthenticator</code>, <code>ISpeechToTextService</code>, <code>IExternalAuthBroker</code>, <code>IDeepLinkDispatcher</code>,
           <code>IConnectivityStatusService</code>, <code>ILocalCacheStore</code>). Nine more have joined since, for 27 today, all
           TryAdd-registered by <code>AddDeviceCapabilityDefaults</code>
-          (<code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39-100</code>): the
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39-103</code>): the
           additions are <code>IGeocodingService</code> (Wave 3), <code>IMediaPickerService</code> (ADR-045), the push pair
           <code>IPushRegistrationService</code> and <code>IPushDeviceTokenProvider</code> (ADR-044), <code>IPasskeyCapability</code> for
           WebAuthn sign-in (ADR-139, <code>Capabilities/DependencyInjection.cs:61</code>), <code>IDeviceMetadataReporter</code>
@@ -316,19 +318,22 @@
           <code>IBarcodeScannerService</code> for camera barcode/QR scanning (<code>Capabilities/DependencyInjection.cs:80</code>),
           <code>ISensitiveFileSaver</code> for handing a sensitive file such as the personal-data export to the user
           (<code>Capabilities/DependencyInjection.cs:85</code>, contract in <code>Services/Capabilities/Files/</code>; the browser
-          heads override it with <code>BrowserSensitiveFileSaver</code> at <code>:123</code>), and <code>IAppLifecycleNotifier</code> for the
-          native window&#39;s background/foreground callbacks (<code>Capabilities/DependencyInjection.cs:97</code>).
+          heads override it with <code>BrowserSensitiveFileSaver</code> at <code>:126</code>), and <code>IAppLifecycleNotifier</code> for the
+          native window&#39;s background/foreground callbacks (<code>Capabilities/DependencyInjection.cs:100</code>).
           <code>AddMauiDeviceCapabilities(string sensitiveFileStagingFolderName)</code>
-          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:54-123</code>) natively overrides 22 of
-          the 27 (the new one is <code>MauiSensitiveFileSaver</code> at <code>:61</code>, beside the <code>SensitiveFileStagingFolder</code>
+          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:54-124</code>) natively overrides 22 of
+          the 27 (the new one is <code>MauiSensitiveFileSaver</code> at <code>:62</code>, beside the <code>SensitiveFileStagingFolder</code>
           singleton built from the required folder name at <code>:60</code>, a <code>SensitiveFileStagingPurgeInitializer</code>
-          at <code>:62</code> and an <code>IIdentityTransitionParticipant</code> at <code>:63-64</code> that purge the staged files at app
-          start and on every identity transition; it also registers the non-capability
-          <code>IInitialThemeModeSource</code> at <code>:96</code> and the capabilities JS module through
-          <code>AddMauiCapabilitiesJsModule()</code> at <code>:121</code>). Five stay
+          at <code>:63</code> and an <code>IIdentityTransitionParticipant</code> at <code>:64-65</code> that purge the staged files at app
+          start and on every identity transition; it also registers three further non-capability services: the
+          MAUI-only <code>IStagedFileViewer</code> at <code>:61</code> (contract at
+          <code>Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/IStagedFileViewer.cs:9</code>, which
+          <code>MauiSensitiveFileSaver</code> tries first for a calendar file before the share sheet),
+          <code>IInitialThemeModeSource</code> at <code>:97</code> and the capabilities JS module through
+          <code>AddMauiCapabilitiesJsModule()</code> at <code>:122</code>). Five stay
           outside it. <code>IPasskeyCapability</code> has no MAUI implementation: it keeps the unavailable default on a
           MAUI head, so the passkey affordances stay hidden there, and only <code>AddBrowserDeviceCapabilities</code>
-          overrides it (<code>Capabilities/DependencyInjection.cs:59-61</code>, <code>:126</code>). <code>IDeepLinkDispatcher</code> and
+          overrides it (<code>Capabilities/DependencyInjection.cs:59-61</code>, <code>:129</code>). <code>IDeepLinkDispatcher</code> and
           <code>IAppLifecycleNotifier</code> need no override
           because the shared default IS the real implementation: the MAUI package feeds the notifier from the
           native window instead of replacing it, through <code>AttachMmcaAppLifecycle</code>
@@ -340,10 +345,10 @@
           <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/App.xaml.cs:40</code> (inside <code>CreateWindow</code>, <code>:22</code>, behind a
           null check on the service provider, <code>:37-41</code>). The last two are deliberately opt-in per head:
           <code>IPushDeviceTokenProvider</code> comes from the platform-conditional <code>AddMauiPushDeviceTokenProvider</code>
-          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:163-171</code>, FCM on Android, APNs on
-          iOS/MacCatalyst, nothing on windows, and both providers stay configuration-gated, <code>:156</code>), while
+          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:164-172</code>, FCM on Android, APNs on
+          iOS/MacCatalyst, nothing on windows, and both providers stay configuration-gated, <code>:156-157</code>), while
           <code>AddMauiDeviceCapabilities</code> registers only the <code>IPushRegistrationService</code> half of the push pair
-          (<code>:101</code>); and <code>IBarcodeScannerService</code> ships behind the opt-in <code>UseCommonBarcodeScanner</code>
+          (<code>:102</code>); and <code>IBarcodeScannerService</code> ships behind the opt-in <code>UseCommonBarcodeScanner</code>
           (<code>Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114</code>, called by ADC at
           <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:162</code>), so a head that never scans ships
           neither the ZXing handler nor a camera permission declaration. Each capability has an independent
@@ -372,12 +377,12 @@
           maccatalyst and windows10.0.19041.0 once per .NET line, net10.0 and net11.0, for eight TFMs
           (<code>Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18</code>), references
           <code>MMCA.Common.UI</code> plus <code>Microsoft.Maui.Controls</code> (on the per-line <code>MmcaMauiVersion</code>,
-          <code>Directory.Packages.props:47</code>, <code>:58</code>; <code>PackageVersion</code> at <code>:282</code>) and <code>Plugin.LocalNotification</code>
-          (one fixed pin serving both lines, <code>Directory.Packages.props:285</code>, pin comment <code>:283-284</code>), and
+          <code>Directory.Packages.props:49</code>, <code>:60</code>; <code>PackageVersion</code> at <code>:284</code>) and <code>Plugin.LocalNotification</code>
+          (one fixed pin serving both lines, <code>Directory.Packages.props:287</code>, pin comment <code>:285-286</code>), and
           stays OUT of <code>MMCA.Common.slnx</code>, the same mechanism that keeps
           the UI gallery and E2E projects out of the ubuntu unit run. A dedicated windows job builds it
-          (<code>ci.yml</code> <code>build-maui</code>, <code>.github/workflows/ci.yml:286</code>, a required gate per the comment at
-          <code>:283</code>) and another packs it with its own SBOM gate (<code>release.yml</code> <code>pack-maui</code>,
+          (<code>ci.yml</code> <code>build-maui</code>, <code>.github/workflows/ci.yml:298</code>, a required gate per the comment at
+          <code>:295</code>) and another packs it with its own SBOM gate (<code>release.yml</code> <code>pack-maui</code>,
           <code>.github/workflows/release.yml:327</code>, SBOM gate <code>:421-436</code>, same tag); the ubuntu <code>publish-maui</code>
           job (<code>release.yml:448</code>) only attests and pushes, with no restore, build or test
           (<code>release.yml:451</code>, attestation step <code>:477</code>), after both pack jobs and behind the <code>release</code>
@@ -455,8 +460,8 @@
           per-head service contract here before a hybrid head can use it.</li>
           <li>Biometrics, speech-to-text, and the external-auth broker now ship native MAUI implementations,
           all three registered by <code>AddMauiDeviceCapabilities(folderName)</code>
-          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:91</code>, <code>:92</code>, and the broker scoped
-          at <code>:116</code>). The residual trade-off is configuration, not code: <code>MauiExternalAuthBroker</code> registers
+          (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:92</code>, <code>:93</code>, and the broker scoped
+          at <code>:117</code>). The residual trade-off is configuration, not code: <code>MauiExternalAuthBroker</code> registers
           unconditionally but reports <code>IsAvailable == false</code>
           (<code>Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:57</code>)
           until the head supplies <code>OAuth:MobileRedirectScheme</code>, so a misconfigured head quietly keeps the web
@@ -580,6 +585,34 @@
           <code>attestations: write</code> <code>:460</code>, attestation step <code>:477</code>). The 2026-10-06, 2026-10-19 and
           2026-11-23 sections keep the values verified on their dates.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged: 27 default contracts, 22 overridden
+          by <code>AddMauiDeviceCapabilities</code>, five outside it, and one MAUI-TFM package built and packed on
+          windows. What moved is one omitted MAUI registration and the line anchors around it.</p>
+          <ol>
+          <li><code>AddMauiDeviceCapabilities</code> registers a further non-capability service, <code>IStagedFileViewer</code> -&gt;
+          <code>MauiStagedFileViewer</code> (<code>Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:61</code>).
+          The interface is MAUI-only
+          (<code>Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/IStagedFileViewer.cs:9</code>), not one
+          of the 27 <code>MMCA.Common.UI</code> contracts, so the override count stands; <code>MauiSensitiveFileSaver</code>
+          tries it first for a calendar file and falls back to the share sheet. The Decision bullet now
+          names it beside <code>IInitialThemeModeSource</code> and the JS module.</li>
+          <li><code>AddDeviceCapabilityDefaults</code> gains a <code>TryAddScoped&lt;SameRouteDeepLinkNotifier&gt;()</code>
+          (<code>Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:96</code>), a
+          concrete class rather than a contract, so the count of 27 holds.</li>
+          <li>Anchors re-verified against current source: <code>AddDeviceCapabilityDefaults</code> 39-103 (passkey <code>:61</code>,
+          comment <code>:59-61</code>, device metadata <code>:72</code>, barcode <code>:80</code>, sensitive file saver <code>:85</code>, lifecycle
+          <code>:100</code>), <code>AddBrowserDeviceCapabilities</code> 113-132 (<code>BrowserSensitiveFileSaver</code> <code>:126</code>, browser
+          passkey override <code>:129</code>), <code>AddMauiDeviceCapabilities</code> 54-124 (staging folder <code>:60</code>,
+          <code>MauiSensitiveFileSaver</code> <code>:62</code>, purge initializer <code>:63</code>, identity participant <code>:64-65</code>,
+          biometrics <code>:92</code>, speech-to-text <code>:93</code>, theme source <code>:97</code>, push registration <code>:102</code>, metadata
+          reporter <code>:108</code>, media picker <code>:112</code>, broker <code>:117</code>, JS module <code>:122</code>),
+          <code>AddMauiPushDeviceTokenProvider</code> 164-172 (configuration gating in the doc comment <code>:156-157</code>,
+          FCM <code>:166-167</code>, APNs <code>:168-169</code>), <code>MMCA.Common/Directory.Packages.props</code> <code>MmcaMauiVersion</code> <code>:49</code>
+          and <code>:60</code>, <code>Microsoft.Maui.Controls</code> <code>:284</code>, <code>Plugin.LocalNotification</code> <code>14.2.0</code> <code>:287</code> (pin
+          comment <code>:285-286</code>), and <code>ci.yml</code> <code>build-maui</code> <code>:298</code> (windows-latest <code>:301</code>, required-gate
+          comment <code>:295</code>). The 2026-12-06 section keeps the values verified that day.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -600,6 +633,7 @@
             <li><a href="#revision-2026-10-19">Revision (2026-10-19)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

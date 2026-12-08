@@ -22,7 +22,8 @@ take its `TokenIssuer` branch to `AddCommonAuthentication`; the remaining anchor
 Revised 2026-12-06: the asymmetric path is no longer RS256-only (RS256 stays the default; PS256 and
 ES384 arrived with ADR-149), so the pinned-algorithm bullet now names the shared asymmetric list,
 published and additional keys can be RSA or EC with a per-key algorithm, and the anchors are
-refreshed.
+refreshed. Revised 2026-12-08: anchors refreshed after the ADC Bicep and Common
+`AddServiceDefaults()` edits moved them; no decision or behavior changed.
 
 ## Context
 When the modular monolith is extracted into per-module service hosts behind a gateway (ADR-008),
@@ -115,8 +116,8 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   document, because the `authority` need not be the token's `iss` origin. Locally the authority is
   the gateway's HTTPS endpoint (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396`);
   in ADC's production deployment it is Identity's internal-ingress URL `http://${identityApp.name}`
-  (`MMCA.ADC/infra/main.bicep:2973`) while Identity issues tokens with `iss` set to the public
-  gateway origin (`MMCA.ADC/infra/main.bicep:2695`; Store: `MMCA.Store/infra/main.bicep:2428`).
+  (`MMCA.ADC/infra/main.bicep:2992`) while Identity issues tokens with `iss` set to the public
+  gateway origin (`MMCA.ADC/infra/main.bicep:2714`; Store: `MMCA.Store/infra/main.bicep:2428`).
 - Both validators pin `TokenValidationParameters.ValidAlgorithms` so an attacker cannot force an
   algorithm swap (for example, signing an HS256 token using an RSA public key as the HMAC secret).
   The lists live once in `JwtAlgorithms`: `Asymmetric` is RS256, PS256 and ES384, `Symmetric` is
@@ -152,9 +153,9 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   for Catalog and Sales (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338`). In
   the Azure Container Apps deployments the validators set `Authentication__JwtBearer__Authority`
   to Identity's internal-ingress URL `http://${identityApp.name}` directly (ADC:
-  `MMCA.ADC/infra/main.bicep:2973`, `:3126`, `:3301`; Store: `MMCA.Store/infra/main.bicep:2637`,
+  `MMCA.ADC/infra/main.bicep:2992`, `:3145`, `:3320`; Store: `MMCA.Store/infra/main.bicep:2637`,
   `:2783`), where TLS terminates at the platform edge, and pair it with
-  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:2977`, `:3130`, `:3305`; Store:
+  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:2996`, `:3149`, `:3324`; Store:
   `:2642`, `:2788`), which is the shape the startup warning above exists for.
 - `OpenIdConnectMetadataWarmupTask` (MMCA.Common.Aspire) pre-fetches the discovery document at
   startup through an `IHttpClientFactory` client
@@ -198,7 +199,7 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   client's connection pool, and only issuer-side and process-wide state is shared. The middleware
   caches the key set after its first fetch. The Polly pipeline only partly covers this: `AddServiceDefaults()` attaches
   `AddStandardResilienceHandler` through `ConfigureHttpClientDefaults`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58`, `:69`), which reaches only
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72`, `:83`), which reaches only
   `IHttpClientFactory` clients, so the warmup prefetch is covered
   (`.../Warmup/OpenIdConnectMetadataWarmupTask.cs:26`, `:49`). The JwtBearer middleware's own
   `ConfigurationManager` fetch is separate (`OpenIdConnectMetadataWarmupTask.cs:18-23`), and
@@ -523,6 +524,22 @@ the anchors that were true on their dates.
      (`:141`).
    - ADC's rotation runbook is the `## JWKS signing-key rotation` section at
      `MMCA.ADC/infra/OPERATIONS.md:949`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the validator wiring, the production
+internal-ingress authority (`http://${identityApp.name}` with `RequireHttpsMetadata=false`), the
+public-gateway `Jwt__Issuer` and the Polly coverage (factory-registered `HttpClient`s only) are
+unchanged; only anchors moved. The 2026-12-06 revision above keeps the anchors that were true on
+its date.
+1. Anchors re-verified against current source:
+   - ADC Bicep: Identity's `Jwt__Issuer` at `MMCA.ADC/infra/main.bicep:2714`; the validators'
+     `Authentication__JwtBearer__Authority` at `:2992`, `:3145`, `:3320` and
+     `RequireHttpsMetadata=false` at `:2996`, `:3149`, `:3324`. Store Bicep is unchanged:
+     `Jwt__Issuer` at `MMCA.Store/infra/main.bicep:2428`, Authority at `:2637`, `:2783` and
+     `RequireHttpsMetadata=false` at `:2642`, `:2788`.
+   - `AddServiceDefaults()` (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45`)
+     calls `ConfigureHttpClientDefaults` at `:72` and attaches `AddStandardResilienceHandler` at
+     `:83`.
 
 ## Related
 ADR-007 (gRPC calls forward the validated JWT downstream via `JwtForwardingClientInterceptor`),

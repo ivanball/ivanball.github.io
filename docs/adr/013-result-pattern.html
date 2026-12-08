@@ -306,7 +306,9 @@
           <code>Http.FileTooLarge</code>, <code>NotifyOnFailure</code> takes an optional fallback that <code>ActionErrorMessage</code> also
           exposes, the error catalog reads the <code>RequireUserId</code> caller guard, the registration rate limit is
           recorded as a second <code>RetryAfter</code> producer, and the gRPC trailers carry <code>-source</code> / <code>-target</code> with
-          a per-type decoder that reads an unknown type as <code>Unexpected</code>; anchors refreshed after v1.338.0.</p>
+          a per-type decoder that reads an unknown type as <code>Unexpected</code>; anchors refreshed after v1.338.0.
+          Revised 2026-12-08: anchors refreshed after v1.339.0 (the <code>SharedResource.resx</code> <code>Http.*</code> keys and
+          the CHANGELOG entries the catalog section cites).</p>
           <h2 id="context">Context</h2>
           <p>Operations at every layer fail in <em>expected</em> ways: input is invalid, a domain invariant is broken, a
           requested entity is missing, a uniqueness conflict occurs, the caller lacks permission. There are two
@@ -580,8 +582,8 @@
           to the message pass-through (<code>ResultUiExtensions.cs:384</code>), and <code>SharedResource.resx</code> holds no key
           for it (it carries <code>Http.Status</code>, the <code>Http.{status}</code> sentences, <code>Http.TransportFailure</code>,
           <code>Http.Timeout</code>, <code>Http.MalformedResponse</code> and <code>Http.FileTooLarge</code>,
-          <code>.../MMCA.Common.UI/Resources/SharedResource.resx:856</code>, <code>:859-889</code>, <code>:892</code>, <code>:895</code>, <code>:898</code>,
-          <code>:901</code>), so it renders its English message. Each code resolves through the localizer the page passed
+          <code>.../MMCA.Common.UI/Resources/SharedResource.resx:859</code>, <code>:862-892</code>, <code>:895</code>, <code>:898</code>, <code>:901</code>,
+          <code>:904</code>), so it renders its English message. Each code resolves through the localizer the page passed
           and then, when that localizer has no such key, through the framework&#39;s own <code>SharedResource</code> pair
           for the current UI culture, so a page passing its own <code>IStringLocalizer&lt;PageType&gt;</code> still shows the
           translated sentence; the English message is the last resort (<code>:31-34</code>, the two-step lookup at
@@ -622,7 +624,7 @@
           <code>:48-61</code>) across every module layer of the map except UI: the per-module Domain, Application, Shared,
           API and Infrastructure assemblies (<code>:39-40</code>, the reason at <code>:33-38</code>), because a shared value type, a
           controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
-          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:63</code>). The recognized set covers every
+          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:132</code>). The recognized set covers every
           code-first factory, <code>Error.TooManyRequests</code> included (<code>ArchitectureRules.ErrorCatalog.cs:57</code>, the factory at <code>Error.cs:112-113</code>),
           plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:60</code>, described at <code>:42-47</code>).
           Two other code sites are read from the caller&#39;s IL as well (<code>:80-84</code>): a <code>CommonInvariants.Ensure*</code>
@@ -630,7 +632,7 @@
           the <code>RequireUserId</code> caller guard (<code>:24-31</code>). A code passed to <code>RequireUserId</code> is the module&#39;s one
           &quot;no caller&quot; refusal, reused by every handler that guards a per-user operation, so it is exempt from
           uniqueness but still counts and still meets the prefix rule (<code>:86-89</code>; since MMCA.Common v1.336.0,
-          <code>MMCA.Common/CHANGELOG.md:54</code>).
+          <code>MMCA.Common/CHANGELOG.md:123</code>).
           <code>ErrorCodesAreUnique</code> (<code>:107</code>) fails the build when one literal code is constructed by more than one
           declaring type (<code>:66-68</code>, <code>:91-92</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:155</code>) requires the owning
           prefix. A code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:98</code>,
@@ -1039,6 +1041,18 @@
           <code>MMCA.Common/CHANGELOG.md:63</code> (the v1.335.0 heading the catalog section cites). The dated
           entries above keep their anchors as written.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.341.0, <code>MMCA.Common/CHANGELOG.md:7</code>). No
+          decision, behavior or count changed; v1.339.0 added a resource key above the <code>Http.*</code> block and
+          three releases were prepended to the CHANGELOG, so the live anchors into both files moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>SharedResource.resx:859</code> (<code>Http.Status</code>),
+          <code>:862-892</code> (the <code>Http.{status}</code> sentences), <code>:895</code> (<code>Http.TransportFailure</code>), <code>:898</code>
+          (<code>Http.Timeout</code>), <code>:901</code> (<code>Http.MalformedResponse</code>), <code>:904</code> (<code>Http.FileTooLarge</code>);
+          <code>MMCA.Common/CHANGELOG.md:132</code> (the v1.335.0 heading) and <code>:123</code> (the v1.336.0 <code>RequireUserId</code>
+          catalog entry), both cited by the catalog section. The dated entries above keep their anchors
+          as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="007-grpc-extraction.html">ADR-007</a> (Result over the wire via gRPC, the second edge the shared severity
           ranking now serves),
@@ -1073,6 +1087,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

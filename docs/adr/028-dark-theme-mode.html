@@ -265,7 +265,8 @@
           Revised 2026-10-28: the opt-in <code>ColorModeStamp</code> document attribute (<code>Layout:StampColorModeOnDocument</code>) is recorded as a post-render step of the theme lifecycle, and the <code>MmcaThemeProviders</code> startup and interactivity-marker anchors are refreshed.
           Revised 2026-10-31: all three Store heads, the MAUI head included, opt in to <code>Layout:StampColorModeOnDocument</code>, the MAUI head&#39;s <code>store.css</code> link is recorded beside the pre-paint route, and the Store and <code>theme.js</code> anchors are refreshed.
           Revised 2026-11-23: the MAUI host pre-paint now takes the native <code>MmcaTheme</code> user-agent token first on a session&#39;s first page (Android, iOS, MacCatalyst) and reads localStorage before the cookie, can stamp <code>data-mmca-color-mode</code> before first paint (Store&#39;s MAUI head opts in), and also sets the navigation-bar fallback; ADC&#39;s <code>MauiHostShellTests</code> now requires the pre-paint script and ADC&#39;s host <code>app.css</code> fallback is gone, the Store WASM client&#39;s opt-in arrives through <code>/client-config</code>, <code>ColorModeStamp</code> catches its failures inline, and anchors are refreshed.
-          Revised 2026-12-06: both best-effort theme interop guards now swallow <code>OperationCanceledException</code> through the shared <code>JsInteropFailure.IsUnavailable</code>, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.</p>
+          Revised 2026-12-06: both best-effort theme interop guards now swallow <code>OperationCanceledException</code> through the shared <code>JsInteropFailure.IsUnavailable</code>, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
+          Revised 2026-12-08: anchors refreshed after <code>MainPageBase.cs</code>, Common&#39;s <code>app.css</code> pre-paint block and the MAUI <code>DependencyInjection.cs</code> registration moved.</p>
           <h2 id="context">Context</h2>
           <p><code>MMCATheme</code> (<code>MMCA.Common.UI/Theme/MMCATheme.cs</code>) has always defined a complete, brand-tuned <code>PaletteDark</code>
           alongside <code>PaletteLight</code>, but <code>MudThemeProvider</code> was hard-wired to light: no <code>@ref</code>, no <code>IsDarkMode</code>
@@ -314,7 +315,7 @@
           theme</strong>. On web heads a brief wrong-theme flash on first paint is therefore currently possible;
           emitting the theme server-side at prerender to close it is tracked as follow-up. MAUI heads do not
           wait for JS: <code>MMCA.Common.UI.Maui</code> registers <code>IInitialThemeModeSource</code> as
-          <code>MauiInitialThemeModeSource</code> (<code>MMCA.Common.UI.Maui/DependencyInjection.cs:96</code>), and
+          <code>MauiInitialThemeModeSource</code> (<code>MMCA.Common.UI.Maui/DependencyInjection.cs:97</code>), and
           <code>MmcaThemeProviders.OnInitialized</code> seeds <code>_isDarkMode</code> from it before subscribing
           (<code>MmcaThemeProviders.razor:50</code>), so the first frame paints in the stored mode. A known native
           value is authoritative at startup: <code>InitializeAtStartupAsync</code> (<code>ThemeService.cs:72-73</code>) routes it
@@ -329,12 +330,13 @@
           the native <code>MmcaTheme/&lt;dark|light&gt;</code> user-agent token first (<code>:34-42</code>), but only on the first page
           of a WebView session, marked through <code>sessionStorage</code> (<code>:36</code>, <code>:39</code>); then localStorage
           (<code>:46-52</code>), then the <code>mmca_theme</code> cookie (<code>:54-67</code>), then the OS scheme (<code>:69-71</code>). The token is
-          appended by <code>MainPageBase</code> (<code>MMCA.Common.UI.Maui/MainPageBase.cs:200-212</code>) on Android
-          (<code>:138-145</code>) and on iOS and MacCatalyst (<code>:190-197</code>), and only when a native value is stored, so
+          built by <code>MainPageBase.ThemeToken</code> (<code>MMCA.Common.UI.Maui/MainPageBase.cs:256-261</code>) and appended
+          on Android (<code>:187-193</code>) and on iOS and MacCatalyst (<code>:239-246</code>, <code>:244</code>), and only when a native
+          value is stored (<code>:260</code>), so
           on those platforms a cold launch&#39;s host surface follows the native store even when the WebView&#39;s
           lazily flushed storage disagrees; elsewhere, and on a later reload in the same session, it
           follows localStorage, then the cookie. The matching rules in
-          Common&#39;s <code>app.css</code> (<code>MMCA.Common.UI/wwwroot/app.css:100-126</code>) paint the host surface in that mode
+          Common&#39;s <code>app.css</code> (<code>MMCA.Common.UI/wwwroot/app.css:105-131</code>) paint the host surface in that mode
           until <code>MmcaThemeProviders</code> marks the page interactive (<code>data-mmca-interactive</code>,
           <code>MmcaThemeProviders.razor:89-105</code>); every selector requires <code>data-mmca-theme</code>, so web heads, which
           do not load the script, are untouched. Both MAUI heads load it as the first script in <code>&lt;head&gt;</code>
@@ -344,7 +346,7 @@
           the system-bar fallbacks that turn the <code>MmcaStatusBar/&lt;px&gt;</code> user-agent token into
           <code>--mmca-status-bar-fallback</code> (<code>:88-91</code>) and the <code>MmcaNavigationBar/&lt;px&gt;</code> token into
           <code>--mmca-navigation-bar-fallback</code> (<code>:93-96</code>), both appended on Android
-          (<code>MainPageBase.cs:139-140</code>). Each head carries a repo-local fitness
+          (<code>MainPageBase.cs:188-189</code>). Each head carries a repo-local fitness
           test, <code>MauiHostShellTests.HostPage_DoesNotPaintALightBackgroundBeforeTheThemeApplies</code>, that fails
           when the host page would paint the default light surface before the theme applies. Store&#39;s
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/MauiHostShellTests.cs:36-64</code>)
@@ -357,7 +359,7 @@
           <code>store.css</code> after <code>app.css</code> (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/wwwroot/index.html:21</code>),
           whose <code>body</code> rule paints <code>var(--casa-page)</code>
           (<code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/wwwroot/store.css:117-118</code>); Common&#39;s
-          <code>html[data-mmca-theme=...] body</code> selectors (<code>MMCA.Common.UI/wwwroot/app.css:110</code>, <code>:115</code>, <code>:124</code>)
+          <code>html[data-mmca-theme=...] body</code> selectors (<code>MMCA.Common.UI/wwwroot/app.css:115</code>, <code>:120</code>, <code>:129</code>)
           are more specific than that bare <code>body</code> selector, so the pre-paint seed still wins. The test reads
           only the inline styles and the head&#39;s own <code>app.css</code> (<code>MauiHostShellTests.cs:40-41</code>, <code>:163</code>), so it
           does not see <code>store.css</code>. ADC&#39;s
@@ -429,7 +431,7 @@
           <code>#1A2027</code> (<code>:117</code>), not against <code>BrandColors.DarkBackground</code>. The surface colors are restated by hand in
           three places no test compares to <code>BrandColors.LightBackground</code>/<code>DarkBackground</code> (<code>BrandColors.cs:66</code>,
           <code>:136</code>): the pre-paint tokens <code>--mmca-prepaint-background-light/dark</code>
-          (<code>MMCA.Common.UI/wwwroot/app.css:96-97</code>, whose comment at <code>:93-95</code> says they mirror the values a
+          (<code>MMCA.Common.UI/wwwroot/app.css:101-102</code>, whose comment at <code>:98-100</code> says they mirror the values a
           head&#39;s <code>MainPage.xaml</code> uses natively) and the native page background of each MAUI head
           (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MainPage.xaml:8</code>,
           <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MainPage.xaml:8</code>, both
@@ -649,6 +651,25 @@
           <code>:43-83</code>, <code>:54-56</code>, <code>:59</code>, <code>:60-63</code>, <code>:65-67</code>, <code>:69-82</code>); <code>MmcaThemeProviders.razor:14</code>, <code>:36</code>,
           <code>:38</code>, <code>:48-50</code>, <code>:56</code> and ADC <code>index.html:8</code>, <code>:11-12</code> unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The binding, the <code>ThemeService</code> preference model, the startup
+          initialization path, the MAUI first-frame source, the host pre-paint order, the web-head flash
+          scope and the <code>ColorModeStamp</code> opt-in are unchanged; only anchors in <code>MainPageBase</code>, Common&#39;s
+          <code>app.css</code> and the MAUI registration moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>MMCA.Common.UI.Maui/DependencyInjection.cs:97</code>
+          (superseding <code>:96</code>); in <code>MainPageBase.cs</code>, the token now cited at its builder <code>ThemeToken</code>
+          (<code>:256-261</code>, empty when no native value is stored, <code>:260</code>), appended on Android inside
+          <code>OnHostWebViewInitialized</code> (<code>:187-193</code>, the three tokens concatenated at <code>:187-190</code> and added to
+          the user agent at <code>:193</code>) and on iOS and MacCatalyst in <code>OnHostWebViewInitializing</code>
+          (<code>:239-246</code>, <code>:244</code>), with the status-bar and navigation-bar tokens at <code>:188-189</code> (superseding
+          <code>:200-212</code>, <code>:138-145</code>, <code>:190-197</code> and <code>:139-140</code>; the old <code>:200-212</code> now falls inside
+          <code>SystemBarToken</code>); Common <code>app.css</code> pre-paint block <code>:105-131</code> (superseding <code>:100-126</code>), its
+          <code>html[data-mmca-theme=...] body</code> selectors <code>:115</code>, <code>:120</code>, <code>:129</code> (superseding <code>:110</code>, <code>:115</code>,
+          <code>:124</code>, where <code>:124</code> is now the <code>color-scheme</code> rule) and the pre-paint tokens <code>:101-102</code> with their
+          mirror comment <code>:98-100</code> (superseding <code>:96-97</code> and <code>:93-95</code>); Store <code>store.css:117-118</code> and
+          Store MAUI <code>index.html:15</code>, <code>:21</code> unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="027-multi-locale-i18n.html">ADR-027</a> (shares the cookie source-of-truth and the <code>User</code> preference migration,
           and is the model for the theme no-flash SSR bootstrap that is not yet wired),
@@ -681,6 +702,7 @@
             <li><a href="#revision-2026-10-31">Revision (2026-10-31)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

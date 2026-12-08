@@ -1,7 +1,7 @@
 # ADR-106: C# Extension Members as the Public DI Registration Surface
 
 ## Status
-Accepted (2026-09-01; counts re-measured 2026-10-01). Revised 2026-10-06: counts re-measured against current source, and ADC's broker selection is now credited to the framework rather than to an ADC block. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-19: the Helpdesk host examples re-pointed after the host moved to `AddMmcaApplicationPipeline`. Revised 2026-10-21: counts re-measured (42 DI blocks, 117 extension blocks, 300 baseline lines), the Trade-offs package count made precise (17 packages with a baselined extension surface), and anchors refreshed. Revised 2026-10-26: counts re-measured after the cloud adapter packages landed (46 DI blocks over sixteen packages, 127 extension blocks, 307 shipped baseline lines plus 17 unshipped, 20 packages with a baselined extension surface, 30 CA1708 suppressions), and anchors refreshed. Revised 2026-10-28: the v1.264.0 release promoted every unshipped extension line (326 shipped baseline lines in 20 files, none unshipped), a PWA endpoint block raised the framework count to 128 extension blocks in 107 files, and anchors refreshed. Revised 2026-11-23: Common, Store and ADC compile the blocks under `LangVersion 15.0` (only Helpdesk keeps `preview` in its root props) on an SDK pinned to 11.0.100 with latestFeature roll-forward, so the preview framing is retired; counts re-measured (55 DI blocks over seventeen packages, 154 framework and 42 consumer extension blocks under `Source`, 396 shipped baseline lines in 24 packages, 40 CA1708 and eleven IDE0051 suppressions), and anchors refreshed. Revised 2026-12-06: the IDE0051 suppressions are gone, so CA1708 is the only analyzer suppressed for the shape; counts re-measured (54 DI blocks, 150 framework and 43 consumer extension blocks, 383 shipped baseline lines in 23 packages), and anchors refreshed.
+Accepted (2026-09-01; counts re-measured 2026-10-01). Revised 2026-10-06: counts re-measured against current source, and ADC's broker selection is now credited to the framework rather than to an ADC block. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-19: the Helpdesk host examples re-pointed after the host moved to `AddMmcaApplicationPipeline`. Revised 2026-10-21: counts re-measured (42 DI blocks, 117 extension blocks, 300 baseline lines), the Trade-offs package count made precise (17 packages with a baselined extension surface), and anchors refreshed. Revised 2026-10-26: counts re-measured after the cloud adapter packages landed (46 DI blocks over sixteen packages, 127 extension blocks, 307 shipped baseline lines plus 17 unshipped, 20 packages with a baselined extension surface, 30 CA1708 suppressions), and anchors refreshed. Revised 2026-10-28: the v1.264.0 release promoted every unshipped extension line (326 shipped baseline lines in 20 files, none unshipped), a PWA endpoint block raised the framework count to 128 extension blocks in 107 files, and anchors refreshed. Revised 2026-11-23: Common, Store and ADC compile the blocks under `LangVersion 15.0` (only Helpdesk keeps `preview` in its root props) on an SDK pinned to 11.0.100 with latestFeature roll-forward, so the preview framing is retired; counts re-measured (55 DI blocks over seventeen packages, 154 framework and 42 consumer extension blocks under `Source`, 396 shipped baseline lines in 24 packages, 40 CA1708 and eleven IDE0051 suppressions), and anchors refreshed. Revised 2026-12-06: the IDE0051 suppressions are gone, so CA1708 is the only analyzer suppressed for the shape; counts re-measured (54 DI blocks, 150 framework and 43 consumer extension blocks, 383 shipped baseline lines in 23 packages), and anchors refreshed. Revised 2026-12-08: the shipped baseline re-measured at 384 `.extension` lines in 23 packages, the CI dual-SDK install count re-measured at 16 sites in Common's `ci.yml`, and anchors refreshed.
 
 ## Context
 Every host in this workspace boots the same way: a `Program.cs` calls a short list of `Add*` methods
@@ -24,13 +24,13 @@ with a `this` parameter. Each is a member of a C# `extension(T)` block: `AddAppl
 as `public IServiceCollection AddApplication()` inside `extension(IServiceCollection services)`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:33`, method at `:41`), and
 `AddInfrastructure`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:51`, method at `:59`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:52`, method at `:60`),
 `AddAPI` (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:28`, method at
-`:47`) and `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:39`,
-method at `:45`) take the identical shape. The framework says so on the types themselves:
+`:47`) and `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:40`,
+method at `:46`) take the identical shape. The framework says so on the types themselves:
 Infrastructure's DI class documents itself as using "C# extension blocks (`extension(T)`) to add
-methods directly to `IServiceCollection`" (`Infrastructure/DependencyInjection.cs:42-43`) and UI's
-says it "Uses C# extension members to add `AddUIShared`" (`UI/DependencyInjection.cs:35`).
+methods directly to `IServiceCollection`" (`Infrastructure/DependencyInjection.cs:43-44`) and UI's
+says it "Uses C# extension members to add `AddUIShared`" (`UI/DependencyInjection.cs:36`).
 
 Compiling that needs a language version that includes extension members, and every repo in the
 workspace sets one solution-wide: `LangVersion 15.0` in `MMCA.Common/Directory.Build.props:18`,
@@ -78,7 +78,7 @@ the public-API baselines record both shapes.**
    `Application/DependencyInjection.ProcessManagers.cs:9`,
    `Application/DependencyInjection.Webhooks.cs:15`,
    `Application/Notifications/DependencyInjection.cs:31`), Infrastructure
-   (`Infrastructure/DependencyInjection.cs:51`, `Infrastructure/DependencyInjection.Caching.cs:19`,
+   (`Infrastructure/DependencyInjection.cs:52`, `Infrastructure/DependencyInjection.Caching.cs:19`,
    `Infrastructure/DependencyInjection.Auth.cs:22`, `Infrastructure/DependencyInjection.Messaging.cs:19`,
    `Infrastructure/DependencyInjection.Jobs.cs:15`,
    `Infrastructure/DependencyInjection.Notifications.cs:19`,
@@ -95,7 +95,7 @@ the public-API baselines record both shapes.**
    `API/Caching/OutputCacheEvictionExtensions.cs:95`, `API/Startup/MiniProfilerExtensions.cs:13`,
    `API/Startup/WebApplicationBuilderExtensions.cs:32`,
    `API/Startup/WebApplicationBuilderExtensions.Authentication.cs:27`,
-   `API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:406`), UI (`UI/DependencyInjection.cs:39`,
+   `API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:406`), UI (`UI/DependencyInjection.cs:40`,
    `UI/Notifications/DependencyInjection.cs:14`,
    `UI/Services/Capabilities/DependencyInjection.cs:27`,
    `UI/Services/Diagnostics/DependencyInjection.cs:15`, `UI/TwoFactor/DependencyInjection.cs:15`), UI.Web
@@ -104,7 +104,7 @@ the public-API baselines record both shapes.**
    `UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:39`), UI.Maui
    (`UI.Maui/DependencyInjection.cs:40`), Grpc
    (`Grpc/DependencyInjection.cs:29`,
-   `Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:28`), Aspire (`Aspire/Extensions.cs:153`,
+   `Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:28`), Aspire (`Aspire/Extensions.cs:167`,
    `Aspire/GatewayCorsExtensions.cs:18`, `Aspire/Security/SecurityHeaders.cs:260`,
    `Aspire/Gateway/GatewayRateLimitingExtensions.cs:343`,
    `Aspire/Gateway/GatewayHealthCheckExtensions.cs:98`), Gateway
@@ -123,7 +123,7 @@ the public-API baselines record both shapes.**
    (`API/Startup/ModuleHostExtensions.cs:24`, `Aspire/Logging/SerilogHostExtensions.cs:40`),
    `WebApplication` (`API/Startup/WebApplicationExtensions.cs:17`), `IEndpointRouteBuilder`
    (`API/Startup/Endpoints/JwksEndpointExtensions.cs:30`,
-   `API/SessionCookies/SessionCookieEndpoints.cs:34`),
+   `API/SessionCookies/SessionCookieEndpoints.cs:35`),
    `IApplicationBuilder` (`Gateway/ForwardedHeadersExtensions.cs:25`),
    `IDistributedApplicationBuilder` (`Aspire.Hosting/Extensions.cs:180`), a generic
    `IResourceBuilder<TResource>` (`:301`) and `IResourceBuilder<DotnetProjectResource>` (`:401`, `:474`,
@@ -167,7 +167,7 @@ the public-API baselines record both shapes.**
    `MMCA.Common.Application.DependencyInjection.extension(...IServiceCollection!).AddApplication()`
    (`Application/PublicAPI.Shipped.txt:535`, container at `:534`) and as
    `static MMCA.Common.Application.DependencyInjection.AddApplication(this ...IServiceCollection! services)`
-   (`:2019`). Across the repo there are 383 `.extension` lines in 23 `PublicAPI.Shipped.txt` files
+   (`:2019`). Across the repo there are 384 `.extension` lines in 23 `PublicAPI.Shipped.txt` files
    and none in any `PublicAPI.Unshipped.txt` file, so 23 packages carry a baselined extension
    surface, all of it shipped. Gateway's surface is shipped like the rest: both shapes of
    `UseCommonForwardedHeaders` sit in `Gateway/PublicAPI.Shipped.txt:12` and `:108`, and its
@@ -178,7 +178,7 @@ the public-API baselines record both shapes.**
    (`Domain/Extensions/EntityTypeExtensions.cs:39`, property at `:48`) and is recorded as
    `...EntityTypeExtensions.extension(System.Type!).IsIdValueGenerated.get -> bool`
    (`Domain/PublicAPI.Shipped.txt:183`) with the classic counterpart
-   `static ...EntityTypeExtensions.get_IsIdValueGenerated(System.Type! entityType) -> bool` (`:464`).
+   `static ...EntityTypeExtensions.get_IsIdValueGenerated(System.Type! entityType) -> bool` (`:466`).
    A method emits `Name(this T x)`; a property emits `get_Name(T x)`. Those are different members.
 
 9. **The MAUI package uses the idiom but sits outside the gate.** `MMCA.Common.UI.Maui` declares three
@@ -246,14 +246,14 @@ the public-API baselines record both shapes.**
 ## Trade-offs
 - **A recent language feature under a rolling SDK is a moving target.** Every `global.json` pins SDK
   `11.0.100` with `rollForward: latestFeature` (`MMCA.Common/global.json:2-5`), and CI installs both
-  `10.0.x` and `11.0.x` (`MMCA.Common/.github/workflows/ci.yml:121-123` and thirteen more,
-  `release.yml:57`, `:272`, with `11.0.x` alone at `:165` and `:373`, and `load-tests.yml:46`), so the
-  compiler and the analyzers that interpret these blocks can move to any later 11.0 feature band or
-  patch with no repo edit. Helpdesk compiles under `preview`, whose meaning moves with the SDK as
+  `10.0.x` and `11.0.x` (`MMCA.Common/.github/workflows/ci.yml:124-126` and fifteen more,
+  `release.yml:99-101`, `:378-380`, with `11.0.x` alone at `:228` and `:488`, and
+  `load-tests.yml:54-56`), so the compiler and the analyzers that interpret these blocks can move to
+  any later 11.0 feature band or patch with no repo edit. Helpdesk compiles under `preview`, whose meaning moves with the SDK as
   well.
 - **Method to property inside a block is a binary break, and it does not look like one.** Both are
   members of the same block and the source edit is two words, but the emitted classic member changes
-  from `Name(this T)` to `get_Name(T)` (`Domain/PublicAPI.Shipped.txt:183` beside `:464`, against
+  from `Name(this T)` to `get_Name(T)` (`Domain/PublicAPI.Shipped.txt:183` beside `:466`, against
   `Application/PublicAPI.Shipped.txt:535` beside `:2019`). RS0017 catches the removal at build time in
   MMCA.Common; a consumer that had already compiled against the old member does not get that warning.
 - **Analyzers do not fully understand the shape.** CA1708 is wrong on every block it flags (40
@@ -264,7 +264,7 @@ the public-API baselines record both shapes.**
   (`Testing.Architecture/Rules/Domain/ArchitectureRules.DomainThrows.cs:8`, `:184-187`). Any future
   rule, source generator or documentation tool that walks methods in a framework assembly inherits
   the same requirement, and the failure mode is a false positive on a body no developer wrote.
-- **The public-API baselines are roughly doubled for this surface.** 383 shipped
+- **The public-API baselines are roughly doubled for this surface.** 384 shipped
   `.extension` lines sit alongside their `static ...(this ...)` counterparts, so a single new
   registration method costs two or three baseline lines instead of one, and a reviewer reading a
   baseline diff sees the same member twice.
@@ -556,6 +556,24 @@ exists, and every count.
    `Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:29` (no
    `ReadRepositoryExtensions.cs` exists); `Domain/Extensions/EntityTypeExtensions.cs:39` (property
    `:48`); `UI.Maui/WindowLifecycleExtensions.cs:26`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, rationale and trade-offs stand: the framework's DI
+surface is still written as `extension(T)` blocks and both emitted shapes are still baselined, with
+the Infrastructure and UI DI classes still documenting themselves as extension blocks and extension
+members. Two counts moved (the shipped baseline lines and the CI dual-SDK install sites) and several
+anchors moved.
+1. The baselines hold 384 `.extension` lines in 23 `PublicAPI.Shipped.txt` files (`API` 72 still the
+   largest) and none in any `PublicAPI.Unshipped.txt` file, so the package count with a baselined
+   extension surface stays at 23. Decision point 7 and the baseline-doubling Trade-off now read 384.
+2. CI installs `10.0.x` and `11.0.x` together at 16 sites in `MMCA.Common/.github/workflows/ci.yml`,
+   the first at `:124-126`; `release.yml` installs both at `:99-101` and `:378-380` and `11.0.x` alone
+   at `:228` and `:488`; `load-tests.yml` installs both at `:54-56`.
+3. Anchors re-verified against current source: `Infrastructure/DependencyInjection.cs:52` (method
+   `:60`, doc comment `:43-44`); `UI/DependencyInjection.cs:40` (method `:46`, doc line `:36`);
+   `Aspire/Extensions.cs:167`; `API/SessionCookies/SessionCookieEndpoints.cs:35`;
+   `Domain/PublicAPI.Shipped.txt:466` (classic `get_IsIdValueGenerated`; the extension property
+   entry stays at `:183`).
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the RS0016/RS0017 baseline that freezes both

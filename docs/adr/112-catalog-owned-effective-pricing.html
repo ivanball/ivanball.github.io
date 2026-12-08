@@ -283,6 +283,8 @@
           its in-memory callers; anchors refreshed
           after the Catalog domain, checkout, order, export, Catalog controller, Catalog persistence and Catalog
           service host edits moved them.</p>
+          <p>Revised 2026-12-08: anchors refreshed after the <code>Order</code> aggregate split into partial files moved
+          <code>ApplyCharges</code> into <code>Order.Checkout.cs</code> and shifted the order total and savings properties.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Store sells product variants, and a variant&#39;s price is one <code>Money</code> on the variant row
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30</code>).
@@ -361,11 +363,11 @@
           and <code>EnsurePromotionLabelIsValid</code> (50 characters) (<code>OrderInvariants.cs:76,98-116,125-129</code>). Only
           <code>UnitPrice</code> is money owed for the merchandise: the line total and the order <code>Subtotal</code> follow from it
           alone. The payment total is <code>Order.Total</code>, which adds the shipping and tax quoted at checkout to the
-          subtotal (<code>Order.cs:145-154</code>, <code>ApplyCharges</code> at <code>:535-570</code>; quoted at <code>CheckOutHandler.cs:100-102</code> and
+          subtotal (<code>Order.cs:138-147</code>, <code>ApplyCharges</code> at <code>Order.Checkout.cs:55-90</code>; quoted at <code>CheckOutHandler.cs:100-102</code> and
           applied at <code>:183</code>), so the amount charged follows from the frozen unit prices plus that quote.</p>
           <p><strong>What the order saved is derived, not stored.</strong> <code>OrderLine.Savings</code> and <code>Order.TotalSavings</code> are
           computed on read from the frozen pair and excluded from the EF mapping (<code>OrderLine.cs:68</code>,
-          <code>Order.cs:175</code>; ignored at <code>OrderLineConfiguration.cs:47</code> and <code>OrderConfiguration.cs:119</code>): a stored total could only ever disagree with the two numbers it restates. Both places
+          <code>Order.cs:168</code>; ignored at <code>OrderLineConfiguration.cs:47</code> and <code>OrderConfiguration.cs:119</code>): a stored total could only ever disagree with the two numbers it restates. Both places
           that show a saving read the frozen columns back off the order rather than off an event payload. The
           receipt email is scheduled by the <code>OrderPaid</code> handler, not written by it: <code>OrderPaidHandler</code> writes a
           <code>SendOrderPaidEmailInternalCommand</code> carrying the order id alone (ADR-114,
@@ -652,6 +654,18 @@
           <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66</code> (<code>ProductsPolicy</code>,
           <code>TimeSpan.FromSeconds(60)</code>, comment <code>:63-64</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the frozen pricing columns, the payment total rule
+          and the derived savings are unchanged. <code>Order</code> is now split across partial files, so <code>ApplyCharges</code>
+          lives in <code>Order.Checkout.cs</code> rather than <code>Order.cs</code>, and the order anchors in the live Decision moved.
+          Anchors inside the earlier dated revisions stay as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:138-147</code> (<code>Total</code> <code>:138</code>,
+          <code>Subtotal</code> <code>:141</code>, <code>ShippingCost</code> <code>:144</code>, <code>TaxAmount</code> <code>:147</code>) and <code>:168</code> (<code>TotalSavings</code>);
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Checkout.cs:55-90</code>
+          (<code>ApplyCharges</code>, which sets <code>ShippingCost</code>, <code>TaxAmount</code> and <code>Total</code> at <code>:84-87</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="006-database-per-service.html">ADR-006</a>, <a href="008-service-extraction-topology.html">ADR-008</a>: each service
@@ -690,6 +704,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

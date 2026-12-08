@@ -9,7 +9,7 @@ to revisit. The current-state persistence model recorded in [ADR-003](003-outbox
 mechanism. Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the ADR-075 history claim
 is scoped to opted-in entities, with retention purging only where the host runs the scheduler. Revised 2026-10-07: the rationale acknowledges ADC's append-only points ledger and why it
 is not event sourcing, and the Marten rejection separates framework PostgreSQL support (ADR-113)
-from production, where no deployment runs a PostgreSQL server. Revised 2026-10-21: anchors refreshed after Common and ADC source commits moved the outbox, inbox, provider and snapshot lines. Revised 2026-10-26: anchors refreshed after Common source commits on 2026-10-25 moved the PostgreSQL provider pin and reference lines. Revised 2026-10-28: anchors refreshed after the Common output-cache Redis reference (#615) moved the PostgreSQL provider reference line. Revised 2026-11-23: anchors refreshed after Common and ADC source commits moved the soft-delete, save-identity, outbox, provider-pin and snapshot lines. Revised 2026-12-06: the dispatcher is no longer described as making only one decision, the outbox-duplication rationale is scoped to the events that actually get an outbox row (a local event nothing handles gets none), and anchors are refreshed after Common and ADC source commits moved them.
+from production, where no deployment runs a PostgreSQL server. Revised 2026-10-21: anchors refreshed after Common and ADC source commits moved the outbox, inbox, provider and snapshot lines. Revised 2026-10-26: anchors refreshed after Common source commits on 2026-10-25 moved the PostgreSQL provider pin and reference lines. Revised 2026-10-28: anchors refreshed after the Common output-cache Redis reference (#615) moved the PostgreSQL provider reference line. Revised 2026-11-23: anchors refreshed after Common and ADC source commits moved the soft-delete, save-identity, outbox, provider-pin and snapshot lines. Revised 2026-12-06: the dispatcher is no longer described as making only one decision, the outbox-duplication rationale is scoped to the events that actually get an outbox row (a local event nothing handles gets none), and anchors are refreshed after Common and ADC source commits moved them. Revised 2026-12-08: the Related entry for ADR-086 now records that its deferral was resolved for single-aggregate state by ADR-143, and anchors are refreshed after `ApplicationDbContext` was split into partial classes by concern and Common package-pin and `OutboxProcessor` file-split commits moved them.
 
 ## Context
 Event sourcing keeps an append-only log of the facts that happened to an aggregate and treats that log
@@ -26,9 +26,9 @@ concurrency token on the row itself
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:13`, `IsDeleted` at `:20`,
 `CreatedOn` at `:25`). Deletion is a flag rather than a fact appended to a log: `Delete()` sets
 `IsDeleted = true` at `:79`, and a global query filter hides the row from every normal read
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:694`, the filter applied at `:706`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:18`, the filter applied at `:30`).
 The audit fields are stamped during the save, from the identity the caller passed in: the save records
-it (`.../DbContexts/ApplicationDbContext.cs:196`, set at `:209`) and the audit interceptor reads it back
+it (`.../DbContexts/ApplicationDbContext.cs:181`, set at `ApplicationDbContext.SaveChanges.cs:22`) and the audit interceptor reads it back
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs:66`). ADC's `LivePoll` is representative, an aggregate root
 holding its own current status
 (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/LivePolls/LivePoll.cs:17`, the status
@@ -46,10 +46,10 @@ events get is delivery durability, not history. An `OutboxMessage` row carries t
 and the stored event identity
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:14`, the
 identity at `:48`), the table is mapped on every relational source
-(`.../DbContexts/ApplicationDbContext.cs:911`, and per service database in ADC at
+(`.../DbContexts/ApplicationDbContext.FrameworkTables.cs:69`, and per service database in ADC at
 `MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Conference/Migrations/SQLServerDbContextModelSnapshot.cs:1694`),
 the processor drains it
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:61`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:54`),
 and the consume edge de-duplicates it
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:33`). A
 processed outbox row is a delivered message; nothing reads it back and no code path rebuilds state
@@ -110,7 +110,7 @@ statement anywhere that the combination was declined.
   and the specific option this record weighed. It was dropped on two grounds rather than on taste. It
   requires PostgreSQL. The framework already supports PostgreSQL as an engine
   ([ADR-113](113-postgresql-as-a-first-class-engine.md),
-  `MMCA.Common/Directory.Packages.props:105`), and the provider ships in every consumer as a direct
+  `MMCA.Common/Directory.Packages.props:107`), and the provider ships in every consumer as a direct
   dependency of `MMCA.Common.Infrastructure`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:67`), but no
   production deployment runs a PostgreSQL server and no production entity routes to a
@@ -286,13 +286,47 @@ the body anchors re-pointed.
    assignment (`AuditableBaseEntity.cs:79`), `AuditSaveChangesInterceptor.cs:66` and the
    `OutboxProcessor` class declaration (`OutboxProcessor.cs:61`) hold.
 
+## Revision (2026-12-08)
+Re-verified against current source. The decision (event sourcing not adopted), the rationale and the
+revisit trigger are unchanged: aggregates are still current-state rows that soft-delete, the outbox is
+still mapped per relational source and per ADC service database, and the PostgreSQL provider is still
+pinned centrally and referenced unconditionally by `MMCA.Common.Infrastructure`. The Related entry for
+ADR-086 was corrected, and the body anchors moved after `ApplicationDbContext` was split into partial
+classes by concern, Common package-pin commits (#868, #876) moved the PostgreSQL provider pin lines,
+and a source-file length split (#870) moved the `OutboxProcessor` declaration.
+1. ADR-086 is no longer simply "recorded rather than built". Its deferral was revisited on 2026-11-12
+   and resolved for flow state that fits one aggregate by the behaviour-only primitive of
+   [ADR-143](143-process-manager-primitive.md)
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:17`,
+   adopted by MMCA.Store's `Order` at
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42`); only workflow state
+   that fits no aggregate stays deferred. The Related list now says so and links ADR-143. The
+   primitive is itself a current-state aggregate row, so it does not touch this rejection.
+2. Anchors re-verified against current source: `ApplySoftDeleteFilters`
+   (`.../DbContexts/ApplicationDbContext.QueryFilters.cs:18`, the filter at `:30`, called from
+   `ApplicationDbContext.Model.cs:158`; previously `ApplicationDbContext.cs:694` and `:706`), the
+   save-identity property `CurrentSaveUserId` (`ApplicationDbContext.cs:181`, set in
+   `SaveChangesAsync` at `ApplicationDbContext.SaveChanges.cs:22`; previously `:196` and `:209`), the
+   `OutboxMessages` table mapping in `ConfigureOutbox` (`ApplicationDbContext.FrameworkTables.cs:69`,
+   the method at `:63`, invoked from `ApplicationDbContext.Model.cs:163`; previously
+   `ApplicationDbContext.cs:911`), the `OutboxProcessor` class declaration
+   (`OutboxProcessor.cs:54`; the 2026-12-06 revision's `:61` no longer holds and now carries the
+   opening brace), the `Npgsql.EntityFrameworkCore.PostgreSQL` version pin
+   (`MMCA.Common/Directory.Packages.props:107`, previously `:105`; `MmcaNpgsqlVersion` at `:48` and
+   `:59` per framework line, previously `:46` and `:57`). The unconditional provider reference
+   (`MMCA.Common.Infrastructure.csproj:67`), ADC's `OutboxMessages` mapping
+   (`SQLServerDbContextModelSnapshot.cs:1694`), the `EfInboxStore` class declaration
+   (`EfInboxStore.cs:33`) and `AuditSaveChangesInterceptor.cs:66` hold.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (at-least-once delivery of domain events, the mechanism a
 per-aggregate event log would duplicate rather than replace),
 [ADR-021](021-consumer-inbox-idempotency.md) (the consume-edge inbox that makes redelivery safe),
 [ADR-054](054-saga-compensation-and-reconciliation.md) (choreographed compensation, why cross-boundary
-consistency needs no shared stream), [ADR-086](086-process-manager-deferred.md) (the companion record:
-a coordinator's state, likewise recorded rather than built),
+consistency needs no shared stream), [ADR-086](086-process-manager-deferred.md) (the companion record
+on a coordinator's state: still deferred for workflow state that fits no aggregate),
+[ADR-143](143-process-manager-primitive.md) (the process-manager primitive that resolved ADR-086 for
+state that fits one aggregate, keeping that state as a current-state row rather than a stream),
 [ADR-005](005-soft-delete-vs-erasure.md) (soft delete, and the erasure obligation an immutable log
 would conflict with), [ADR-075](075-audit-trail.md) (same-transaction field-level change history),
 [ADR-006](006-database-per-service.md) (why a future adoption can be scoped to one module),

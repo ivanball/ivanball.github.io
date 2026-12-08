@@ -16,6 +16,7 @@ Revised 2026-10-26: the "CSV flattens" trade-off now says collection-valued fiel
 Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
 Revised 2026-11-23: the read hook is honored by seven read actions, the cache bypass covers bypass permissions as well as roles, ADC's `Forbid` gates sit on twelve export overrides, and the file-import contract (dry run 200, commit 202, file-level 400 Problem Details, row-level `ImportRowErrorDTO`; ADC the only adopter) is recorded as the import-side twin; anchors refreshed.
 Revised 2026-12-06: the `AuthorizeExport()` caller gate (v1.327.0) is recorded as the export's first step and as the gate ADC's twelve controllers and Store's two owner checks now use in place of `Forbid` gates in `ExportAsync` overrides (five overrides remain only as attribute carriers that delegate to the base), the `ExportIncludeFKs`/`ExportIncludeChildren` switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 `AuthorizeExport()` CHANGELOG anchor).
 
 ## Context
 The request is "export what you filtered". The generic entity surface of
@@ -157,7 +158,7 @@ rows really are visible to every caller allowed to reach it opts in with `=> tru
 administrator opts in for that role only (Store's `OrdersController` and `ShoppingCartsController`).
 
 ### A caller gate runs before anything else
-Since v1.327.0 (`MMCA.Common/CHANGELOG.md:339`) a controller whose download audience is narrower than
+Since v1.327.0 (`MMCA.Common/CHANGELOG.md:408`) a controller whose download audience is narrower than
 its list audience declares it by overriding `protected virtual Result AuthorizeExport()`
 (`EntityControllerBase.cs:570`, `Result.Success()` by default) instead of overriding `ExportAsync`
 (the action's own remarks at `:214-218`). `ExportAsync` runs it first (`:276-278`), before field
@@ -630,6 +631,19 @@ the consumer gate mechanism are corrected, and line anchors moved.
    and `AllowUnscopedExport` at `:229`, `ShoppingCartsController.cs` `GetReadSpecificationAsync` at
    `:211-213` and `AllowUnscopedExport` at `:220`. The anchors cited inside the earlier revisions stay
    as written there.
+
+## Revision (2026-12-08)
+Re-verified against current source. No export decision, default or rationale changed: the caller gate,
+the export navigation switches, the dedicated route, the page loop and the fail-closed unscoped export
+all hold as written. Only one CHANGELOG anchor in the live Decision text moved.
+
+1. Anchors re-verified against current source: the v1.327.0 `AuthorizeExport()` entry cited in the
+   caller-gate Decision subsection is now at `MMCA.Common/CHANGELOG.md:408` (the v1.327.0 heading at
+   `:392`); `AuthorizeExport()` at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:570` (run at
+   `:276`), `ExportIncludeChildren` at `:611` and `ExportIncludeFKs` at `:618` unchanged. The CHANGELOG
+   anchors cited inside the earlier revisions stay as written there (the v1.313.0
+   `ExportIncludeChildren`/`ExportIncludeFKs` entry is now at `MMCA.Common/CHANGELOG.md:763`).
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the generic entity surface and query contract this extends,

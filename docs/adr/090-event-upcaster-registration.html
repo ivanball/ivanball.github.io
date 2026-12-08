@@ -275,7 +275,10 @@
           banned, ADR-118), so the draining registration is an <code>IBrokerConsumerBuilder</code> member and no fault
           consumer is registered, and a terminal unresolvable-type miss now stamps <code>DeadLetteredOn</code> rather than
           saturating <code>RetryCount</code>, clears <code>LockedUntil</code>, and starts the dead-letter retention window from
-          <code>DeadLetteredOn</code>.</p>
+          <code>DeadLetteredOn</code>.
+          Revised 2026-12-08: the outbox aliasing trade-off now states declared-name-aware resolution and the
+          one retry before an unresolvable type dead-letters, and outbox anchors are refreshed after the
+          <code>OutboxProcessor</code> partial-class split.</p>
           <h2 id="context">Context</h2>
           <p>ADR-010 splits event evolution into a signal and a discipline. The signal (<code>SchemaVersion</code>, a
           fitness-function-gated property on every integration event) shipped with ADR-010 itself. The
@@ -383,7 +386,9 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
           calls (Infrastructure), accepted to avoid growing
           Application&#39;s public surface with a shared invoker service.</li>
           <li><strong>Outbox type-name aliasing is deliberately out of scope.</strong> <code>OutboxMessage.DeserializeEvent</code>
-          resolves by assembly-qualified name and dead-letters an unresolvable type. That is not a gap this
+          resolves the stored event name (CLR name first, then the <code>[EventName]</code> declared identity) and
+          dead-letters an unresolvable type (after one retry through the normal backoff when <code>MaxRetries</code> is
+          above 1, on the first miss otherwise). That is not a gap this
           mechanism needs to close: the policy keeps the old CLR type alive until every consumer has drained
           it, so resolution always succeeds during the migration window. Remapping stale type names for
           types deleted ahead of policy would paper over a policy violation rather than support the policy.
@@ -611,6 +616,43 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
           <code>:250</code>), and the <code>Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)</code> fallback is
           at <code>:260</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the mechanism, both delivery paths, and the
+          terminal unresolvable-type behavior recorded by the 2026-12-06 revision (one retry through the
+          normal backoff, then <code>RetryCount</code> incremented, <code>DeadLetteredOn</code> and <code>DeadLetterReason</code> stamped,
+          <code>LockedUntil</code> cleared, <code>ProcessedOn</code> left null) are unchanged. What moved is the code&#39;s layout:
+          <code>OutboxProcessor</code> is now a partial class split across files, so the 2026-12-06 anchors into
+          <code>OutboxProcessor.cs</code> no longer point at this logic. Anchors inside the earlier revisions are left as
+          recorded.</p>
+          <ol>
+          <li><strong>The outbox aliasing trade-off now states the current resolution.</strong> The Trade-offs bullet said
+          <code>DeserializeEvent</code> resolves by assembly-qualified name alone and dead-letters a miss outright.
+          <code>FromDomainEvent</code> stores <code>EventNameResolver.GetStorageName</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:188</code>),
+          and <code>ResolveStoredEventType</code> (<code>:250</code>) tries <code>Type.GetType</code> first and falls back to
+          <code>EventNameResolver.FindTypeByDeclaredName</code> (<code>:260</code>), treating a resolved type that is not an
+          <code>IDomainEvent</code> as unresolvable (<code>:265</code>). The first miss is retried once through the normal
+          backoff when <code>MaxRetries</code> is above 1 (<code>.../Outbox/Processing/OutboxProcessor.Retry.cs:118-125</code>)
+          before the row dead-letters. The bullet now says both; the out-of-scope call is unchanged.</li>
+          <li><strong>Anchors re-verified against current source:</strong> In
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/</code>,
+          <code>HandleUnresolvableType</code> is at <code>OutboxProcessor.Retry.cs:112</code>, with its XML summary at <code>:95-106</code>
+          (<code>ProcessedOn</code> stays null, <code>:101-103</code>), the one-shot retry at <code>:118-125</code> (the <code>MaxRetries</code> of 1
+          comment at <code>:116-117</code>), <code>RetryCount</code> incremented at <code>:129</code>, the
+          <code>DeadLetter(message, TypeUnresolvableReason)</code> call at <code>:130</code> and the counter tagged <code>event_type</code>
+          and <code>reason</code> at <code>:131-134</code>. <code>DeadLetter</code> is at <code>OutboxProcessor.Retry.cs:148</code>, stamping
+          <code>DeadLetteredOn</code> (<code>:150</code>) and <code>DeadLetterReason</code> (<code>:151</code>) and clearing <code>LockedUntil</code> (<code>:152</code>);
+          exhausted retries dead-letter through it at <code>:80</code>. The <code>type_unresolvable</code> constant is at
+          <code>OutboxProcessor.cs:98</code>. The <code>DeserializeEvent</code> call is at <code>OutboxProcessor.Dispatch.cs:137</code> and
+          the <code>HandleUnresolvableType</code> call at <code>:140</code>; the failed row persists through
+          <code>RecordFailureAsync</code> (<code>OutboxProcessor.Outcomes.cs:209</code>). The poll and the backlog gauge still
+          exclude rows by <code>DeadLetteredOn == null</code>: <code>PendingCandidates</code> is at <code>OutboxProcessor.Fetch.cs:122</code>
+          (predicate <code>:123-125</code>), <code>CountPendingAsync</code> at <code>:47</code> (predicate <code>:63-65</code>), and the claim repeats
+          the filter at <code>OutboxProcessor.Claim.cs:117</code>; there is still no <code>RetryCount &lt; MaxRetries</code> poll
+          filter. In <code>OutboxMessage.cs</code>, <code>FromDomainEvent</code> (<code>:180</code>), <code>DeserializeEvent</code> (<code>:217</code>, calling
+          <code>ResolveEventType</code> at <code>:219</code>), <code>ResolveEventType</code> (<code>:240</code>) and <code>ResolveStoredEventType</code> (<code>:250</code>)
+          are unchanged from the 2026-12-06 revision.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -634,6 +676,7 @@ x.RegisterUpcastedIntegrationEventConsumer&lt;ProductVariantChanged&gt;(); <span
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

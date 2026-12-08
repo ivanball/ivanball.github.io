@@ -339,7 +339,10 @@
           the PUBLISHED contract (the <code>.proto</code> files at the merge base, read through git) as well as the frozen
           snapshot, with deliberate removals named in <code>AcceptedBreakingChanges</code>, and a new
           <code>ServiceCallCycleTestsBase</code> fails on a cycle in the synchronous service call graph unless it is
-          allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.</p>
+          allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
+          Revised 2026-12-08: <code>build-and-test</code> is one of twelve required merge gates on MMCA.Common <code>main</code>, not
+          eight as the 2026-08-18 entry counts; the consumer build guard anchor is refreshed. See Revision
+          (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -363,7 +366,7 @@
           <li><strong>Consumer compile-time guard.</strong> <code>MMCA.Common.Shared.targets</code>, shipped in the Shared package&#39;s
           <code>buildTransitive/</code>, applies the layer rules to every <code>{App}.{Module}.{Layer}</code> consumer project
           through its <code>MmcaEnforceConsumerLayerBoundaries</code> target
-          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:91</code>).</li>
+          (<code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>; <code>MMCA.Common/AGENTS.md:92</code>).</li>
           <li><strong>Runtime fitness functions.</strong> A shared <code>MMCA.Common.Testing.Architecture</code> package
           holds the rule bodies once: an <code>ArchitectureRules.*</code> library (layers, modules, transport, events,
           entities, handlers, naming, controllers, immutability, governance, purity, specifications, slices,
@@ -1454,6 +1457,25 @@
           is a second baseline beside the snapshot, kept after the removal ships as the record of the decision.
           The call graph sees registrations, not calls on a request path, so a client registered but never
           called still counts as an edge.</p>
+          <h2 id="revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</h2>
+          <p>Re-verified against current source. The four enforcement layers, the rule library and the consumer
+          adoption the Decision describes are unchanged. One count stated in an earlier dated section no
+          longer holds, and one anchor in the Decision moved.</p>
+          <ol>
+          <li><strong><code>build-and-test</code> is one of twelve required gates, not eight.</strong> The Revision (2026-08-18) entry
+          counts &quot;the eight required gates on <code>main</code>&quot;. <code>MMCA.Common/CONTRIBUTING.md:60</code> now reads &quot;The
+          twelve required merge gates are:&quot; and still lists <code>build-and-test</code> first (<code>:61</code>). The suite
+          runs in the <code>build-and-test-tfm</code> matrix legs (<code>MMCA.Common/.github/workflows/ci.yml:104</code>,
+          <code>:114</code>), which the required <code>build-and-test</code> context aggregates (<code>ci.yml:102-103</code>), so the
+          suite still sits behind a required gate, one step removed. That job placement was already
+          corrected by Revision (2026-11-23); this entry supersedes the count. The dated entry stays as
+          recorded.</li>
+          <li>Anchors re-verified against current source: the consumer build guard&#39;s AGENTS.md paragraph
+          <code>MMCA.Common/AGENTS.md:92</code> (was <code>:91</code>, now a blank line), updated in Decision item 2;
+          <code>MmcaEnforceConsumerLayerBoundaries</code> still at
+          <code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>. The <code>:91</code> cite inside the Revision
+          (2026-12-06) entry stays as recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1499,6 +1521,7 @@
             <li><a href="#revision-2026-12-05-five-bases-tighten">Revision (2026-12-05): five bases tighten</a></li>
             <li><a href="#revision-2026-12-06-four-layers-in-the-decision-helpdesks-two-subclasses-moved-anchors">Revision (2026-12-06): four layers in the Decision, Helpdesk&#39;s two subclasses, moved anchors</a></li>
             <li><a href="#amendment-2026-12-07-mmcacommon-13390-grpc-contract-evolution-and-service-call-cycles">Amendment (2026-12-07, MMCA.Common 1.339.0): gRPC contract evolution and service call cycles</a></li>
+            <li><a href="#revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

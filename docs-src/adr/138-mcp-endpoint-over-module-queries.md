@@ -12,6 +12,7 @@ Revised 2026-11-17 (MMCA.Common v1.300.0): the `mcp` policy no longer sits besid
 Revised 2026-11-23: `MapCommonMcp` now refuses startup when a registered tool declares neither access attribute (MMCA.Common v1.313.0), so the declaration is enforced at startup as well as by the test, superseding the 2026-11-08 test-time-only sentence above; `McpHiddenText` is public with a `Strip` for tool results (v1.315.0); ADC has adopted the endpoint and wraps speaker-written result text as untrusted. See the Revision (2026-11-23) at the end.
 Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC's two list tools report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
 Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), `wellknown` is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.
+Revised 2026-12-08 (MMCA.Common v1.341.0): Common's own build declares and locks the MCP SDK at 2.4.1 (ADC's committed lock file on `main` still resolves 2.4.0 until it moves to that release), and anchors are refreshed. See the Revision (2026-12-08) at the end.
 
 ## Context
 AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
@@ -44,8 +45,8 @@ when any description hides text or any tool leaves its access undeclared.**
 
 1. **One package, the only reference to the SDK.** `MMCA.Common.Mcp` sits under `Source/Presentation`,
    references `MMCA.Common.API` and `ModelContextProtocol.AspNetCore`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12`), at version 2.4.0
-   (`MMCA.Common/Directory.Packages.props:163`), which the committed lock files
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12`), at version 2.4.1
+   (`MMCA.Common/Directory.Packages.props:165`), which the committed lock files
    (`MMCA.Common/Directory.Build.props:20`) plus the CI locked-mode restore
    (`MMCA.Common/.github/workflows/ci.yml:149`, `release.yml:117`) hold for the repo's own build, and is in the solution
    (`MMCA.Common/MMCA.Common.slnx:28`). No other framework package references it.
@@ -418,6 +419,43 @@ version wording now matches what the build does.
    `McpHiddenText.cs:22` (HTML comment opener), `:27-44` (`Find`), `:46-57` (`Strip`); in ADC,
    `Program.cs:372`, `:383`. The 2026-11-07 Status sentence keeps its as-accepted ordinal and anchors;
    `MMCA.Common/FACTS.md:20` holds the current package count.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The package boundary, the opt-in calls, the per-tool filters,
+the endpoint-wide `mcp` policy, the startup refusals and ADC's adoption are unchanged. What moved: the
+SDK version, and the anchors of earlier revisions after the CHANGELOG and ADC files grew.
+
+1. **Common's build is on SDK 2.4.1** (MMCA.Common v1.341.0, `MMCA.Common/CHANGELOG.md:7`, `:11`).
+   `ModelContextProtocol.AspNetCore` is declared `Version="2.4.1"`
+   (`MMCA.Common/Directory.Packages.props:165`), still a plain version rather than a bracketed range,
+   and the committed lock file requests `[2.4.1, )` and resolves 2.4.1
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/packages.lock.json:23-26`), restored in locked
+   mode in CI (`MMCA.Common/Directory.Build.props:20`; `MMCA.Common/.github/workflows/ci.yml:149`,
+   `release.yml:117`). This replaces the Revision (2026-12-06) item 4 statement that the build stays
+   on 2.4.0. The comment above the entry (`Directory.Packages.props:161-164`) still says "Pinned
+   EXACTLY" over a plain version; this record follows the declaration. Point 1 is updated in place.
+   This is Common's own build: ADC, the one adopter, still resolves 2.4.0 in its committed lock file on
+   `main` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json:46`, `:677`)
+   until it takes v1.341.0.
+2. Anchors re-verified against current source (the dated revisions keep theirs as written):
+   in `MMCA.Common/CHANGELOG.md`, the v1.313.0 undeclared-access breaking note at `:743` (section
+   `:727`), the v1.315.0 `McpHiddenText` entry at `:694` (section `:688`), the v1.328.0
+   variation-selector and one-caller-key entries at `:373` and `:374` (section `:346`), the v1.332.0
+   `wellknown` note at `:197` (section `:189`) and the v1.335.0 shared per-tool limiter at `:156`
+   (section `:132`); `MMCA.Common/FACTS.md:33` lists `MMCA.Common.Mcp` (the Status sentence of
+   2026-11-07 keeps its as-accepted ordinal and anchors). In ADC,
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372` (`AddCommonMcpServer`) and
+   `:383` (`MapCommonMcp`), `Mcp:Enabled` true at its `appsettings.json:99`, and the Gateway's
+   `conference-mcp` route at `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:301` (match
+   `/mcp/{**catch-all}` at `:304`); in
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpResults.cs`,
+   `McpSessionSummary` `:50-59` (`EventId`, `EventName` `:52-53`), `McpSessionDetail` `:99-110`
+   (`EventId`, `EventName` `:101-102`; title and abstract `:103-104`), `McpEventSummary` `:120-127`,
+   `McpSpeakerSummary` `:136-139`, `McpSpeakerDetail` `:152-162`, `McpNowNext` `:173-178` and the
+   `now_next` session title in `McpNowNextSession` `:188-195` (`:190`); in `ConferenceMcpReader.cs`,
+   `Mcp.EventNotFound` defined at `:337-342` and raised at `:376`, the live-window `StatusOf` at
+   `:347-356` and the current-or-next selection at `:373`.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline every tool call goes through),

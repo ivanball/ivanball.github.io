@@ -275,7 +275,9 @@
           Revised 2026-12-06: ADC adds a fifth service-token edge (Notification -&gt; Identity Attendees, so
           Notification becomes a fourth minting host) and a tenth <code>[ServiceContract]</code> interface
           (<code>IVerifiedParticipantService</code>), and the forwarded-JWT pin is the asymmetric list (RS256, PS256,
-          ES384), not RS256 alone.</p>
+          ES384), not RS256 alone.
+          Revised 2026-12-08: anchors refreshed after the ADC bicep moved the JWKS authority and
+          service-token signing-key lines.</p>
           <h2 id="context">Context</h2>
           <p>Once modules became separate service processes, the in-process interface calls between them (e.g.
           Conference → Engagement&#39;s <code>IBookmarkCountService</code>, Engagement → Conference&#39;s
@@ -340,7 +342,7 @@
           is wired by <code>WithJwksDiscovery(identity, gateway)</code>, whose gateway argument is optional
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370-372</code>);
           in production the bicep points the authority straight at Identity&#39;s internal cleartext URL with
-          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:2973</code>, <code>:2977</code>;
+          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:2992</code>, <code>:2996</code>;
           <code>MMCA.Store/infra/main.bicep:2637</code>, <code>:2642</code>). This holds for every user token. The shared-secret
           exception is five gRPC edges that a call with no user token must still cross. A host that serves
           one registers <code>AddServiceTokenAuthentication</code>, a second JwtBearer scheme that validates HS256
@@ -364,10 +366,10 @@
           only on the opted-in clients and only when there is no user token to forward. ADC&#39;s AppHost hands
           the three ADC services that take part (Identity, Engagement, Notification) one generated key
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>), and production supplies it as the
-          <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep:2777</code>, <code>:3149</code>,
-          <code>:3329</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code> (<code>:2620</code>, <code>:3080</code>,
-          <code>:3253</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
-          (<code>MMCA.ADC/infra/main.bicep:2541</code>).</li>
+          <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep:2796</code>, <code>:3168</code>,
+          <code>:3348</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code> (<code>:2639</code>, <code>:3099</code>,
+          <code>:3272</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
+          (<code>MMCA.ADC/infra/main.bicep:2560</code>).</li>
           <li><strong>Disabled-module contracts are the host&#39;s to register</strong> (amended 2026-12-05): a module switched
           off in a multi-module host registers nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>; <code>IModule.RegisterDisabledStubs</code>
@@ -636,6 +638,20 @@
           Store Sales mixed profile to <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-71</code>
           (<code>appsettings.json:13</code>, <code>:17</code> still hold).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the ACL convention, the production JWKS wiring
+          (the ADC bicep still sets the authority to <code>http://${identityApp.name}</code> with
+          <code>RequireHttpsMetadata=false</code> on Conference, Engagement and Notification), the five service-token
+          edges and the production signing-key chain (Key Vault secret -&gt; container-app secret -&gt;
+          environment variable on Identity, Engagement and Notification) are unchanged. Only anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: ADC JWKS authority and <code>RequireHttpsMetadata</code>
+          re-pointed to <code>MMCA.ADC/infra/main.bicep:2992</code>, <code>:2996</code> (Conference; repeating at <code>:3145</code>,
+          <code>:3149</code> for Engagement and <code>:3320</code>, <code>:3324</code> for Notification); the production signing key to the
+          Key Vault secret at <code>MMCA.ADC/infra/main.bicep:2560</code> (resource declared at <code>:2558</code>), the
+          container-app secret refs at <code>:2639</code>, <code>:3099</code>, <code>:3272</code> and the environment variables at
+          <code>:2796</code>, <code>:3168</code>, <code>:3348</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -659,6 +675,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

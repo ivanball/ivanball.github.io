@@ -13,6 +13,7 @@ Revised 2026-10-26: concurrency conflicts are counted by `ConcurrencyConflictMet
 Revised 2026-11-12: `SetConcurrencyETag` is recorded on `ApiControllerBase`, `[SupportsIfMatch]` declares its own 412 and 428 response metadata for OpenAPI, the conditional-write helpers on `ApiControllerBase` are recorded as the standard action body that answers a successful update with a weak `ETag`, and the filter anchors were refreshed.
 Revised 2026-11-23: anchors refreshed against current source; no decision changed.
 Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler's Warning/Error log split is recorded, and stale anchors were refreshed.
+Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files (`ConfigureConcurrencyTokens` now lives in `ApplicationDbContext.QueryFilters.cs`); no decision changed.
 ## Context
 Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
 case fetches the tracked entity, applies the request, and calls `SaveChangesAsync`. With one shared
@@ -48,12 +49,13 @@ stale update fails inside the UPDATE statement.
   declared in `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IRowVersioned.cs`) so a child
   row can be reached without a second generic parameter. EF configures the property on **every**
   non-owned `IAuditableEntity` in `ConfigureConcurrencyTokens`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:834`,
-  called from `OnModelCreating` at `:656`). The mapping keys on the engine's declared capability
-  (`Engine.Capabilities.RowVersion == RowVersionStrategy.StoreGenerated`, `:837`) rather than on the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:142`,
+  called from `OnModelCreating` at `ApplicationDbContext.Model.cs:160`). The mapping keys on the
+  engine's declared capability
+  (`Engine.Capabilities.RowVersion == RowVersionStrategy.StoreGenerated`, `:145`) rather than on the
   provider: SQL Server, the one engine declaring `StoreGenerated`, maps it to a server-generated
-  `rowversion` (`IsRowVersion`, `:847`), and the other relational engines map it as a plain
-  application-managed token (`IsConcurrencyToken`, `:851`). EF then includes the token in every change-tracked (`SaveChanges`)
+  `rowversion` (`IsRowVersion`, `:155`), and the other relational engines map it as a plain
+  application-managed token (`IsConcurrencyToken`, `:159`). EF then includes the token in every change-tracked (`SaveChanges`)
   UPDATE/DELETE `WHERE` clause and raises `DbUpdateConcurrencyException` when it matches no row. The
   set-based `ExecuteUpdateAsync` path is the exception: its `WHERE` is only the caller's predicate and
   a non-match returns `0` rather than throwing
@@ -276,7 +278,7 @@ stale update fails inside the UPDATE statement.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs:131`,
   `StampRowVersion` at `:142`).
   Cosmos gets no framework concurrency token at all: `CosmosDbContext.OnModelCreating`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:119-146`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/CosmosDbContext.cs:119-147`)
   calls neither the base nor `ConfigureConcurrencyTokens`, and no ETag concurrency is configured
   anywhere in the framework, so `[SupportsIfMatch]` over a Cosmos-mapped entity stamps an original
   value on a property EF does not compare.
@@ -528,6 +530,21 @@ had widened, one logging statement was imprecise, and most anchors had moved.
    `[Fact]` at `:15`; MMCA.Common's `ConcurrencyConventionTests` class at `:16` with its
    `CommonArchitectureMap` at `:18`. `SupportsIfMatchAttribute.cs` anchors are unchanged. Anchors
    inside earlier Revisions are left as recorded.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision changed: the token mapping, its capability key and
+the Cosmos gap all hold as written. `ApplicationDbContext` is now a partial class split across
+several files, so the concurrency-token anchors moved out of `ApplicationDbContext.cs`, and the
+Cosmos `OnModelCreating` range grew by one line.
+
+1. Anchors re-verified against current source: `ConfigureConcurrencyTokens` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:142`
+   (the non-owned `IAuditableEntity` filter at `:147-148`, the `StoreGenerated` check at `:145`,
+   `IsRowVersion` at `:155`, `IsConcurrencyToken` at `:159`), called at
+   `ApplicationDbContext.Model.cs:160` inside `OnModelCreating` at `:151`;
+   `CosmosDbContext.OnModelCreating` at `CosmosDbContext.cs:119-147` (no `base.OnModelCreating`
+   call, with the reason at `:139-144`, and no `ConfigureConcurrencyTokens` call). Anchors inside
+   earlier Revisions are left as recorded.
 
 ## Related
 ADR-017 (HTTP request idempotency, which dedups retries of the **same** request, the mirror-image

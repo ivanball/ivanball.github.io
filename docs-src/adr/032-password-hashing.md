@@ -18,6 +18,10 @@ accounts, the rehash applies through the aggregate and skips the save when it is
 anchors are refreshed against v1.315.0. Revised 2026-12-06: since v1.330.0 the timing burn runs at the
 current 210,000-iteration work factor, not the 600,000-iteration legacy one, so an unknown address
 costs what a current-format account costs and a legacy record is the slower branch; anchors refreshed.
+Revised 2026-12-08: `AuthenticationServiceBase` is now a partial class split by concern, so the
+login, burn and rehash call sites are cited in `AuthenticationServiceBase.Login.cs` and registration in
+`AuthenticationServiceBase.Registration.cs`; behavior is unchanged and the remaining anchors are
+refreshed.
 
 ## Context
 Identity stores a credential as a (salt, hash) pair, never plaintext. The framework needs one
@@ -39,9 +43,9 @@ factor, and comparison are decided once and not re-implemented per app. Two forc
 Provide a single `IPasswordHasher` (`MMCA.Common.Application.Interfaces.Infrastructure.Auth`,
 `IPasswordHasher.cs:6`) with one implementation `PasswordHasher`
 (`Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:22`), registered as a singleton via
-`TryAddSingleton` (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:411`, in the public
-`AddServices` extension member at `DependencyInjection.cs:389` that `AddInfrastructure`
-(`DependencyInjection.cs:59`) calls at `DependencyInjection.cs:316`). The call site always runs, but
+`TryAddSingleton` (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:417`, in the public
+`AddServices` extension member at `DependencyInjection.cs:395` that `AddInfrastructure`
+(`DependencyInjection.cs:60`) calls at `DependencyInjection.cs:322`). The call site always runs, but
 `TryAdd` semantics mean a host that has already registered its own `IPasswordHasher` keeps it: the
 framework supplies the default hasher rather than forcing it. The type is stateless (only `const`
 parameters), so the singleton lifetime is safe.
@@ -76,14 +80,14 @@ parameters), so the singleton lifetime is safe.
   (`PasswordHasher.cs:130-136`) returns true for a legacy 64-byte hash and for a versioned hash whose
   stored count differs from `Iterations`, and false for the current shape and for unrecognized
   material. After tokens are issued, `AuthenticationServiceBase` calls `RehashPasswordIfNeededAsync`
-  (`AuthenticationServiceBase.cs:293`, declared at `:1009`), which runs only when issuance succeeded
-  and the user implements `IPasswordRehashableUser` (`:1011`), checks `NeedsRehash` (`:1021`), hashes
-  the verified plaintext (`:1026`), applies it through the aggregate's own `RehashPassword` (`:1027`)
-  and saves through the unit of work (`:1037`), all inside `BestEffort.ExecuteAsync` (`:1016`). An
-  aggregate that refuses the new material is logged as `PasswordRehashRejected` and the save is
-  skipped (`:1028-1035`); any other failure is logged and the record is upgraded on a later sign-in,
-  never failing a sign-in that already succeeded. Both apps opt in (ADC `User.cs:39`, Store
-  `User.cs:30`).
+  (`AuthenticationServiceBase.Login.cs:165`, declared at `:243`), which runs only when issuance
+  succeeded and the user implements `IPasswordRehashableUser` (`:245`), checks `NeedsRehash` (`:255`),
+  hashes the verified plaintext (`:260`), applies it through the aggregate's own `RehashPassword`
+  (`:261`) and saves through the unit of work (`:271`), all inside `BestEffort.ExecuteAsync` (`:250`).
+  An aggregate that refuses the new material is logged as `PasswordRehashRejected` and the save is
+  skipped (`:262-269`); any other failure is logged and the record is upgraded on a later sign-in,
+  never failing a sign-in that already succeeded. Both apps opt in (ADC `User.cs:40`, Store
+  `User.cs:31`).
 - **A sign-in with no password to check still pays a verification's cost.** `IPasswordHasher` declares
   a third default interface member, `BurnVerificationCost(string password)`, which by default derives
   one `HashPassword` and discards it (`IPasswordHasher.cs:40`). `PasswordHasher` implements it
@@ -98,15 +102,17 @@ parameters), so the singleton lifetime is safe.
   `CryptographicOperations.FixedTimeEquals` (`PasswordHasher.cs:109`), which always reads the full
   length so the verify time does not leak how many leading bytes matched.
 - **Adopted by both apps' Identity flow, through shared bases.** Each app's `AuthenticationService` is a
-  sealed subclass of `AuthenticationServiceBase<TUser>`
-  (`Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`, `IPasswordHasher`
-  parameter at `:80`) that passes the hasher into the base constructor rather than calling it. The
-  base owns every sign-in call site: the login-time `VerifyPassword` (`AuthenticationServiceBase.cs:209`),
-  the registration-time `HashPassword` (`AuthenticationServiceBase.cs:333`), the timing burn for an
-  unknown account, one with no stored credential such as an external-OAuth account, or a machine
-  client's service account (ADR-140) (`BurnPasswordVerificationCost` at
-  `AuthenticationServiceBase.cs:963-971`, calling `BurnVerificationCost` at `:970`, reached from `:200`
-  when `CanSignInWithPassword` at `:946-947` is false, `:198`) and the rehash above. ADC's
+  sealed subclass of `AuthenticationServiceBase<TUser>`, a partial class whose primary constructor is
+  declared in `Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70` (`IPasswordHasher`
+  parameter at `:72`) and whose sign-in logic is split across `AuthenticationServiceBase.*.cs` partial
+  files by concern. Each app subclass passes the hasher into the base constructor rather than calling
+  it. The base owns every sign-in call site: the login-time `VerifyPassword`
+  (`AuthenticationServiceBase.Login.cs:81`), the registration-time `HashPassword`
+  (`AuthenticationServiceBase.Registration.cs:54`), the timing burn for an unknown account, one with no
+  stored credential such as an external-OAuth account, or a machine client's service account (ADR-140)
+  (`BurnPasswordVerificationCost` at `AuthenticationServiceBase.Login.cs:197-205`, calling
+  `BurnVerificationCost` at `:204`, reached from `:72` when `CanSignInWithPassword`, declared at
+  `:180-181`, is false at `:70`) and the rehash above. ADC's
   subclass declares the parameter and forwards it
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56`, passed to the base
   constructor call at `AuthenticationService.cs:63` as the argument at `:65`); Store's does the same
@@ -350,3 +356,24 @@ hoisted into a Common base. What moved is the burn's work factor (v1.330.0) and 
    parameter `:56` (base call `:63`, argument `:65`), Store parameter `:29` (base call `:34`, argument
    `:36`); `PasswordHasherSecurityTests.cs:36`, `:149`, `:166`, `:197`, `:222` and
    `PasswordHasherTests.cs:21`, `:39`, `:77` unchanged.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: one framework-owned `IPasswordHasher`,
+PBKDF2-HMAC-SHA512 at 210,000 iterations for new hashes, the load-bearing header-less 64-byte branch,
+constant-time comparison, opt-in rehash on sign-in, the hasher-owned timing burn at the current work
+factor and every call site hoisted into a Common base. What moved is where the base's call sites live
+and the anchors that point at them.
+
+1. **`AuthenticationServiceBase` is a partial class split by concern.** The primary constructor is
+   declared in `AuthenticationServiceBase.cs:70` (`IPasswordHasher` parameter `:72`); the login path,
+   the timing burn and the rehash live in `AuthenticationServiceBase.Login.cs`, and registration in
+   `AuthenticationServiceBase.Registration.cs`. The adoption bullet now cites those files.
+2. **Anchors re-verified against current source:** `DependencyInjection.cs:417` (`TryAddSingleton`),
+   `:395` (`AddServices`), `:60`/`:322` (`AddInfrastructure` and its call);
+   `AuthenticationServiceBase.Login.cs` `CanSignInWithPassword` guard `:70` (declared `:180-181`), burn
+   call `:72`, `VerifyPassword` `:81`, rehash call `:165`, `BurnPasswordVerificationCost` `:197-205`
+   (calling `BurnVerificationCost` at `:204`), `RehashPasswordIfNeededAsync` declared `:243`, check
+   `:245`, `BestEffort.ExecuteAsync` `:250`, `NeedsRehash` `:255`, `HashPassword` `:260`,
+   `RehashPassword` `:261`, `PasswordRehashRejected` `:262-269`, save `:271`;
+   `AuthenticationServiceBase.Registration.cs:54` (`HashPassword`); ADC `User.cs:40`, Store
+   `User.cs:31`; `PasswordHasher.cs:67` (`BurnIterations`) unchanged.

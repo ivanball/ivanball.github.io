@@ -29,6 +29,10 @@ throw on a non-empty unknown currency code instead of falling back to the sentin
 Store's gRPC `MoneyFromWire` refuses an excess-scale amount; Store adopts the public scale check,
 and Session's and Store's Start/End order checks delegate to the v1.336.0 `CommonInvariants` ones;
 anchors refreshed.
+Revised 2026-12-08: `EmailRules<T>` caps its length rule at `EmailInvariants.MaxLength` (v1.336.0),
+the validation wire-code synthesis is recorded in full (rule-word table, the `.Invalid` fallback,
+and the validation gate's `Request.` strip, v1.330.0), and Store's `Order` adoption is re-pointed into its partial-class
+files; anchors refreshed.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -73,7 +77,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `internal` (`Currency.cs:25`), but that does not make `Currency` sealed against unchecked values:
   `Currency.Code` (`Currency.cs:40`) and `Money.Amount`/`Money.Currency` (`Money.cs:38,42`) are public
   `init` accessors, shipped in the public API with the two record clone methods
-  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:988,995,997,1343,1349`), so an external
+  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:988,995,997,1344,1350`), so an external
   `with` expression (`Currency.Usd with { Code = "XYZ" }`, `Money.Zero() with { Amount = 5m }`)
   produces a currency `FromCode` never checked or a non-zero `None`-currency `Money` without going
   through `Create`. The JSON guard described under serialization below does not close this path,
@@ -84,10 +88,10 @@ Model a domain value that carries an invariant as an **immutable record value ob
   amount whose value needs more decimal places than that with `Money.ExcessScale` (declared at
   `Money.cs:34`, enforced at `:111-116`; trailing zeros do not count, so 10.500 USD is accepted and
   10.005 USD is refused), which keeps the in-memory value equal to what the `decimal(18,2)` column
-  stores. The rule shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:205`), whose
+  stores. The rule shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:274`), whose
   entry also states that request DTOs carrying `Money` need the same rule in their validators; the
   check is public as `Money.FitsScale(decimal, int)` (`Money.cs:132`) and
-  `Money.FitsCurrencyScale()` (`:143`), added in v1.336.0 (`MMCA.Common/CHANGELOG.md:47`). Store
+  `Money.FitsCurrencyScale()` (`:143`), added in v1.336.0 (`MMCA.Common/CHANGELOG.md:116`). Store
   already runs it: its request-DTO price rules
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductVariantValidationRules.cs:57,104`),
   `ProductInvariants` (`.../Catalog.Domain/Products/ProductInvariants.cs:139`), the discount's special
@@ -117,11 +121,11 @@ Model a domain value that carries an invariant as an **immutable record value ob
   flattens `Money` into a `decimal(18,2)` amount column (precision pinned at `:81`) plus a
   three-character non-unicode ISO 4217 code column (`:84-93`) and sets the navigation's requiredness
   from one parameter (`:96`). Its sibling
-  `OwnsAddress` (`:138`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:3590`) flattens `Address` into
+  `OwnsAddress` (`:138`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:3659`) flattens `Address` into
   six columns whose lengths come from `AddressInvariants` and of which only `AddressLine1` is required
   (`:149-172`); they keep the provider's Unicode default (`nvarchar` on SQL Server), because `Address`
   accepts free text in any script (contract at `:118-126`; the forced non-unicode facet was removed
-  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:1877`). It names the columns from an
+  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:1946`). It names the columns from an
   optional prefix (`AddressLine1`, `AddressCity`, and so on by default, `:140`, joined at `:192-195`)
   and defaults the navigation to optional (`:141`, applied at `:175`). A single-string value
   maps through `HasConversion` instead, so the backing column stays a plain string column and adopting
@@ -141,7 +145,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   at `:39-48`). The contract calls such a code one the write leg cannot produce, but the write leg
   persists `currency.Code` as-is (`:86`), so a `Currency.Usd with { Code = "XYZ" }` value saved
   through EF is written and then refused on the next read (shipped as a breaking change in v1.330.0,
-  `MMCA.Common/CHANGELOG.md:213`). Both legs are regression-covered
+  `MMCA.Common/CHANGELOG.md:282`). Both legs are regression-covered
   (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120`, `:141`).
 - **Every serialization boundary is declared explicitly.** `Money`, `Email` and `Address` are
   `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,37,41`, `Email.cs:15,19`,
@@ -157,8 +161,8 @@ Model a domain value that carries an invariant as an **immutable record value ob
   (`Currency.cs:98-99`), so a serialized `Money.Zero()` round-trips. Because the
   `[JsonConstructor]` bypasses `Create`, `Money` implements `IJsonOnDeserialized` (`Money.cs:22,82-88`)
   and throws `JsonException` when a non-zero amount arrives with the sentinel (shipped in v1.232.0,
-  `MMCA.Common/CHANGELOG.md:2181`), and the `[JsonConstructor]` itself throws `JsonException` when the
-  currency is missing or `null` (`Money.cs:62-71`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:1609`),
+  `MMCA.Common/CHANGELOG.md:2250`), and the `[JsonConstructor]` itself throws `JsonException` when the
+  currency is missing or `null` (`Money.cs:62-71`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:1678`),
   so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`. Neither JSON
   guard checks the minor-unit scale, so a deserialized `Money` may carry an amount `Create` would
   refuse; `FitsCurrencyScale()` is the check a caller runs (`Money.cs:138-143`).
@@ -177,21 +181,22 @@ Model a domain value that carries an invariant as an **immutable record value ob
 - **Adoption is real but partial.** Store maps `ProductVariant.Price`
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30`) with
   `OwnsMoney` (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:57`),
-  and `Order.Total` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:145`)
-  with its `Subtotal`, `ShippingCost` and `TaxAmount` siblings (`:148,151,154`) are all seeded with
-  `Money.Zero()` in the private constructor (`:305`, seeds at `:308-311`). Once the lines are added,
-  `CreateCore` (`:377`) re-seeds three of them: `Subtotal` becomes a copy of `Total` (`with { }`,
-  `:432`), and `ShippingCost` and
+  and `Order.Total` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:138`)
+  with its `Subtotal`, `ShippingCost` and `TaxAmount` siblings (`:141,144,147`) are all seeded with
+  `Money.Zero()` in the private constructor (`:298`, seeds at `:301-304`). `Order` is a partial
+  class (`Order.cs:42`) whose creation and checkout paths live in sibling files. Once the lines are
+  added, `CreateCore` (`Order.Lifecycle.cs:80`) re-seeds three of them: `Subtotal` becomes a copy of
+  `Total` (`with { }`, `:135`), and `ShippingCost` and
   `TaxAmount` become zeros in the order's own currency (`Money.Zero(order.Total.Currency)`, not the
-  `Currency.None` sentinel; `:433-434`). `Total` accumulates through
-  `Money.Add` as lines are added (`:421`, assigned back at `:425`) and is recomposed by `ApplyCharges`
-  (`:535`) as subtotal plus shipping plus tax, again through `Money.Add` (`:555`, `:559`, assigned at
-  `:567`). All four map `required: false`
+  `Currency.None` sentinel; `:136-137`). `Total` accumulates through
+  `Money.Add` as lines are added (`:124`, assigned back at `:128`) and is recomposed by `ApplyCharges`
+  (`Order.Checkout.cs:55`) as subtotal plus shipping plus tax, again through `Money.Add` (`:75`,
+  `:79`, assigned at `:87`). All four map `required: false`
   (`OrderConfiguration.cs:104,109-111`) alongside
   `OrderLine.UnitPrice` (`OrderLineConfiguration.cs:28`) and `OrderLine.ListPrice`
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderLine.cs:42`, mapped at
   `OrderLineConfiguration.cs:33`). Store Sales also types `Order.ShippingAddress` and
-  `Order.BillingAddress` as the framework `Address` (`Address?`, `Order.cs:101,105`) and maps them through
+  `Order.BillingAddress` as the framework `Address` (`Address?`, `Order.cs:94,98`) and maps them through
   `OwnsAddress` with the `Shipping` and `Billing` column prefixes (`OrderConfiguration.cs:39-40`; the
   `ShippingLine1`, `BillingCity` and sibling columns arrive in migration
   `Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261025021650_AddGuestOrdersAndShippingLabels.cs`).
@@ -202,7 +207,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   through the shipped `OwnsAddress` helper under its default prefix (`CustomerConfiguration.cs:41`),
   as the customer's only `Address` mapping, and
   `User.Email` the same way as `Customer.Email` (`UserConfiguration.cs:35-36`). Store keeps one primitive
-  email: the guest order's `Order.ContactEmail` is a `string?` (`Order.cs:89`) stored as a plain string
+  email: the guest order's `Order.ContactEmail` is a `string?` (`Order.cs:82`) stored as a plain string
   column (`OrderConfiguration.cs:28-30`) and checked by `OrderInvariants.EnsureContactEmailIsValid`
   (`.../Sales.Domain/Orders/OrderInvariants.cs:175-186`), which calls `Email.Create` (`:180`) but keeps
   the string.
@@ -256,7 +261,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `Activities/ActivityInvariants.cs:96`) and for Session by the strict-after
   `SessionInvariants.EnsureEndsAtIsAfterStartsAt` (`Sessions/SessionInvariants.cs:150`, called at
   `Sessions/Session.cs:215` and `:284`), which delegates to the framework's
-  `CommonInvariants.EnsureEndIsAfterStart` (`:151`, added in v1.336.0, `MMCA.Common/CHANGELOG.md:48`),
+  `CommonInvariants.EnsureEndIsAfterStart` (`:151`, added in v1.336.0, `MMCA.Common/CHANGELOG.md:117`),
   and the framework ships no range value object to map them with. The
   same holds in Store, so the Start/End half of this exception is not ADC-only: Store's
   `VariantDiscount` keeps its activation window as two primitive `DateTimeOffset?` properties
@@ -308,7 +313,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
 - **Nothing gates that a domain value uses a value object.** The `Create`-returns-`Result` rule is
   fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. MMCA.Helpdesk
   is the visible consequence: the reference app models everything on primitives. Store's
-  `Order.ContactEmail` (`Order.cs:89`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are smaller
+  `Order.ContactEmail` (`Order.cs:82`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are smaller
   instances: each is validated through `Email.Create` (`OrderInvariants.cs:180`,
   `TicketInvariants.cs:130`) yet stored and carried as a `string`.
 - **Read legs trust the column.** The non-nullable converters materialize through `.Value!`
@@ -612,6 +617,61 @@ were added by MMCA.Common v1.330.0 and were missing from the record.
    `:63`, `:148`, `:194`, `:274`, `:299`; `EventConfiguration.cs:53-54`, `:68-70`;
    `Ticket.cs:435`, `:440`; `QuestionInvariants.cs:209-215`; `EventValidationRules.cs:243`;
    `EventInvariants.cs:40`, `:158`; `ActivityInvariants.cs:96`; `Session.cs:284`.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision changed: the value-object set, the factories, the
+`Money` scale rule, the mapping helpers and every Store and ADC adoption site hold, and the latest
+release, MMCA.Common v1.341.0 (`MMCA.Common/CHANGELOG.md:7`), is a dependency refresh with no API
+change (`:11-12`). Two later changes to the v1.324.0 request-side validation (v1.330.0 and
+v1.336.0) were missing from the record, and Store's `Order` moved into partial-class files with its behavior unchanged.
+
+1. **`EmailRules<T>` caps its length rule at the value object's limit.** The constructor
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:124`)
+   clamps the caller's `maxLength` to `EmailInvariants.MaxLength` (256,
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/EmailInvariants.cs:14`) at
+   `:131` and applies it at `:135`, so a caller passing a larger limit can no longer validate an
+   address `Email.Create` refuses (v1.336.0, `MMCA.Common/CHANGELOG.md:130`). `BeAWellFormedEmail`
+   (`:139-142`) passes any address whose trimmed length exceeds `EmailInvariants.MaxLength`
+   (`:141`), leaving it to the length rule. The two limits differ in two cases: with a caller
+   `maxLength` below 256, a malformed address longer than that limit but at most 256 characters
+   fails both the format rule and the length rule, and so does a malformed address padded with
+   whitespace past 256 characters, since the length rule reads the untrimmed value (`:135`).
+2. **How `ToErrors` builds a wire code.** `ToErrors`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Extensions/ValidationFailureExtensions.cs:62-63`)
+   delegates to the internal `ToGateErrors` (`:80`), and the code itself comes from
+   `SynthesizeWireCode` (`:94-121`). An explicit code passes through unchanged (`:106-108`). A code
+   ending in `Validator` becomes `{PropertyPath}.{Rule}` (`:102-105`, `:120`), where the rule word
+   comes from the `RuleWords` table (`:28-43`, for example `NotEmptyValidator` -> `Required`) and
+   otherwise falls back to the class name without the `Validator` suffix (`:124-130`). A failure
+   with no code answers `{PropertyPath}.Invalid` (`:98-101`), and a failure with no property answers
+   the bare rule word (`:120`). `ToErrors` itself never strips a path: it passes
+   `requestWrapped: false` (`:63`). The validation gate
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidationGate.cs:40`)
+   calls `ToGateErrors` directly, which hands the flag to `SynthesizeWireCode` (`:84`), and for a
+   command that wraps its request `SynthesizeWireCode` drops the leading `Request.` segment from a
+   synthesized code only (`:111-118`; an explicit code has already returned at `:106-108`), while
+   `Error.Target` keeps the full property path (`:87`). The `.Invalid` fallback and the `Request.`
+   strip shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:284`). The fitness rule
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.ValidationCodes.cs:32`)
+   exempts the whole `ValidationFailureExtensions` type from its raw-code read check (`:18`, `:80`),
+   and that read sits in `SynthesizeWireCode` (`:96`), not in `ToErrors`.
+3. **Store `Order` is a partial class.** `Order` is declared `sealed partial`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42`); `CreateCore` now
+   lives in `Order.Lifecycle.cs:80` and `ApplyCharges` in `Order.Checkout.cs:55`, which also copies
+   the charges into `ShippingCost` and `TaxAmount` with `with { }` (`:84-85`). The adoption bullet
+   now cites those files.
+4. Anchors re-verified against current source: `PublicAPI.Shipped.txt:988`, `:990`, `:995`, `:997`,
+   `:999`, `:1344`, `:1350`, `:1664` (`FitsScale`), `:1698` (`ExcessScale`);
+   `MMCA.Common/CHANGELOG.md:274` and `:282` (inside `[1.330.0]`), `:116` and `:117` (`[1.336.0]`),
+   `:3659` (`[1.192.0]`), `:1946` (`[1.247.0]`), `:2250` (`[1.232.0]`), `:1678` (`[1.261.0]`);
+   v1.324.0 now starts at `CHANGELOG.md:496`; `CommonValidationRules.cs:36-37`, `:46-52`, `:79`,
+   `EmailRules<T>` at `:115` with `InvalidFormatCode` at `:121-122` used at `:134`,
+   `AbsoluteUrlRules<T>` at `:159` with its constructor at `:161` and the
+   `EnsureUrlIsWellFormed` call at `:170`, `StrongPasswordRules<T>` constructor `:258`;
+   `EmailInvariants.cs:23`, `:43`, `:46`; `ValidationErrorCodeTestsBase.cs:16`; Store `Order.cs:82`,
+   `:94`, `:98`, `:138`, `:141`, `:144`, `:147`, `:298` with seeds `:301-304`;
+   `Order.Lifecycle.cs:124`, `:128`, `:135-137`; `Order.Checkout.cs:75`, `:79`, `:87`;
+   `OrderInvariants.cs:175`, `:180`.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

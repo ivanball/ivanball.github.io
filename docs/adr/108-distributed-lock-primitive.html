@@ -283,13 +283,15 @@
           Revised 2026-12-06: adoption is nine direct call sites plus the opt-in <code>CycleLock</code> of
           <code>PeriodicBackgroundService</code> (five framework cleanup sweeps and Store&#39;s payment reconciliation), the
           ninth being the framework&#39;s <code>PermissionRoleEditUnit</code>; <code>OAuthControllerBase</code> now requires the lock and
-          has no unlocked path; anchors refreshed.</p>
+          has no unlocked path; anchors refreshed.
+          Revised 2026-12-08: anchors refreshed after the <code>OutboxProcessor</code> split into partial files, the
+          <code>AddInfrastructure</code> shift and the ADC Bicep line shifts.</p>
           <h2 id="context">Context</h2>
           <p>Both deployed apps run more than one replica of every service. ADC&#39;s Conference container app
-          (<code>MMCA.ADC/infra/main.bicep:2890</code>) scales with <code>minReplicas: 1</code> and
-          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:3045</code>), which is 2 by default and 4 in
-          conference mode (<code>:234</code>); Identity and Engagement scale the same way (<code>:2882</code>, <code>:3207</code>) and
-          Notification at a fixed <code>maxReplicas: 2</code> (<code>:3403</code>). Anything in the framework that
+          (<code>MMCA.ADC/infra/main.bicep:2909</code>) scales with <code>minReplicas: 1</code> and
+          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:3064</code>), which is 2 by default and 4 in
+          conference mode (<code>:241</code>); Identity and Engagement scale the same way (<code>:2901</code>, <code>:3226</code>) and
+          Notification at a fixed <code>maxReplicas: 2</code> (<code>:3422</code>). Anything in the framework that
           relies on &quot;only one of these runs at a time&quot; therefore runs once per replica unless the exclusion
           lives somewhere all the replicas can see.</p>
           <p>The in-process tools do not reach that far. A <code>SemaphoreSlim</code>, or the striped <code>KeyedSemaphoreStripe</code>
@@ -297,8 +299,8 @@
           callers inside one process only. The framework already had a second, stronger answer for durable
           queue work: a database claim-lease. <code>OutboxProcessor</code> stamps <code>LockedUntil</code> and a <code>LockToken</code> in a
           conditional <code>ExecuteUpdateAsync</code> so exactly one replica wins a row
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:467</code>,
-          claim at <code>:491-496</code>), and <code>ScheduledJobRunner</code> does the same on <code>ScheduledJobEntry</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:32</code>,
+          claim at <code>:55-63</code>), and <code>ScheduledJobRunner</code> does the same on <code>ScheduledJobEntry</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:448</code>, claim at
           <code>:475-481</code>). That pattern needs a row to claim.</p>
           <p>Some critical sections have no such row. The API idempotency filter&#39;s window between executing an
@@ -375,7 +377,7 @@
           </li>
           <li><p><strong>Registration rides with the cache, and is unconditional.</strong> <code>AddCaching</code>
           (<code>Infrastructure/DependencyInjection.Caching.cs:29</code>, reached from <code>AddInfrastructure</code> at
-          <code>Infrastructure/DependencyInjection.cs:147</code>) <code>TryAddSingleton</code>s an <code>IDistributedLock</code> (<code>DependencyInjection.Caching.cs:118</code>):
+          <code>Infrastructure/DependencyInjection.cs:153</code>) <code>TryAddSingleton</code>s an <code>IDistributedLock</code> (<code>DependencyInjection.Caching.cs:118</code>):
           <code>RedisDistributedLock</code> when an <code>IConnectionMultiplexer</code> resolves (<code>DependencyInjection.Caching.cs:120-127</code>),
           <code>InProcessDistributedLock</code> otherwise (<code>DependencyInjection.Caching.cs:129-131</code>).
           <code>TryAdd</code> means a host that registered its own implementation first keeps it. Both branches are
@@ -405,8 +407,8 @@
           </li>
           <li><p><strong>The choose-between rule.</strong> Work that already owns a durable row uses the claim-lease: the
           outbox and the scheduler both stamp <code>LockedUntil</code> plus a <code>LockToken</code> in a conditional update whose
-          predicate is the exclusion (<code>OutboxProcessor.cs:491-496</code> over the <code>FilterClaimable</code> predicate at
-          <code>:553</code>, <code>ScheduledJobRunner.cs:475-481</code>), which
+          predicate is the exclusion (<code>OutboxProcessor.Claim.cs:55-63</code> over the <code>FilterClaimable</code> predicate
+          at <code>:111</code>, <code>ScheduledJobRunner.cs:475-481</code>), which
           survives a Redis outage and needs no extra dependency. <code>IDistributedLock</code> is for a section whose
           state is not a row it can conditionally update: a cache entry, an external paid API call, a pass
           over rows it does not own. Inventing a row purely to hold a lease is not the answer for those, and
@@ -541,7 +543,7 @@
           (<code>RedisDistributedLock.cs:19-23</code>), so a primary loss between acquire and replicate is a window in
           which two replicas both believe they hold the key. That is why point 2 is a contract term and not a
           caveat. ADC&#39;s instance has no replica to fail over to (<code>highAvailability: &#39;Disabled&#39;</code>,
-          <code>MMCA.ADC/infra/main.bicep:2155</code>), so there the same loss arrives by a different route: a node loss
+          <code>MMCA.ADC/infra/main.bicep:2162</code>), so there the same loss arrives by a different route: a node loss
           drops the stored lock keys, and a new caller can acquire a key whose previous holder is still
           working.</li>
           <li><strong>The fallback is correct only at one replica.</strong> A multi-replica host with no Redis connection gets
@@ -565,8 +567,8 @@
           <code>adc</code> and the same <code>Cache:KeyPrefix</code> of <code>adc:</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49</code>, <code>:56</code>, and the same in the
           Identity, Engagement and Notification service hosts) and share one Redis instance
-          (<code>MMCA.ADC/infra/main.bicep:2147</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2683</code>,
-          <code>:2969</code>, <code>:3123</code>, <code>:3298</code>). Two ADC
+          (<code>MMCA.ADC/infra/main.bicep:2154</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2702</code>,
+          <code>:2988</code>, <code>:3142</code>, <code>:3317</code>). Two ADC
           services choosing the same logical key would collide, and today only the callers&#39; key shapes
           prevent it.</li>
           <li><strong>409 is a real cost to a caller.</strong> The idempotency filter answers a duplicate whose original is
@@ -851,6 +853,26 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The primitive, its contract, both implementations, the
+          registration, the nine direct call sites, the cycle lock and the choose-between rule are unchanged;
+          only anchors moved, the outbox claim-lease now living in a partial file of <code>OutboxProcessor</code>.</p>
+          <ol>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Registration (point 8): <code>AddInfrastructure</code> reaches <code>AddCaching</code> at <code>DependencyInjection.cs:153</code>.</li>
+          <li>Outbox claim-lease (Context, point 11): <code>ClaimEligibleAsync</code> at
+          <code>Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:32</code> (called from <code>OutboxProcessor.cs:221</code>),
+          the predicate chosen at <code>:55-57</code>, the conditional <code>ExecuteUpdateAsync</code> stamping <code>LockedUntil</code> and
+          <code>LockToken</code> at <code>:59-63</code>, and <code>FilterClaimable</code> at <code>:111</code>. The scheduler claim stays at
+          <code>ScheduledJobRunner.cs:448</code> with its predicate and update at <code>:475-481</code>.</li>
+          <li>ADC Bicep (Context, Trade-offs): <code>conferenceScaledMaxReplicas</code> at <code>main.bicep:241</code>, the
+          Conference app at <code>:2909</code> with its scale at <code>:3064</code>, the Identity and Engagement scale lines at
+          <code>:2901</code> and <code>:3226</code>, Notification&#39;s fixed <code>maxReplicas: 2</code> at <code>:3422</code>, the Redis resource at
+          <code>:2154</code> with <code>highAvailability: &#39;Disabled&#39;</code> at <code>:2162</code>, and the per-app
+          <code>ConnectionStrings__redis</code> injections at <code>:2702</code>, <code>:2988</code>, <code>:3142</code> and <code>:3317</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="017-request-idempotency.html">ADR-017</a> (the HTTP idempotency filter, the first consumer, whose
           409-on-lock-miss this record explains), <a href="026-caching-strategy.html">ADR-026</a> (the cache registration
@@ -887,6 +909,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -51,6 +51,8 @@ handler logs expected conflicts at warning, the UI code lookup covers `Http.Malf
 exposes, the error catalog reads the `RequireUserId` caller guard, the registration rate limit is
 recorded as a second `RetryAfter` producer, and the gRPC trailers carry `-source` / `-target` with
 a per-type decoder that reads an unknown type as `Unexpected`; anchors refreshed after v1.338.0.
+Revised 2026-12-08: anchors refreshed after v1.339.0 (the `SharedResource.resx` `Http.*` keys and
+the CHANGELOG entries the catalog section cites).
 
 ## Context
 Operations at every layer fail in *expected* ways: input is invalid, a domain invariant is broken, a
@@ -319,8 +321,8 @@ generic `Http.Status` format, plus `Http.TransportFailure`, `Http.Timeout`, the 
 to the message pass-through (`ResultUiExtensions.cs:384`), and `SharedResource.resx` holds no key
 for it (it carries `Http.Status`, the `Http.{status}` sentences, `Http.TransportFailure`,
 `Http.Timeout`, `Http.MalformedResponse` and `Http.FileTooLarge`,
-`.../MMCA.Common.UI/Resources/SharedResource.resx:856`, `:859-889`, `:892`, `:895`, `:898`,
-`:901`), so it renders its English message. Each code resolves through the localizer the page passed
+`.../MMCA.Common.UI/Resources/SharedResource.resx:859`, `:862-892`, `:895`, `:898`, `:901`,
+`:904`), so it renders its English message. Each code resolves through the localizer the page passed
 and then, when that localizer has no such key, through the framework's own `SharedResource` pair
 for the current UI culture, so a page passing its own `IStringLocalizer<PageType>` still shows the
 translated sentence; the English message is the last resort (`:31-34`, the two-step lookup at
@@ -364,7 +366,7 @@ recognizes (`CollectErrorCodesIn` at `:249`, `IsErrorFactory` at `:324`, the rec
 `:48-61`) across every module layer of the map except UI: the per-module Domain, Application, Shared,
 API and Infrastructure assemblies (`:39-40`, the reason at `:33-38`), because a shared value type, a
 controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
-does (since MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:63`). The recognized set covers every
+does (since MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:132`). The recognized set covers every
 code-first factory, `Error.TooManyRequests` included (`ArchitectureRules.ErrorCatalog.cs:57`, the factory at `Error.cs:112-113`),
 plus the primary constructor (`ArchitectureRules.ErrorCatalog.cs:60`, described at `:42-47`).
 Two other code sites are read from the caller's IL as well (`:80-84`): a `CommonInvariants.Ensure*`
@@ -372,7 +374,7 @@ helper, which receives the module's code and builds the `Error.Invariant` inside
 the `RequireUserId` caller guard (`:24-31`). A code passed to `RequireUserId` is the module's one
 "no caller" refusal, reused by every handler that guards a per-user operation, so it is exempt from
 uniqueness but still counts and still meets the prefix rule (`:86-89`; since MMCA.Common v1.336.0,
-`MMCA.Common/CHANGELOG.md:54`).
+`MMCA.Common/CHANGELOG.md:123`).
 `ErrorCodesAreUnique` (`:107`) fails the build when one literal code is constructed by more than one
 declaring type (`:66-68`, `:91-92`), and `ErrorCodesUseAnAllowedPrefix` (`:155`) requires the owning
 prefix. A code built at run time is reported as UNVERIFIABLE rather than passed or failed (`:98`,
@@ -778,6 +780,17 @@ lookup, and anchors into most cited files moved.
    `:287-291` (`:290`), with `:47`, `:104-116`, `:111` and `:113-114` unmoved;
    `MMCA.Common/CHANGELOG.md:63` (the v1.335.0 heading the catalog section cites). The dated
    entries above keep their anchors as written.
+
+## Revision (2026-12-08)
+Re-verified against current source (MMCA.Common v1.341.0, `MMCA.Common/CHANGELOG.md:7`). No
+decision, behavior or count changed; v1.339.0 added a resource key above the `Http.*` block and
+three releases were prepended to the CHANGELOG, so the live anchors into both files moved.
+1. Anchors re-verified against current source: `SharedResource.resx:859` (`Http.Status`),
+   `:862-892` (the `Http.{status}` sentences), `:895` (`Http.TransportFailure`), `:898`
+   (`Http.Timeout`), `:901` (`Http.MalformedResponse`), `:904` (`Http.FileTooLarge`);
+   `MMCA.Common/CHANGELOG.md:132` (the v1.335.0 heading) and `:123` (the v1.336.0 `RequireUserId`
+   catalog entry), both cited by the catalog section. The dated entries above keep their anchors
+   as written.
 
 ## Related
 [ADR-007](007-grpc-extraction.md) (Result over the wire via gRPC, the second edge the shared severity

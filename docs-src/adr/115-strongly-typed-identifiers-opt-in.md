@@ -18,7 +18,9 @@ Revision (2026-11-12) at the end. Revised 2026-11-23: anchors refreshed after th
 framework files and the ADC Conference alias file they cite moved; behavior, counts and adoption
 are unchanged. Revised 2026-12-06: `NullableStronglyTypedIdValueConverter` was removed in v1.330.0
 (the one converter serves an optional identifier), so the shipped public API surface is 53
-declarations and the Infrastructure persistence tests 12 methods; anchors refreshed.
+declarations and the Infrastructure persistence tests 12 methods; anchors refreshed. Revised
+2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files by concern
+and the Infrastructure `DependencyInjection.cs` and `CHANGELOG.md` lines moved; behavior unchanged.
 **Revisits [ADR-048](048-primitive-identifier-type-aliases.md) and
 [ADR-085](085-identifier-type-aliases-revisited.md)** by adding the capability those records deferred,
 without a workspace-wide migration. ADR-048's decision (every entity identity is a primitive named through a
@@ -135,7 +137,7 @@ framework pushes a consumer toward a wrapper.**
 
 6. **One call is the whole opt-in.**
    `services.AddStronglyTypedIds(typeof(OrderId).Assembly)`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477`) scans the named
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483`) scans the named
    assemblies for wrappers, registers the `TypeConverter` for each, and registers a
    `StronglyTypedIdRegistry` singleton through `TryAddSingleton`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:22`). A host
@@ -144,7 +146,7 @@ framework pushes a consumer toward a wrapper.**
 7. **EF Core maps a wrapper as a PRE-CONVENTION type mapping, registered once on the base
    context.** `ApplicationDbContext.ConfigureConventions` resolves the registry with `GetService` and
    applies it
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:637-639`);
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:141-143`);
    `StronglyTypedIdModelConfiguration.Apply`
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:29`)
    declares `configurationBuilder.Properties(identifierType).HaveConversion(converterType, comparerType)`
@@ -297,13 +299,14 @@ framework pushes a consumer toward a wrapper.**
     (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52`).
     Because the declared set changes the model, it also joins EF's model cache key:
     `ApplicationDbContext` resolves the registry while configuring and records its identifier types
-    as one string of assembly-qualified names (`ApplicationDbContext.cs:559-564`, property at `:125`,
-    computed once per registry through a weak table at `:97`), and `DataSourceModelCacheKeyFactory`
+    as one string of assembly-qualified names (`ApplicationDbContext.Model.cs:64-68`, property at
+    `ApplicationDbContext.cs:110`, computed once per registry through a weak table at
+    `ApplicationDbContext.cs:82`), and `DataSourceModelCacheKeyFactory`
     puts that string in the key
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:31`).
     Two contexts that declare different wrappers never share a cached model, and two registries
     over the same types do, because the key is the content rather than the registry instance
-    (`ApplicationDbContext.cs:122-123`). Both design-time members are shipped public API
+    (`ApplicationDbContext.cs:107-108`). Both design-time members are shipped public API
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599`, `:626`).
 
 ## Rationale
@@ -389,7 +392,7 @@ framework pushes a consumer toward a wrapper.**
   members of Decision point 15 shipped with v1.289.0
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599`, `:626`).
   Removing any of it later is a breaking change to the package surface, recorded as one in
-  `MMCA.Common/CHANGELOG.md`, as v1.330.0 did for the nullable converter (`:201`, `:207`).
+  `MMCA.Common/CHANGELOG.md`, as v1.330.0 did for the nullable converter (`:270`, `:276`).
 - **EF discovery needs the type list up front.** The mapping has to be declared pre-convention, and
   at `ConfigureConventions` time no entity type exists yet, so the framework cannot discover wrappers
   from the model. `AddStronglyTypedIds` therefore takes assemblies: a host that declares a wrapper in
@@ -673,3 +676,29 @@ recorded.
      `DataSourceModelCacheKeyFactory.cs:31` puts the key in the tuple.
    - Decision point 15 and Trade-offs: the design-time members sit at
      `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599` and `:626`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: the framework still ships the
+capability, the aliases are still the default, and adoption is still one identifier in the
+reference app. The registration, the pre-convention mapping and the model-cache key behave as
+before; only their anchors moved, because `ApplicationDbContext` is now an abstract partial class
+split by concern (`ApplicationDbContext.cs:29`, `ApplicationDbContext.Model.cs:16`). The dated
+anchors in the earlier revisions stay as recorded.
+
+1. Anchors re-verified against current source:
+   - Decision point 6: `AddStronglyTypedIds` is
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483`; it builds the
+     registry (`:487`), calls `StronglyTypedIdTypeConverters.Register` (`:490`) and registers the
+     singleton through `TryAddSingleton` (`:492`). `StronglyTypedIdRegistry.cs:22` still holds.
+   - Decision point 7: `ConfigureConventions` is
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112`;
+     it resolves and applies the registry at `:141-143` (comment `:136-140`), below the
+     restrict-by-default delete convention registered at `:134`.
+     `StronglyTypedIdModelConfiguration.cs:29` still holds.
+   - Decision point 15: the model-cache key is recorded in `OnConfiguring` at
+     `ApplicationDbContext.Model.cs:64-68` (comment `:63`); in `ApplicationDbContext.cs` the
+     property is `:110`, the weak table `:82` and the content-not-instance note `:107-108`;
+     `DataSourceModelCacheKeyFactory.cs:31` still puts the key in the tuple.
+   - Trade-offs: the v1.330.0 removal of `NullableStronglyTypedIdValueConverter` is recorded at
+     `MMCA.Common/CHANGELOG.md:270` (release heading) and `:276` (the removed-surface entry); the
+     class no longer exists in MMCA.Common source or tests.

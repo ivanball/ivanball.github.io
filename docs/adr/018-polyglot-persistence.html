@@ -293,7 +293,9 @@
           Revised 2026-12-06: Cosmos entities assign their own ids (the client-side <code>CosmosIntIdValueGenerator</code>
           was removed in v1.324.0 and <code>[IdValueGenerated]</code> on a Cosmos entity now fails model build, so moving
           an entity with a generated key to Cosmos also means dropping the attribute and assigning its id in
-          its factory), and the work list for adding an engine is stated.</p>
+          its factory), and the work list for adding an engine is stated.
+          Revised 2026-12-08: anchors refreshed after the Common v1.340.0 release (the v1.324.0
+          <code>CosmosIntIdValueGenerator</code> removal now sits at <code>MMCA.Common/CHANGELOG.md:512</code>).</p>
           <h2 id="context">Context</h2>
           <p>ADR-006 (database-per-service) splits storage along the <strong>Name</strong> axis: several physically separate
           databases, all on the same engine (SQL Server), one per service. A second, orthogonal axis is the
@@ -691,6 +693,27 @@
           <code>CosmosDataSourceEngine.cs:28</code>; the current lines are <code>:78</code> and <code>:27</code>, left as written because
           those dated notes are historical.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision changed: the engine registry, the engine-delegated
+          mapping, the Cosmos <code>ValueGeneratedNever</code> key and the model-build refusal of <code>[IdValueGenerated]</code>,
+          the relational-only outbox gate and the 2026-08-29 substitution rule all behave as described. The
+          live sections need no edit; only anchors inside the dated revisions moved, and those revisions stay
+          as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the v1.324.0 removal of <code>CosmosIntIdValueGenerator</code>
+          is at <code>MMCA.Common/CHANGELOG.md:512</code> (inside the <code>[1.324.0]</code> section, <code>:496</code>), not the <code>:443</code>
+          the 2026-12-06 revision cites. The 2026-08-29 substitution behavior sits in
+          <code>Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs</code> at: the
+          preference order (<code>:35-36</code>), the no-database case (<code>:47-52</code>), the per-engine map loop
+          (<code>:75-78</code>), the configured engines and the pick (<code>:80-81</code>, <code>HasAnyConnectionString</code> at
+          <code>:195-200</code>), the startup message (<code>:526</code>), <code>ResolveLogical</code> (<code>:93</code>), the substitution call
+          (<code>:97</code>) and body (<code>:128-129</code>), and the doc comment quoting &quot;The ConnectionString property has
+          not been initialized&quot; (<code>:109-119</code>). The 2026-10-01 and 2026-10-06 revisions cite
+          <code>CosmosDbContext.cs:119-121</code>, <code>Extensions.Health.cs:213-238</code>, <code>DataSourceEntrySettings.cs:53</code>,
+          <code>CosmosDataSourceEngine.cs:44</code> and resolver lines <code>:96</code>/<code>:127-128</code>; the current lines are
+          <code>:123-127</code>, <code>:237-285</code>, <code>:55</code>, <code>:43</code> and <code>:97</code>/<code>:128-129</code>, as the live sections already cite.
+          Cosmos <code>SubstitutionPriority</code> is at <code>CosmosDataSourceEngine.cs:27</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -715,6 +738,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

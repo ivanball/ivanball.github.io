@@ -28,6 +28,8 @@ Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path d
 Standard instead of Basic while `conferenceMode` is on; anchors refreshed.
 Revised 2026-12-06: the retired `AtlDevCon` downgrade runbook is no longer cited as evidence (ADC
 #392 deleted it; `infra/DISASTER-RECOVERY.md` records its retirement), and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after `infra/main.bicep` grew above the database
+declarations.
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -62,13 +64,13 @@ Adopt **database-per-service**: each service owns its own physical database with
 - **ADC** runs `ADC_Identity`, `ADC_Conference`, `ADC_Engagement`, `ADC_Notification`: locally on
   the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
   `ADC_Conference` and `ADC_Engagement` move to S2 Standard while `conferenceMode` is on
-  (`MMCA.ADC/infra/main.bicep:235-238`, `:1552-1554`). Those four are the
+  (`MMCA.ADC/infra/main.bicep:242-245`, `:1559-1561`). Those four are the
   entire application data estate: the legacy `AtlDevCon` database was exported to a bacpac blob in the
   `sql-archive` container and dropped on 2026-09-02, and `infra/main.bicep` no
   longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
   versioning were off), so there is no restore path to the pre-cutover `AtlDevCon` data; its contents
   had already been copied into the per-service databases at cutover, and those four databases keep
-  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1515-1521`, `MMCA.ADC/infra/main.bicep:1567`,
+  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1522-1528`, `MMCA.ADC/infra/main.bicep:1574`,
   `MMCA.ADC/infra/DISASTER-RECOVERY.md:27`). The downgrade, export and drop runbook that carried out
   the archive is retired, with git history keeping it (`MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32`).
 - **Per-source outbox.** Each database has its own `OutboxMessages`; the `OutboxProcessor` drains
@@ -267,3 +269,20 @@ moved. The earlier revisions keep the anchors they recorded.
    `serviceDatabaseLtr` policy at `MMCA.ADC/infra/main.bicep:1567` (was `:1323`), weekly `P4W`,
    monthly `P12M`, yearly `P1Y` at `:1572-1574` (was `:1328-1330`, values unchanged);
    `MMCA.Helpdesk/AGENTS.md:64` is unchanged.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+one instance per database, no module DbContext class, and four per-service `ADC_*` databases with
+PITR plus LTR as the only restore path (two of them at S2 Standard while `conferenceMode` is on).
+Only the `infra/main.bicep` anchors cited in the Decision bullet moved. The earlier revisions keep
+the anchors they recorded.
+
+1. Anchors re-verified against current source: `conferenceScaledDatabaseNames` at
+   `MMCA.ADC/infra/main.bicep:242-245` (was `:235-238`), still listing only `ADC_Conference` and
+   `ADC_Engagement`, with the `S2` / `Standard` versus `Basic` (capacity 5) sku expression at
+   `:1559-1561` (was `:1552-1554`, behavior unchanged); the `AtlDevCon` archived-and-dropped note
+   at `MMCA.ADC/infra/main.bicep:1522-1528` (was `:1515-1521`), with the 2026-10-03 bacpac deletion
+   sentence at `:1527-1528` and the second mention in the LTR comment at `:1572-1573`; the
+   `serviceDatabaseLtr` policy at `MMCA.ADC/infra/main.bicep:1574` (was `:1567`), weekly `P4W`,
+   monthly `P12M`, yearly `P1Y` at `:1579-1581` (values unchanged);
+   `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` and `:31-32` are unchanged.

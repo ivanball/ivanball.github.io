@@ -283,7 +283,9 @@
           Helpdesk package pins.
           Revised 2026-12-06: the Trade-offs now record both apps&#39; 40 percent retry cap and their every-run
           E2E route log upload beside the TRX folder, and anchors refreshed after later edits to both apps&#39;
-          workflows, MMCA.Common&#39;s <code>ci.yml</code> and the Helpdesk package pins.</p>
+          workflows, MMCA.Common&#39;s <code>ci.yml</code> and the Helpdesk package pins.
+          Revised 2026-12-08: anchors refreshed after the v1.339.0 levers wave moved ADC&#39;s <code>deploy.yml</code> and
+          MMCA.Common&#39;s <code>ci.yml</code>.</p>
           <h2 id="context">Context</h2>
           <p>Rubric section 23 asks for client-side performance that is measured rather than assumed, naming Core
           Web Vitals (LCP, INP, CLS) or an equivalent as the evidence
@@ -379,12 +381,12 @@
           <code>dotnet test --project ...E2E.Tests.csproj</code> with no filter (ADC <code>.github/workflows/e2e.yml:485-490</code>,
           Store <code>:517-522</code>) and points <code>WEB_VITALS_OUTPUT_DIR</code> at the uploaded diagnostics directory (ADC
           <code>:430</code>, Store <code>:492</code>). <code>deploy.yml</code> calls that workflow chromium-only as <code>e2e-gate</code> (ADC
-          <code>deploy.yml:1289</code>, chromium at <code>:1303</code>; Store <code>:1076</code>, chromium at <code>:1089</code>), and the <code>deploy</code>
-          job both lists it in <code>needs</code> (ADC <code>:1712</code>, Store <code>:1483</code>) and requires it to be <code>success</code> or
-          <code>skipped</code> (ADC <code>:1750</code>, Store <code>:1517</code>). A
+          <code>deploy.yml:1306</code>, chromium at <code>:1320</code>; Store <code>:1076</code>, chromium at <code>:1089</code>), and the <code>deploy</code>
+          job both lists it in <code>needs</code> (ADC <code>:1729</code>, Store <code>:1483</code>) and requires it to be <code>success</code> or
+          <code>skipped</code> (ADC <code>:1767</code>, Store <code>:1517</code>). A
           front-end performance budget is therefore a production precondition on the same footing as the SBOM,
           the cost guard and the freshness gates, and <code>deploy.yml</code> says so where the k6 gate is defined (ADC
-          <code>:1351-1352</code>, Store <code>:1137-1138</code>).</li>
+          <code>:1368-1369</code>, Store <code>:1137-1138</code>).</li>
           <li><strong>The framework measures its own UI, under the good band and a tighter INP ceiling.</strong>
           <code>WebVitalsE2ETests</code>
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/WebVitals/WebVitalsE2ETests.cs:17</code>) measures the
@@ -448,14 +450,14 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The gate is ui-scoped and may legitimately skip.</strong> Both apps gate <code>e2e-gate</code> on a <code>ui</code> change
-          filter (ADC <code>deploy.yml:1300</code>, Store <code>:1086</code>) and <code>deploy</code> accepts <code>skipped</code> for it (ADC <code>:1750</code>,
+          filter (ADC <code>deploy.yml:1317</code>, Store <code>:1086</code>) and <code>deploy</code> accepts <code>skipped</code> for it (ADC <code>:1767</code>,
           Store <code>:1517</code>), so a backend-only or infra-only deploy ships with no Web Vitals measurement of that
-          commit. The test gate on such a deploy is the pull request&#39;s required checks (ADC <code>:1295-1299</code>,
+          commit. The test gate on such a deploy is the pull request&#39;s required checks (ADC <code>:1312-1316</code>,
           Store <code>:1082-1085</code>), which run no browser, so they leave this budget unmeasured on those deploys.
           Same intended cost trade as the accessibility gate, and the same caveat: &quot;deployed&quot;
           does not always mean &quot;the budget ran on this commit&quot;.</li>
           <li><strong>It never runs on a pull request.</strong> The E2E project is in neither solution filter and the gate is
-          push/dispatch only (ADC <code>deploy.yml:1300</code>, Store <code>:1086</code>), so a regression is caught between merge and
+          push/dispatch only (ADC <code>deploy.yml:1317</code>, Store <code>:1086</code>), so a regression is caught between merge and
           rollout, not before merge.</li>
           <li><strong>The measured configuration is not the production one.</strong> CI pins the UI to <code>InteractiveServer</code>
           (ADC <code>e2e.yml:282</code>, Store <code>:298</code>), so the numbers describe Server-mode prerender-then-hydrate under
@@ -468,7 +470,7 @@
           <li><strong>LCP and CLS are Chromium-only.</strong> On Firefox and WebKit those observers fail silently and the
           fields stay 0, so the assertions pass vacuously (<code>WebVitalsCollector.cs:14-16</code>). The deploy gate is
           chromium-only, so this is real only for MMCA.Common&#39;s three-engine <code>ui-e2e</code> matrix
-          (<code>MMCA.Common/.github/workflows/ci.yml:356</code>, matrix at <code>:365</code>), where two of the three legs assert LCP and CLS against
+          (<code>MMCA.Common/.github/workflows/ci.yml:368</code>, matrix at <code>:377</code>), where two of the three legs assert LCP and CLS against
           nothing. The gallery&#39;s <code>AssertSomethingWasMeasured</code> guard catches only the total-vacuity case
           (nothing measured at all), not this per-metric one.</li>
           <li><strong>Coverage is a hand-picked page list.</strong> Four pages in ADC and four in Store, against far larger
@@ -484,8 +486,8 @@
           <code>artifacts/</code> directory that only the failure-only diagnostics bundle uploads (ADC <code>e2e.yml:575-585</code>,
           <code>if: failure()</code> at <code>:579</code>; Store <code>:601-611</code>, <code>:605</code>), so a green run&#39;s <code>web-vitals-*.json</code> is
           discarded with the runner. MMCA.Common&#39;s <code>ui-e2e</code> job sets no <code>WEB_VITALS_OUTPUT_DIR</code> at all (its
-          test step sets only <code>E2E_HEADLESS</code> and <code>E2E_BROWSER</code>, <code>ci.yml:513-515</code>) and uploads no Web Vitals
-          artifact of its own (its one upload is Playwright traces, on failure only, <code>ci.yml:521-527</code>), so
+          test step sets only <code>E2E_HEADLESS</code> and <code>E2E_BROWSER</code>, <code>ci.yml:525-527</code>) and uploads no Web Vitals
+          artifact of its own (its one upload is Playwright traces, on failure only, <code>ci.yml:533-539</code>), so
           there the JSON lands in <code>artifacts/</code> under the test run&#39;s working directory
           (<code>WebVitalsCollector.cs:65-66</code>), which no step uploads. Both apps keep two uploads from every run,
           pass or fail, each with 14-day retention: the E2E route log (ADC <code>e2e.yml:535-544</code>, Store
@@ -672,6 +674,23 @@
           <code>E2E_BROWSER</code> <code>:515</code>), failure-only trace upload <code>:521-527</code> (<code>if: failure()</code> <code>:522</code>);
           <code>MMCA.Helpdesk/Directory.Packages.props:94</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the budget, the measurement flow, the
+          chromium-only ui-scoped <code>e2e-gate</code>, ADC&#39;s two conditional gates (<code>e2e-gate</code>, <code>ai-eval-gate</code>) and
+          Store&#39;s one, both apps&#39; retry cap and every-run uploads, the failure-only diagnostics upload,
+          MMCA.Common&#39;s three-engine <code>ui-e2e</code> matrix with no <code>WEB_VITALS_OUTPUT_DIR</code>, and Helpdesk&#39;s lack of
+          any E2E test project are unchanged. Only line anchors in ADC&#39;s <code>deploy.yml</code> and MMCA.Common&#39;s
+          <code>ci.yml</code> moved; Store&#39;s workflows, both apps&#39; <code>e2e.yml</code> files and the Helpdesk pin keep the anchors
+          the 2026-12-06 revision gave them, and the dated revisions above keep the anchors they were written
+          with.</p>
+          <ol>
+          <li>Anchors re-verified against current source: ADC <code>deploy.yml</code> <code>e2e-gate</code> <code>:1306</code> (ui-scoped <code>if</code>
+          <code>:1317</code>, chromium <code>:1320</code>, PR-checks comment <code>:1312-1316</code>), Web Vitals comment <code>:1368-1369</code>,
+          <code>needs</code> <code>:1729</code>, two-conditional-gates comment <code>:1754</code>, success-or-skipped <code>:1767-1768</code>,
+          <code>ai-eval-gate</code> defined at <code>:761</code>; MMCA.Common <code>ci.yml</code> <code>ui-e2e</code> <code>:368</code>, matrix <code>:377</code>, test step
+          <code>:523</code>, test-step env <code>:525-527</code> (<code>E2E_HEADLESS</code> <code>:526</code>, <code>E2E_BROWSER</code> <code>:527</code>), failure-only trace
+          upload <code>:533-539</code> (<code>if: failure()</code> <code>:534</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="063-accessibility-conformance-gate.html">ADR-063</a> (the structural sibling: the same package, the same
           Playwright suite and the same deploy gate, applied to WCAG 2.1 AA instead of load performance),
@@ -707,6 +726,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

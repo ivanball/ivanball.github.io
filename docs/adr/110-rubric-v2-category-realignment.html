@@ -270,7 +270,10 @@
           unchanged, and the backlog headers are recorded as carrying the framework pin as well. Revised
           2026-12-06: evidence dates moved to the 2026-11-23 re-scores at v1.315.0, which lowered MMCA.Common&#39;s
           section 16 row from M4/I9 to M4/I8; every header now also carries a 2026-11-24 facts re-verification
-          line, and the messaging rationale no longer names MassTransit, which left MMCA.Common in v1.316.0.</p>
+          line, and the messaging rationale no longer names MassTransit, which left MMCA.Common in v1.316.0.
+          Revised 2026-12-08: evidence dates for MMCA.Common and MMCA.ADC moved to the 2026-12-06 re-scores
+          at v1.338.0 with every cited value unchanged, and only MMCA.Store&#39;s headers still carry a facts
+          re-verification line.</p>
           <h2 id="context">Context</h2>
           <p>The 34-category Architecture Evaluation Criteria
           (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md</code>) is the only basis on which the
@@ -314,7 +317,7 @@
           and stating the scope-out in the scorecard&#39;s N/A note (Sigma-weight 79). MMCA.Common was scoped
           out the same way at the rebase and is no longer: it scores the category from 2026-09-11, first at
           M2/I5 when <code>MMCA.Common.AI</code> shipped under <a href="120-governed-chat-client-boundary.html">ADR-120</a>, and at
-          M3/I6 from 2026-09-15 (M4/I8 as of 2026-11-23, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:81</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
+          M3/I6 from 2026-09-15 (M4/I8 as of 2026-12-06, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:80</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
           MMCA.ADC scores it: its AI
           session-scoring feature calls the Anthropic Messages API in production, so the weight-2 category
           is live in both of its denominators from the 2026-09-04 re-score
@@ -345,10 +348,10 @@
           its weight-2 row re-enters both denominators and its sum returns to 81. Since the rebase, every
           repo has re-scored section 10 against the v2 criteria, so no row carries a merged-prior figure:
           MMCA.Common re-scored it on 2026-09-04 and confirmed it, and its row reads M4/I8 after the
-          2026-11-23 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:75</code>); MMCA.Store&#39;s row reads M3/I8
-          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:53</code>); MMCA.ADC&#39;s row scores it on the
-          v2 criteria at M3/I8 (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:76</code>, evidence as of
-          2026-11-23 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
+          2026-12-06 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:74</code>); MMCA.Store&#39;s row reads M3/I8
+          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:53</code>, evidence as of 2026-11-23); MMCA.ADC&#39;s
+          row scores it on the v2 criteria at M3/I8 (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:74</code>,
+          evidence as of 2026-12-06 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
           </li>
           <li><p><strong>Landing order.</strong> The rubric, the three scorecards, the three backlogs, and this record land in
           one Website PR, because the workflow reads its category list from the scorecard rows and a rubric
@@ -375,9 +378,10 @@
           <li>The index trend line carries a denominator change. The headers recorded both the old and the
           new fractions only in the 2026-09-04 cycle where it happened (the rubric v2 PR, Website <code>b697c84</code>,
           and the same-day MMCA.ADC re-score, Website <code>994fad9</code>); today both the scorecard and the backlog
-          headers carry the current fractions alone, with the evidence date and the framework pin plus a
-          separate &quot;Facts re-verified&quot; line naming the later framework version at which the scores were
-          re-checked unchanged, and only the scorecard adds the rubric version (no backlog header names one),
+          headers carry the current fractions alone, with the evidence date and the framework pin (MMCA.Store&#39;s
+          scorecard and backlog headers also carry a separate &quot;Facts re-verified&quot; line naming the later
+          framework version at which the scores were re-checked unchanged; MMCA.Common&#39;s and MMCA.ADC&#39;s
+          carry none), and only the scorecard adds the rubric version (no backlog header names one),
           so a cross-boundary comparison has to read the scorecard&#39;s version line rather than a header note.</li>
           <li>§10 is scored at carried figures that were earned against different criteria until the first
           re-score, which the row says explicitly. Store&#39;s §10 sits at implementation 8, so its
@@ -534,6 +538,34 @@
           <code>DriftAnalysis-prompt.md:158</code>, <code>:164</code>; <code>MMCA.Common/CHANGELOG.md:579</code>;
           <code>MMCA.Common/Directory.Packages.props:164-167</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the 34-category numbering, the section 10 and
+          section 16 replacements, the three weight sums and every scored value this record cites are
+          unchanged; what moved is the evidence date of the MMCA.Common and MMCA.ADC scorecards and backlogs,
+          the facts re-verification line those two repos no longer carry, and the line positions of the
+          scorecard rows.</p>
+          <ol>
+          <li>MMCA.Common and MMCA.ADC were re-scored on 2026-12-06 at v1.338.0, still on rubric version 2
+          (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:5</code>, <code>adc-ArchitectureScorecard.md:5</code>;
+          backlogs <code>common-RemediationBacklog.md:3</code>, <code>adc-RemediationBacklog.md:3</code>). MMCA.Store keeps its
+          2026-11-23 evidence at v1.315.0 (<code>store-ArchitectureScorecard.md:5</code>, <code>store-RemediationBacklog.md:3</code>).
+          Item 2 of the Decision now carries the 2026-12-06 date for MMCA.Common, and item 5 carries it
+          for both MMCA.Common and MMCA.ADC.</li>
+          <li>The values are unchanged: MMCA.Common section 10 weight 3, M4/I8, 12/24
+          (<code>common-ArchitectureScorecard.md:74</code>) and section 16 weight 2, M4/I8, 8/16 (<code>:80</code>), Sigma-weight
+          82 from 328/4 (<code>:9</code>), with the summary still crediting guardrails and evaluation as the partial
+          criteria (<code>:15</code>); MMCA.ADC section 10 weight 3, M3/I8, 9/24 (<code>adc-ArchitectureScorecard.md:74</code>) and
+          section 16 weight 2, M4/I9, 8/18 (<code>:80</code>), Sigma-weight 81 from 324/4 (<code>:9</code>, weight total 81 at
+          <code>adc-RemediationBacklog.md:3</code>); MMCA.Store section 10 M3/I8 (<code>store-ArchitectureScorecard.md:53</code>)
+          and section 16 N/A (<code>:59</code>).</li>
+          <li>The &quot;Facts re-verified 2026-11-24 against MMCA.Common v1.318.0&quot; line now sits only in MMCA.Store&#39;s
+          headers (<code>store-ArchitectureScorecard.md:7</code>, <code>store-RemediationBacklog.md:5</code>); the MMCA.Common and
+          MMCA.ADC re-scores dropped it. The first Trade-offs bullet now says so.</li>
+          <li>Anchors re-verified against current source: <code>common-ArchitectureScorecard.md:5</code>, <code>:9</code>, <code>:15</code>,
+          <code>:74</code>, <code>:80</code>; <code>adc-ArchitectureScorecard.md:5</code>, <code>:9</code>, <code>:74</code>, <code>:80</code>;
+          <code>store-ArchitectureScorecard.md:5</code>, <code>:7</code>, <code>:53</code>, <code>:59</code>; <code>common-RemediationBacklog.md:3</code>;
+          <code>adc-RemediationBacklog.md:3</code>; <code>store-RemediationBacklog.md:3</code>, <code>:5</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -553,6 +585,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

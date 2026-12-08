@@ -49,23 +49,27 @@ Revised 2026-12-06: the seed's own CI now pins its suite at a 235-test floor aga
 248-test run while the generated app stays unpinned, the fitness map declares 28 sealed subclasses,
 and the seed measurements were re-taken at MMCA.Helpdesk `a811928` (13 projects, 206 files, 17,781
 lines, 57 pins) with the host, template and CI anchors re-pointed.
+Revised 2026-12-08: a generated app now also inherits the seed's standalone `SourceFileLengthTests`
+(a 400-line cap on hand-written `Source/` files), and the seed measurements were re-taken at
+MMCA.Helpdesk `f1102ca` (13 projects, 207 files, 17,794 lines, 57 pins) with the build-by-hand
+anchors re-pointed.
 
 ## Context
 
 [Build by hand](../guides/common-BUILD-BY-HAND.md) is accurate and complete, and phases 1 through 6
-of it are transcription work (`common-BUILD-BY-HAND.md:98` through `:1288`). Its own instruction for
-the load-bearing parts is "copy `MMCA.Helpdesk/Directory.Build.props`" (`:171`), "copy MMCA.ADC's
+of it are transcription work (`common-BUILD-BY-HAND.md:98` through `:1292`). Its own instruction for
+the load-bearing parts is "copy `MMCA.Helpdesk/Directory.Build.props`" (`:173-174`), "copy MMCA.ADC's
 `.editorconfig` verbatim" (`:116`), "copy the relevant rows from MMCA.ADC/Directory.Packages.props"
-(`:159`). That walkthrough was the whole of
+(`:161`). That walkthrough was the whole of
 [Getting Started](../guides/common-GETTING-STARTED.md) when this decision was taken; Getting Started
 is now the six-step `dotnet new install MMCA.Templates` path
 (`common-GETTING-STARTED.md:10-22`) and the by-hand transcription moved to its own guide.
 
 Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-starts by hand-creating **13 projects, 206 files, and 17,781 lines** before a line of its own
-business logic. The method, re-run on 2026-12-06 at MMCA.Helpdesk `a811928` and stated here so the
-figures can be reproduced rather than trusted: every tracked file under `Source/` and `Tests/` (199
-files: 195 text files carrying 16,731 lines, plus four PNG icons under the web host's
+starts by hand-creating **13 projects, 207 files, and 17,794 lines** before a line of its own
+business logic. The method, re-run on 2026-12-08 at MMCA.Helpdesk `f1102ca` and stated here so the
+figures can be reproduced rather than trusted: every tracked file under `Source/` and `Tests/` (200
+files: 196 text files carrying 16,744 lines, plus four PNG icons under the web host's
 `wwwroot/icons/` that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
 seven are an 804-line `.editorconfig`, a 100-line `Directory.Packages.props` carrying 57 pins,
 a 70-line `Directory.Build.props`, a 7-line `Directory.Build.targets` that imports the local-source
@@ -299,7 +303,11 @@ silently: the output still compiles, it just carries someone else's domain vocab
   hands over the whole fitness map: all 28 sealed subclasses in
   `Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` reach a generated app,
   `IntegrationEventContractTests` (at `:99`) included, and it is frozen on its own event rather than
-  the seed's, so it passes on arrival. The seed side is pinned: its CI runs the solution with a
+  the seed's, so it passes on arrival. The two standalone layout rules under
+  `Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/` reach it as well, since no
+  `template.json` or `stage.ps1` exclusion names them: `FolderWidthTests` (`FolderWidthTests.cs:8`)
+  and `SourceFileLengthTests` (`SourceFileLengthTests.cs:8`), which fails any hand-written `.cs` file
+  under `Source/` over 400 lines with no baseline (`:4-6`). The seed side is pinned: its CI runs the solution with a
   solution-wide floor of `--minimum-expected-tests 235` (`.github/workflows/ci.yml:166`), about 95
   percent of the 248 tests its rationale comment documents for a measured `main` run
   (`ci.yml:158-163`). A generated app that turns off shape axes runs fewer than the seed, and no gate
@@ -513,3 +521,32 @@ measurements and several anchors moved with the tree.
    `postgresql-canary` at `:251` with its `postgres:17` service at `:263`, `continue-on-error: true`
    at `:260` and the canary step at `:314-318`; `IntegrationEventContractTests` at
    `ArchitectureTests.cs:99` and the `Tickets.TicketOpened.v1` literal at `:107`.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. No decision changed: the template pack is still staged from
+the seed, the fitness map still declares 28 sealed subclasses with `IntegrationEventContractTests`
+at `ArchitectureTests.cs:99` and its `Tickets.TicketOpened.v1` literal at `:107`, the seven root
+build files keep their 2026-12-06 line counts, and the seed's CI floor is still 235 against the
+documented 248-test run (`.github/workflows/ci.yml:158-166`). A new standalone fitness rule, the
+seed measurements and the build-by-hand anchors moved with the tree.
+
+1. The seed's architecture-test project gained a standalone layout rule outside
+   `ArchitectureTests.cs`: `SourceFileLengthTests`
+   (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs:8`), which
+   fails any hand-written `.cs` file under `Source/` over 400 lines, with no baseline (`:4-6`). It
+   sits in `Layout/` beside `FolderWidthTests` (`Layout/FolderWidthTests.cs:8`), and no
+   `template.json` or `stage.ps1` exclusion names either, so both reach a
+   generated app. The Trade-offs text now says so.
+2. The seed measurements were re-taken at MMCA.Helpdesk `f1102ca` with the same method: 200 files
+   under `Source/` and `Tests/` (196 text files with 16,744 lines, plus the four PNG icons), plus
+   1,050 lines across the seven root build files (`.editorconfig` 804, `Directory.Packages.props`
+   100 with 57 `PackageVersion` entries, `Directory.Build.props` 70, `Directory.Build.targets` 7,
+   `global.json` 9, `nuget.config` 26, `MMCA.Helpdesk.slnx` 34), for 207 files and 17,794 lines.
+   The 13 projects are unchanged; `build/templates/MMCA.Templates.csproj` sits outside `Source/` and
+   `Tests/` and so outside the method. The Context text now says so.
+3. Anchors re-verified against current source: the by-hand guide's Phases 1 through 6 at
+   `common-BUILD-BY-HAND.md:98` through `:1292` (Phase 7 opens at `:1294`), the
+   `Directory.Build.props` copy instruction at `:173-174` (its heading at `:170`), the
+   `Directory.Packages.props` copy instruction at `:161`, and the `.editorconfig` instruction at
+   `:116` (unchanged).

@@ -301,7 +301,9 @@
           reversing the non-atomic read-modify-write decision and its Alternatives rejected entry, while the
           lockout flag stays in <code>ICacheService</code>; a Redis fault drops the counters to per-replica counting rather
           than failing open; the timing burn derives at the current 210,000 iterations again; an account claim
-          is a sixth framework call site; <code>auth-ip</code> covers two OAuth endpoints; see Revision (2026-12-06).</p>
+          is a sixth framework call site; <code>auth-ip</code> covers two OAuth endpoints; see Revision (2026-12-06).
+          Revised 2026-12-08: anchors refreshed after Common #870 split <code>AuthenticationServiceBase</code> into
+          partial files.</p>
           <h2 id="context">Context</h2>
           <p>ADR-019&#39;s global rate limiter is <strong>principal-keyed</strong>: it caps requests per authenticated principal,
           and anonymous traffic is exempt with one metered exception, the configured real-time hub path
@@ -374,7 +376,7 @@
           never matches a user but still increments a counter, falls back to the same trim-and-lowercase shape
           so its variants collapse too.</li>
           <li><strong>Counter increments are atomic, in a fixed window.</strong> Since Common v1.325.0
-          (<code>MMCA.Common/CHANGELOG.md:401</code>, heading <code>:395</code>) the counters run on <code>ICounterStore</code>, whose
+          (<code>MMCA.Common/CHANGELOG.md:470</code>, heading <code>:464</code>) the counters run on <code>ICounterStore</code>, whose
           <code>IncrementAsync(key, window)</code> (<code>ICounterStore.cs:34</code>) returns the new count and lets only the
           increment that creates a counter set its lifetime, so later increments never extend the window
           (<code>:11-13</code>). This reverses the earlier decision to keep the counters a non-atomic read-modify-write
@@ -402,8 +404,8 @@
           memory in the monolith, the two-level cache when Redis is wired).</li>
           <li><strong>Returns <code>Result</code> (ADR-013)</strong>, so the HTTP edge maps each failure by its error type without the
           endpoint special-casing it: <code>AuthenticationServiceBase</code> passes the lockout error through unchanged
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:174</code>, returned
-          through <code>SignInFailed</code> at <code>:177</code>) and
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46</code>,
+          returned through <code>SignInFailed</code> at <code>:49</code>) and
           <code>ApiControllerBase.HandleFailure</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50</code>) resolves the
           status through <code>ErrorHttpMapping</code> (<code>:63</code>, which ranks the most severe error type,
@@ -414,15 +416,18 @@
           (<code>ApiControllerBase.cs:75</code>, <code>:89-112</code>), so a locked-out client learns when the lockout ends; the
           same method sends the header on a <code>503</code> whose <code>Unavailable</code> error carries one (<code>:96-98</code>).</li>
           <li><strong>Centralized in framework code, not in consumer code.</strong> The login and registration call sequence
-          lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code> (<code>MMCA.Common.Application.Auth</code>): <code>CheckLockoutAsync</code>
-          before credential validation, <code>IncrementFailedAttemptsAsync</code> on each failed attempt (a wrong
-          password, and also a wrong second-factor code, <code>TwoFactorInvalidCode</code>, which bumps the same
-          email-keyed counter: <code>AuthenticationServiceBase.cs:881</code>, check <code>:888</code>, increment <code>:890</code>),
-          <code>ResetFailedAttemptsAsync</code> on a successful login (<code>:272</code>), and <code>CheckRegistrationRateLimitAsync</code> /
-          <code>IncrementRegistrationCountAsync</code> around sign-up (<code>:320</code>, <code>:383</code>). The password branch treats a
-          machine client&#39;s service account (ADR-140) like an account with no stored credential: burn, count,
-          generic <code>401</code> (<code>:198</code>, burn <code>:200</code>, increment <code>:201</code>, <code>CanSignInWithPassword</code> <code>:946</code>); a wrong
-          password increments at <code>:211</code>. Six further framework call sites
+          lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code> (<code>MMCA.Common.Application.Auth</code>, a partial class whose
+          login, sign-in-gate and registration parts sit in <code>AuthenticationServiceBase.Login.cs</code>,
+          <code>AuthenticationServiceBase.SignInGates.cs</code> and <code>AuthenticationServiceBase.Registration.cs</code>):
+          <code>CheckLockoutAsync</code> before credential validation, <code>IncrementFailedAttemptsAsync</code> on each failed
+          attempt (a wrong password, and also a wrong second-factor code, <code>TwoFactorInvalidCode</code>, which bumps
+          the same email-keyed counter: <code>AuthenticationServiceBase.SignInGates.cs:68</code>, check <code>:75</code>, increment
+          <code>:77</code>), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs:144</code>),
+          and <code>CheckRegistrationRateLimitAsync</code> / <code>IncrementRegistrationCountAsync</code> around sign-up
+          (<code>AuthenticationServiceBase.Registration.cs:41</code>, <code>:104</code>). The password branch treats a machine
+          client&#39;s service account (ADR-140) like an account with no stored credential: burn, count, generic
+          <code>401</code> (<code>AuthenticationServiceBase.Login.cs:70</code>, burn <code>:72</code>, increment <code>:73</code>,
+          <code>CanSignInWithPassword</code> <code>:180</code>); a wrong password increments at <code>:83</code>. Six further framework call sites
           sit outside that base. <code>ResetPasswordHandlerBase</code> takes <code>ILoginProtectionService</code> as a constructor
           dependency (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46</code>)
           and calls <code>ResetFailedAttemptsAsync(request.Email)</code> once the new credential is persisted (<code>:120</code>),
@@ -969,6 +974,32 @@
           <code>ChangePasswordHandlerBase.cs</code> (<code>:60</code>, <code>:95-99</code>, <code>:102</code>, <code>:110</code>, <code>:115</code>, <code>:144-145</code>), the three
           two-factor bases and <code>TwoFactorAttemptKey.cs:20-21</code> are unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No behavior changed: the atomic fixed-window counters, the
+          email-keyed lockout, the backoff formula, the thresholds, the per-IP registration throttle, the <code>429</code>
+          answers with <code>Retry-After</code> and the login step order are as the 2026-12-06 Revision records them. What
+          moved is the file layout: Common #870 split <code>AuthenticationServiceBase&lt;TUser&gt;</code> into partial files by
+          concern, so the login, sign-in-gate and registration steps now sit in
+          <code>AuthenticationServiceBase.Login.cs</code>, <code>AuthenticationServiceBase.SignInGates.cs</code> and
+          <code>AuthenticationServiceBase.Registration.cs</code>. The live Decision anchors were re-pointed; the anchors
+          inside the dated revisions above (including the <code>AuthenticationServiceBase.cs</code> lines and
+          <code>MMCA.Common/CHANGELOG.md:401</code> of the 2026-12-06 pass and the <code>SoftDeletedUserCache.cs</code> lines of the
+          2026-12-02 pass) record those passes as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs</code> lockout
+          check <code>:46</code> (returned through <code>SignInFailed</code> at <code>:49</code>), credential-less branch <code>:70</code> (burn <code>:72</code>,
+          increment <code>:73</code>), wrong-password increment <code>:83</code>, app gate call <code>:95</code>, <code>CheckEmailConfirmed</code> call
+          <code>:108</code>, second-factor call <code>:117</code>, reset <code>:144</code>, rehash call <code>:165</code> (defined <code>:243</code>),
+          <code>CanSignInWithPassword</code> <code>:180</code>, <code>BurnPasswordVerificationCost</code> <code>:197</code>, <code>SignInFailed</code> <code>:215</code>;
+          <code>AuthenticationServiceBase.SignInGates.cs</code> <code>CheckEmailConfirmed</code> <code>:24</code>,
+          <code>ChallengeSecondFactorCountingFailuresAsync</code> <code>:68</code> (<code>TwoFactorInvalidCode</code> check <code>:75</code>, increment
+          <code>:77</code>), <code>ValidateLoginCandidateAsync</code> hook <code>:101</code>; <code>AuthenticationServiceBase.Registration.cs</code>
+          registration check <code>:41</code> and increment <code>:104</code>; the failed-sign-in Warning message stays in
+          <code>AuthenticationServiceBase.cs:184</code>. The Common 1.325.0 entry moving the counters to <code>ICounterStore</code>
+          is at <code>MMCA.Common/CHANGELOG.md:470</code> (heading <code>:464</code>); the Decision and Alternatives rejected
+          anchors were re-pointed.</li>
+          </ol>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>Keeping the counters a non-atomic read-modify-write on <code>ICacheService</code>.</strong> The counters were a get,
@@ -979,7 +1010,7 @@
           increments and stay under <code>MaxFailedAttempts</code>, and it slid every window forward on each write.
           Common v1.325.0 rejected it in favor of both remedies the 2026-07-25 pass had declined: the
           counters left <code>IDistributedCache</code> for their own <code>ctr:</code> keyspace of plain Redis strings, and the
-          increment became a Lua script (<code>MMCA.Common/CHANGELOG.md:401</code>;
+          increment became a Lua script (<code>MMCA.Common/CHANGELOG.md:470</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:4-8</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:10-13</code>). Because
           the counter keys never meet a cache entry, the <code>WRONGTYPE</code> failure that motivated the
@@ -1022,6 +1053,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#related">Related</a></li>
             </ul>

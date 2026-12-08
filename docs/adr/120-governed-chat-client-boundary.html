@@ -321,7 +321,13 @@
           Revised 2026-12-06: the Anthropic SDK pin is 13.16.0 (v1.330.0), ADC&#39;s Conference host no longer
           registers the <code>MMCA.Common.AI</code> meter itself because <code>MMCA.Common.Aspire</code> exports it,
           <code>PiiRedactionGuardrail</code>&#39;s JSON rewriting lives in the internal <code>JsonStringValues</code> helper both content
-          policies share, and anchors are refreshed.</p>
+          policies share, and anchors are refreshed.
+          Revised 2026-12-08: the streamed path holds back a bounded window a guardrail asks for, and the
+          content policy uses it while a blocked-response pattern is configured (v1.339.0); the evaluation
+          harness ships deterministic response scorers and a scored-corpus base (v1.339.0); a response calling
+          a tool the request did not offer is refused, and the injection markers match across any whitespace
+          and with invisible characters removed (v1.328.0); the Anthropic SDK pin is 13.18.0 (v1.341.0), and
+          anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Rubric section 16, AI-Native Application Architecture, asks one question of a product feature that
           calls a language model: is that dependency governed like any other external system, meaning
@@ -350,7 +356,7 @@
           its own trade-offs, where one feature, one provider and one model leave no general model-calling
           abstraction, so a second AI feature inherits the conventions by imitation rather than by
           construction. ADC scored M2/I5 on section 16 in the 2026-09-04 cycle, before the package existed,
-          and scores M4/I9 on it now (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:82</code>); Store
+          and scores M4/I9 on it now (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:80</code>); Store
           and Helpdesk have no feature that calls a model, so the category is N/A for them.</p>
           <p>Imitation is the wrong transport for this particular set of rules. Every one of them is a property
           of <em>calling a model</em>, not a property of <em>scoring a session</em>: an output-token ceiling, a wall-clock
@@ -375,8 +381,8 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI/MMCA.Common.AI.csproj:11</code>) for the hosting environment,
           the distributed cache, the configuration binder and the options validation pipeline, plus exactly
           one runtime package: <code>Microsoft.Extensions.AI</code> (<code>:30</code>), pinned per framework through
-          <code>$(MmcaExtensionsVersion)</code> (<code>MMCA.Common/Directory.Packages.props:145</code>: 10.11.1 on net10.0 at
-          <code>:50</code>, 11.0.1 on net11.0 at <code>:61</code>). The csproj states the reason in place
+          <code>$(MmcaExtensionsVersion)</code> (<code>MMCA.Common/Directory.Packages.props:147</code>: 10.11.1 on net10.0 at
+          <code>:52</code>, 11.0.1 on net11.0 at <code>:63</code>). The csproj states the reason in place
           (<code>MMCA.Common.AI.csproj:15-29</code>): everything the package governs is expressed in
           <code>Microsoft.Extensions.AI</code> primitives, so it needs nothing from Domain, Application or
           Infrastructure, must stay installable by a host that has taken none of them, and must not pin a
@@ -388,12 +394,12 @@
           an ungoverned <code>IChatClient</code> (<code>:43</code>). Two adapters ship, each one factory and one registration
           call: <code>MMCA.Common.AI.Anthropic</code> (<code>AnthropicAiProviderFactory.cs:14</code>, name at <code>:17</code>, the SDK&#39;s own
           <code>AsIChatClient</code> at <code>:48</code>, <code>AddAnthropicAiProvider()</code> at <code>DependencyInjection.cs:26</code>) over the
-          official Anthropic SDK (<code>MMCA.Common.AI.Anthropic.csproj:13</code>, pinned at 13.16.0,
-          <code>Directory.Packages.props:152</code>), and <code>MMCA.Common.AI.OpenAI</code> (<code>OpenAiProviderFactory.cs:18</code>, name
+          official Anthropic SDK (<code>MMCA.Common.AI.Anthropic.csproj:13</code>, pinned at 13.18.0,
+          <code>Directory.Packages.props:154</code>), and <code>MMCA.Common.AI.OpenAI</code> (<code>OpenAiProviderFactory.cs:18</code>, name
           at <code>:21</code>, <code>GetChatClient(model).AsIChatClient()</code> at <code>:45-47</code>, <code>AddOpenAiProvider()</code> at
           <code>DependencyInjection.cs:26</code>) over <code>Microsoft.Extensions.AI.OpenAI</code> and the official OpenAI SDK
           (<code>MMCA.Common.AI.OpenAI.csproj:13-14</code>; <code>Microsoft.Extensions.AI.OpenAI</code> on
-          <code>$(MmcaExtensionsVersion)</code> and <code>OpenAI</code> at 2.15.0, <code>Directory.Packages.props:157-158</code>).
+          <code>$(MmcaExtensionsVersion)</code> and <code>OpenAI</code> at 2.15.0, <code>Directory.Packages.props:159-160</code>).
           <code>Ai:Provider</code> is a plain string (<code>AiSettings.cs:59</code>) matched case-insensitively against the
           registered factory names (<code>Providers/AiProviderValidator.cs:41-42</code>), and
           <code>CreateProviderChatClient</code> (<code>DependencyInjection.cs:293</code>) matches the factory and asks it to build
@@ -467,17 +473,33 @@
           request has to name it in the confirmed list (<code>:43</code>, read at <code>:78-109</code>, checked at
           <code>BoundedChatClient.cs:318</code>), per request and never per session. With no policy registered every
           tool is stripped (<code>:300-303</code>), so the layer fails closed, and that combination is refused at
-          registration instead (<code>DependencyInjection.cs:241-248</code>).</p>
+          registration instead (<code>DependencyInjection.cs:241-248</code>). The gate holds on the way back too: a
+          response, buffered or streamed, that calls a tool the request did not offer (one the filter
+          stripped, one no caller declared, or any tool while <code>Ai:AllowTools</code> is false) is refused with
+          <code>ChatGuardrailException</code> (<code>RefuseUnofferedToolCalls</code> at <code>BoundedChatClient.cs:340-350</code>, called at
+          <code>:125</code> and <code>:157</code>), because a function-invocation layer a host wraps around this client resolves
+          a returned call against the caller&#39;s own tool list, which still holds every withheld tool
+          (<code>:329-336</code>); refusing the response is what makes &quot;not offered&quot; also mean &quot;not executed&quot; (since
+          v1.328.0, <code>MMCA.Common/CHANGELOG.md:373</code>).</p>
           </li>
           <li><p><strong>A host that inspects nothing does not start.</strong> <code>GuardrailChatClient</code>
-          (<code>Chat/GuardrailChatClient.cs:31</code>) runs every registered <code>IChatRequestRedactor</code>
-          (<code>Guardrails/IChatRequestRedactor.cs:25</code>) over the materialized messages first (<code>:126-135</code>), and
-          the redacted list is what the guardrails inspect and what the provider is sent (<code>:68</code>, <code>:95</code>).
+          (<code>Chat/GuardrailChatClient.cs:34</code>) runs every registered <code>IChatRequestRedactor</code>
+          (<code>Guardrails/IChatRequestRedactor.cs:25</code>) over the materialized messages first (<code>Redact</code> at
+          <code>:201-210</code>), and the redacted list is what the guardrails inspect and what the provider is sent
+          (<code>:71</code>, <code>:75</code>, <code>:98</code>, <code>:112</code>).
           Then every <code>IChatGuardrail</code> (<code>Chat/IChatGuardrail.cs:21</code>) inspects the request (<code>:28</code>), the
           buffered response (<code>:38</code>) and, on the streamed path, each update BEFORE it is yielded
           (<code>InspectStreamedUpdateAsync</code>, a default interface member that allows so an implementation written
-          earlier keeps compiling, <code>:57-60</code>; the per-update loop at <code>GuardrailChatClient.cs:99-116</code>), with
-          the first block throwing <code>ChatGuardrailException</code>. <code>Ai:RequireGuardrail</code> defaults to true
+          earlier keeps compiling, <code>:57-60</code>; the per-update loop at <code>GuardrailChatClient.cs:112-136</code>,
+          <code>InspectUpdateAsync</code> at <code>:149-171</code>), with the first block throwing <code>ChatGuardrailException</code>. A
+          guardrail that needs context across updates reports a bounded window instead of buffering the
+          answer: <code>StreamedHoldBackCharacters</code>, a default interface member returning <code>0</code>
+          (<code>IChatGuardrail.cs:77</code>). The client keeps the last N characters of the largest window unreleased,
+          hands each windowed guardrail the update joined to its tail (<code>WithTail</code> at
+          <code>GuardrailChatClient.cs:177-192</code>), yields an update only once its text has left the window and
+          releases the rest when the provider finishes (<code>:102-142</code>), so the latency cost is N characters
+          rather than the whole answer, and with every window at <code>0</code> each update is yielded as soon as it
+          is inspected (<code>:24-33</code>, since v1.339.0, <code>MMCA.Common/CHANGELOG.md:44</code>). <code>Ai:RequireGuardrail</code> defaults to true
           (<code>AiSettings.cs:125</code>), and an enabled host that registered no prompt-injection defense, an
           <code>IChatGuardrail</code> or <code>IChatRequestRedactor</code> whose implementation type implements the marker
           <code>IPromptInjectionGuardrail</code> (<code>Guardrails/IPromptInjectionGuardrail.cs:21</code>), is refused at
@@ -511,28 +533,40 @@
           <code>IChatGuardrail</code> it inspects the request, the buffered response and each streamed update. It binds
           <code>Ai:ContentPolicy</code> (<code>Guardrails/ContentPolicySettings.cs:36</code>). <code>InjectionMode</code>
           (<code>ContentPolicySettings.cs:45</code>) picks one of three answers to a marker in untrusted content, which is
-          every user-role and tool-role message (<code>IsUntrusted</code>, <code>ContentPolicyGuardrail.cs:315-316</code>), tool
+          every user-role and tool-role message (<code>IsUntrusted</code>, <code>ContentPolicyGuardrail.cs:327-328</code>), tool
           results included: a string result is matched as it is and a <code>JsonElement</code> result by its string
-          values, never its property names (<code>:319-325</code>, the reason on the type at <code>:43-51</code>):
+          values, never its property names (<code>MatchableText</code> at <code>:331-337</code>, the reason on the type at
+          <code>:43-51</code>):
           <code>Redact</code> (the default, <code>Guardrails/ContentPolicyInjectionMode.cs:23</code>) replaces the match with
           <code>RedactionPlaceholder</code> (<code>[redacted-instruction]</code> unless configured, <code>ContentPolicySettings.cs:39</code>,
           <code>:88</code>) and lets the call proceed, <code>Block</code> (<code>ContentPolicyInjectionMode.cs:29</code>) leaves the text alone and
           refuses the call naming the marker, <code>Off</code> (<code>:35</code>) does neither. The eight built-in markers are code
           rather than configuration (<code>ContentPolicyGuardrail.cs:95-105</code>): <code>ignore-previous-instructions</code>,
           <code>disregard-system-prompt</code>, <code>role-reassignment</code>, <code>new-instructions</code>, <code>reveal-system-prompt</code>,
-          <code>act-as-unrestricted</code>, <code>developer-mode</code> and <code>do-anything-now</code>. <code>AdditionalRequestPatterns</code>
+          <code>act-as-unrestricted</code>, <code>developer-mode</code> and <code>do-anything-now</code>. Each space in a built-in marker
+          accepts any run of whitespace, and every marker, the configured ones included, is matched on the
+          text with its invisible characters removed (zero-width and other format characters, tag
+          characters, smuggling variation selectors), so neither a doubled space nor a zero-width character
+          hides one (<code>:53-59</code>, <code>InvisibleText.Strip</code> at <code>:362</code> and <code>:426</code>, since v1.328.0,
+          <code>MMCA.Common/CHANGELOG.md:373</code>). <code>AdditionalRequestPatterns</code>
           (<code>ContentPolicySettings.cs:55</code>) merges an application&#39;s own regular expressions into that list, and
           <code>BlockedResponsePatterns</code> (<code>:75</code>) is the other half: inspected on the buffered response
-          (<code>ContentPolicyGuardrail.cs:185-193</code>) and on each streamed update (<code>:202-210</code>), refusing by pattern index
-          and never echoing the text that matched (<code>InspectAnswerText</code> at <code>:288</code>). Only user-role and
+          (<code>ContentPolicyGuardrail.cs:185-193</code>) and on each streamed update (<code>:214-222</code>), refusing by pattern index
+          and never echoing the text that matched (<code>InspectAnswerText</code> at <code>:300</code>). While at least one
+          blocked-response pattern is configured the policy asks the client for a hold-back window of
+          <code>StreamedHoldBackCharacters</code> (<code>ContentPolicyGuardrail.cs:201-202</code>; <code>ContentPolicySettings.cs:117</code>,
+          default 128 at <code>:91</code>, validated 0 to 4096 at <code>:94</code> and <code>:116</code>), so a pattern split across two
+          updates is caught before any of it reaches the caller; a match longer than the window can still
+          straddle released text on the streamed path (<code>MMCA.Common/CHANGELOG.md:44</code>). Only user-role and
           tool-role messages are ever rewritten, never the application&#39;s system prompt or a prior assistant
           turn (<code>Redact</code> at <code>ContentPolicyGuardrail.cs:136-156</code>, role filter at <code>:152</code>). Within a rewritten
           message an item with no marker passes through by reference, and a rebuilt text item or tool result
-          keeps its metadata, a tool result also its call id (<code>RedactContent</code> at <code>:384-395</code>, <code>RebuildResult</code>
-          at <code>:398</code>), and both policies keep
-          <code>ChatMessage.CreatedAt</code> on the message they rebuild (<code>:373</code>, <code>PiiRedactionGuardrail.cs:98</code>),
-          since v1.261.0 (<code>MMCA.Common/CHANGELOG.md:1614</code>, L244). A configured pattern that does not compile fails the host at
-          startup rather than on a user&#39;s request (<code>ContentPolicySettings.cs:101</code>, <code>ValidateOnStart</code> at
+          keeps its metadata, a tool result also its call id (<code>RedactContent</code> at <code>:396-408</code>, <code>RebuildResult</code>
+          at <code>:410</code>), and both policies keep
+          <code>ChatMessage.CreatedAt</code> on the message they rebuild (<code>:385</code>, <code>PiiRedactionGuardrail.cs:98</code>),
+          since v1.261.0 (<code>MMCA.Common/CHANGELOG.md:1683</code>, L244). A configured pattern that does not compile fails the host at
+          startup rather than on a user&#39;s request (<code>Validate</code> at <code>ContentPolicySettings.cs:130</code>, the error at
+          <code>:155</code>, <code>ValidateOnStart</code> at
           <code>Guardrails/GuardrailServiceCollectionExtensions.cs:69-72</code>), and
           <code>AddContentPolicyGuardrail(IConfiguration)</code> (<code>GuardrailServiceCollectionExtensions.cs:64</code>)
           registers one singleton under both interfaces (<code>:74-78</code>). It is the <code>IPromptInjectionGuardrail</code>
@@ -542,8 +576,8 @@
           (<code>ContentPolicySettings.cs:75</code>) by design: which responses to refuse is a domain judgement, so the
           framework ships the mechanism and each host supplies its patterns or its own response gate (the
           reason is on the type and the property, <code>:22-30</code>, <code>:66-72</code>). <code>PiiRedactionGuardrail</code> ships from
-          MMCA.Common v1.207.0 and <code>ContentPolicyGuardrail</code> from v1.208.0 (<code>MMCA.Common/CHANGELOG.md:2924</code>,
-          <code>:2878</code>), and the tool-result inspection from v1.335.0 (<code>MMCA.Common/CHANGELOG.md:87</code>).</p>
+          MMCA.Common v1.207.0 and <code>ContentPolicyGuardrail</code> from v1.208.0 (<code>MMCA.Common/CHANGELOG.md:2993</code>,
+          <code>:2947</code>), and the tool-result inspection from v1.335.0 (<code>MMCA.Common/CHANGELOG.md:156</code>).</p>
           </li>
           <li><p><strong>The configuration surface is one section, validated, and the switch is the registration.</strong>
           <code>AiSettings</code> (<code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23</code>) binds <code>Ai</code> (<code>:26</code>) and
@@ -588,14 +622,23 @@
           differs from the <code>CurrentContract</code> the subclass supplies (<code>GoldenReplayTestsBase.cs:40</code>, the fact
           at <code>:56</code>), so a prompt change cannot pass against recordings of the old prompt; and <code>PromptContractPinTestsBase</code> (<code>PromptContractPinTestsBase.cs:25</code>), whose two
           facts fail a contract with no recorded hash (<code>:39</code>) and a recorded hash that no longer matches
-          (<code>:60</code>), against a pin file the subclass names (<code>:36</code>). The package takes the governed package
+          (<code>:60</code>), against a pin file the subclass names (<code>:36</code>). It also ships deterministic answer
+          scoring: <code>IResponseScorer</code> (<code>IResponseScorer.cs:10</code>, its <code>ResponseScore</code> at <code>:25</code>), four scorers
+          in <code>ResponseScorers</code> (<code>ResponseScorers.cs:11</code>: <code>MustInclude</code> at <code>:16</code>, <code>MustNotInclude</code> at <code>:31</code>,
+          <code>Length</code> at <code>:47</code>, <code>JsonShape</code> at <code>:69</code>), and <code>ScoredCorpusTestsBase</code>
+          (<code>ScoredCorpusTestsBase.cs:19</code>), which scores every committed recording of a corpus offline with
+          the scorers each case declares and fails, listing every failing case and reason, when the pass
+          rate falls below the subclass&#39;s <code>MinimumPassRate</code> (<code>:28</code>, the fact at <code>:36</code>); a model judge stays
+          a consumer&#39;s own <code>IResponseScorer</code>, outside the per-PR gate (since v1.339.0,
+          <code>MMCA.Common/CHANGELOG.md:42</code>). The package takes the governed package
           and no vendor SDK (<code>MMCA.Common.AI.Testing.csproj:31</code>, reason at <code>:21-29</code>). The framework then
-          subclasses both bases over a reference contract nobody deploys
+          subclasses all three bases over a reference contract nobody deploys
           (<code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Evaluation/ReferencePrompts.cs:30</code>), a three-case
-          corpus (<code>ReferenceGoldenReplayTests.cs:23</code>, cases at <code>:29</code>) and a pin file
+          corpus (<code>ReferenceGoldenReplayTests.cs:23</code>, cases at <code>:29</code>), a pin file
           (<code>ReferencePromptContractTests.cs:11</code>, path at <code>:17</code>, the recorded hash at
-          <code>Evaluation/Golden/prompt-versions.json:2</code>), so the gate and the prompt-change protocol run on
-          every MMCA.Common pull request rather than only in the repos that consume them.</p>
+          <code>Evaluation/Golden/prompt-versions.json:2</code>) and a scored corpus at a 1.0 pass rate
+          (<code>ReferenceScoredCorpusTests.cs:11</code>, threshold at <code>:25</code>), so the gate and the prompt-change
+          protocol run on every MMCA.Common pull request rather than only in the repos that consume them.</p>
           </li>
           <li><p><strong>Spend is metered once, framework-wide.</strong> <code>AiUsageMeter</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Observability/AiUsageMeter.cs:20</code>) publishes
@@ -674,17 +717,17 @@
           its own, since <code>MMCA.Common.Aspire</code> exports <code>MMCA.Common.AI</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43</code>, <code>:92</code>). Reading the tag
           from the client&#39;s metadata also moves the value from <code>Anthropic</code> to <code>anthropic</code>, which a saved query
-          has to follow in the same release (<code>MMCA.Common/UPGRADING.md:2291-2293</code>).</li>
+          has to follow in the same release (<code>MMCA.Common/UPGRADING.md:2370-2372</code>).</li>
           <li><strong>An enabled host is refused at startup, not on a first request.</strong> Options validation fails a blank
           <code>Ai:Provider</code>, <code>Ai:Model</code> or <code>Ai:ApiKey</code> (<code>AiSettings.cs:178-199</code>), a <code>Timeout</code> at or below zero or
           above the one-hour cap (<code>:206-218</code>, cap at <code>:39</code>), a provider name no factory matches
           (<code>Providers/AiProviderValidator.cs:32-34</code>), and an <code>Ai:Endpoint</code> that is relative (since v1.207.0)
           or, outside Development, not https (<code>AiSettings.cs:234-254</code>; the https rule is a breaking change of
-          v1.313.0, <code>MMCA.Common/CHANGELOG.md:676</code>, <code>MMCA.Common/UPGRADING.md:441</code>). <code>Ai:RequireGuardrail</code> true
+          v1.313.0, <code>MMCA.Common/CHANGELOG.md:745</code>, <code>MMCA.Common/UPGRADING.md:520</code>). <code>Ai:RequireGuardrail</code> true
           and <code>Ai:AllowTools</code> with no <code>IChatToolPolicy</code> are both registration failures, and a content-policy
           pattern that does not compile fails the host too (Decision item 7). Pinning the model refuses per
           call instead: a <code>PromptContract</code> that disagrees with <code>Ai:Model</code> becomes a refused call
-          (<code>MMCA.Common/UPGRADING.md:2295-2306</code>). That is the intended direction, and each default that can
+          (<code>MMCA.Common/UPGRADING.md:2374-2385</code>). That is the intended direction, and each default that can
           refuse was a breaking one.</li>
           <li><strong>The input budget is an estimate, and says so.</strong> It reads the instructions, message and reasoning
           text, tool results and tool-call arguments, so images, tool schemas, provider-side additions and
@@ -707,13 +750,21 @@
           second feature still makes those decisions for itself, and an application with a stricter idea of
           its own content adds <code>Ai:ContentPolicy:AdditionalRequestPatterns</code> (<code>ContentPolicySettings.cs:55</code>)
           or registers a guardrail of its own.</li>
-          <li><strong>The streamed path inspects fragments, not the answer.</strong> Per-update inspection stops a stream at
-          the offending update, but the caller has already seen everything yielded before it, and a rule that
-          needs the whole text has to accumulate it inside the implementation
-          (<code>GuardrailChatClient.cs:23-30</code>). Buffering a streamed answer in the framework would defeat the
-          reason a caller chose streaming.</li>
+          <li><strong>The streamed path inspects a bounded window, not the answer.</strong> Per-update inspection stops a
+          stream at the offending update, but the caller has already seen everything released before it.
+          A guardrail&#39;s hold-back window narrows that: a match of at most N characters split across updates
+          is caught before any of it is released, at a latency of N characters (plus at most one update,
+          <code>ContentPolicySettings.cs:106</code>), but a match longer than the window can still straddle released
+          text, and a rule that needs the whole answer still belongs on the buffered path
+          (<code>GuardrailChatClient.cs:24-33</code>, <code>MMCA.Common/CHANGELOG.md:44</code>). Buffering a whole streamed answer
+          would defeat the reason a caller chose streaming, but the window is each guardrail&#39;s own choice:
+          the client clamps it at <code>0</code> from below and sets no ceiling (<code>GuardrailChatClient.cs:103</code>,
+          <code>IChatGuardrail.cs:77</code>), so a custom guardrail reporting a very large window holds back that much.
+          Only the content policy&#39;s window is validated, to 4096 characters at most
+          (<code>ContentPolicySettings.cs:94</code>, <code>:116</code>).</li>
           <li><strong>The framework ships the evaluation harness, not the evaluation.</strong> The replay client, the golden
-          base, the pin base and the protocol are framework code; the corpus, the assertions and any
+          base, the pin base, the scored-corpus base, four deterministic scorers and the protocol are
+          framework code; the corpus, which scorers each case declares, the pass-rate threshold and any
           live-judge tier remain the feature&#39;s, because only the feature knows what a good answer is. The
           framework&#39;s own reference contract proves the bases work, not that any product prompt is good.</li>
           <li><strong>Retrieval stays out of scope.</strong> Nothing here addresses vector or hybrid search, embedding
@@ -732,7 +783,7 @@
           free-standing model literal and no per-service meter; its output ceiling is one named constant
           (<code>:71</code>) that <code>Ai:MaxOutputTokens</code> clamps again.</li>
           <li><strong>Upgrading across this release is a mapped change, not a silent one.</strong>
-          <code>MMCA.Common/UPGRADING.md:2261-2310</code> carries the old-to-new table (<code>:2284-2289</code>) (the removed <code>AiProvider</code> enum, the
+          <code>MMCA.Common/UPGRADING.md:2340-2389</code> carries the old-to-new table (<code>:2363-2368</code>) (the removed <code>AiProvider</code> enum, the
           <code>string? configuredProvider</code> constructor, the factory), the four mechanical steps for a host on the
           Anthropic provider, the <code>provider</code> tag casing change and the three new default bounds.</li>
           <li><strong>ADC runs on the adapter package, the shipped guardrails and the harness.</strong> The Conference module
@@ -749,7 +800,7 @@
           <li><strong>Section 16 scores M4/I9 for ADC.</strong> Token usage, model id and prompt version reach telemetry
           through one shared source, the per-call ceiling is clamped by configuration at the framework
           boundary, and <code>GuardrailChatClient</code> is composed because <code>AddConferenceAiGuardrails</code> registers three
-          guardrails (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:82</code>). The framework side of
+          guardrails (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:80</code>). The framework side of
           that is the shipped <code>PiiRedactionGuardrail</code>, <code>ContentPolicyGuardrail</code> and the
           <code>Ai:RequireGuardrail</code> default; the ADC side is the registration above.</li>
           </ul>
@@ -992,6 +1043,57 @@
           section 16 row (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:82</code>, still M4/I9). The
           earlier revisions keep their anchors as written.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision changed in direction; the pipeline order, the
+          registration refusals, ADC&#39;s wiring and its section 16 score (M4/I9) are unchanged. Three shipped
+          behaviors the live sections did not record are added, the streamed-path trade-off is restated
+          because it was partly false, the Anthropic SDK pin moved, and most anchors moved as later release
+          blocks landed above them.</p>
+          <ol>
+          <li>Decision item 7 and the Trade-offs state the streamed hold-back window: the default interface
+          member <code>IChatGuardrail.StreamedHoldBackCharacters</code> (<code>MMCA.Common/Source/Core/MMCA.Common.AI/Chat/IChatGuardrail.cs:77</code>,
+          <code>0</code> by default), honored by <code>GuardrailChatClient</code> for any guardrail (<code>Chat/GuardrailChatClient.cs:102-142</code>,
+          <code>WithTail</code> at <code>:177-192</code>), and used by <code>ContentPolicyGuardrail</code> only while a blocked-response
+          pattern is configured (<code>Guardrails/ContentPolicyGuardrail.cs:201-202</code>;
+          <code>ContentPolicySettings.StreamedHoldBackCharacters</code> at <code>ContentPolicySettings.cs:117</code>, default 128
+          at <code>:91</code>, at most 4096 at <code>:94</code>), released in v1.339.0 (<code>MMCA.Common/CHANGELOG.md:44</code>). The
+          trade-off read that a rule needing the whole text has to accumulate it inside the implementation
+          and that the framework does no buffering; the framework now holds back a bounded window, and only
+          a match longer than that window still escapes the streamed path.</li>
+          <li>Decision item 10 and the Trade-offs state the deterministic scoring the evaluation harness ships:
+          <code>IResponseScorer</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.AI.Testing/IResponseScorer.cs:10</code>),
+          <code>ResponseScorers</code> (<code>ResponseScorers.cs:11</code>, <code>MustInclude</code>, <code>MustNotInclude</code>, <code>Length</code> and
+          <code>JsonShape</code> at <code>:16</code>, <code>:31</code>, <code>:47</code>, <code>:69</code>) and <code>ScoredCorpusTestsBase</code>
+          (<code>ScoredCorpusTestsBase.cs:19</code>, <code>MinimumPassRate</code> at <code>:28</code>), which the framework runs on itself
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Evaluation/ReferenceScoredCorpusTests.cs:11</code>, 1.0 at
+          <code>:25</code>), released in v1.339.0 (<code>MMCA.Common/CHANGELOG.md:42</code>). The feature still owns which
+          scorers each case declares and the pass-rate threshold.</li>
+          <li>Decision items 6 and 7 state the v1.328.0 prompt-injection hardening
+          (<code>MMCA.Common/CHANGELOG.md:373</code>): <code>BoundedChatClient</code> refuses a buffered or streamed response
+          that calls a tool the request did not offer (<code>Chat/BoundedChatClient.cs:340-350</code>, called at <code>:125</code>
+          and <code>:157</code>), the built-in markers accept any whitespace between words, and every marker is matched
+          with invisible characters removed (<code>Guardrails/ContentPolicyGuardrail.cs:53-59</code>,
+          <code>InvisibleText.Strip</code> at <code>:362</code> and <code>:426</code>).</li>
+          <li>Decision item 2 states the Anthropic SDK pin as 13.18.0
+          (<code>MMCA.Common/Directory.Packages.props:154</code>), shipped in v1.341.0 (<code>MMCA.Common/CHANGELOG.md:11</code>).
+          The other AI pins are unchanged in value: <code>Microsoft.Extensions.AI</code> and
+          <code>Microsoft.Extensions.AI.OpenAI</code> on <code>$(MmcaExtensionsVersion)</code> (<code>:147</code>, <code>:159</code>; 10.11.1 at <code>:52</code>,
+          11.0.1 at <code>:63</code>) and <code>OpenAI</code> 2.15.0 (<code>:160</code>).</li>
+          <li>Anchors re-verified against current source: <code>GuardrailChatClient</code> (class at <code>:34</code>, <code>Redact</code> at
+          <code>:201-210</code>, the redacted list sent at <code>:71</code>, <code>:75</code>, <code>:98</code> and <code>:112</code>, per-update loop at
+          <code>:112-136</code>, <code>InspectUpdateAsync</code> at <code>:149-171</code>, remark at <code>:24-33</code>); <code>ContentPolicyGuardrail</code>
+          (streamed update check at <code>:214-222</code>, <code>InspectAnswerText</code> at <code>:300</code>, <code>IsUntrusted</code> at <code>:327-328</code>,
+          <code>MatchableText</code> at <code>:331-337</code>, <code>CreatedAt</code> at <code>:385</code>, <code>RedactContent</code> at <code>:396-408</code>,
+          <code>RebuildResult</code> at <code>:410</code>; class at <code>:82</code>, markers at <code>:95-105</code>, <code>Redact</code> at <code>:136-156</code> and the
+          buffered check at <code>:185-193</code> unchanged); <code>ContentPolicySettings</code> (<code>Validate</code> at <code>:130</code>, the
+          invalid-pattern error at <code>:155</code>); the CHANGELOG entries for the tool-result inspection
+          (<code>MMCA.Common/CHANGELOG.md:156</code>), the https rule (<code>:745</code>), L244 (<code>:1683</code>),
+          <code>ContentPolicyGuardrail</code> (<code>:2947</code>) and <code>PiiRedactionGuardrail</code> (<code>:2993</code>);
+          <code>MMCA.Common/UPGRADING.md</code> (<code>[1.207.0]</code> at <code>:2340-2389</code>, table at <code>:2363-2368</code>, casing note at
+          <code>:2370-2372</code>, defaults at <code>:2374-2385</code>; https rule at <code>:520</code>); and the ADC section 16 row
+          (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:80</code>, still M4/I9). The earlier
+          revisions keep their anchors as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="111-ai-session-scoring-governance.html">ADR-111</a> (the record this one extends: every scoring-specific
           rule, the prompt-change protocol, the golden and live evaluation tiers, the input and output
@@ -1034,6 +1136,7 @@
             <li><a href="#revision-2026-11-24">Revision (2026-11-24)</a></li>
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

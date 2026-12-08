@@ -317,7 +317,10 @@
           Status records that the inbox and outbox settings also part on an explicit <code>true</code> under <code>InProcess</code>,
           and anchors are refreshed; the Decision&#39;s opt-in lead and MassTransit retry clause gain markers
           (broker default ON, retry owned by the framework receive pipeline) and the unused-inbox cost is
-          corrected to two scoped registrations (<code>EfInboxStore</code>, <code>EfInboxRecorder</code>).</p>
+          corrected to two scoped registrations (<code>EfInboxStore</code>, <code>EfInboxRecorder</code>).
+          Revised 2026-12-08: anchors refreshed after v1.340.0 split <code>ApplicationDbContext</code> into partial
+          files (the inbox mapping now lives in <code>ApplicationDbContext.FrameworkTables.cs</code>); no decision or
+          inventory change. See the Revision (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 makes integration-event delivery <strong>at-least-once</strong>: the outbox guarantees a published event
           is not lost, and the MassTransit broker redelivers on consumer failure. At-least-once means a
@@ -487,7 +490,7 @@
           granularity); a producer that re-published the <em>same</em> business action under a <em>new</em> <code>MessageId</code>
           would not be deduped by the inbox. (Since the Revision (2026-11-30) the key is the pair
           (<code>MessageId</code>, <code>Consumer</code>), under the unique <code>IX_InboxMessages_MessageId_Consumer</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:999-1001</code>);
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:157-159</code>);
           it is still message identity per handler, not payload.)</li>
           </ul>
           <h2 id="revision-2026-09-07">Revision (2026-09-07)</h2>
@@ -1028,6 +1031,23 @@
           <code>Consumer</code> property at <code>:990</code>, the unique <code>IX_InboxMessages_MessageId_Consumer</code> at <code>:999-1001</code> and
           <code>IX_InboxMessages_ProcessedOn</code> at <code>:1006</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision changed: the inbox row is still keyed on
+          (<code>MessageId</code>, <code>Consumer</code>) under a unique index, with a separate <code>ProcessedOn</code> index for the
+          retention purge. What moved is where the mapping lives: v1.340.0 split <code>ApplicationDbContext</code> into
+          partial files by concern (a moves-only split), and the inbox configuration is now in
+          <code>ApplicationDbContext.FrameworkTables.cs</code>, so no inbox anchor in <code>ApplicationDbContext.cs</code>
+          resolves any more. Older Revision sections keep their original anchors and wording.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>ConfigureInbox</code> is called at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:166</code>
+          and defined at <code>.../Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:138</code>; the
+          <code>Consumer</code> property (required, <code>InboxConsumerNameAttribute.MaxLength</code>, non-Unicode, database
+          default <code>&#39;&#39;</code>) at <code>:148-152</code>, with its backfill comment at <code>:145-147</code>; the comment on keying the
+          pair rather than <code>MessageId</code> alone at <code>:154-156</code>; the unique
+          <code>IX_InboxMessages_MessageId_Consumer</code> at <code>:157-159</code> (also the anchor in the &quot;Dedup is keyed on
+          <code>MessageId</code>&quot; Trade-offs entry); and <code>IX_InboxMessages_ProcessedOn</code> at <code>:163-164</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1058,6 +1078,7 @@
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

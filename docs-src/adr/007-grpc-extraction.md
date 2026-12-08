@@ -20,6 +20,8 @@ Revised 2026-12-06: ADC adds a fifth service-token edge (Notification -> Identit
 Notification becomes a fourth minting host) and a tenth `[ServiceContract]` interface
 (`IVerifiedParticipantService`), and the forwarded-JWT pin is the asymmetric list (RS256, PS256,
 ES384), not RS256 alone.
+Revised 2026-12-08: anchors refreshed after the ADC bicep moved the JWKS authority and
+service-token signing-key lines.
 
 ## Context
 Once modules became separate service processes, the in-process interface calls between them (e.g.
@@ -86,7 +88,7 @@ Use **gRPC**, exposed through `MMCA.Common.Grpc`, with a contract-package conven
   is wired by `WithJwksDiscovery(identity, gateway)`, whose gateway argument is optional
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370-372`);
   in production the bicep points the authority straight at Identity's internal cleartext URL with
-  `RequireHttpsMetadata=false`, not through the gateway (`MMCA.ADC/infra/main.bicep:2973`, `:2977`;
+  `RequireHttpsMetadata=false`, not through the gateway (`MMCA.ADC/infra/main.bicep:2992`, `:2996`;
   `MMCA.Store/infra/main.bicep:2637`, `:2642`). This holds for every user token. The shared-secret
   exception is five gRPC edges that a call with no user token must still cross. A host that serves
   one registers `AddServiceTokenAuthentication`, a second JwtBearer scheme that validates HS256
@@ -110,10 +112,10 @@ Use **gRPC**, exposed through `MMCA.Common.Grpc`, with a contract-package conven
   only on the opted-in clients and only when there is no user token to forward. ADC's AppHost hands
   the three ADC services that take part (Identity, Engagement, Notification) one generated key
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248`), and production supplies it as the
-  `Grpc__ServiceToken__SigningKey` environment variable (`MMCA.ADC/infra/main.bicep:2777`, `:3149`,
-  `:3329`), bound to the container-app secret `grpc-service-token-signing-key` (`:2620`, `:3080`,
-  `:3253`), which references the Key Vault secret `Grpc--ServiceToken--SigningKey`
-  (`MMCA.ADC/infra/main.bicep:2541`).
+  `Grpc__ServiceToken__SigningKey` environment variable (`MMCA.ADC/infra/main.bicep:2796`, `:3168`,
+  `:3348`), bound to the container-app secret `grpc-service-token-signing-key` (`:2639`, `:3099`,
+  `:3272`), which references the Key Vault secret `Grpc--ServiceToken--SigningKey`
+  (`MMCA.ADC/infra/main.bicep:2560`).
 - **Disabled-module contracts are the host's to register** (amended 2026-12-05): a module switched
   off in a multi-module host registers nothing
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`; `IModule.RegisterDisabledStubs`
@@ -379,3 +381,17 @@ wording moved.
    mapping to `:167`; `IUserEngagementExportService` to `:14` and `IAttendeeQueryService` to `:16`;
    Store Sales mixed profile to `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-71`
    (`appsettings.json:13`, `:17` still hold).
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the ACL convention, the production JWKS wiring
+(the ADC bicep still sets the authority to `http://${identityApp.name}` with
+`RequireHttpsMetadata=false` on Conference, Engagement and Notification), the five service-token
+edges and the production signing-key chain (Key Vault secret -> container-app secret ->
+environment variable on Identity, Engagement and Notification) are unchanged. Only anchors moved.
+
+1. Anchors re-verified against current source: ADC JWKS authority and `RequireHttpsMetadata`
+   re-pointed to `MMCA.ADC/infra/main.bicep:2992`, `:2996` (Conference; repeating at `:3145`,
+   `:3149` for Engagement and `:3320`, `:3324` for Notification); the production signing key to the
+   Key Vault secret at `MMCA.ADC/infra/main.bicep:2560` (resource declared at `:2558`), the
+   container-app secret refs at `:2639`, `:3099`, `:3272` and the environment variables at
+   `:2796`, `:3168`, `:3348`.

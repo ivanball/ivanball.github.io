@@ -281,7 +281,8 @@
           Decision 3 is corrected in place.
           Revised 2026-12-06: Decision 4 and Related no longer call the metapackage a <code>net10.0</code> package (it
           builds for both framework lines, ADR-141); metapackage, package-consumption CI and consumer pin
-          anchors refreshed.</p>
+          anchors refreshed.
+          Revised 2026-12-08: anchors refreshed after the package-consumption CI job moved in <code>ci.yml</code>.</p>
           <h2 id="context">Context</h2>
           <p>ADR-053 made the install path credential-free: <code>dotnet add package MMCA.Common.API</code> works for anyone,
           from nuget.org, with no token and no hand-written <code>nuget.config</code>. What it did not shorten is the
@@ -384,7 +385,7 @@
           justified in place, but it is a warning switched off, and a future genuine packaging problem in
           this project would have to be caught by the pack output rather than by the build.</li>
           <li><strong>No consumer exercises it.</strong> The package-consumption CI job
-          (<code>MMCA.Common/.github/workflows/ci.yml:946</code>, stage steps <code>:983-1008</code>) runs its stages through
+          (<code>MMCA.Common/.github/workflows/ci.yml:958</code>, stage steps <code>:995-1020</code>) runs its stages through
           <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1</code>, whose pack stage packs every package
           in <code>MMCA.Common.slnx</code> (<code>:143-147</code>), the metapackage included, so a pack break is caught, but it
           never restores the metapackage: its throwaway consumer references only <code>MMCA.Common.API</code>,
@@ -589,6 +590,20 @@
           <code>MMCA.ADC/Directory.Packages.props:146-149</code> and <code>:159-160</code>, and
           <code>MMCA.Store/Directory.Packages.props:28-33</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the Rationale, the Trade-offs and the &quot;No
+          consumer exercises it&quot; statement are unchanged: the package-consumption check still packs every
+          <code>MMCA.Common.slnx</code> package and its throwaway consumer still references only API, Infrastructure and
+          Testing.Architecture, never the bare <code>MMCA.Common</code> id. Only the CI job anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the package-consumption job key is
+          <code>MMCA.Common/.github/workflows/ci.yml:958</code> (its name line,
+          <code>Package-mode consumer (pack + local feed)</code>, is <code>:959</code>) and its four stage steps, each calling
+          <code>Invoke-ConsumerCheck.ps1</code> with one <code>-Stage</code>, run <code>:995-1020</code> (Pack <code>:998</code>, Scaffold <code>:1005</code>,
+          Build <code>:1010</code>, Probes <code>:1020</code>); the Trade-offs bullet is re-anchored in place. The script stages
+          are unchanged at <code>MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147</code>, <code>:168</code>,
+          <code>:171</code>, <code>:185-187</code> and <code>:262-278</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="053-dual-registry-package-publishing.html">ADR-053</a> (dual-registry publishing, which the metapackage
           joins with no workflow change),
@@ -622,6 +637,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

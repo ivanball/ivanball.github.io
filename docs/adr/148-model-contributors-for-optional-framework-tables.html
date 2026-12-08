@@ -263,7 +263,10 @@
           engine, one instance per database) and <a href="018-polyglot-persistence.html">ADR-018</a> (relational engines beside
           Cosmos DB). Revised 2026-12-06: the context is 1111 lines at v1.338.0 (890 at v1.324.0), and the
           rationale now says that a new framework table still adds an <code>Enable*</code> flag to <code>DesignTimeDbContextOptions</code>
-          and an <code>AddContributorWhen</code> line to the design-time helper; the decision is unchanged.</p>
+          and an <code>AddContributorWhen</code> line to the design-time helper; the decision is unchanged. Revised
+          2026-12-08: <code>ApplicationDbContext</code> is a five-file partial class split by concern since v1.340.0, so
+          the size text gives the current files and the partial-classes alternative now records that split
+          (contributors still own every optional table&#39;s mapping); anchors refreshed after v1.340.0.</p>
           <h2 id="context">Context</h2>
           <p>Nine framework features own an optional table: the job store, the change trail, refresh sessions,
           stored permission grants, view-as grants, feature-flag overrides, passkeys, machine clients and webhook
@@ -305,11 +308,14 @@
           </ul>
           <p><code>ApplicationDbContext.OnConfiguring</code> resolves every registered contributor from the root provider, keeps
           the ones whose <code>AppliesTo</code> accepts the context&#39;s physical source, and orders them by phase with a stable
-          sort (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:553-557</code>,
-          held in <code>_modelContributors</code> at <code>:83</code>). <code>OnModelCreating</code> (<code>:647</code>) runs the <code>BeforeEntityPasses</code> set
-          (<code>:652</code>), the three entity passes (<code>:654-656</code>), the outbox, inbox and internal-command tables
-          (<code>:659-665</code>), then the <code>AfterEntityPasses</code> set (<code>:669</code>), through one loop (<code>ApplyModelContributors</code>,
-          <code>:678-685</code>). The context was 890 lines at v1.324.0 and is 1111 lines at v1.338.0.</p>
+          sort (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61</code>,
+          held in <code>_modelContributors</code> at <code>ApplicationDbContext.cs:68</code>). <code>OnModelCreating</code>
+          (<code>ApplicationDbContext.Model.cs:151</code>) runs the <code>BeforeEntityPasses</code> set (<code>:156</code>), the three entity
+          passes (<code>:158-160</code>), the outbox, inbox and internal-command tables (<code>:162-169</code>), then the
+          <code>AfterEntityPasses</code> set (<code>:173</code>), through one loop (<code>ApplyModelContributors</code>, <code>:182-189</code>). The context
+          is a <code>public abstract partial class</code> (<code>ApplicationDbContext.cs:29</code>) in five files split by concern:
+          <code>ApplicationDbContext.cs</code> (198 lines), <code>.Model.cs</code> (233), <code>.FrameworkTables.cs</code> (226),
+          <code>.QueryFilters.cs</code> (163) and <code>.SaveChanges.cs</code> (326), 1146 lines in all at v1.341.0.</p>
           <h3 id="which-feature-registers-which-contributor">Which feature registers which contributor</h3>
           <p>Each contributor is registered as a singleton by the call that turns its feature on, so the registration
           is the opt-in:</p>
@@ -339,7 +345,7 @@
           <tr>
           <td>Change trail</td>
           <td>After (<code>.../Persistence/AuditTrail/AuditTrailModelContributor.cs:20</code>)</td>
-          <td><code>AddAuditTrail</code> (<code>.../DependencyInjection.Jobs.cs:112</code>, at <code>:125</code>)</td>
+          <td><code>AddAuditTrail</code> (<code>.../DependencyInjection.Jobs.cs:113</code>, at <code>:126</code>)</td>
           </tr>
           <tr>
           <td>Machine clients</td>
@@ -354,23 +360,23 @@
           <tr>
           <td>Refresh sessions</td>
           <td>After (<code>.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:143</code>)</td>
-          <td><code>AddInfrastructure</code> (<code>.../DependencyInjection.cs:59</code>, at <code>:196-197</code>)</td>
+          <td><code>AddInfrastructure</code> (<code>.../DependencyInjection.cs:60</code>, at <code>:202-203</code>)</td>
           </tr>
           <tr>
           <td>View-as grants</td>
           <td>After (<code>.../Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:76</code>)</td>
-          <td><code>AddInfrastructure</code> (at <code>:223-224</code>)</td>
+          <td><code>AddInfrastructure</code> (at <code>:229-230</code>)</td>
           </tr>
           <tr>
           <td>Passkeys</td>
           <td>After (<code>.../Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:75</code>)</td>
-          <td><code>AddInfrastructure</code> (at <code>:234-235</code>)</td>
+          <td><code>AddInfrastructure</code> (at <code>:240-241</code>)</td>
           </tr>
           </tbody></table></div>
           <p>All paths are under <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/</code>. The three <code>AddInfrastructure</code>
           contributors are registered unconditionally and decide in <code>AppliesTo</code> from their settings (for example
-          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, bound at <code>.../DependencyInjection.cs:187-188</code>
-          and named beside the registration at <code>:193-195</code>).
+          <code>RefreshSessions:Enabled</code> and <code>RefreshSessions:DataSourceName</code>, bound at <code>.../DependencyInjection.cs:193-196</code>
+          and named beside the registration at <code>:199-201</code>).
           <code>TryAddEnumerable</code> keeps a repeated <code>AddX</code> from registering a contributor twice; the feature-flag call
           uses its contributor&#39;s descriptor as its own &quot;already registered&quot; marker
           (<code>.../DependencyInjection.FeatureFlags.cs:59-65</code>).</p>
@@ -379,9 +385,9 @@
           source name, <code>ModelContributorKey</code>, the strongly typed identifier key and the design-time flag
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:26-33</code>).
           <code>ModelContributorKey</code> is the assembly-qualified type names of the applying contributors in application
-          order (<code>ApplicationDbContext.cs:114-115</code>), which replaces the nine-bit gate mask. Types, never instance
+          order (<code>ApplicationDbContext.cs:99-100</code>), which replaces the nine-bit gate mask. Types, never instance
           state, which is sound only because <code>Configure</code> may depend on nothing but its type and the engine
-          (<code>ApplicationDbContext.cs:105-112</code>): every model difference a setting makes shows up as a type joining or
+          (<code>ApplicationDbContext.cs:90-97</code>): every model difference a setting makes shows up as a type joining or
           leaving the key. <code>ModelCacheKeyGateTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/ModelCacheKeyGateTests.cs:50</code>)
           proves the key moves with every framework contributor.</p>
@@ -397,7 +403,7 @@
           today.</p>
           <h3 id="relational-engines-only">Relational engines only</h3>
           <p>Cosmos DB never runs the base model pipeline, so <code>OnConfiguring</code> resolves no contributors there and the
-          Cosmos cache key is never split by them (<code>ApplicationDbContext.cs:550-557</code>; <code>IModelContributor.cs:36-37</code>).</p>
+          Cosmos cache key is never split by them (<code>ApplicationDbContext.Model.cs:54-61</code>; <code>IModelContributor.cs:36-37</code>).</p>
           <h3 id="the-gate-the-model-is-proved-unchanged-not-argued">The gate: the model is proved unchanged, not argued</h3>
           <p><code>FrameworkModelSnapshotTests</code>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/ModelSnapshots/FrameworkModelSnapshotTests.cs:35</code>)
@@ -406,7 +412,7 @@
           <code>Default</code> source, every optional table on a named source; <code>:41-51</code>, <code>:54-69</code>) and compares it with a
           committed golden per runtime: eighteen golden files beside the test, regenerated only deliberately with
           <code>MMCA_UPDATE_MODEL_SNAPSHOTS=1</code> (<code>:26</code>). The goldens were generated before the refactor and are
-          byte-identical after it (<code>MMCA.Common/CHANGELOG.md:451</code>). Three guard facts sit beside them: the
+          byte-identical after it (<code>MMCA.Common/CHANGELOG.md:520</code>). Three guard facts sit beside them: the
           every-table configuration really maps all nine tables (<code>:80-96</code>), the job table stays out of a named
           source (<code>:98-109</code>), and registering the contributors in reverse produces the same golden, so a host&#39;s
           <code>AddX</code> order cannot change its model (<code>:111-122</code>).</p>
@@ -439,8 +445,9 @@
           [1.324.0] section). That is the intended semantics (the registration is the opt-in) but it broke one
           consumer test that copied settings alone.</li>
           <li><strong><code>Configure</code> must stay pure.</strong> A contributor that read a setting inside <code>Configure</code> would let a second,
-          differently configured host in the same process receive the first host&#39;s cached model. Only the
-          interface remarks state the rule; no analyzer enforces it.</li>
+          differently configured host in the same process receive the first host&#39;s cached model. The
+          interface remarks state the rule and the <code>ModelContributorKey</code> remarks restate it
+          (<code>ApplicationDbContext.cs:90-97</code>); no analyzer or fitness test enforces it.</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
@@ -449,10 +456,15 @@
           instance per database: a single database would be written through several contexts, the outbox and
           the unit of work would no longer share a transaction with the feature&#39;s writes, and migrations would
           split per feature. Revisit only if ADR-006 itself changes.</li>
-          <li><strong>Partial classes of <code>ApplicationDbContext</code></strong> (weighed 2026-11-30). Moving each feature&#39;s field, gate
-          and configure call into its own partial file tidies the file but still edits the base type for every
-          new table, still needs the shared cache-key mask, and cannot be extended by a host from another
-          assembly. Revisit never: it changes file layout, not the dependency.</li>
+          <li><strong>A partial file of <code>ApplicationDbContext</code> per feature</strong> (weighed 2026-11-30). Giving each optional
+          table its own partial file, holding its field, gate and configure call, would still edit the base
+          type for every new table and could not be extended by a host from another assembly, because a
+          partial class cannot span assemblies. The context is a partial class today
+          (<code>ApplicationDbContext.cs:29</code>), but split by concern since v1.340.0 (model assembly, framework
+          tables, query filters, save pipeline; <code>MMCA.Common/CHANGELOG.md:23</code>), a moves-only change to file
+          layout. No partial file maps an optional table: <code>ApplicationDbContext.FrameworkTables.cs</code> holds the
+          always-mapped outbox, inbox and internal-command tables (<code>:63</code>, <code>:138</code>, <code>:182</code>), and every optional
+          table&#39;s mapping and gate still arrive through a contributor.</li>
           <li><strong>EF <code>IEntityTypeConfiguration</code> assembly scanning</strong> (weighed 2026-11-30). Scanning would find the
           mappings without a registration, but a configuration class cannot express the per-source gate (the
           table belongs in one database and only when the feature is enabled), cannot choose a phase relative to
@@ -489,6 +501,40 @@
           <code>:193-195</code>; the model-contributors CHANGELOG entry <code>MMCA.Common/CHANGELOG.md:451</code> (under
           <code>[1.324.0]</code> at <code>:427</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the phase order, the cache key, the nine
+          contributors, their phases and their registering calls are unchanged. What moved is the layout of the
+          context: v1.340.0 split <code>ApplicationDbContext</code> into five partial files by concern (a moves-only change,
+          <code>MMCA.Common/CHANGELOG.md:23</code>), so the size text and the partial-classes alternative are restated and
+          every context anchor is re-pointed.</p>
+          <ol>
+          <li>The size text now describes the current files instead of one <code>wc -l</code> count: a
+          <code>public abstract partial class</code> (<code>ApplicationDbContext.cs:29</code>) in <code>ApplicationDbContext.cs</code> (198
+          lines), <code>.Model.cs</code> (233), <code>.FrameworkTables.cs</code> (226), <code>.QueryFilters.cs</code> (163) and
+          <code>.SaveChanges.cs</code> (326), 1146 lines in all at v1.341.0. The historical counts (1222 at v1.323.0, 890
+          at v1.324.0, 1111 at v1.338.0) stand where earlier sections give them.</li>
+          <li>The rejected alternative is restated as &quot;a partial file of <code>ApplicationDbContext</code> per feature&quot;.
+          The context is partial today, but split by concern (model assembly, framework tables, query
+          filters, save pipeline); no partial file maps an optional table, since
+          <code>ApplicationDbContext.FrameworkTables.cs</code> maps only the always-present outbox, inbox and
+          internal-command tables (<code>:63</code>, <code>:138</code>, <code>:182</code>), so contributors remain the extension point. The
+          earlier &quot;Revisit never&quot; line no longer describes the code, because the class did become partial.</li>
+          <li>The <code>Configure</code> purity trade-off now says the rule is stated in the interface remarks and restated
+          in the <code>ModelContributorKey</code> remarks (<code>ApplicationDbContext.cs:90-97</code>); no analyzer or fitness test
+          enforces it (no analyzer, architecture rule or test in <code>MMCA.Common</code> checks what <code>Configure</code>
+          reads).</li>
+          <li>Anchors re-verified against current source: contributor resolution
+          <code>ApplicationDbContext.Model.cs:57-61</code> (guard comment <code>:54-56</code>, the Cosmos anchor <code>:54-61</code>),
+          <code>OnModelCreating</code> <code>:151</code>, Before set <code>:156</code>, entity passes <code>:158-160</code>, outbox/inbox/internal-command
+          <code>:162-169</code>, After set <code>:173</code>, <code>ApplyModelContributors</code> <code>:182-189</code>; <code>_modelContributors</code>
+          <code>ApplicationDbContext.cs:68</code> (remarks <code>:52-67</code>), <code>ModelContributorKey</code> <code>:99-100</code>, purity note
+          <code>:90-97</code>; <code>AddAuditTrail</code> <code>DependencyInjection.Jobs.cs:113</code> (registration <code>:126</code>);
+          <code>AddInfrastructure</code> <code>DependencyInjection.cs:60</code> with registrations <code>:202-203</code>, <code>:229-230</code>,
+          <code>:240-241</code>, refresh-session settings bound at <code>:193-196</code> and named at <code>:199-201</code>; the
+          model-contributors CHANGELOG entry <code>MMCA.Common/CHANGELOG.md:520</code> (under <code>[1.324.0]</code> at <code>:496</code>).
+          The Status paragraph&#39;s first sentence keeps its as-written CHANGELOG anchors (<code>:427</code>, <code>:451</code>),
+          which now read <code>:496</code> and <code>:520</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine, which this record keeps),
           <a href="018-polyglot-persistence.html">ADR-018</a> (why Cosmos DB is out of scope),
@@ -514,6 +560,7 @@
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

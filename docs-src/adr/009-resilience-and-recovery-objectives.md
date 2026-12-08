@@ -62,6 +62,8 @@ Revised 2026-12-06: the HTTP default's refusal to retry a `CommitOutcomeUnknown`
 concurrency limiter, message-size limits) are recorded, the test coverage and DR-table entries are
 corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.
 
+Revised 2026-12-08: anchors refreshed after the v1.340.0 release.
+
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
 resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -99,9 +101,9 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194`,
    rationale at `:208-215`, removal at `:216-225`). The HTTP default is the
    global `ConfigureHttpClientDefaults` registration
-   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125`, scoped by its comment at
-   `:55-57`, the handler at `:69-100`), which takes its timeouts, retry budget and sampling window from
-   `HttpResilienceDefaults` (`:71-74`) and switches the retry off for POST and PATCH (`:85`). Its
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139`, scoped by its comment at
+   `:69-71`, the handler at `:83-114`), which takes its timeouts, retry budget and sampling window from
+   `HttpResilienceDefaults` (`:85-88`) and switches the retry off for POST and PATCH (`:99`). Its
    retry predicate also refuses, for every verb, a 429 whose `Retry-After` asks for longer than the
    8-second `MaxRetryAfterWait`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`, checked by
@@ -109,10 +111,10 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    the `CommitOutcomeUnknown` header `X-Commit-Outcome: unknown` (the server sends it with a 500;
    `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:7`, the check at
    `:59-62`), because a PUT or DELETE replayed against a write that may already be durable would run
-   twice (`Extensions.cs:91-99`, the condition at `:97`). The
+   twice (`Extensions.cs:108-113`, the condition at `:111`). The
    framework no longer ships a typed HTTP service-client helper: `AddTypedServiceClient` was removed
    in v1.254.0, gRPC through `AddTypedGrpcClient` is the supported cross-service client, and a host
-   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1742`).
+   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1811`).
    `AddTypedGrpcClient` reads the `Grpc`-prefixed members of the same `HttpResilienceDefaults`
    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225`). It first
    strips the host default's resilience handler, so the client carries exactly one pipeline, its
@@ -210,7 +212,7 @@ restore is drilled.
   that span (`:295-296`), and Store's last rows are 2026-07-28
   (`MMCA.Store/infra/DISASTER-RECOVERY.md:259-261`). So the table is not the operative mitigation:
   drill recency is enforced from `dr-drill.yml` run history by each consumer's `dr-freshness` deploy
-  gate (`MMCA.ADC/.github/workflows/deploy.yml:1330-1346`,
+  gate (`MMCA.ADC/.github/workflows/deploy.yml:1343-1363`,
   `MMCA.Store/.github/workflows/deploy.yml:1116-1132`).
 - A gRPC client that needs bespoke timeouts passes `AddTypedGrpcClient`'s `configureResilience`
   callback, which adjusts the standard handler after the defaults
@@ -743,3 +745,22 @@ moved.
    at `:1338` and `:1124`, `window-days: '8'` at `:1342` and `:1128`,
    `failure-key-job-prefix: 'drill ('` at `:1344` and `:1130`). Citations inside the earlier Revision
    sections are left as recorded.
+
+## Revision (2026-12-08)
+Re-verified against current source. The Decision's three points, the reference objectives, the
+HTTP default's POST and PATCH opt-out and its refusal of an over-budget 429 or a
+`CommitOutcomeUnknown` 500, the removal of `AddTypedServiceClient`, and both consumers' 8-day
+`dr-freshness` gates keyed on `failure-key-job-prefix: 'drill ('` stand as recorded. Only line
+positions moved.
+
+1. Anchors re-verified against current source: `ConfigureHttpClientDefaults` at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139` (scoping comment `:69-71`,
+   `AddStandardResilienceHandler` `:83-114`, `HttpResilienceDefaults` values `:85-88`, POST and
+   PATCH excluded `:99`, the `ShouldHandle` wrapper `:108-113` with the `Retry-After` budget check
+   at `:110` and the `CommitOutcomeUnknown.Is` condition at `:111`); the `AddTypedServiceClient`
+   removal at `MMCA.Common/CHANGELOG.md:1811`, under the `## [1.254.0] - 2026-10-24` section at
+   `:1796`; and ADC's `dr-freshness` gate at `MMCA.ADC/.github/workflows/deploy.yml:1343-1363`
+   (the `freshness-gate` action pinned to v1.340.0 at `:1355`, `window-days: '8'` at `:1359`,
+   `failure-key-job-prefix: 'drill ('` at `:1361`), with Store's at
+   `MMCA.Store/.github/workflows/deploy.yml:1116-1132` (pinned to v1.340.0 at `:1124`, window at
+   `:1128`, prefix at `:1130`). Citations inside the earlier Revision sections are left as recorded.

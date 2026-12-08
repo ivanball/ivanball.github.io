@@ -40,6 +40,7 @@ Revised 2026-10-28: the checkout deadline is now armed through `PlacedOrderFinal
 Revised 2026-11-12: Store's unpaid-order deadline and its stock compensation now ride the process-manager bases of [ADR-143](143-process-manager-primitive.md): the "still unpaid and due" re-derivation lives on the aggregate in `Order.DecideTimeout`, `OrderCancelledSagaHandler` is a process step, the queued payload is unchanged, no migration or table came with it, and the reconciliation sweep is unchanged; the compensation bullets and trade-offs are re-anchored. See the Revision below.
 Revised 2026-11-23: an `UnpaidOrderExpiry:MaxHoldMinutes` hold ceiling (default 240) now bounds every unpaid order, so both sweep passes also take orders created before it, the reconciliation pass cancels a past-ceiling order whose session is expired or still open, a new payment session is refused past it, and the expiry pass measures from the stored `PaymentWindowStartedOn`; `IsEnabled` checks only the toggle; every current-state anchor is refreshed. See the Revision below.
 Revised 2026-12-06: the sweep now runs on one replica per interval through the base's opt-in, fail-open `CycleLock`, so the "not replica-leased" trade-off is rewritten; a past-ceiling order whose session is still open is retired through `PaymentSessionRetirement` before it is cancelled (a payment found meanwhile is re-read and marks it paid only when `PaymentProof` accepts it); in-process dispatch now isolates each local event, so a failed handler redelivers only its own event and later events on its ordering key, not the whole save; every current-state anchor is refreshed. See the Revision below.
+Revised 2026-12-08: anchors refreshed after Store split `Order` and Common split `OutboxProcessor` and `ApplicationDbContext` into partial files, plus small ADC `UploadSessionAssetHandler` moves.
 
 ## Context
 Checkout spans a boundary no transaction covers. `CheckOutHandler` commits the order insert, the cart
@@ -113,9 +114,9 @@ saga-timeout backstop for steps that depend on an external system.
   deadline) are queue rows the scheduler persists. Compensation that does write therefore commits on its own, after the originating
   save, rather than joining the transaction it is compensating for.
 - **Idempotency is a persisted marker committed in the SAME transaction as the compensating
-  writes.** `Order.InventoryRestored` (`.../Domain/Orders/Order.cs:240`) is the marker;
+  writes.** `Order.InventoryRestored` (`.../Domain/Orders/Order.cs:233`) is the marker;
   `MarkInventoryRestored` refuses a non-cancelled order and refuses a second call
-  (`Order.cs:1079-1102`, the guards at `:1081-1088` and `:1090-1097`). The whole restoration runs as the step base's one `ExecuteInTransactionAsync`
+  (`.../Domain/Orders/Order.Cancellation.cs:45-68`, the guards at `:47-54` and `:56-63`). The whole restoration runs as the step base's one `ExecuteInTransactionAsync`
   delegate, which loads the order tracked and hands it to the step
   (`ProcessDomainEventHandlerBase.cs:53`), with the order's lines included
   (`OrderCancelledSagaHandler.cs:55`). The step checks the marker first
@@ -135,9 +136,10 @@ saga-timeout backstop for steps that depend on an external system.
   only the delivered rows processed and releases the lease on the rest
   (`MMCA.Common/.../Interceptors/DomainEventSaveChangesInterceptor.cs:414-473`, the mark at `:439`, the
   release at `:441-448`), and the `OutboxProcessor` re-dispatches the pure domain event on a later cycle
-  (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:698`, the dispatch at `:946`), with the bounded retries, backoff and
-  dead-lettering ADR-003 already defines (`OutboxProcessor.cs:758,775,798-802,1204-1219`,
-  `ComputeRetryBackoffSeconds` at `:1244-1245`). The framework packages that failure mode and only that
+  (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.Dispatch.cs:144`, `DeliverAsync` at `:185`, the
+  dispatch at `:204-205`), with the bounded retries, backoff and dead-lettering ADR-003 already
+  defines (`OutboxProcessor.Retry.cs:37,51-54,74-86,148`, `ComputeRetryBackoffSeconds` at
+  `:160-161`). The framework packages that failure mode and only that
   one: `SafeDomainEventHandler<TDomainEvent>` runs the subclass inside an exception filter whose
   `LogAndRethrow` writes one error line and always returns `false`, so the exception keeps
   propagating, with `OperationCanceledException` excluded because a host shutdown is not a delivery
@@ -158,8 +160,8 @@ saga-timeout backstop for steps that depend on an external system.
   entity carries one (`MMCA.Common/.../Entities/AuditableBaseEntity.cs:55`), configured as a
   concurrency token on every non-owned auditable type, a store-generated row version where the engine
   has one and a plain concurrency token otherwise
-  (`MMCA.Common/.../DbContexts/ApplicationDbContext.cs:834`, the row version at `:847`, the plain
-  token at `:851`, ADR-035). Two deliveries that both
+  (`MMCA.Common/.../DbContexts/ApplicationDbContext.QueryFilters.cs:142`, the row version at `:155`,
+  the plain token at `:159`, ADR-035). Two deliveries that both
   pass the marker check carry the same original token into their update: one commits, the other gets
   `DbUpdateConcurrencyException` and its outbox retry then finds the committed marker and skips.
 - **A periodic sweep drives the transitions a lost webhook would have, and backstops the orders no
@@ -171,7 +173,7 @@ saga-timeout backstop for steps that depend on an external system.
   passed to both passes (`PaymentReconciliationService.cs:146-161`, the cutoffs at `:150` and `:153`).
   The ceiling exists because every failed payment hands the shopper a fresh window, so without it an
   order could hold its stock indefinitely through repeated failures; it is measured from the order's
-  creation whatever its window says (`.../Domain/Orders/Order.cs:605`, `IsPastPaymentHold`). Both
+  creation whatever its window says (`.../Domain/Orders/Order.Checkout.cs:125`, `IsPastPaymentHold`). Both
   passes select the oldest matching orders, ordered, bounded and projected to ids entirely in SQL
   through one shared helper (`PaymentReconciliationService.cs:272-288`) over the index
   `IX_Order_Status_Modified`, keyed on `Status`, `LastModifiedOn` and `CreatedOn` with the soft-delete
@@ -202,18 +204,18 @@ saga-timeout backstop for steps that depend on an external system.
   Those orders hold stock checkout already committed and nothing else can release it. Checkout starts
   that window before its save (`.../CheckOut/PlacedOrderFinalizer.cs:81-90`, called at
   `CheckOutHandler.cs:206` and `GuestCheckOutHandler.cs:120`), and every failed payment restarts it
-  (`Order.cs:830`, the restart at `:837`). The pass calls no provider: it drives the orders
+  (`Order.Payment.cs:113`, the restart at `:120`). The pass calls no provider: it drives the orders
   to `Cancelled` through `MarkAsCancelled` (`PaymentReconciliationService.cs:316`), the terminal state
   `OrderCancelledSagaHandler` already listens on, so the compensation and its marker return the stock
   exactly once. It passes `OrderCancellationReason.PaymentExpired`, which rides the `OrderCancelled`
-  event only (`Order.cs:1059,1067`, `.../Orders/DomainEvents/OrderCancelled.cs:16`)
+  event only (`Order.Cancellation.cs:25,33`, `.../Orders/DomainEvents/OrderCancelled.cs:16`)
   and picks the payment-expired wording of the customer's cancellation email
   (`.../LifecycleEmails/SendOrderCancelledEmailInternalCommandHandler.cs:54`); the stock restoration
   does not depend on it. `Cancelled` rather than `PaymentFailed` because `PaymentFailed` is retryable
   (`PaymentReconciliationService.cs:45-52`), so such an order keeps its stock through its retry
   window, but no longer than the hold ceiling: past it the pass expires the order whatever its
   window says, and a retry is refused because `Order.CanOpenPaymentSession` fails
-  (`Order.cs:615`, called at
+  (`Order.Checkout.cs:135`, called at
   `.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:118`). Expiry runs
   before reconciliation in the cycle, but the order no longer decides correctness: an order the
   reconciliation pass moves into `PaymentFailed` has its window restarted at that instant, so the
@@ -274,9 +276,9 @@ handler and no reconciliation sweep today. The nearest things in ADC are two com
 not a saga. The first: when a session-asset upload has put its bytes in storage but the row does not follow,
 `UploadSessionAssetHandler` schedules the durable `Conference.DeleteSessionAssetBlob.v1` internal
 command to remove the orphaned blob
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:112-116`
-and `:124-131`, the schedule at `:176-193`, the command at
-`.../SessionAssets/UseCases/DeleteSessionAssetBlob/DeleteSessionAssetBlobInternalCommand.cs:28-29`).
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:113-117`
+and `:125-132`, the schedule at `:178-197`, the command at
+`.../SessionAssets/UseCases/DeleteSessionAssetBlob/DeleteSessionAssetBlobInternalCommand.cs:29-30`).
 The second is the avatar upload: when an avatar's bytes are in storage but the user row does not
 follow, `SetUserAvatarHandler` schedules the durable `DeleteAvatarBlob` internal command for the
 orphaned blob (`SetUserAvatarHandler.cs:80` and `:87`, the schedule at `:187`, in
@@ -813,6 +815,33 @@ local event, and the line numbers moved with all three.
    (`OrderConfiguration.cs:162-164`) and `ProcessPaymentWebhookHandler` (`MarkAsPaid` `:134`,
    `MarkAsPaymentFailed` `:197`). The citations inside the dated Revisions above keep the line
    numbers of their dates.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. No behaviour changed: the marker and its two guards, the
+`RowVersion` serialization, the outbox's bounded retries, backoff and dead-lettering, the hold
+ceiling, the window restart on a failed payment and ADC's orphan-blob delete all hold as recorded.
+What moved is where the code lives: `Order`, `OutboxProcessor` and `ApplicationDbContext` are now
+partial classes split across files, so their citations point at the files that hold each member.
+
+1. Anchors re-verified against current source: `Order` (`InventoryRestored` at
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:233`;
+   `MarkAsCancelled` at `Order.Cancellation.cs:25`, raising `OrderCancelled` at `:33`;
+   `MarkInventoryRestored` at `Order.Cancellation.cs:45-68` with the not-cancelled guard at `:47-54`
+   and the already-restored guard at `:56-63`; `IsPastPaymentHold` at `Order.Checkout.cs:125`;
+   `CanOpenPaymentSession` at `Order.Checkout.cs:135`; `MarkAsPaymentFailed` at
+   `Order.Payment.cs:113`, restarting the window at `:120`), `OutboxProcessor` (the per-row
+   `DeliverAsync` call at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:144`,
+   defined at `:185`, the pure domain event handed to `IDomainEventDispatcher` at `:204-205`; the
+   retry increment at `OutboxProcessor.Retry.cs:37`, the backoff re-lease at `:51-54`, the
+   retries-exhausted dead-letter and metric at `:74-86`, `DeadLetter` at `:148`,
+   `ComputeRetryBackoffSeconds` at `:160-161`), `ApplicationDbContext.ConfigureConcurrencyTokens`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:142`,
+   the row version at `:155`, the plain token at `:159`) and ADC's `UploadSessionAssetHandler`
+   (the refusal branch at `:113-117`, the save-failure catch at `:125-132`,
+   `ScheduleOrphanCleanupAsync` at `:178-197`) with `DeleteSessionAssetBlobInternalCommand.cs:29-30`.
+   The citations inside the dated Revisions above keep the line numbers of their dates.
 
 ## Related
 ADR-003 (the outbox delivery and retry this leans on for compensation redelivery; this record says

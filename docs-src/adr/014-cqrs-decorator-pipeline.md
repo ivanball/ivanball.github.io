@@ -60,6 +60,11 @@ The order is unchanged. The Decision's Scrutor wording and the reverse-registrat
 corrected in place; see the Revision (2026-11-30, v1.324.0) at the end.
 Amended 2026-12-05: `AuthorizationGate` evaluates `ClaimsPrincipal.HoldsPermission`, so an unauthenticated principal is denied even with a permission claim or a granting role, and roles are read from the principal's role claims. See the Revision (2026-12-05) at the end.
 Revised 2026-12-06: the Decision's registration note drops its leftover Scrutor `TryDecorate` and reverse-registration wording and states the outermost-first `DecorateInExecutionOrder` mechanism only; anchors refreshed after MMCA.Common v1.324.0 and later releases.
+Revised 2026-12-08: the MMCA.ADC Conference UI adoption of `ModelValidation.For` is now 20 call
+sites (one of them a panel rather than a page), and the timeout behavior is anchored in the shared
+`TimeoutBudget` core the Revision (2026-11-30, v1.324.0) already recorded; anchors for the order-test
+base, the three consumer order tests, Common's two conformance order tests and the timeout core
+refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -847,3 +852,58 @@ pre-v1.324.0 Scrutor mechanism as its main clause, and the registration and host
    `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33`.
    Still current: `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138`,
    `ModelValidation.cs:26,43`, `IModelValidator.cs:13`, `CommandValidatorCoverageTestsBase.cs:25`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, both execution orders, the caching opt-in, the
+sealed composition path and the Unavailable (HTTP 503) timeout outcome are unchanged. The ADC form
+validation adoption grew by one call site, and the anchors the earlier dated Revisions give for the
+order tests and the timeout pair point at moved or missing lines (the timeout logic has lived in the
+shared `TimeoutBudget` core since the Revision (2026-11-30, v1.324.0), item 3). The dated Revisions keep their anchors as written; the current ones
+are below.
+
+1. **ADC Conference UI adoption of `ModelValidation.For` is 20 call sites.** The Revision (2026-10-01)
+   counted 19, which held then; `SpeakerDashboard.razor.cs:95`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/`) is the twentieth. One
+   of the 20, `.../Pages/Categories/ConferenceCategoryItemsPanel.razor.cs:74`, is a panel component
+   rather than a routed page. The Engagement module still binds `ModelValidation.ForProperty` on two
+   pages (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/EventFeedback.razor.cs:93-94`,
+   `.../SessionFeedback.razor.cs:93-94`), MMCA.Store still has 7 call sites (Catalog 4, Identity 2,
+   Sales 1), and MMCA.Helpdesk has none.
+2. **Where the timeout behavior is anchored now.** As the Revision (2026-11-30, v1.324.0) item 3
+   recorded, `TimeoutCommandDecorator` and `TimeoutQueryDecorator` each make a single call to
+   `TimeoutBudget.RunAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TimeoutCommandDecorator.cs:39`,
+   `TimeoutQueryDecorator.cs:39`), so the `:65` to `:86` anchors in the Revisions (2026-08-18) and
+   (2026-11-30) point past the end of those files. The behavior lives in
+   `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TimeoutBudget.cs`: a request
+   with no positive `IHasTimeout` budget passes straight through (`:35-36`), otherwise a linked token
+   source is armed with `CancelAfter` (`:38-39`), the inner handler runs on the budget token (`:43`),
+   only a cancellation the budget caused and the caller did not is caught (`:45`), the timeout is
+   recorded (`:48`), and the result is `Error.Unavailable("Request.TimedOut", ...)` through
+   `ResultFailure<TResult>.From` (`:50-55`).
+3. **The order tests follow each host's caching opt-in.** The MMCA.Helpdesk order test overrides
+   `UsesQueryCaching` to true
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/DecoratorPipelineOrderTests.cs:46`),
+   so it expects the caching pair; the MMCA.ADC and MMCA.Store order tests keep the false default,
+   matching hosts that do not call `AddQueryCaching()`. Common's own conformance file covers both
+   orders: `DecoratorPipelineOrderTests`
+   (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:25`)
+   keeps the false default and configures without the opt-in (`:28`), and
+   `DecoratorPipelineOrderWithQueryCachingTests` (`:75`) overrides `UsesQueryCaching` to true (`:78`)
+   over the same sequence with `AddQueryCaching()` (`:81`).
+4. Anchors re-verified against current source:
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/DecoratorPipelineOrderTestsBase.cs:39`
+   (class), `:56` (`UsesQueryCaching`), `:62` (`ExpectedCommandDecorators`, caching entry `:68`),
+   `:78` (`ExpectedQueryDecorators`, caching entry `:83`), `:108-111` (the chain assertion), `:122`
+   (`UnwrapChain`); MMCA.ADC
+   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:32`
+   (class), `:53` (`AddMmcaApplicationPipeline`), `:58` (`ComposedPipeline_LeavesNoHandlerUndecorated`),
+   `:69` (`VerifyDecoratorPipeline`); MMCA.Store
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:32`,
+   `:55`, `:60`, `:71` (same members); MMCA.Helpdesk `DecoratorPipelineOrderTests.cs:38` (class),
+   `:73` (`AddMmcaApplicationPipeline`), `:81` (`ComposedPipeline_LeavesNoHandlerUndecorated`), `:92`
+   (`VerifyDecoratorPipeline`); Common's conformance file `DecoratorPipelineOrderTests.cs:25`
+   (`DecoratorPipelineOrderTests`) and `:75` (`DecoratorPipelineOrderWithQueryCachingTests`), with
+   their shared hand-written sequence `AddApplication` `:45`, `ScanModuleApplicationServices` `:46`,
+   `AddQueryCaching` `:49` (opt-in only), `AddApplicationDecorators` `:51`. The `MMCA.Common/CHANGELOG.md` line anchors in the dated Revisions move with every release
+   and are not re-pointed; the entries are found under their version headings.

@@ -263,7 +263,8 @@
           locked-account refusals, the table gate names its <code>ViewAs:DataSourceName</code> condition, and anchors are
           refreshed after v1.315.0. Revised 2026-12-06: the erasure handler now requires the grant store
           rather than taking it optionally, the table gate is named as the <code>ViewAsGrantModelContributor</code>
-          rather than <code>ApplicationDbContext</code>, and anchors are refreshed against v1.338.0.</p>
+          rather than <code>ApplicationDbContext</code>, and anchors are refreshed against v1.338.0. Revised 2026-12-08:
+          anchors refreshed after v1.340.0 split <code>ApplicationDbContext</code> into partial files.</p>
           <h2 id="context">Context</h2>
           <p>A support or operations user who is asked &quot;why does my screen look like this&quot; cannot see what one
           user sees without that user&#39;s password, and MMCA had no staff access path at all. Writing one raises
@@ -400,7 +401,7 @@
           </li>
           <li><strong>Banner and button.</strong> <code>ViewAsBanner</code> (&quot;Viewing as {name}, read-only, ends in mm:ss&quot; with End,
           <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:13-21</code>;
-          <code>SharedResource.resx:967-971</code>) renders nothing for an ordinary principal and sits in <code>MainLayout</code>
+          <code>SharedResource.resx:970-972</code>) renders nothing for an ordinary principal and sits in <code>MainLayout</code>
           above every page (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:86</code>).
           End posts through the proxy and reloads the app on the staff user&#39;s own session, as does the
           countdown reaching zero. <code>ViewAsButton</code> asks for the reason and posts the grant from the browser; it
@@ -414,10 +415,10 @@
           either <code>ViewAsEnded</code> (<code>SignInEndReasons.cs:27</code>) or <code>Expired</code>.
           <code>SignInHistoryTable</code> labels it &quot;Viewed by support&quot;
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/SignInHistoryTable.razor.cs:72</code>;
-          <code>SharedResource.resx:988-989</code>). See the sign-in history amendment of
+          <code>SharedResource.resx:991-993</code>). See the sign-in history amendment of
           <a href="097-multi-device-refresh-sessions.html">ADR-097</a>.</li>
           <li><strong>Off by default.</strong> <code>ViewAsSettings</code> binds the <code>ViewAs</code> section with <code>ValidateOnStart</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:217-220</code>). While
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:223-226</code>). While
           <code>Enabled</code> is false the grant and end actions answer 404 (<code>UsersAdminControllerBase.cs:178-181</code>;
           <code>AuthControllerBase.cs:421-424</code>), the <code>ViewAsGrants</code> table is in no model, the store answers as if
           no grant existed (<code>EFViewAsGrantStore.cs:21-23</code>, <code>:39</code>, <code>:56-59</code>), and the guard refuses every
@@ -426,10 +427,10 @@
           <code>Default</code>, <code>[Required]</code>, <code>ViewAsSettings.cs:62-63</code>). That gate is
           <code>ViewAsGrantModelContributor.AppliesTo</code>, an <code>IModelContributor</code> the Infrastructure registration adds
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:73</code>,
-          <code>:79-82</code>; <code>DependencyInjection.cs:223-224</code>); <code>ApplicationDbContext</code> only runs the registered
+          <code>:79-82</code>; <code>DependencyInjection.cs:229-230</code>); <code>ApplicationDbContext</code> only runs the registered
           contributors and names no view-as type
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:83</code>,
-          <code>:554</code>).</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68</code>;
+          <code>ApplicationDbContext.Model.cs:57-61</code>, <code>:182-187</code>).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -475,12 +476,12 @@
           <code>IX_ViewAsGrants_TargetUserId_GrantedAt</code> and <code>IX_ViewAsGrants_GrantedAt</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:20</code>,
           <code>:23</code>, <code>:26</code>, <code>:36-59</code>), scaffolded with <code>DesignTimeDbContextOptions.EnableViewAsGrants = true</code>
-          (<code>MMCA.Common/UPGRADING.md:1108-1113</code>). A consumer that leaves it off adds nothing.</li>
+          (<code>MMCA.Common/UPGRADING.md:1187-1192</code>). A consumer that leaves it off adds nothing.</li>
           <li><strong>A privacy disclosure for any consumer that enables it</strong>, stating that staff can view an account
           read-only and that the account holder sees each view (<code>ViewAsSettings.cs:16-20</code>).</li>
           <li><strong>Consumer wiring.</strong> Register an <code>IViewAsSubjectResolver</code> over the app&#39;s users, grant <code>users:view-as</code>
           to the staff role that also holds <code>users:manage</code>, and place <code>ViewAsButton</code> on the admin user page
-          (<code>MMCA.Common/UPGRADING.md:1114-1121</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md:1193-1200</code>).</li>
           <li><strong>Binary-breaking constructors.</strong> <code>AuthSessionIssuer</code> and <code>UserSessionsAdministrationService</code> gain an
           optional trailing <code>IViewAsGrantStore</code> (<code>AuthSessionIssuer.cs:60</code>;
           <code>UserSessionsAdministrationService.cs:22</code>). Source that constructs them by hand still compiles, but
@@ -489,7 +490,7 @@
           compiled against them must be rebuilt.</li>
           <li><strong>App-specific claims are not reproduced</strong> in the view-as token (see Trade-offs).</li>
           <li><strong>MAUI is excluded.</strong> The overlay lives in the web proxy; MAUI heads do not offer view-as
-          (<code>MMCA.Common/UPGRADING.md:1122</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md:1201</code>).</li>
           </ul>
           <h2 id="revision-2026-11-07-multi-service-hosts">Revision (2026-11-07): multi-service hosts</h2>
           <p><strong>Context.</strong> Adopting v1.278.0 in MMCA.ADC, which runs Identity, Conference, Engagement and
@@ -705,6 +706,34 @@
           <code>:326</code>; <code>ViewAsService.cs:42-49</code>; <code>MMCA.Common/UPGRADING.md:1108-1113</code>, <code>:1114-1121</code>, <code>:1122</code>,
           <code>:997-1003</code>, <code>:1004-1020</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the permission and reason gate, the
+          refusals, the 15-minute unrenewed token, the fail-closed guard, the outermost command decorator, the
+          overlay cookie, the user-visible grant row and the model-contributor table gate all hold as written.
+          Only anchors moved: v1.340.0 split <code>ApplicationDbContext</code> into partial files
+          (<code>MMCA.Common/CHANGELOG.md:23</code>), the Infrastructure registration gained its ADR-137 comment block, and
+          <code>SharedResource.resx</code> and <code>UPGRADING.md</code> grew. The anchors inside the dated revisions above stay as
+          written; their current locations are listed here.</p>
+          <ol>
+          <li>Anchors re-verified against current source (live sections re-pointed in place):
+          <code>SharedResource.resx:970-972</code> (banner; the view-as keys run <code>:970-990</code>), <code>:991-993</code> (&quot;Viewed by
+          support&quot;, read at <code>SignInHistoryTable.razor.cs:72-73</code>); <code>DependencyInjection.cs:223-226</code>
+          (Infrastructure, <code>ViewAsSettings</code> with <code>ValidateOnStart</code>), <code>:227-228</code> (store and service), <code>:229-230</code>
+          (<code>ViewAsGrantModelContributor</code>); <code>ApplicationDbContext.cs:68</code> (the contributor field);
+          <code>ApplicationDbContext.Model.cs:57-61</code> (the <code>AppliesTo</code> filter and phase order), <code>:182-187</code>
+          (<code>ApplyModelContributors</code>); <code>ViewAsGrantModelBuilderExtensions.cs:73</code>, <code>:79-82</code>;
+          <code>MMCA.Common/UPGRADING.md:1187-1192</code> (view-as migration), <code>:1193-1200</code> (wiring), <code>:1201</code> (MAUI),
+          <code>:1203-1205</code> (the optional <code>IViewAsGrantStore</code> on <code>AuthSessionIssuer</code> and
+          <code>UserSessionsAdministrationService</code>). For the dated revisions: <code>ViewAsService.cs:42-49</code>
+          (constructor), <code>:99</code> (the snapshot grant), <code>:101</code> (retention sweep), <code>:102</code> (the add), <code>:153-162</code>
+          (<code>StaffEmail</code>); <code>MMCA.Common.UI/DependencyInjection.cs:418</code>, <code>:420</code> (<code>AddSupportAccessLogUI</code>);
+          <code>ViewAsGrantModelBuilderExtensions.cs:49-50</code> (the two snapshot columns);
+          <code>MMCA.Common/CHANGELOG.md:1414</code> (<code>ListAsync</code> and <code>ForgetUserAsync</code>);
+          <code>DeleteUserHandlerBase.cs:100-101</code> (the required store and scheduler), <code>:184</code> (<code>ForgetUserAsync</code>);
+          <code>MMCA.Common/UPGRADING.md:175</code> (the Breaking erasure note), <code>:1076-1082</code> (snapshot migration),
+          <code>:1083-1093</code> (controller), <code>:1094-1097</code> (the older erasure step, which still shows the optional
+          argument and is superseded by <code>:175</code>), <code>:1098-1099</code> (UI).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
@@ -736,6 +765,7 @@
             <li><a href="#revision-2026-11-08-read-only-grpc-endpoints">Revision (2026-11-08): read-only gRPC endpoints</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -16,15 +16,18 @@ moved in source. Revised 2026-12-03 (MMCA.Common v1.331.0): the framework's inte
 run on one replica per interval through an opt-in `CycleLock`; see the Decision subsection "Interval
 sweeps run on one replica" and the Revision (2026-12-03). Revised 2026-12-06: the job table is mapped
 by `ScheduledJobModelContributor` (an ADR-148 model contributor, at run time and design time) rather than
-an `ApplicationDbContext.ConfigureScheduler` method, and anchors refreshed. The implementation lands in the MMCA.Common "enterprise capability wave" release
+an `ApplicationDbContext.ConfigureScheduler` method, and anchors refreshed. Revised 2026-12-08:
+anchors refreshed after the outbox claim path and the `ApplicationDbContext` soft-delete filter and
+model-contributor selection moved into partial-class files. The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
 ## Context
 The framework had two kinds of background work and neither of them is a schedule.
 
-`OutboxProcessor` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs`)
-is durable, multi-replica safe and event-driven: it runs when there is a row to drain, and its cadence is a
+`OutboxProcessor` (a partial class under
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/`, `OutboxProcessor.cs`
+with its claim path in `OutboxProcessor.Claim.cs`) is durable, multi-replica safe and event-driven: it runs when there is a row to drain, and its cadence is a
 consequence of writes, not a calendar. [ADR-052](052-background-job-execution.md) is the opposite end: an
 in-process bounded queue plus a hosted drain, started by a request, lost on restart, scoped to one replica
 by design. Between them sits work that is neither, and every repo in the workspace had started inventing it
@@ -44,11 +47,11 @@ scheduling product (Hangfire or Quartz.NET) or to extend the durable polling loo
 ### The scheduler is the outbox claim-lease pattern applied to cron, not Hangfire and not Quartz.NET
 A persistent job store plus a single-runner claim lease, reusing the exact idiom the outbox proved. The
 outbox claims a batch with an `ExecuteUpdateAsync` that sets `LockedUntil` and `LockToken` in one statement
-(`.../Persistence/Outbox/Processing/OutboxProcessor.cs:494-498`, inside `ClaimEligibleAsync`, `:467`) over a shared
-`FilterClaimable` predicate that admits only eligible, unprocessed rows whose `LockedUntil` is null or already
-in the past (`:546-553`; a batch carrying an ordering key claims through `FilterUnblocked`, which composes it,
-`:490-492`, `:562`, `:566`), then re-reads the claimed
-set by `LockToken` so a partial claim processes only its own rows (`:507-511`). A due job is claimed the same way, so two replicas can
+(`.../Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:59-63`, inside `ClaimEligibleAsync`, `:32`) over a
+shared `FilterClaimable` predicate that admits only eligible, unprocessed, not dead-lettered rows whose
+`LockedUntil` is null or already in the past (`:111-118`; a batch carrying an ordering key claims through
+`FilterUnblocked`, which composes it, `:55-57`, `:127`, `:131`), then re-reads the claimed
+set by `LockToken` so a partial claim processes only its own rows (`:71-79`). A due job is claimed the same way, so two replicas can
 never run the same occurrence, and a replica that dies mid-run releases its job when the lease expires.
 
 Hangfire would have brought its own schema, its own storage abstraction, a dashboard surface to authorize
@@ -77,7 +80,7 @@ carries `JobName` (the primary key), `CronExpression`, `NextRunOn`, `LastRunOn`,
 `LastError`, `LastDurationMs`, `LockedUntil` and `LockToken` (`ScheduledJobEntry.cs:26-74`). It is deliberately **not** an `IAuditableEntity`: it
 self-stamps nothing, it is never soft-deleted, and no global query filter reaches it. That falls out of the
 mapping rather than being asserted: the soft-delete filter is applied only to entity types assignable to
-`IAuditableEntity` (`.../Persistence/DbContexts/ApplicationDbContext.cs:697`, `:706`), and
+`IAuditableEntity` (`.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:21`, `:30`), and
 `ScheduledJobModelContributor`, the `IModelContributor` of [ADR-148](148-model-contributors-for-optional-framework-tables.md)
 that `AddScheduledJobs` registers, maps the table with no `HasQueryFilter` call of its own
 (`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51`, `LastError` capped at 2048
@@ -90,7 +93,7 @@ registered it, not to a database, and a per-source job table would give a four-d
 one schedule and four claims for one occurrence. "Default" is per engine, though: the model contributor
 maps the table into a source named Default on every relational engine the host configures, without
 reading `DataSource` (`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27`,
-`.../Persistence/DbContexts/ApplicationDbContext.cs:553-556`), while the runner claims only from the
+`.../Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61`), while the runner claims only from the
 Default database of the `DataSource` engine (`.../Infrastructure/Scheduling/ScheduledJobRunner.cs:235`).
 A host with one relational engine gets one table; a host with two gets a second copy the runner never
 reads.
@@ -450,6 +453,29 @@ restart-only override, the parking of an unparsable or occurrence-less cron and 
    `:47`) and `AddScheduledJob<TJob>()` (`:76`); `AddPermissions` (`AuthorizationExtensions.cs:115`) and
    `EnsurePermissionRegistry` (`:194`, called at `:119`). The earlier revision entries above are left as
    written; their `ConfigureScheduler` references and most of their anchors are stale.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision, rationale, trade-off, default or adoption statement
+changed; the claim lease, the keyed claim path, the partial-claim re-read, the soft-delete exclusion
+and the Default-source mapping by `ScheduledJobModelContributor` behave as described. What moved is
+where the code lives: `OutboxProcessor` and `ApplicationDbContext` are now split across partial-class
+files, so the body anchors name those files.
+
+1. **The outbox claim path lives in `OutboxProcessor.Claim.cs`.** `OutboxProcessor.cs` only calls
+   `ClaimEligibleAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:221`);
+   the method, its filters and its re-read are in the `OutboxProcessor.Claim.cs` partial. The Context
+   paragraph now names both files.
+2. Anchors re-verified against current source: the outbox claim `ExecuteUpdateAsync`
+   (`OutboxProcessor.Claim.cs:59-63`, setting `LockedUntil` and `LockToken` at `:61`) inside
+   `ClaimEligibleAsync` (`:32`), the plain or keyed branch (`:55-57`), `FilterClaimable` (`:111-118`),
+   `FilterUnblocked` (`:127`) composing `FilterClaimable` (`:131`), and the partial-claim re-read by
+   `LockToken` (`:71-79`); the soft-delete filter, applied to non-owned `IAuditableEntity` types
+   (`.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:21`, `HasQueryFilter` at `:30`);
+   the model-contributor selection, relational engines only, filtered by `AppliesTo` and ordered by
+   `Phase` (`.../Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61`); and
+   `ScheduledJobModelContributor.AppliesTo` (`ScheduledJobModelContributor.cs:25-27`), unchanged. The
+   2026-12-06 entry above is left as written; its `OutboxProcessor.cs` claim anchors and its
+   `ApplicationDbContext.cs` soft-delete and contributor anchors are stale.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose claim-lease idiom and smart wait this reuses

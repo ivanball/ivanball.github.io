@@ -271,7 +271,8 @@
           Revised 2026-10-26: the &quot;CSV flattens&quot; trade-off now says collection-valued fields are dropped (only nested values get a convention rendering), Related cites ADR-073 for the no-interface-member reasoning, and anchors are refreshed.
           Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
           Revised 2026-11-23: the read hook is honored by seven read actions, the cache bypass covers bypass permissions as well as roles, ADC&#39;s <code>Forbid</code> gates sit on twelve export overrides, and the file-import contract (dry run 200, commit 202, file-level 400 Problem Details, row-level <code>ImportRowErrorDTO</code>; ADC the only adopter) is recorded as the import-side twin; anchors refreshed.
-          Revised 2026-12-06: the <code>AuthorizeExport()</code> caller gate (v1.327.0) is recorded as the export&#39;s first step and as the gate ADC&#39;s twelve controllers and Store&#39;s two owner checks now use in place of <code>Forbid</code> gates in <code>ExportAsync</code> overrides (five overrides remain only as attribute carriers that delegate to the base), the <code>ExportIncludeFKs</code>/<code>ExportIncludeChildren</code> switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.</p>
+          Revised 2026-12-06: the <code>AuthorizeExport()</code> caller gate (v1.327.0) is recorded as the export&#39;s first step and as the gate ADC&#39;s twelve controllers and Store&#39;s two owner checks now use in place of <code>Forbid</code> gates in <code>ExportAsync</code> overrides (five overrides remain only as attribute carriers that delegate to the base), the <code>ExportIncludeFKs</code>/<code>ExportIncludeChildren</code> switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.
+          Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 <code>AuthorizeExport()</code> CHANGELOG anchor).</p>
           <h2 id="context">Context</h2>
           <p>The request is &quot;export what you filtered&quot;. The generic entity surface of
           <a href="034-generic-entity-query-layer.html">ADR-034</a> already accepts a full query vocabulary on the paged route
@@ -402,7 +403,7 @@
           <code>TicketsController</code>, Store&#39;s <code>InventoryItemsController</code>), and one that scopes everyone except an
           administrator opts in for that role only (Store&#39;s <code>OrdersController</code> and <code>ShoppingCartsController</code>).</p>
           <h3 id="a-caller-gate-runs-before-anything-else">A caller gate runs before anything else</h3>
-          <p>Since v1.327.0 (<code>MMCA.Common/CHANGELOG.md:339</code>) a controller whose download audience is narrower than
+          <p>Since v1.327.0 (<code>MMCA.Common/CHANGELOG.md:408</code>) a controller whose download audience is narrower than
           its list audience declares it by overriding <code>protected virtual Result AuthorizeExport()</code>
           (<code>EntityControllerBase.cs:570</code>, <code>Result.Success()</code> by default) instead of overriding <code>ExportAsync</code>
           (the action&#39;s own remarks at <code>:214-218</code>). <code>ExportAsync</code> runs it first (<code>:276-278</code>), before field
@@ -869,6 +870,19 @@
           <code>:211-213</code> and <code>AllowUnscopedExport</code> at <code>:220</code>. The anchors cited inside the earlier revisions stay
           as written there.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No export decision, default or rationale changed: the caller gate,
+          the export navigation switches, the dedicated route, the page loop and the fail-closed unscoped export
+          all hold as written. Only one CHANGELOG anchor in the live Decision text moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the v1.327.0 <code>AuthorizeExport()</code> entry cited in the
+          caller-gate Decision subsection is now at <code>MMCA.Common/CHANGELOG.md:408</code> (the v1.327.0 heading at
+          <code>:392</code>); <code>AuthorizeExport()</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:570</code> (run at
+          <code>:276</code>), <code>ExportIncludeChildren</code> at <code>:611</code> and <code>ExportIncludeFKs</code> at <code>:618</code> unchanged. The CHANGELOG
+          anchors cited inside the earlier revisions stay as written there (the v1.313.0
+          <code>ExportIncludeChildren</code>/<code>ExportIncludeFKs</code> entry is now at <code>MMCA.Common/CHANGELOG.md:763</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the generic entity surface and query contract this extends,
           and the <code>MaxUnboundedResultLimit</code> ceiling that forced the page loop),
@@ -908,6 +922,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

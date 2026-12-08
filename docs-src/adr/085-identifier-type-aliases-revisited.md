@@ -25,6 +25,9 @@ and the migration-surface census was re-measured to 4,693 lines across 1,433 fil
 lines across 1,411 files, the `SpeakerIdentifierType` rationale now reads as client-assigned (BR-61)
 rather than forced by Sessionize, the nonexistent nullable twin of the EF value converter was
 dropped, and the Context anchors were re-pointed (see the Revision (2026-12-06) at the end).
+Revised 2026-12-08: the migration-surface census file count was re-measured to 1,419 files (lines
+unchanged at 4,690) and the `ConfigureConventions` and `AddStronglyTypedIds` anchors were refreshed
+after the `ApplicationDbContext` partial-file split (see the Revision (2026-12-08) at the end).
 **Revisits [ADR-048](048-primitive-identifier-type-aliases.md)**, which stays
 Accepted and unchanged in substance: the aliases remain the identifier model. What changes is the
 shape of the deferral. ADR-048 left the wrapper-struct alternative "considered and left unbuilt" with
@@ -51,7 +54,7 @@ at once (specification-first reads, keyset pagination, projection pushdown; see
 going to ride along with unrelated churn, that was the wave to fold it into. It did not, and this
 record says why.
 
-Three facts frame the decision, all counted in the four repositories' `Source` trees on 2026-12-06:
+Three facts frame the decision, all counted in the four repositories' `Source` trees on 2026-12-08:
 
 - **50 aliases live in 10 files across the four repos.** MMCA.Common declares 3 (`UserIdentifierType`
   in `Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1` plus the two push-notification
@@ -82,9 +85,9 @@ Three facts frame the decision, all counted in the four repositories' `Source` t
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33`;
   the one converter also serves an optional identifier, since EF lifts it over `Nullable<T>`, per
   its doc at `:22-24`) and is applied from `ApplicationDbContext.ConfigureConventions`
-  (`Persistence/DbContexts/ApplicationDbContext.cs:608`, opt-in block `:632-639`). At run time all of
-  it is wired by one DI call, `AddStronglyTypedIds`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477`); a host with
+  (`Persistence/DbContexts/ApplicationDbContext.Model.cs:112`, opt-in block `:136-143`). At run time
+  all of it is wired by one DI call, `AddStronglyTypedIds`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483`); a host with
   design-time EF tooling also names the identifier assembly to its design-time factory
   (`options.AddStronglyTypedIdAssembly`, as in
   `MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52`).
@@ -141,9 +144,9 @@ An **alias token** here is any `<Name>IdentifierType` token (a non-empty prefix,
 `IdentifierType` tuple element name in
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:73` does not count)
 other than the framework's own generic parameter `TIdentifierType`, counted in the `.cs` and `.razor` files of the four `Source` trees on
-2026-12-06, with tests, `bin` and `obj` excluded, one hit per source line that carries at least one
-such token. On that rule the aliases appear on **4,690 lines across 1,411 files**: 558 in 172 files in
-MMCA.Common, 2,679 in 793 files in MMCA.ADC, 1,403 in 418 files in MMCA.Store, and 50 in 28 files in
+2026-12-08, with tests, `bin` and `obj` excluded, one hit per source line that carries at least one
+such token. On that rule the aliases appear on **4,690 lines across 1,419 files**: 558 in 177 files in
+MMCA.Common, 2,679 in 793 files in MMCA.ADC, 1,403 in 421 files in MMCA.Store, and 50 in 28 files in
 MMCA.Helpdesk. (Counting every token rather than every line raises the total and leaves the file
 count unchanged.) Excluding `TIdentifierType` is what makes the framework figure honest: 805 of
 MMCA.Common's 1,373 `IdentifierType` lines carry that generic parameter, which a wrapper
@@ -187,7 +190,7 @@ Absent all three, this stays a recorded, priced deferral rather than an open que
 - **The cost is paid once and the benefit accrues per defect avoided, and the defect count is
   currently zero.** No production incident in any of the four repos has been traced to a swapped
   identifier. That is not proof of safety, and this record does not claim it is; it is the only
-  evidence available, and it does not support a 1,411-file change.
+  evidence available, and it does not support a 1,419-file change.
 - **A partial migration is worse than either endpoint.** Wrapping some identifiers and not others
   produces a codebase where the absence of a compiler error means nothing, because the reader cannot
   tell whether a given call site is protected or merely un-migrated. The change is therefore
@@ -517,3 +520,29 @@ re-pointed.
    the four existing repositories is in the workspace, though one outside it cannot be ruled out from
    source. Trigger 1 stays unverified by design (see the Revision (2026-08-23)) and trigger 3 stays
    unmeasured.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the priced alternative, the three triggers and
+the trade-offs are unchanged; the alias count still holds at 50 across 10 files (Common 3, ADC 35,
+Store 11, Helpdesk 1), the census line count is unchanged while its file count moved, and two
+Context anchors were re-pointed after the framework's `ApplicationDbContext` was split into partial
+files.
+
+1. **The migration-surface census is re-measured on the stated rule and pattern**: **4,690 lines
+   across 1,419 files** (Common 558/177, ADC 2,679/793, Store 1,403/421, Helpdesk 50/28), against
+   4,690 across 1,411 on 2026-12-06. Every repository's line count is unmoved; Common's file count
+   rose by five and Store's by three, consistent with existing code being split across more files
+   rather than with new identifier surface. `MMCA.Common/Source` still carries 1,373
+   `IdentifierType` lines, 805 of them carrying `TIdentifierType`, and 30 of Common's 558 alias-token
+   lines are still the `TChildIdentifierType` and `TParentIdentifierType` generic parameters in
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs`. The
+   token total was not re-measured. The Context, Decision and Rationale figures follow it.
+2. **Triggers.** None is recorded as fired. Trigger 1 stays unverified by design (see the Revision
+   (2026-08-23)), trigger 2 cannot be settled from source beyond the four existing repositories, and
+   trigger 3 stays unmeasured.
+3. Anchors re-verified against current source: `ApplicationDbContext.ConfigureConventions` now lives
+   in the partial file
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112`,
+   with the strongly typed identifier opt-in block at `:136-143` (the `StronglyTypedIdRegistry`
+   lookup at `:141`, `StronglyTypedIdModelConfiguration.Apply` at `:143`); `AddStronglyTypedIds` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483`.

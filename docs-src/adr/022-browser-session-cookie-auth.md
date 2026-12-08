@@ -16,6 +16,8 @@ fifth token-issuing path, the view-as overlay answer on both token endpoints (AD
 the identity endpoint's anonymous `POST auth/session/end`, and expires a present view-as overlay; the
 cookie bullets now state that the server is the only writer, with no browser seed endpoint; see
 Revision (2026-12-03). Revised 2026-12-06: anchors refreshed against MMCA.Common v1.338.0.
+Revised 2026-12-08: anchors refreshed after the `SessionCookieEndpoints.cs` status-page fix (the
+`Forbidden` helper) moved them.
 
 ## Context
 The apps are Blazor Web Apps: a server-rendered (SSR) prerender pass runs on the first request, then
@@ -39,11 +41,11 @@ companion, and both apps' Web UI hosts wire it.
 
 - **Two HttpOnly cookies, written only by the server.** `mmca_auth_access` (the JWT, stored
   DataProtection-protected) and `mmca_auth_refresh` (the refresh token)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:23-24`,
-  `:32`). No endpoint takes a token from the browser: the server is the only writer, through
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:24-25`,
+  `:33`). No endpoint takes a token from the browser: the server is the only writer, through
   `ISessionCookieStore` (`.../SessionCookies/ISessionCookieStore.cs:17`, which appends with
   `SessionCookieJar` at `:39`) and the server-side refresher (`CookieSessionRefresher.cs:151`), as the
-  endpoint class states (`SessionCookieEndpoints.cs:16-18`). Both apps run the same-origin proxy:
+  endpoint class states (`SessionCookieEndpoints.cs:17-19`). Both apps run the same-origin proxy:
   `AddMmcaBlazorWebHost` registers it for every Blazor Web host
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:142`,
   called at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27` and
@@ -57,14 +59,14 @@ companion, and both apps' Web UI hosts wire it.
   browser a claims-only token with an empty refresh token instead
   (`SameOriginProxyTransformer.cs:115-118`, `:258-260`); and by `POST /auth/session-cookie/handoff`
   for the Server circuit (`SessionHandoffEndpoints.cs:20`, `:73`). `DELETE /auth/session-cookie`
-  ends the session and clears them at logout (`SessionCookieEndpoints.cs:49-71`; see the next bullet),
+  ends the session and clears them at logout (`SessionCookieEndpoints.cs:50-72`; see the next bullet),
   and a proxied sign-out clears them whatever the upstream answered (`SameOriginProxyTransformer.cs:108-113`).
 - **Sign-out ends the server session, not only the cookies.** `DELETE /auth/session-cookie` refuses a
-  cross-site request with 403 first (`SessionCookieEndpoints.cs:51-54`), then, on a host that called
+  cross-site request with 403 first (`SessionCookieEndpoints.cs:52-55`), then, on a host that called
   `AddServerAuthSessionCookie`, asks `ICookieSessionEnder` to end the refresh session behind the
-  request's refresh cookie (`:56-59`; registered at
+  request's refresh cookie (`:57-60`; registered at
   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:200`), then always deletes
-  the session cookies and any view-as overlay cookie (ADR-137) and answers 204 (`:61-67`). The ender
+  the session cookies and any view-as overlay cookie (ADR-137) and answers 204 (`:62-68`). The ender
   posts the refresh token server-to-server, as `EndSessionRequest(RefreshToken)`, to the identity
   endpoint's `POST auth/session/end` through the same named client the cookie refresher uses, waits at
   most 5 seconds on its own timeout rather than the request's, and logs a refusal or a failure at
@@ -102,22 +104,22 @@ companion, and both apps' Web UI hosts wire it.
   proxy the same cookie also authenticates data calls (`SessionCookieSettings.cs:15-17`), but only by
   being forwarded as the bearer to the gateway, where the API validates it.
 - **The refresh token never leaves the server.** `POST /auth/session/token`
-  (`SessionCookieEndpoints.cs:78`) is a same-origin "validate-or-refresh" endpoint the browser calls to
+  (`SessionCookieEndpoints.cs:79`) is a same-origin "validate-or-refresh" endpoint the browser calls to
   hydrate its **in-memory** claims; `CookieSessionRefresher` reads the HttpOnly refresh cookie
-  server-side, refreshes if needed (`:98`), and the endpoint answers 401 `no_session` when there is no
-  valid session (`:101`) or a token plus expiry otherwise (`:105-107`). That token is always
+  server-side, refreshes if needed (`:99`), and the endpoint answers 401 `no_session` when there is no
+  valid session (`:102`) or a token plus expiry otherwise (`:106-108`). That token is always
   `SessionClaimsToken`, an unsigned copy of the claims that no API accepts, never the access token
-  (`:106`; `.../SessionCookies/SessionClaimsToken.cs:14`, `:25`). A live view-as overlay cookie
+  (`:107`; `.../SessionCookies/SessionClaimsToken.cs:14`, `:25`). A live view-as overlay cookie
   (ADR-137) is answered first, also as a claims-only token, without touching the staff user's session
-  and without ever being refreshed (`SessionCookieEndpoints.cs:93-96`). The circuit's token handoff
+  and without ever being refreshed (`SessionCookieEndpoints.cs:94-97`). The circuit's token handoff
   (`POST /auth/session/handoff`) also answers a live overlay first and never refreshes it, but hands
   the circuit the real view-as access token as `SessionHandoffProtector` ciphertext, not a claims-only
   token (`SessionHandoffEndpoints.cs:19`, `:40-42`). The refresh token is never exposed to
   JavaScript.
 - **CSRF defense-in-depth.** The two cookie endpoints, `DELETE /auth/session-cookie` and
   `POST /auth/session/token`, deliberately disable antiforgery (they carry no antiforgery token,
-  `SessionCookieEndpoints.cs:71`, `:111`), rest on the cookies' `SameSite` value, and both refuse a
-  cross-site request via the `Sec-Fetch-Site` header (`:51`, `:85`, `IsCrossSite` at `:120-122`).
+  `SessionCookieEndpoints.cs:72`, `:112`), rest on the cookies' `SameSite` value, and both refuse a
+  cross-site request via the `Sec-Fetch-Site` header (`:52`, `:86`, `IsCrossSite` at `:135-137`).
   Under the proxy, unsafe methods on `/api/**` and both handoff endpoints require the `X-CSRF: 1`
   header (`SameOriginApiProxyEndpoint.cs:275`, `SessionHandoffEndpoints.cs:32`, `:62`), which is the
   CSRF gate the apps rely on rather than SameSite. The one exemption is an HTTP/2 WebSocket extended
@@ -317,6 +319,21 @@ sign-out path are unchanged; only anchors moved.
    (`SignOutByRefreshTokenAsync`);
    `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:115-126` (the
    view-as token spent on `auth/view-as/end`).
+
+## Revision (2026-12-08)
+Re-verified against current source. The cookies, the SSR scheme, the sign-out path, the refresh
+endpoint and the CSRF posture are unchanged; a cross-site request is still refused with 403 on both
+cookie endpoints, now through a `Forbidden` helper that switches status pages off so the 403 is
+answered as sent. Only anchors moved.
+
+1. Anchors re-verified against current source:
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:24-25`
+   (cookie names), `:33` (DataProtection purpose), `:17-19` (the server is the only writer),
+   `:50-72` (`DELETE /auth/session-cookie`), `:52-55` (cross-site 403), `:57-60`
+   (`ICookieSessionEnder`), `:62-68` (cookie and overlay delete, 204), `:79` (`/auth/session/token`),
+   `:86` (cross-site check), `:94-97` (view-as overlay), `:99` (refresh), `:102` (401 `no_session`),
+   `:106-108` and `:107` (claims-only response), `:72` and `:112` (`DisableAntiforgery`), `:122-130`
+   (`Forbidden`), `:135-137` (`IsCrossSite`).
 
 ## Related
 ADR-004 (the JWT/JWKS validation the API performs on every call, which is why the SSR handler can skip

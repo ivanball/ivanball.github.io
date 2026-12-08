@@ -335,7 +335,9 @@
           abstract members every implementation must supply, not defaults returning a failure; no consumer
           calls <code>.Not()</code>, so the consumers compose at eleven call lines (twelve operations, all <code>.And()</code>);
           ADC&#39;s narrowing is seventy-three sites across forty-one files; anchors refreshed; see the Revision
-          (2026-12-06) at the end.</p>
+          (2026-12-06) at the end.
+          Revised 2026-12-08: anchors refreshed after the persistence detector registrations moved the
+          <code>IRepository&lt;,&gt;</code> registration in <code>DependencyInjection.cs</code>; see the Revision (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every read an application handler performs has to come from somewhere, and the shape of that contract
           decides whether the module can still be lifted into its own service later (ADR-007, ADR-008). The
@@ -554,7 +556,7 @@
           composites (<code>IRepository</code> at
           <code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:21</code>, <code>IReadRepository</code>
           at <code>:31</code>), and the container registers only the open generic <code>IRepository&lt;,&gt;</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:130</code>). Every narrowed holder is
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:136</code>). Every narrowed holder is
           assigned from <code>IUnitOfWork.GetReadRepository&lt;,&gt;()</code> (or <code>GetRepository&lt;,&gt;()</code> where the same handler
           also writes) and narrows by an implicit reference conversion at the assignment, because
           <code>IReadRepository</code> derives from both narrow interfaces (<code>IRepository.cs:332-333</code>). Nothing
@@ -1209,6 +1211,18 @@
           <code>UserRegisteredHandler.cs:157</code>, <code>:194</code>; MMCA.Store <code>AuthenticationService.cs:50</code>, <code>:51</code> and
           <code>ReviewsController.cs:104</code>. The dated Revisions keep their wording.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The ISP split, the raw-queryable rule, the specification types,
+          <code>QueryFor</code> and the single registration surface are unchanged: the container still registers only the
+          open generic <code>IRepository&lt;,&gt;</code>, and <code>IUnitOfWork</code> still hands out only the composites. Only the
+          registration&#39;s line moved, because the <code>IUniqueConstraintViolationDetector</code> and
+          <code>IConcurrencyConflictDetector</code> registrations now sit above it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:129</code>, <code>:134</code>).</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>MMCA.Common.Infrastructure/DependencyInjection.cs:136</code>
+          (the <code>IRepository&lt;,&gt;</code> registration, re-pointed in the Decision&#39;s wiring paragraph);
+          <code>IUnitOfWork.cs:21</code>, <code>:31</code>. The dated Revisions keep their wording.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1236,6 +1250,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

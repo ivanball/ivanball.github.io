@@ -297,7 +297,9 @@
           lock files and pass <code>--locked-mode</code>), both consumers deploy and Trivy-scan each image by the <code>sha256</code>
           digest its leg resolved rather than by the commit-sha tag, the ACR purge splits into an image step
           and two <code>buildcache</code> steps, and every Dockerfile, workflow and Bicep anchor is refreshed. See
-          Revision (2026-12-06).</p>
+          Revision (2026-12-06).
+          Revised 2026-12-08: anchors refreshed after further <code>deploy.yml</code> growth (+17 in the build job) and
+          <code>main.bicep</code> growth (+6 to +19) in ADC; no decision or posture changed. See Revision (2026-12-08).</p>
           <h2 id="context">Context</h2>
           <p>Eleven Dockerfiles produce every deployable container in the two Azure-hosted applications: six in
           MMCA.ADC (four services, the Gateway, the Blazor web host) and five in MMCA.Store (three services,
@@ -343,29 +345,29 @@
           that a later hardening pass started from a stated position rather than from a discovery. That pass
           ran on 2026-09-07 and closed both.</p>
           <p>The images are built in CI, not by hand: a fan-out <code>build-images</code> matrix job with one leg per image
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1505,1520-1539</code> for the six ADC legs,
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1522,1537-1556</code> for the six ADC legs,
           <code>MMCA.Store/.github/workflows/deploy.yml:1275,1290-1306</code> for the five Store legs). A leg whose image
           changed runs <code>docker/build-push-action@v7</code> over a buildx builder
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1562,1567</code>) and pushes the image to ACR under the commit sha
-          (<code>:1586</code>). Store always pushes <code>latest</code> beside it
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1579,1584</code>) and pushes the image to ACR under the commit sha
+          (<code>:1603</code>). Store always pushes <code>latest</code> beside it
           (<code>MMCA.Store/.github/workflows/deploy.yml:1347-1349</code>); ADC pushes <code>latest</code> only when the build is
           for the net11.0 production line, so a net10.0 rollback build pushes the sha tag alone
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1587</code>, reason <code>:1581-1584</code>). ADC passes the line and the
-          analyzer switch as build arguments (<code>MMCA_NET</code> and <code>RUN_ANALYZERS</code>, <code>:1576-1578</code>). Both cache layers
-          in that same registry with <code>mode=max</code>, ADC under one cache ref per framework line (<code>:1601-1604</code>),
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1604</code>, reason <code>:1598-1601</code>). ADC passes the line and the
+          analyzer switch as build arguments (<code>MMCA_NET</code> and <code>RUN_ANALYZERS</code>, <code>:1593-1595</code>). Both cache layers
+          in that same registry with <code>mode=max</code>, ADC under one cache ref per framework line (<code>:1618-1621</code>),
           Store under one ref per image (<code>MMCA.Store/.github/workflows/deploy.yml:1364-1365</code>). The build step
-          is gated per image on <code>matrix.changed</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1566</code>, Store
+          is gated per image on <code>matrix.changed</code> (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1583</code>, Store
           <code>MMCA.Store/.github/workflows/deploy.yml:1335</code>); a leg whose image is unchanged skips the build and
           instead re-tags the last <code>latest</code> to the commit sha with <code>az acr import</code> (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1615,1623-1627</code>, Store
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1632,1640-1644</code>, Store
           <code>MMCA.Store/.github/workflows/deploy.yml:1368,1388-1392</code>), so the leg still succeeds and every image
-          exists under the commit sha (rationale <code>MMCA.ADC/.github/workflows/deploy.yml:1500-1504</code>). That sha
+          exists under the commit sha (rationale <code>MMCA.ADC/.github/workflows/deploy.yml:1517-1521</code>). That sha
           tag is only the lookup key: each leg then resolves the <code>sha256</code> digest this run produced (the digest
           the build reported, or the one the re-tag wrote) and hands it to the deploy job as a one-line
-          artifact (ADC <code>:1642-1679</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:1407-1447</code>), because a
+          artifact (ADC <code>:1659-1696</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:1407-1447</code>), because a
           tag is mutable and a digest is not. Both re-tag steps then run a second
-          <code>az acr import</code> that copies the new sha tag back onto <code>latest</code> (ADC <code>:1636-1640</code>, rationale
-          <code>:1628-1635</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:1401-1405</code>, rationale <code>:1393-1400</code>):
+          <code>az acr import</code> that copies the new sha tag back onto <code>latest</code> (ADC <code>:1653-1657</code>, rationale
+          <code>:1645-1652</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:1401-1405</code>, rationale <code>:1393-1400</code>):
           the digest is the same, only the tag&#39;s update time moves, so the daily ACR purge of the image
           repositories (<code>acr purge --filter &#39;mmca-adc-.*:.*&#39; --ago 3d --keep 3 --untagged</code>,
           <code>MMCA.ADC/infra/foundation.bicep:142</code>; <code>--filter &#39;mmca-.*:.*&#39;</code> with the same arguments,
@@ -390,13 +392,13 @@
           <code>nuget.config</code> expands. The Dockerfile states the reason in place: a build-arg promoted to <code>ENV</code>
           lands in image layers, the build cache, and <code>docker history</code> (<code>:37-39</code>). CI passes it as a
           <code>secrets:</code> input to the build action, not a <code>build-args:</code> input
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1593-1594</code>,
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1610-1611</code>,
           <code>MMCA.Store/.github/workflows/deploy.yml:1356-1357</code>), and the workflow repeats the constraint in its
-          own comments (<code>MMCA.ADC/.github/workflows/deploy.yml:1495-1498</code>). Secret <em>content</em> is deliberately not
+          own comments (<code>MMCA.ADC/.github/workflows/deploy.yml:1512-1515</code>). Secret <em>content</em> is deliberately not
           part of the BuildKit cache key, so rotating the token does not invalidate the restore layer; that is
           safe only because the package set is pinned by committed lock files and any
           <code>Directory.Packages.props</code> change lands in a <code>COPY</code> layer that busts the cache anyway
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1588-1592</code>).</p>
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1605-1609</code>).</p>
           <p><strong>2. There is deliberately no separate <code>dotnet build</code> stage.</strong> The <code>build</code> stage restores and stops;
           <code>publish</code> does its own restore and build. This is a measured decision, dated in the file: on
           2026-07-24 (CI run 30115729720) the build stage emitted <code>bin/Release/&lt;tfm&gt;/</code> while the
@@ -410,7 +412,7 @@
           pull-request jobs on the same tree, and the image publish passes <code>-p:RunAnalyzers=$RUN_ANALYZERS</code>
           (<code>.../MMCA.ADC.Conference.Service/Dockerfile:92</code>, default <code>true</code> at <code>:81</code>, reason <code>:72-73</code> and
           <code>:77-80</code>), which the deploy workflow sets to <code>false</code> on <code>main</code> and <code>true</code> on any other ref
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1578</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1344</code>).
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1595</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1344</code>).
           Source generators run either way. The two web-host images, which do not use ReadyToRun, drop the
           stage for the weaker reason that it is one redundant MSBuild evaluation
           (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Dockerfile:70-72</code>,
@@ -428,11 +430,11 @@
           scale-out replicas skip first-request JIT (<code>.../MMCA.ADC.Conference.Service/Dockerfile:82-83</code>), and
           the containers those replicas land on are fractional-vCPU Container Apps. Outside conference mode
           all six ADC apps (identity, conference, engagement, notification, gateway, ui) run on 0.25 vCPU /
-          0.5 GiB: notification declares it literally (<code>MMCA.ADC/infra/main.bicep:3264</code>), and the other five
-          take it as the baseline branch of <code>conferenceScaledResources</code> (<code>:224</code>; conference <code>:2934</code>,
-          engagement <code>:3088</code>, gateway <code>:3463</code>, ui <code>:3614</code>) or <code>conferenceIdentityResources</code> (<code>:228</code>;
-          identity <code>:2635</code>). The <code>conferenceMode</code> parameter (<code>:193</code>) lifts those four to 0.5 vCPU / 1 GiB and
-          Identity to 1.0 vCPU / 2 GiB for conference day (rationale <code>:216-228</code>). On that much CPU, JIT time
+          0.5 GiB: notification declares it literally (<code>MMCA.ADC/infra/main.bicep:3283</code>), and the other five
+          take it as the baseline branch of <code>conferenceScaledResources</code> (<code>:230</code>; conference <code>:2953</code>,
+          engagement <code>:3107</code>, gateway <code>:3482</code>, ui <code>:3633</code>) or <code>conferenceIdentityResources</code> (<code>:235</code>;
+          identity <code>:2654</code>). The <code>conferenceMode</code> parameter (<code>:199</code>) lifts those four to 0.5 vCPU / 1 GiB and
+          Identity to 1.0 vCPU / 2 GiB for conference day (rationale <code>:222-235</code>). On that much CPU, JIT time
           is not noise.</p>
           <p><strong>4. Every image is published with <code>UseAppHost=false</code> and started through the shared runtime.</strong> The
           <code>final</code> stage is the <code>base</code> stage plus the publish output, <code>ENV ASPNETCORE_ENVIRONMENT=Production</code>,
@@ -442,10 +444,10 @@
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Dockerfile:29-31</code>, port comment <code>:26-28</code>).
           <code>EXPOSE</code> is documentation only: Container Apps reaches the ports the Bicep names. For Identity, Conference and Engagement, 8080 is the h2c ingress
           endpoint and 8081 the HTTP/1.1 health-probe listener (Identity
-          <code>MMCA.ADC/infra/main.bicep:2606,2609,2652</code>, Conference <code>:2906,2909,2949</code>, Engagement
-          <code>:3069,3072,3103</code>); only Notification serves h2c gRPC on 8081, the ADR-012 mixed profile, behind an
+          <code>MMCA.ADC/infra/main.bicep:2625,2628,2671</code>, Conference <code>:2925,2928,2968</code>, Engagement
+          <code>:3088,3091,3122</code>); only Notification serves h2c gRPC on 8081, the ADR-012 mixed profile, behind an
           <code>http</code> main ingress on 8080, with its probe listener on 8082
-          (<code>MMCA.ADC/infra/main.bicep:3231,3233,3242-3243,3283</code>). No image installs a package, adds
+          (<code>MMCA.ADC/infra/main.bicep:3250,3252,3261-3262,3302</code>). No image installs a package, adds
           a shell script, or runs a health-check command of its own: liveness is the Container Apps probe
           configured in Bicep.</p>
           <h2 id="runtime-postures-closed-2026-09-07">Runtime postures (closed 2026-09-07)</h2>
@@ -460,8 +462,8 @@
           digest rather than as a side effect of rebuilding (ADR-038). That restores the symmetry with the
           application layer, which is pinned too: the deployment references each image by the <code>sha256</code> digest
           its <code>build-images</code> leg resolved, not by the mutable commit-sha tag and not by <code>latest</code>, and refuses
-          to deploy an image with no pinned digest (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1642-1679</code>,
-          <code>image_ref()</code> <code>:1872-1888</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:1407-1447</code>, <code>image_ref()</code>
+          to deploy an image with no pinned digest (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1659-1696</code>,
+          <code>image_ref()</code> <code>:1895-1903</code>, calls <code>:1904-1909</code>; Store <code>MMCA.Store/.github/workflows/deploy.yml:1407-1447</code>, <code>image_ref()</code>
           <code>:1619-1629</code>). See Revision (2026-09-07) item 1 and Revision (2026-12-06).</p>
           <p><strong>Every image drops privileges.</strong> <code>USER $APP_UID</code> is the last instruction before the entrypoint in
           all eleven (ADC Conference, Engagement and Identity <code>Dockerfile:106</code>, ADC Notification <code>:110</code>, ADC
@@ -472,24 +474,24 @@
           (<code>.../MMCA.ADC.Conference.Service/Dockerfile:98-105</code>). See Revision (2026-09-07) item 2.</p>
           <p><strong>The image scan gates the deploy.</strong> Each deploy scans every leg&#39;s image with Trivy by the same
           digest the deploy job rolls out (<code>image-ref</code> <code>...@&lt;digest&gt;</code>, ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1703</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:1472</code>),
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1720</code>, Store <code>MMCA.Store/.github/workflows/deploy.yml:1472</code>),
           so the scanned image is the deployed image. The action is pinned by SHA, with
           <code>severity: CRITICAL,HIGH</code>, <code>ignore-unfixed: true</code>, <code>exit-code: &#39;1&#39;</code> and no <code>continue-on-error</code> (ADC
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1700-1707</code>, comment <code>:1689-1699</code>; Store
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1717-1724</code>, comment <code>:1706-1716</code>; Store
           <code>MMCA.Store/.github/workflows/deploy.yml:1469-1476</code>, comment <code>:1458-1468</code>), so a fixable
           CRITICAL or HIGH finding fails that <code>build-images</code> leg, and the deploy job proceeds only on
-          <code>needs.build-images.result == &#39;success&#39;</code> (ADC <code>:1749</code>, Store
+          <code>needs.build-images.result == &#39;success&#39;</code> (ADC <code>:1766</code>, Store
           <code>MMCA.Store/.github/workflows/deploy.yml:1516</code>). Both scan every leg, including a leg that only
-          re-tagged an unchanged image (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1685-1687</code>, Store
+          re-tagged an unchanged image (ADC <code>MMCA.ADC/.github/workflows/deploy.yml:1702-1704</code>, Store
           <code>MMCA.Store/.github/workflows/deploy.yml:1454-1456</code>), so a CVE disclosed after an image was built
           still blocks the next rollout until the digest is bumped or the CVE is accepted in a <code>.trivyignore</code>
           with a justification. The supply-chain job generates its CycloneDX SBOM from the solution filter, on
           pull requests only, through the shared MMCA.Common <code>cyclonedx-sbom</code> composite action pinned to a
           Common release, which fails on a missing or zero-component BOM
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:910-926</code>, condition <code>:911</code>, action <code>:921</code>, filter <code>:923</code>;
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:927-943</code>, condition <code>:928</code>, action <code>:938</code>, filter <code>:940</code>;
           <code>MMCA.Store/.github/workflows/deploy.yml:744-757</code>, condition <code>:745</code>, action <code>:752</code>, filter <code>:754</code>), so
           it describes the NuGet graph and not the image, which leaves the Trivy scan as the only thing in
-          either pipeline that looks at the base layer at all (<code>MMCA.ADC/.github/workflows/deploy.yml:1681-1683</code>).
+          either pipeline that looks at the base layer at all (<code>MMCA.ADC/.github/workflows/deploy.yml:1698-1700</code>).
           See Revision (2026-11-04).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -542,7 +544,7 @@
           first, and the digest pin plus <code>USER $APP_UID</code> closed it; the gating scan closed the rest. The
           cost is that a CVE disclosed against a pinned digest, or a failure of the scan action itself,
           fails every deploy until the digest is bumped, the CVE is accepted in <code>.trivyignore</code>, or the job
-          is re-run (<code>MMCA.ADC/.github/workflows/deploy.yml:1692-1698</code>).</li>
+          is re-run (<code>MMCA.ADC/.github/workflows/deploy.yml:1709-1715</code>).</li>
           </ul>
           <h2 id="revision-2026-09-07">Revision (2026-09-07)</h2>
           <p>The open postures this record listed are closed in both consumers, from the 2026-09-07 security
@@ -1088,6 +1090,35 @@
           ports <code>:2606,2609,2652</code>, Conference <code>:2906,2909,2949</code>, Engagement <code>:3069,3072,3103</code>, Notification
           <code>:3231,3233,3242-3243,3283</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The three build decisions, decision 4&#39;s shared-runtime
+          entrypoint, the per-image <code>matrix.changed</code> gate, the two-import re-tag that keeps <code>latest</code> alive,
+          <code>latest</code> pushed only by the net11.0 line, the BuildKit <code>secrets:</code> input, the per-line cache ref, the
+          digest-addressed deployment and scan, the gating Trivy scan on every leg, the PR-only SBOM, the
+          <code>conferenceMode</code> sizing (0.25 / 0.5Gi baseline, 0.5 / 1Gi scaled, 1.0 / 2Gi Identity) and the
+          Bicep port topology all read as recorded. What moved is anchors only: the ADC <code>build-images</code> job and
+          everything after it in <code>deploy.yml</code> shifted by 17 lines, the SBOM step by 17, the <code>image_ref()</code>
+          block by 23, and the ADC <code>main.bicep</code> sizing and port anchors by 6 to 19. Context, Decision,
+          Runtime postures and Trade-offs are re-pointed in place. Store anchors were not part of this pass.
+          The earlier Revision sections keep the anchors they recorded on their dates.</p>
+          <ol>
+          <li>Anchors re-verified against current source: ADC <code>deploy.yml</code> job <code>:1522</code>, matrix <code>:1537-1556</code>,
+          per-image gate rationale <code>:1517-1521</code>, job-header BuildKit secret comment <code>:1512-1515</code>, buildx
+          <code>:1579</code>, <code>matrix.changed</code> <code>:1583</code>, build-push <code>:1584</code>, build arguments <code>:1593-1595</code>
+          (<code>RUN_ANALYZERS</code> <code>:1595</code>), <code>latest</code> reason <code>:1598-1601</code>, tags <code>:1602-1604</code> (sha <code>:1603</code>, <code>latest</code>
+          <code>:1604</code>), secret and cache-key comment <code>:1605-1609</code>, <code>secrets:</code> <code>:1610-1611</code>, per-line cache
+          <code>:1618-1621</code>, re-tag condition <code>:1632</code> (first import <code>:1640-1644</code>, rationale <code>:1645-1652</code>, second
+          import <code>:1653-1657</code>), digest comment, step and artifact <code>:1659-1696</code>, OS-layer note <code>:1698-1700</code>,
+          every-leg comment <code>:1702-1704</code>, gating comment <code>:1706-1716</code> (re-run text <code>:1709-1715</code>), Trivy
+          <code>:1717-1724</code> (pin <code>:1718</code>, <code>image-ref</code> <code>:1720</code>, <code>ignore-unfixed</code> <code>:1723</code>, <code>exit-code: &#39;1&#39;</code>
+          <code>:1724</code>), SBOM <code>:927-943</code> (condition <code>:928</code>, action pinned to the v1.340.0 release commit <code>:938</code>,
+          filter <code>:940</code>), deploy <code>needs.build-images.result</code> <code>:1766</code>, <code>image_ref()</code> <code>:1895-1903</code> (calls
+          <code>:1904-1909</code>). ADC <code>main.bicep</code> <code>conferenceMode</code> <code>:199</code>, <code>conferenceScaledResources</code> <code>:230</code>,
+          <code>conferenceIdentityResources</code> <code>:235</code> (rationale <code>:222-235</code>), notification literal <code>:3283</code>,
+          conference <code>:2953</code>, engagement <code>:3107</code>, gateway <code>:3482</code>, ui <code>:3633</code>, identity <code>:2654</code>, Identity
+          ports <code>:2625,2628,2671</code>, Conference <code>:2925,2928,2968</code>, Engagement <code>:3088,3091,3122</code>, Notification
+          <code>:3250,3252,3261-3262,3302</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1118,6 +1149,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

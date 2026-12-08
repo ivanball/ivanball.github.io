@@ -18,6 +18,7 @@ Revised 2026-11-07 (v1.280.0, breaking): `SendToUsersAsync` returns a per-platfo
 Revised 2026-11-23: anchors refreshed after the releases since v1.280.0 that moved the registrar interface, the three adapters' registration calls, senders and registrars, the startup tripwire and the client sign-out leg.
 Revised 2026-12-05 (MMCA.Common v1.335.0): the client asks for notification permission outside the registration lock, bounds the FCM token fetch at 10 seconds and still sends the sign-out DELETE after a 5-second lock wait, and the device endpoints refuse a malformed installation id with 400 `PushDevice.InvalidInstallationId`; the Decision is corrected in place.
 Revised 2026-12-06: the native leg runs in the paged `DeliverPushNotificationPageInternalCommand` (ADR-114), not in `SendPushNotificationHandler`, so its at-least-once mechanism is per page; account erasure requires the internal command scheduler; anchors refreshed; see Revision (2026-12-06).
+Revised 2026-12-08: the domain method that stores the native outcome is `PushNotification.AddNativePushOutcome`, which adds each page's counts to the stored ones (the 2026-11-07 revision's `RecordNativePushOutcome` no longer exists); anchors refreshed after the 2026-12-07 tripwire AuditTrail check and UI.Maui changes; see Revision (2026-12-08).
 
 ## Context
 ADR-024 established two notification channels: a durable per-user `UserNotification` inbox (the
@@ -106,7 +107,7 @@ may not exist when the code ships.
     The exit is moving registration and send to FIDs together.
 - **A lost adapter call fails startup.** `NativePush:Enabled=true` while `INativePushSender` is
   still the Null sender fails validation with a message naming all three calls and their keys
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:78-83`, message at `:82`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:89-94`, message at `:93`).
 - **Sends target users, never raw tokens**; a user's every device gets the message. On Notification
   Hubs installations are tagged `user:{id}` and tag expressions are OR-chunked at the hub's 20-tag
   cap (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/NativePushUserTags.cs:11,20`,
@@ -165,7 +166,7 @@ may not exist when the code ships.
   `:127-153`), so a stuck registration cannot leave the device row bound to a signed-out user.
   The token provider defaults to
   `NullPushDeviceTokenProvider` (TryAdd, `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:68`);
-  the opt-in `AddMauiPushDeviceTokenProvider()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:163-171`)
+  the opt-in `AddMauiPushDeviceTokenProvider()` (`MMCA.Common.UI.Maui/DependencyInjection.cs:164-172`)
   replaces it with `FcmPushDeviceTokenProvider` on Android (gated on the `Push:Fcm` section,
   `FcmPushDeviceTokenProvider.cs:33`, `:99`) and `ApnsPushDeviceTokenProvider` on iOS/MacCatalyst
   (gated on `Push:Apns:Enabled`, `ApnsPushDeviceTokenProvider.cs:30`, `:41`), while the windows TFM
@@ -583,3 +584,31 @@ and the client lifecycle. Where the native leg runs, and so how it comes to be a
      success at `:99-103`.
    Anchors inside earlier revisions are left as recorded, including the 2026-11-07 handler,
    `PushNotification.cs`, `SharedResource.resx`, `UPGRADING.md` and CHANGELOG lines.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: the startup tripwire still fails
+validation when `NativePush:Enabled=true` leaves the Null sender in place, naming all three adapter
+calls and their keys, and the opt-in UI.Maui token provider still picks FCM on Android and APNs on
+iOS/MacCatalyst. The name of the domain method that stores the native outcome moved, and anchors
+shifted after the tripwire gained its AuditTrail check (`CloudAdapterTripwire.cs:87`).
+
+1. **The outcome is accumulated by `AddNativePushOutcome`.** The 2026-11-07 revision names
+   `PushNotification.RecordNativePushOutcome`, which no longer exists. The method is
+   `AddNativePushOutcome`
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:185-196`):
+   it keeps the last non-blank delivery unit and adds each page's per-platform counts to the stored
+   ones, a null page count leaving the stored value alone (`Accumulate`, `:198-199`). The paged
+   handler calls it at most once per page, and only when the page's outcome carries an Android or
+   Apple count or a failure
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:199-207`);
+   a sender exception is caught and only logged (`:214-219`).
+2. Anchors re-verified against current source:
+   - The native push tripwire check is `CloudAdapterTripwire.cs:89-94`, its message at `:93`.
+   - `AddMauiPushDeviceTokenProvider()` is `MMCA.Common.UI.Maui/DependencyInjection.cs:164-172`
+     (FCM at `:167`, APNs at `:169`).
+   - `NativeDeliveryUnitMaxLength` (20) is `PushNotification.cs:24`, and the five native outcome
+     columns are `:62-78`.
+   - `NativePushOutcome` spans `NativePushOutcome.cs:9-66`, with `From(...)` at `:52-65`.
+   Anchors inside earlier revisions are left as recorded, including the 2026-11-07
+   `NotificationList.razor.cs`, `SharedResource.resx`, `PushNotification.cs` and `NativePushOutcome.cs`
+   lines and the 2026-12-06 tripwire line.

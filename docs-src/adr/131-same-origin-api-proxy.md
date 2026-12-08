@@ -36,6 +36,10 @@ Revision (2026-12-03).
 Revised 2026-12-06: the Decision now records the authenticated download's click path through the
 `"APIClient"` and the two overlay deletions outside the proxy (sign-out and the cookie handoff), and
 anchors are refreshed through MMCA.Common v1.338.0.
+Revised 2026-12-08: the composed Blazor Web host helper registers and maps the proxy unconditionally,
+so the opt-in is per host only for a host that wires the primitives itself; sign-out first ends the
+refresh session at the identity endpoint; the session-cookie endpoints' cross-site 403 bypasses
+status-code pages (v1.339.0); and anchors are refreshed through MMCA.Common v1.341.0.
 
 ## Context
 A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
@@ -80,7 +84,14 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   maps `{PathPrefix}/{**path}` for every method, WebSocket upgrades included, anonymous by
   declaration, without antiforgery and outside the OpenAPI description (`:49-52`). It fails the boot
   when the registration call is missing (`:38-42`) or when a later registration displaced the handoff
-  services, because that would put the access token back in the page (`:59-69`, `:85-90`).
+  services, because that would put the access token back in the page (`:59-69`, `:85-90`). The
+  opt-in is per host only for a host that wires these primitives itself: the composed Blazor Web host
+  helper `AddMmcaBlazorWebHost` registers the proxy unconditionally
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:141-142`)
+  and `UseMmcaBlazorWebPipeline` maps it unconditionally (`:213`), with no option to turn it off, so
+  every host built on the composed helper runs the proxy (MMCA.ADC,
+  `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`, and MMCA.Store,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`, `:86`).
 - **Settings.** `SameOriginApiProxySettings`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:22`,
   section `SameOriginApiProxy`, `:25`): `PathPrefix` `/api` (`:40`), `GatewayAddress` defaulting to
@@ -168,7 +179,10 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   overlay treatment (`SameOriginProxyTransformer.cs:95-99`, `:103`,
   `SameOriginApiProxyEndpoint.cs:366`, `:424-425`). Outside the proxy the web host also deletes a
   present overlay on `DELETE /auth/session-cookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:62-65`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:63-66`),
+  which first ends the refresh session behind the cookies at the identity endpoint, best effort and
+  only when `ICookieSessionEnder` is registered (`SessionCookieEndpoints.cs:57-60`, registered by
+  `AddServerAuthSessionCookie` at `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:200`),
   and on the circuit's cookie handoff, which opens a new session
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:79-82`).
   A browser POST to the refresh path is answered by the proxy itself from the refresh cookie, with
@@ -182,9 +196,12 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   keeps the access token's payload under an `{"alg":"none","typ":"JWT"}` header with an empty
   signature (`:17`), enough to render authentication state and nothing any API accepts (`:7-13`).
   `/auth/session/token` always returns the claims copy, never the access token
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:105-107`),
-  and no endpoint takes a token from script: the server is the only writer of the session cookies
-  (`SessionCookieEndpoints.cs:16-18`), through the proxy's `TokenIssuing` rewrite, which writes the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:106-108`;
+  under a live view-as overlay it answers first with the overlay's claims copy, `:94-97`), and both
+  session-cookie endpoints refuse a cross-site request 403 with the host's status-code pages switched
+  off for it, as the proxy does (`:52-55`, `:86-89`, `:122-130`). No endpoint takes a token from
+  script: the server is the only writer of the session cookies
+  (`SessionCookieEndpoints.cs:17-19`), through the proxy's `TokenIssuing` rewrite, which writes the
   pair and hands the browser the claims copy with `refreshToken` emptied
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:258-260`),
   and the circuit's protected cookie handoff (`SessionHandoffEndpoints.cs:73`).
@@ -211,8 +228,8 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   and `ApiSettings.SameOriginApiEndpoint`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettings.cs:39`) then becomes the
   `"APIClient"` base address
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:171`) and adds
-  `SameOriginProxyRequestHandler` (`DependencyInjection.cs:184-190`), which removes any
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:182`) and adds
+  `SameOriginProxyRequestHandler` (`DependencyInjection.cs:195-201`), which removes any
   `Authorization` header and stamps `X-CSRF: 1`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/SameOriginProxyRequestHandler.cs:11`,
   `:18-20`).
@@ -234,7 +251,7 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   strips any `Authorization` header like every other `"APIClient"` call.
 - **MAUI is excluded.** Native heads keep OS SecureStorage and talk to the gateway directly; the
   `"APIClient"` pipeline changes only when `SameOriginApiEndpoint` is configured, which only an
-  opted-in host's WebAssembly client receives (`DependencyInjection.cs:152-156`).
+  opted-in host's WebAssembly client receives (`DependencyInjection.cs:163-167`).
 - **SameSite: Strict by default, Lax allowed.** The framework-wide cookie default stays `Lax`
   (`SessionCookieSettings.cs:19`); opting in raises it to the proxy's `SessionCookieSameSite`,
   `Strict` unless the host chooses `Lax` (`SameOriginApiProxySettings.cs:110-116`). CSRF protection
@@ -244,7 +261,9 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   `SessionAssets/file` to 52,494,336 bytes so session-material uploads the gateway and API accept are
   not refused at the UI host
   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:77-91`, the two settings at `:87`,
-  `:88-90`).
+  `:88-90`). MMCA.Store also sets `Lax`, so a shopper returning from Stripe Checkout or arriving
+  from a mailed deep link keeps the session on the first server render
+  (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:60-65`).
 - **Gates.** The behavior is pinned by `SameOriginApiProxyOptInTests` (hosts that do not opt in are
   unchanged,
   `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/SameOriginProxy/SameOriginApiProxyOptInTests.cs:22`),
@@ -310,13 +329,13 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   the scheme, host and port as the app sees them (`SameOriginApiProxyEndpoint.cs:156-177`), so a host
   behind a TLS-terminating ingress must call `UseCommonUiForwardedHeaders()`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24`)
-  first, or every browser POST is refused (`UPGRADING.md:2054-2057`).
+  first, or every browser POST is refused (`UPGRADING.md:2133-2136`).
 - **Registration order matters.** `AddCommonSameOriginApiProxy` must come after every
   `ITokenRefresher` and `ISessionCookieSync` registration; the boot fails otherwise
   (`SameOriginApiProxyServiceExtensions.cs:29-35`).
 - **Client code that presented the browser-held token breaks.** Decoding it for claims still works;
-  sending it to the gateway does not (`UPGRADING.md:2058-2059`), and requests a host writes by hand
-  must add `X-CSRF: 1` on unsafe methods (`UPGRADING.md:2051-2053`).
+  sending it to the gateway does not (`UPGRADING.md:2137-2138`), and requests a host writes by hand
+  must add `X-CSRF: 1` on unsafe methods (`UPGRADING.md:2131-2132`).
 - **Script on the page can still act as the user.** The proxy removes theft, not use: an injected
   script runs same-origin and passes both gates. Content Security Policy
   ([ADR-023](023-security-response-headers.md)) stays the control for that.
@@ -346,10 +365,16 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   surface, keeps tokens in OS SecureStorage, and would only gain a hop.
 
 ## Consequences
-- **Adoption, per Blazor Web host.** Register after the session-cookie and token registrations, map
-  next to the session-cookie endpoints after `UseAuthorization`, configure the section only where a
-  default does not fit, and call `UseCommonUiForwardedHeaders()` first behind an ingress
-  (`UPGRADING.md:2033-2064`).
+- **Adoption, per Blazor Web host.** A host on the composed `AddMmcaBlazorWebHost` /
+  `UseMmcaBlazorWebPipeline` helpers already registers and maps the proxy
+  (`BlazorWebHostExtensions.cs:141-142`, `:213`) and only configures the section where a default
+  does not fit. A host that wires the primitives itself registers after the session-cookie and token
+  registrations, maps next to the session-cookie endpoints after `UseAuthorization`, configures the
+  section only where a default does not fit, and calls `UseCommonUiForwardedHeaders()` first behind
+  an ingress (`UPGRADING.md:2112-2143`). Step 4 there (`:2128`) still names a
+  `POST /auth/session-cookie`, which is not mapped: the session-cookie endpoints are
+  `DELETE /auth/session-cookie` and `POST /auth/session/token` (`SessionCookieEndpoints.cs:50`,
+  `:79`).
 - **The gateway URL stays configured.** `ApiEndpoint` keeps the gateway address for full-page
   navigations that must reach the gateway itself, such as the external sign-in challenge
   (`ApiSettings.cs:35-36`).
@@ -632,6 +657,44 @@ existing behaviors the ADR did not mention are now recorded, and most anchors mo
    `:40`; `AuthDelegatingHandler.cs:36` -> `:37`; `SameOriginApiProxyOptInTests.cs:21` -> `:22`;
    `SameOriginApiProxyViewAsTests.cs:15` -> `:17`. The `SameSite` override anchor
    (`SameOriginApiProxyServiceExtensions.cs:70`) and `SameOriginProxyTransformer.cs:258-260` still
+   hold. Anchors inside the dated revisions above stay as written.
+
+## Revision (2026-12-08)
+Re-verified against current source (MMCA.Common v1.341.0). No decision changed: the gates, their
+order, the refresh outcomes, the claims-only browser token, the WebAssembly switch, the hub transport
+and the SameSite rules hold as written. Three existing behaviors the ADR did not record are now
+recorded, and the anchors in `SessionCookieEndpoints.cs`, the UI `DependencyInjection.cs` and
+`UPGRADING.md` moved (MMCA.Common #868, commit ca6f5993, first released in v1.339.0).
+
+1. **The composed host runs the proxy.** `AddMmcaBlazorWebHost` calls `AddCommonSameOriginApiProxy`
+   unconditionally (`BlazorWebHostExtensions.cs:141-142`) and `UseMmcaBlazorWebPipeline` calls
+   `MapCommonSameOriginApiProxy` unconditionally (`:213`), so every host on the composed helper runs
+   the proxy (MMCA.ADC, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`, and MMCA.Store,
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`, `:86`, which also sets `Lax`).
+   "A host that does not call `AddCommonSameOriginApiProxy` is unchanged" (`UPGRADING.md:2143`)
+   still holds, but only a host that wires the primitives itself can stay out. The first Decision
+   bullet, the SameSite bullet and the Adoption consequence now say so.
+2. **Sign-out ends the refresh session first.** `DELETE /auth/session-cookie` calls
+   `ICookieSessionEnder.EndAsync` before it clears the cookies (`SessionCookieEndpoints.cs:57-60`),
+   best effort and only when `AddServerAuthSessionCookie` registered the ender
+   (`MMCA.Common.API/DependencyInjection.cs:200`); the transformer bullet now says so.
+3. **Cross-site refusals bypass status-code pages.** Both session-cookie endpoints answer a
+   cross-site request 403 through a `Forbidden` helper that switches the host's status-code pages
+   off for it, mirroring the proxy (`SessionCookieEndpoints.cs:52-55`, `:86-89`, `:122-130`); the
+   claims-copy bullet now says so, and names the overlay branch that answers `/auth/session/token`
+   first under a live view-as overlay (`:94-97`).
+4. **Stale adoption step.** `UPGRADING.md` step 4 (`:2128`) still names a `POST /auth/session-cookie`
+   that is not mapped (the endpoints are `DELETE /auth/session-cookie`, `SessionCookieEndpoints.cs:50`,
+   and `POST /auth/session/token`, `:79`); the Adoption consequence flags it. Step 3 (`:2123-2126`)
+   still omits `RevokeCurrentPath`, `ViewAsEndPath` and `MaxRequestBodySizeByPath`; the Settings
+   bullet remains the reference.
+5. Anchors re-verified against current source: `SessionCookieEndpoints.cs:62-65`, `:105-107`,
+   `:16-18` -> `:63-66`, `:106-108`, `:17-19`; `DependencyInjection.cs:171`, `:184-190`, `:152-156`
+   -> `:182`, `:195-201`, `:163-167`; `UPGRADING.md:2054-2057`, `:2058-2059`, `:2051-2053`,
+   `:2033-2064` -> `:2133-2136`, `:2137-2138`, `:2131-2132`, `:2112-2143` (the Status paragraph's
+   `UPGRADING.md:2064` is now `:2143`). `ClientConfigEndpointExtensions.cs:151-160`,
+   `MmcaClientConfigBootstrap.cs:98`, `ApiSettings.cs:39`, `SameOriginProxyRequestHandler.cs:11`,
+   `:18-20`, `SameOriginApiProxyEndpoint.cs:94-99` and `SameOriginProxyTransformer.cs:258-260` still
    hold. Anchors inside the dated revisions above stay as written.
 
 ## Related

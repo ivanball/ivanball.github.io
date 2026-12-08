@@ -31,6 +31,9 @@ push-notification page delivery uses it to mark its notification `Failed`; see D
 Revision (2026-12-03).
 Revised 2026-12-06: live anchors refreshed after the MMCA.Common source and the ADC and Store
 `infra/main.bicep` edits that moved them; behavior, defaults and deployed intervals unchanged.
+Revised 2026-12-08: anchors refreshed after the MMCA.Common split of `OutboxProcessor` and
+`ApplicationDbContext` into partial files and the ADC `infra/main.bicep` edits; behavior, defaults
+and deployed intervals unchanged.
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -41,7 +44,7 @@ The **transactional outbox** ([ADR-003](003-outbox-dual-dispatch.md)) carries *e
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:14`) is
 written by the domain-event interceptor inside the same transaction as the aggregate change, and
 `OutboxProcessor`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:61`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:54`)
 drains one table per relational source with a claim lease, exponential backoff, dead-lettering and
 OpenTelemetry instrumentation. It answers "this happened, tell whoever cares". It does not answer
 "do this later", and bending it to do so means expressing an instruction as an event, which is
@@ -120,13 +123,13 @@ aborts schedules nothing.
 **3. One table per relational source, mapped unconditionally.** `InternalCommandMessage`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:20`)
 is configured in `ApplicationDbContext.ConfigureInternalCommands`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:1024`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:182`)
 alongside the outbox and inbox, with three filtered indexes for the poll, the retention sweep and the
 dead-letter view. It takes the engine the model is being built for and runs its partial-index
 predicates through the same `QuoteColumn`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:864`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:22`)
 and `IncludeColumns`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:888`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:46`)
 helpers [ADR-113](113-postgresql-as-a-first-class-engine.md) introduced for the outbox, so PostgreSQL
 gets double-quoted identifiers while every other engine keeps the bracketed literal it has always
 produced. `PostgreSQLDbContext` calls `base.OnModelCreating`, so the fourth engine needs no
@@ -152,7 +155,7 @@ first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role clai
 carrier read by `ImpersonatingCurrentUserService`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ImpersonatingCurrentUserService.cs:22`),
 which decorates whatever `ICurrentUserService` the host registered
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:324`). With no override
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:330`). With no override
 set every member reads straight through, so an HTTP request behaves exactly as before.
 
 **5. Failure policy: the outbox's, with one deliberate divergence.** `InternalCommandProcessor`
@@ -186,7 +189,7 @@ and mirror `OutboxSettings` where the semantics match: `BatchSize` 50 (`:31`), `
 `MaxRetryBackoffSeconds` (600, `:89`) is a separate ceiling rather than the lease, because a job
 queue wants a long lease for slow handlers and a short ceiling on how long a transient failure parks
 a command, where the outbox caps its backoff at `LeaseSeconds` and gets one number for both
-(`OutboxProcessor.cs:1245`).
+(`OutboxProcessor.Retry.cs:160-161`).
 
 `IInternalCommandAdministration`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandAdministration.cs:17`)
@@ -343,8 +346,8 @@ poll. `InternalCommands:PollingIntervalSeconds` ships at 2
 which is the same default `OutboxSettings` ships
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:36`),
 so the divergence is a deployment decision rather than a framework one: ADC and Store both run the
-queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2674`, `MMCA.Store/infra/main.bicep:2407`) while
-pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2668`, `MMCA.Store/infra/main.bicep:2400`).
+queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2693`, `MMCA.Store/infra/main.bicep:2407`) while
+pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2687`, `MMCA.Store/infra/main.bicep:2400`).
 A host that raises the interval to cut idle polling accepts that much latency on any
 transaction-scheduled work the post-commit wake does not reach.
 
@@ -570,6 +573,24 @@ line anchors moved.
    (`MMCA.ADC/infra/main.bicep:2674` for the queue and `:2668` for the outbox,
    `MMCA.Store/infra/main.bicep:2407` and `:2400`). The earlier revisions keep their dated anchors
    as written.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the failure policy, the outbox backoff cap at
+`LeaseSeconds` and the deployed 60-second queue and 300-second outbox intervals in ADC and Store are
+unchanged. What moved is where the code lives: `OutboxProcessor` is now a partial class split across
+`OutboxProcessor.cs` and per-concern partial files (`.Claim`, `.Dispatch`, `.Fetch`, `.Log`,
+`.Outcomes`, `.Retry`), and the framework-table mapping of `ApplicationDbContext` lives in its
+partial `ApplicationDbContext.FrameworkTables.cs`. `ConfigureInternalCommands` is still a member of
+`ApplicationDbContext`, so the prose names stay as written.
+
+1. Anchors re-verified against current source: `OutboxProcessor`
+   (`OutboxProcessor.cs:54`); `ConfigureInternalCommands`, `QuoteColumn` and `IncludeColumns`
+   (`ApplicationDbContext.FrameworkTables.cs:182`, `:22`, `:46`); the `ICurrentUserService`
+   decoration (`DependencyInjection.cs:330`); the outbox backoff cap, `ComputeRetryBackoffSeconds`
+   passing `LeaseSeconds` as the cap (`OutboxProcessor.Retry.cs:160-161`, cap parameter at
+   `PollingLoop.cs:197`); and the deployed polling settings (`MMCA.ADC/infra/main.bicep:2693` for
+   the queue and `:2687` for the outbox, `MMCA.Store/infra/main.bicep:2407` and `:2400`, both
+   unchanged). The earlier revisions keep their dated anchors as written.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the claim-lease, backoff and dead-letter machinery this

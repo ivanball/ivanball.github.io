@@ -288,7 +288,8 @@
           Revised 2026-12-06: the analyzers-off note is scoped to the ubuntu pack job (the MAUI build runs
           analyzers on the tag), the Trade-offs add the tag-format, CHANGELOG, MAUI workload-pin and two-SBOM
           gates and drop the stale audit remark, the Helpdesk exchange is recorded as SHA-pinned and
-          owner-guarded, and every <code>release.yml</code> anchor is re-pinned.</p>
+          owner-guarded, and every <code>release.yml</code> anchor is re-pinned. Revised 2026-12-08: anchors refreshed
+          after the <code>ci.yml</code> canaries moved to <code>:717</code> and <code>:958</code>.</p>
           <h2 id="context">Context</h2>
           <p>The <code>MMCA.Common.*</code> packages have shipped to GitHub Packages since the first release (the package
           list and its count are generated and CI-gated in <code>MMCA.Common/FACTS.md:20-52</code>, so this record links
@@ -419,8 +420,8 @@
           the analyzers and the remaining gates run on the merged pull request rather than on the tag; the
           MAUI build does not pass that switch (<code>release.yml:414</code>), so its analyzers do run on the tag. The
           ancestry assertion is what makes the PR-only checks cover the tagged tree: its comment names the
-          FACTS drift gate, the Helpdesk consumer canary (<code>ci.yml:705</code>, <code>consumer-source-build</code>), the
-          package-consumption canary (<code>ci.yml:946</code>, <code>package-consumption</code>), ui-e2e and the perf gate
+          FACTS drift gate, the Helpdesk consumer canary (<code>ci.yml:717</code>, <code>consumer-source-build</code>), the
+          package-consumption canary (<code>ci.yml:958</code>, <code>package-consumption</code>), ui-e2e and the perf gate
           (<code>release.yml:54-61</code>, <code>:355-362</code>), and lists the vulnerability audit among the checks the tag
           re-runs. The <code>github-release</code> job repeats the tag-format and CHANGELOG checks
           (<code>release.yml:295-298</code>, <code>:304-314</code>) and refuses to create a release without exactly two SBOMs
@@ -632,6 +633,17 @@
           the metapackage at <code>:12</code> to <code>MMCA.Common.Testing.UI</code> at <code>:52</code>). Unchanged: the published set
           (<code>MMCA.Common/FACTS.md:20-52</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged, and the <code>release.yml</code> ancestry
+          comment still names both CI canaries (<code>release.yml:57-58</code>, <code>:358-359</code>). What moved is the two
+          canary jobs in <code>ci.yml</code>, each 12 lines further down than the 2026-12-06 revision records; the
+          anchors in that revision are left as written. The trusted-publishing policy details and the prefix
+          reservation live on nuget.org and are not re-verified from source.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the Helpdesk consumer canary (<code>ci.yml:717</code>,
+          <code>consumer-source-build</code>) and the package-consumption canary (<code>ci.yml:958</code>,
+          <code>package-consumption</code>), re-pointed in the Trade-offs.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-016 (lockstep versioning: every package ships at one version, so both registries receive the
           same set of ids per release, enumerated in <code>MMCA.Common/FACTS.md:20-52</code>),
@@ -662,6 +674,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

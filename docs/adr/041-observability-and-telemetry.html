@@ -324,7 +324,8 @@
           Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): <code>MMCA.Common.Azure</code> no longer type-forwards <code>AzureMonitorExporterExtensions</code>; the class lives only in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>), so the call a host writes is unchanged and only a binary compiled against an older <code>MMCA.Common.Azure</code> is rebuilt (<code>MMCA.Common/UPGRADING.md:39</code>). The Decision&#39;s exporter bullet is corrected in place; the Revision (2026-11-12) item citing <code>TypeForwards.cs</code> stays as recorded.</p>
           <p>Revised 2026-12-03 (MMCA.Common v1.331.0): <code>AddAzureMonitorExporter()</code> hands <code>Telemetry:TracesSampleRatio</code> to the Azure Monitor distro, whose own sampler otherwise replaces the host&#39;s, and the framework trace sources are one exported list, <code>Extensions.FrameworkActivitySourceNames</code>, held equal to the sources Common creates by a fitness test. The Decision&#39;s sampling and exporter bullets are corrected in place and a trace-sources bullet is added. See Revision (2026-12-03) at the end.</p>
           <p>Revised 2026-12-06: the CQRS <code>outcome</code> tag gains a fourth value, <code>cancelled</code>, the <code>MMCA.Common.Cqrs</code> and <code>MMCA.Common.Outbox</code> meters&#39; further instruments are recorded, the framework meters are one exported list (<code>FrameworkMeterNames</code>) pinned by a fitness test so a drift in an <code>MMCA.Common.*</code> meter name fails a test rather than silently stopping export, <code>AddAzureMonitorExporter()</code> makes one <code>UseAzureMonitor()</code> call and switches off the distro&#39;s trace-based log sampler, the always-on SignalR access-token redaction processor is recorded, the outbox has a third <code>OutboxPoll</code> span and its <code>OutboxProcess</code> parent carries the stored trace flags and is marked remote, the runtime knob subscribes the <code>System.Runtime</code> meter, and the live-section anchors are refreshed. See Revision (2026-12-06) at the end.
-          Amended 2026-12-07 (MMCA.Common 1.339.0): <code>AddServiceDefaults()</code> also turns on log redaction with an erasing fallback, so a <code>[Pii]</code> member logged through a source-generated logger reaches every provider erased (source-generated logging only). The decision and its limits are recorded where the <code>[Pii]</code> marker is owned, in <a href="005-soft-delete-vs-erasure.html">ADR-005</a> Amendment (2026-12-07, MMCA.Common 1.339.0).</p>
+          Amended 2026-12-07 (MMCA.Common 1.339.0): <code>AddServiceDefaults()</code> also turns on log redaction with an erasing fallback, so a <code>[Pii]</code> member logged through a source-generated logger reaches every provider erased (source-generated logging only). The decision and its limits are recorded where the <code>[Pii]</code> marker is owned, in <a href="005-soft-delete-vs-erasure.html">ADR-005</a> Amendment (2026-12-07, MMCA.Common 1.339.0).
+          Revised 2026-12-08: the Google Cloud exporter&#39;s token service bounds the host start&#39;s wait for its first token at 10 seconds before the fetch carries on in the background, and the live-section anchors are refreshed after <code>OutboxProcessor</code> and <code>AuthenticationServiceBase</code> were split into partial files and <code>Extensions.cs</code> and <code>MMCA.ADC/infra/main.bicep</code> moved. See Revision (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
           the same telemetry has to make sense whether a request stays in one process or crosses a gateway and
@@ -335,16 +336,16 @@
           dead-lettering&quot; are not questions auto-instrumentation can answer.</p>
           <p>Two cost forces pull the other way. A deployed fleet polls every relational outbox around the clock,
           so idle poll spans would dominate Application Insights ingestion if exported, and full-fidelity
-          tracing is the largest observability line item (<code>MMCA.ADC/infra/main.bicep:325</code>-<code>:328</code>,
+          tracing is the largest observability line item (<code>MMCA.ADC/infra/main.bicep:332</code>-<code>:335</code>,
           <code>MMCA.Store/infra/main.bicep:264</code>-<code>:267</code>), which is why both deployments sample traces at 25%
-          (<code>MMCA.ADC/infra/main.bicep:330</code>-<code>:331</code>, <code>MMCA.Store/infra/main.bicep:269</code>-<code>:270</code>). With sampling
+          (<code>MMCA.ADC/infra/main.bicep:337</code>-<code>:338</code>, <code>MMCA.Store/infra/main.bicep:269</code>-<code>:270</code>). With sampling
           on, metrics are the line every recorded measurement puts on top: the <code>http.client.*</code> gauges plus the
           runtime instruments were about 65% of AppMetrics over 2026-08-03..09
-          (<code>MMCA.ADC/infra/main.bicep:356</code>-<code>:362</code>, behind the HttpClient and runtime knobs), AppMetrics stayed
+          (<code>MMCA.ADC/infra/main.bicep:363</code>-<code>:369</code>, behind the HttpClient and runtime knobs), AppMetrics stayed
           about 63% of workspace ingestion in ADC (67% in Store) over 2026-08-01..22 after those two groups
-          were dropped (<code>MMCA.ADC/infra/main.bicep:391</code>-<code>:396</code>, <code>MMCA.Store/infra/main.bicep:329</code>-<code>:334</code>,
+          were dropped (<code>MMCA.ADC/infra/main.bicep:398</code>-<code>:403</code>, <code>MMCA.Store/infra/main.bicep:329</code>-<code>:334</code>,
           behind the 300s export interval), and the ASP.NET Core meter family alone was 73% over
-          2026-09-22..28 (<code>MMCA.ADC/infra/main.bicep:372</code>-<code>:375</code>, behind the ASP.NET Core knob). The framework needs custom instrumentation
+          2026-09-22..28 (<code>MMCA.ADC/infra/main.bicep:379</code>-<code>:382</code>, behind the ASP.NET Core knob). The framework needs custom instrumentation
           where auto-instrumentation is blind, plus knobs that cut telemetry cost without going dark. This
           cross-cutting observability decision was implemented but named by no existing ADR; this record
           captures it.</p>
@@ -360,7 +361,7 @@
           tracing from ASP.NET Core and <code>HttpClient</code>, added either with the probe-telemetry filters attached
           (<code>Extensions.Telemetry.cs:153</code>-<code>:156</code>) or plain (<code>Extensions.Telemetry.cs:160</code>-<code>:161</code>) depending on
           the knob the Amended (2026-09-03) section records. It is called from <code>AddServiceDefaults</code>
-          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:38</code>, declared at <code>:36</code>), so a host opts in once and
+          (<code>Source/Hosting/MMCA.Common.Aspire/Extensions.cs:47</code>, declared at <code>:45</code>), so a host opts in once and
           every project in the Aspire model inherits the same pipeline.</p>
           </li>
           <li><p><strong>Custom RED metrics from the CQRS pipeline.</strong> A single meter <code>MMCA.Common.Cqrs</code>
@@ -389,20 +390,22 @@
           <li><p><strong>Outbox metrics, led by a dead-letter counter.</strong> The outbox instruments live in their own static type
           (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:16</code>), which
           owns the meter <code>MMCA.Common.Outbox</code> (<code>OutboxMetrics.cs:19</code>) and the counter <code>outbox.dead_letter.count</code>
-          (<code>OutboxMetrics.cs:41</code>-<code>OutboxMetrics.cs:42</code>). <code>OutboxProcessor</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>) increments
+          (<code>OutboxMetrics.cs:41</code>-<code>OutboxMetrics.cs:42</code>). <code>OutboxProcessor</code>, a partial class split by concern
+          across <code>OutboxProcessor.cs</code>, <code>OutboxProcessor.Retry.cs</code>, <code>OutboxProcessor.Dispatch.cs</code> and
+          <code>OutboxProcessor.Fetch.cs</code> (among others) under
+          <code>Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/</code>, increments
           it on both dead-letter paths, tagged by <code>event_type</code> and by a <code>reason</code> that tells them apart:
           <code>type_unresolvable</code> when a message&#39;s event type cannot be resolved and the row has been attempted before
-          (<code>OutboxProcessor.cs:1215</code>-<code>OutboxProcessor.cs:1218</code>, in <code>HandleUnresolvableType</code> at <code>:1196</code>; on the
+          (<code>OutboxProcessor.Retry.cs:131</code>-<code>:134</code>, in <code>HandleUnresolvableType</code> at <code>:112</code>; on the
           row&#39;s first attempt, <code>RetryCount</code> 0, it is retried once as transient at
-          <code>OutboxProcessor.cs:1202</code>-<code>OutboxProcessor.cs:1209</code>, unless <code>MaxRetries</code> is 1 or less), and
+          <code>OutboxProcessor.Retry.cs:118</code>-<code>:125</code>, unless <code>MaxRetries</code> is 1 or less), and
           <code>retries_exhausted</code> when a failing message reaches <code>MaxRetries</code> and drops out of the poll
-          (guard at <code>OutboxProcessor.cs:795</code>, increment at <code>OutboxProcessor.cs:802</code>-<code>OutboxProcessor.cs:805</code>;
-          the two reason constants at <code>:99</code> and <code>:105</code>). The same meter also carries
+          (guard at <code>OutboxProcessor.Retry.cs:74</code>, increment at <code>:81</code>-<code>:84</code>; the two reason constants,
+          <code>RetriesExhaustedReason</code> and <code>TypeUnresolvableReason</code>, at <code>OutboxProcessor.cs:92</code> and <code>:98</code>). The same meter also carries
           <code>outbox.processed.count</code> (<code>OutboxMetrics.cs:47</code>), the <code>outbox.dispatch.lag</code> histogram (<code>:57</code>) and
           two observable gauges, <code>outbox.pending.depth</code> (<code>:75</code>) and <code>outbox.oldest_pending.age</code> (<code>:98</code>).
           The processor&#39;s activity source publishes outbox spans under the same name
-          (<code>OutboxProcessor.cs:116</code>); both the meter and the trace source are registered by name in the
+          (<code>OutboxProcessor.cs:109</code>); both the meter and the trace source are registered by name in the
           Aspire defaults (<code>Extensions.Telemetry.cs:63</code> in <code>FrameworkMeterNames</code>, <code>Extensions.Telemetry.cs:89</code>
           in <code>FrameworkActivitySourceNames</code>).</p>
           </li>
@@ -458,9 +461,9 @@
           dependency latency is still captured as traces when <code>HttpClient</code> metrics are dropped, and request
           latency and failures still come from the request traces when ASP.NET Core metrics are dropped. Both
           production deployments set <code>Telemetry__DisableAspNetCoreMetrics</code> to <code>true</code>
-          (<code>MMCA.ADC/infra/main.bicep:377</code>-<code>:378</code>, <code>MMCA.Store/infra/main.bicep:315</code>-<code>:316</code>), so neither
+          (<code>MMCA.ADC/infra/main.bicep:384</code>-<code>:385</code>, <code>MMCA.Store/infra/main.bicep:315</code>-<code>:316</code>), so neither
           exports the ASP.NET Core meter family, and both set the <code>HttpClient</code> and runtime knobs to <code>true</code>
-          as well (<code>MMCA.ADC/infra/main.bicep:364</code>-<code>:365</code>, <code>:368</code>-<code>:369</code>;
+          as well (<code>MMCA.ADC/infra/main.bicep:371</code>-<code>:372</code>, <code>:375</code>-<code>:376</code>;
           <code>MMCA.Store/infra/main.bicep:302</code>-<code>:303</code>, <code>:306</code>-<code>:307</code>).</p>
           </li>
           <li><p><strong>Head-based sampling as a cost knob, off by default.</strong> <code>Telemetry:TracesSampleRatio</code>
@@ -502,20 +505,20 @@
           the exporters (<code>Extensions.Telemetry.cs:171</code>), clears the <code>Recorded</code> flag on the recurring <code>OutboxPoll</code> span
           and its children (<code>OutboxPollFilterProcessor.cs:51</code>), and on the internal-command queue&#39;s
           <code>InternalCommandPoll</code> span the same way (<code>OutboxPollFilterProcessor.cs:65</code>-<code>:66</code>). Each poll
-          query runs inside a span of that name (named at <code>OutboxProcessor.cs:78</code>): <code>FetchCandidatesAsync</code>
-          (<code>OutboxProcessor.cs:331</code>, span started at <code>:337</code>), <code>FetchUnblockedCandidatesAsync</code> (<code>:351</code>, span
-          at <code>:357</code>) and the backlog count in <code>CountPendingAsync</code> (<code>:299</code>, span at <code>:311</code>), so
+          query runs inside a span of that name (named at <code>OutboxProcessor.cs:71</code>): <code>FetchCandidatesAsync</code>
+          (<code>OutboxProcessor.Fetch.cs:79</code>, span started at <code>:85</code>), <code>FetchUnblockedCandidatesAsync</code> (<code>:99</code>, span
+          at <code>:105</code>) and the backlog count in <code>CountPendingAsync</code> (<code>:47</code>, span at <code>:59</code>), so
           steady-state polling does not flood Application Insights. Real
           outbox work is untouched: each per-message <code>OutboxProcess</code> span is started by <code>StartOutboxActivity</code>
-          (called once per dispatched message at <code>OutboxProcessor.cs:667</code>, declared at
-          <code>OutboxProcessor.cs:1279</code>; a message a lease renewal found re-claimed (lost) is skipped before that call,
-          <code>OutboxProcessor.cs:661</code>-<code>:665</code>) under an
+          (called once per dispatched message at <code>OutboxProcessor.Dispatch.cs:113</code>, declared at
+          <code>OutboxProcessor.Dispatch.cs:220</code>; a message a lease renewal found re-claimed (lost) is skipped before that call,
+          <code>OutboxProcessor.Dispatch.cs:107</code>-<code>:111</code>) under an
           explicit parent context restored from the message&#39;s stored trace id, span id and trace flags and
-          marked remote (<code>OutboxProcessor.cs:1286</code>-<code>OutboxProcessor.cs:1290</code>), so the parent-based sampler
+          marked remote (<code>OutboxProcessor.Dispatch.cs:227</code>-<code>:231</code>), so the parent-based sampler
           follows the producer&#39;s sampling decision; span started at
-          <code>OutboxProcessor.cs:1292</code>-<code>OutboxProcessor.cs:1295</code>, so it is never a child of the poll span. A
+          <code>OutboxProcessor.Dispatch.cs:233</code>-<code>:236</code>, so it is never a child of the poll span. A
           message that stored no trace or span id gets no <code>OutboxProcess</code> span at all
-          (<code>OutboxProcessor.cs:1281</code>-<code>:1284</code>).</p>
+          (<code>OutboxProcessor.Dispatch.cs:222</code>-<code>:225</code>).</p>
           </li>
           <li><p><strong>SignalR access tokens are redacted from trace URLs.</strong> <code>AccessTokenQueryRedactionProcessor</code>,
           registered after the poll filter and ahead of the exporters (<code>Extensions.Telemetry.cs:177</code>), always
@@ -551,10 +554,13 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAuthHandler.cs:18</code>,
           stamped at <code>:54</code>-<code>:56</code>). The token is held by a hosted service that fetches the first one while the
           host starts and refreshes it every minute, retrying a failure after 30 seconds
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:33</code>, <code>:36</code>,
-          <code>:46</code>-<code>:50</code>; registered at <code>GoogleCloudTelemetryExporterExtensions.cs:129</code>-<code>:131</code>), because the OTLP
-          HTTP exporter sends through the synchronous <code>HttpClient.Send</code> while Google credentials hand out
-          tokens asynchronously only (<code>GoogleCloudTelemetryAccessToken.cs:12</code>-<code>:15</code>). Until a token arrives the
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:35</code>, <code>:38</code>,
+          first fetch in <code>StartAsync</code> at <code>:51</code>-<code>:68</code>; registered at
+          <code>GoogleCloudTelemetryExporterExtensions.cs:129</code>-<code>:131</code>), because the OTLP HTTP exporter sends through the synchronous <code>HttpClient.Send</code> while Google credentials hand out
+          tokens asynchronously only (<code>GoogleCloudTelemetryAccessToken.cs:12</code>-<code>:15</code>). The host start waits
+          for that first token at most <code>StartupFetchTimeout</code>, 10 seconds (<code>:45</code>), and then carries on while
+          the fetch finishes in the background (<code>:57</code>-<code>:62</code>), so an unresponsive metadata server or token
+          endpoint cannot hold the host&#39;s start. Until a token arrives the
           handler refuses each export locally rather than send it unauthenticated
           (<code>GoogleCloudTelemetryAuthHandler.cs:46</code>-<code>:51</code>). The exporter options clear their headers, so an
           <code>OTEL_EXPORTER_OTLP_HEADERS</code> value meant for the vendor-neutral exporter never reaches Google
@@ -597,7 +603,7 @@
           in <code>FrameworkActivitySourceNames</code> at <code>Extensions.Telemetry.cs:87</code>-<code>:93</code>,
           and the sync notes at <code>CqrsMetrics.cs:9</code>-<code>:10</code>,
           <code>OutboxMetrics.cs:9</code>-<code>:10</code>, <code>ConcurrencyConflictMetrics.cs:9</code>-<code>:10</code>,
-          <code>AuthenticationServiceBase.cs:1099</code>-<code>:1101</code> and
+          <code>AuthenticationServiceBase.cs:216</code>-<code>:218</code> (on <code>AuthSignInMetrics</code> at <code>:221</code>) and
           <code>OutboxPollFilterProcessor.cs:19</code>-<code>:27</code>). For the eleven <code>MMCA.Common.*</code> meter names, the trace
           sources and the poll filter&#39;s constants (<code>OutboxPollFilterProcessor.cs:28</code>-<code>:31</code>), a rename on
           one side does not silently stop export: <code>FrameworkMeterExportTests</code> and
@@ -1499,6 +1505,37 @@
           setting <code>:269</code>-<code>:270</code>, the knobs <code>:302</code>-<code>:303</code>, <code>:306</code>-<code>:307</code>, <code>:315</code>-<code>:316</code> and the 67% comment
           <code>:329</code>-<code>:334</code>. The anchors the dated sections keep are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged: a shared telemetry baseline, CQRS
+          and outbox instrumentation, fail-safe cost knobs, poll-span filtering and OTLP with vendor
+          adapters. One behavior detail is added (item 1), the outbox processor&#39;s anchors move into its
+          partial files (item 2), and item 3 lists the re-pointed anchors in the Context, Decision and
+          Trade-offs. The anchors the dated sections keep are left as recorded.</p>
+          <ol>
+          <li><strong>The Google Cloud token fetch no longer holds the host start indefinitely.</strong>
+          <code>GoogleCloudTelemetryAccessToken.StartAsync</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Telemetry/GoogleCloudTelemetryAccessToken.cs:51</code>-<code>:68</code>)
+          waits for the first token at most <code>StartupFetchTimeout</code>, 10 seconds (<code>:45</code>); on timeout it logs
+          and the fetch finishes in the background (<code>:57</code>-<code>:62</code>). The one-minute refresh (<code>:35</code>) and the
+          30-second failure retry (<code>:38</code>) are unchanged.</li>
+          <li><strong><code>OutboxProcessor</code> is a partial class split by concern.</strong> The dead-letter increments sit in
+          <code>OutboxProcessor.Retry.cs</code> (<code>retries_exhausted</code> guard <code>:74</code>, increment <code>:81</code>-<code>:84</code>;
+          <code>HandleUnresolvableType</code> <code>:112</code>, first-attempt retry <code>:118</code>-<code>:125</code>, <code>type_unresolvable</code>
+          increment <code>:131</code>-<code>:134</code>), the per-message span in <code>OutboxProcessor.Dispatch.cs</code> (lease-lost skip
+          <code>:107</code>-<code>:111</code>, <code>StartOutboxActivity</code> called <code>:113</code> and declared <code>:220</code>, no-trace return
+          <code>:222</code>-<code>:225</code>, remote parent context <code>:227</code>-<code>:231</code>, span start <code>:233</code>-<code>:236</code>) and the poll spans
+          in <code>OutboxProcessor.Fetch.cs</code> (<code>CountPendingAsync</code> <code>:47</code>, span <code>:59</code>; <code>FetchCandidatesAsync</code>
+          <code>:79</code>, span <code>:85</code>; <code>FetchUnblockedCandidatesAsync</code> <code>:99</code>, span <code>:105</code>). <code>OutboxProcessor.cs</code>
+          keeps <code>PollActivityName</code> (<code>:71</code>), <code>RetriesExhaustedReason</code> (<code>:92</code>), <code>TypeUnresolvableReason</code>
+          (<code>:98</code>) and the activity source (<code>:109</code>). The behavior the Decision describes is unchanged.</li>
+          <li><strong>Anchors re-verified against current source:</strong> <code>Extensions.cs:47</code> (declared <code>:45</code>);
+          <code>AuthenticationServiceBase.cs:216</code>-<code>:218</code> (the <code>AuthSignInMetrics</code> sync note, type at <code>:221</code>);
+          <code>GoogleCloudTelemetryAccessToken.cs:35</code>, <code>:38</code>, <code>:45</code>, <code>:51</code>-<code>:68</code>; the <code>OutboxProcessor</code> partial
+          files as in item 2; in <code>MMCA.ADC/infra/main.bicep</code> (every anchor moved by +7, values unchanged)
+          the sampling comment <code>:332</code>-<code>:335</code> and setting <code>:337</code>-<code>:338</code>, the 65% comment <code>:363</code>-<code>:369</code>, the
+          knobs <code>:371</code>-<code>:372</code>, <code>:375</code>-<code>:376</code>, <code>:384</code>-<code>:385</code>, the 73% comment <code>:379</code>-<code>:382</code> and the 63%
+          comment <code>:398</code>-<code>:403</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1535,6 +1572,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

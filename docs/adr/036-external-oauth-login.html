@@ -287,7 +287,10 @@
           Revised 2026-12-06: the provider&#39;s verified-email assertion now reaches <code>ExternalLoginAsync</code> as a
           <code>bool emailVerified</code> parameter read fail-closed by the framework controller (the ADC verifier
           interface is gone), the member is abstract with no not-supported default (Store refuses explicitly),
-          the exchange honors an optional PKCE verifier, and anchors refreshed.</p>
+          the exchange honors an optional PKCE verifier, and anchors refreshed.
+          Revised 2026-12-08: the Decision now records the protected virtual <code>HasExternalLoginAsync</code> hook an
+          account-linking app overrides (default false, asked before an account&#39;s last passkey is deleted),
+          and anchors refreshed after <code>AuthenticationServiceBase</code> split into partial files.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s Identity story so far is entirely first-party: a user registers with an email and
           password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -442,14 +445,21 @@
           </ul>
           <p>The contract lives in the framework but the behavior is app-supplied: the <code>IAuthenticationService</code>
           interface member <code>ExternalLoginAsync</code> has no default body, and <code>AuthenticationServiceBase</code> declares
-          it abstract
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:547</code>, class doc
-          <code>:47-49</code>), so every app implements it and a signature change is a compile error rather than a
-          silent bypass. The interface remarks state the link-only-when-verified contract
+          it abstract in its partial <code>AuthenticationServiceBase.AlternateSignIn.cs</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:19</code>,
+          remarks <code>:15-18</code>; class doc <code>AuthenticationServiceBase.cs:39-41</code>), so every app implements it and a
+          signature change is a compile error rather than a silent bypass. The interface remarks state the
+          link-only-when-verified contract
           (<code>IAuthenticationService.cs:148-153</code>): a new account&#39;s address is confirmed, and an existing account
           found by address is linked, only when <code>emailVerified</code> is true. An app that offers no external
           sign-in implements the member as an explicit refusal, so a host that never wires the flow degrades
-          safely rather than silently succeeding.</p>
+          safely rather than silently succeeding. An app whose <code>ExternalLoginAsync</code> links accounts also
+          overrides the protected virtual <code>HasExternalLoginAsync</code>
+          (<code>AuthenticationServiceBase.AlternateSignIn.cs:148-149</code>, doc <code>:139-147</code>), which defaults to false
+          and is asked only by <code>HasSignInMethodBesidesPasskeysAsync</code> (<code>:125-137</code>) before an account&#39;s last
+          passkey is deleted, so an externally linked account still counts as having another sign-in method
+          (ADR-139). ADC overrides it with <code>user.IsExternalLogin</code> (<code>AuthenticationService.cs:184</code>, body <code>:187</code>); Store,
+          which links nothing, keeps the default.</p>
           <p>Adoption is <strong>ADC only</strong>, and partial adoption is by design (ADR-018 / ADR-020 model the same &quot;shipped
           in the framework, adopted by one app&quot; shape). ADC&#39;s Identity module supplies a sealed <code>OAuthController</code>
           subclass carrying the class-level <code>[ApiController]</code> / <code>[Route(&quot;auth/oauth&quot;)]</code> / <code>[ApiVersion(&quot;1.0&quot;)]</code>
@@ -885,6 +895,28 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The exchange, the link guards, the existing-account gates and
+          the abstract <code>ExternalLoginAsync</code> with no framework default behave as recorded; the framework&#39;s
+          <code>AuthenticationServiceBase</code> is now a partial class, so the member&#39;s anchor moved, and one
+          external-login extension point was missing from the Decision.</p>
+          <ol>
+          <li><strong>An account-linking app overrides <code>HasExternalLoginAsync</code>.</strong> <code>AuthenticationServiceBase</code> has a
+          protected virtual <code>HasExternalLoginAsync</code> that answers false by default
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:148-149</code>,
+          doc <code>:139-147</code>, which names an app whose <code>ExternalLoginAsync</code> links accounts as the overrider).
+          Its only caller is <code>HasSignInMethodBesidesPasskeysAsync</code> (<code>:125-137</code>), which counts a stored
+          password hash or an external login before an account&#39;s last passkey is deleted (ADR-139). ADC
+          overrides it with <code>user.IsExternalLogin</code>
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:184</code>,
+          body <code>:187</code>); Store does not override it. The Decision now says so.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>AuthenticationServiceBase.AlternateSignIn.cs</code>: the abstract <code>ExternalLoginAsync</code> <code>:19</code>
+          (<code>bool emailVerified</code> <code>:25</code>, remarks <code>:15-18</code>); <code>AuthenticationServiceBase.cs</code>: the class-doc
+          sentence <code>:39-41</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the RS256/JWKS token this flow exchanges the external identity <em>for</em>, and validates
           everywhere after), ADR-022 (the browser cookies that carry the resulting session), ADR-029 (the
@@ -916,6 +948,7 @@
             <li><a href="#revision-2026-11-08-generic-oidc-providers">Revision (2026-11-08): generic OIDC providers</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

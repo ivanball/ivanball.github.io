@@ -32,6 +32,9 @@ Revised 2026-12-06: the provider's verified-email assertion now reaches `Externa
 `bool emailVerified` parameter read fail-closed by the framework controller (the ADC verifier
 interface is gone), the member is abstract with no not-supported default (Store refuses explicitly),
 the exchange honors an optional PKCE verifier, and anchors refreshed.
+Revised 2026-12-08: the Decision now records the protected virtual `HasExternalLoginAsync` hook an
+account-linking app overrides (default false, asked before an account's last passkey is deleted),
+and anchors refreshed after `AuthenticationServiceBase` split into partial files.
 ## Context
 The framework's Identity story so far is entirely first-party: a user registers with an email and
 password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -188,14 +191,21 @@ a local `User`.
 
 The contract lives in the framework but the behavior is app-supplied: the `IAuthenticationService`
 interface member `ExternalLoginAsync` has no default body, and `AuthenticationServiceBase` declares
-it abstract
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:547`, class doc
-`:47-49`), so every app implements it and a signature change is a compile error rather than a
-silent bypass. The interface remarks state the link-only-when-verified contract
+it abstract in its partial `AuthenticationServiceBase.AlternateSignIn.cs`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:19`,
+remarks `:15-18`; class doc `AuthenticationServiceBase.cs:39-41`), so every app implements it and a
+signature change is a compile error rather than a silent bypass. The interface remarks state the
+link-only-when-verified contract
 (`IAuthenticationService.cs:148-153`): a new account's address is confirmed, and an existing account
 found by address is linked, only when `emailVerified` is true. An app that offers no external
 sign-in implements the member as an explicit refusal, so a host that never wires the flow degrades
-safely rather than silently succeeding.
+safely rather than silently succeeding. An app whose `ExternalLoginAsync` links accounts also
+overrides the protected virtual `HasExternalLoginAsync`
+(`AuthenticationServiceBase.AlternateSignIn.cs:148-149`, doc `:139-147`), which defaults to false
+and is asked only by `HasSignInMethodBesidesPasskeysAsync` (`:125-137`) before an account's last
+passkey is deleted, so an externally linked account still counts as having another sign-in method
+(ADR-139). ADC overrides it with `user.IsExternalLogin` (`AuthenticationService.cs:184`, body `:187`); Store,
+which links nothing, keeps the default.
 
 Adoption is **ADC only**, and partial adoption is by design (ADR-018 / ADR-020 model the same "shipped
 in the framework, adopted by one app" shape). ADC's Identity module supplies a sealed `OAuthController`
@@ -620,6 +630,26 @@ changed, the not-supported default is gone, the exchange gained an optional proo
      `:170`, Google and GitHub `ClientSecret` fail-fast `:182-184` and `:199-201`, `user:email` `:207`, Apple
      `GenerateClientSecret` `:220`, `TeamId` `:221`, `KeyId` `:224`, `PrivateKeyPem` `:227`, callback
      `:233`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The exchange, the link guards, the existing-account gates and
+the abstract `ExternalLoginAsync` with no framework default behave as recorded; the framework's
+`AuthenticationServiceBase` is now a partial class, so the member's anchor moved, and one
+external-login extension point was missing from the Decision.
+
+1. **An account-linking app overrides `HasExternalLoginAsync`.** `AuthenticationServiceBase` has a
+   protected virtual `HasExternalLoginAsync` that answers false by default
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:148-149`,
+   doc `:139-147`, which names an app whose `ExternalLoginAsync` links accounts as the overrider).
+   Its only caller is `HasSignInMethodBesidesPasskeysAsync` (`:125-137`), which counts a stored
+   password hash or an external login before an account's last passkey is deleted (ADR-139). ADC
+   overrides it with `user.IsExternalLogin`
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:184`,
+   body `:187`); Store does not override it. The Decision now says so.
+2. Anchors re-verified against current source:
+   - `AuthenticationServiceBase.AlternateSignIn.cs`: the abstract `ExternalLoginAsync` `:19`
+     (`bool emailVerified` `:25`, remarks `:15-18`); `AuthenticationServiceBase.cs`: the class-doc
+     sentence `:39-41`.
 
 ## Related
 ADR-004 (the RS256/JWKS token this flow exchanges the external identity *for*, and validates

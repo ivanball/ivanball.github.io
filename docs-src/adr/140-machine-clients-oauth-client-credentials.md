@@ -19,6 +19,8 @@ framework validators' 30 seconds from the 5-minute library default the marker co
 Revised 2026-12-06: create and rotate also hold the operator to a privilege ceiling, the
 `MachineClients` table is mapped by a model contributor (ADR-148) on the source
 `MachineClients:DataSourceName` names, and anchors refreshed against current source.
+Revised 2026-12-08: anchors refreshed after v1.340.0 split `AuthenticationServiceBase` into partial
+files.
 
 ## Context
 Only a person could obtain a token: every token-issuing path in the framework is an interactive
@@ -58,12 +60,16 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    the ADR-116 consumer-supplied-store shape. `IAuthUser.IsServiceAccount` is a defaulted member
    (false), so an app that never adopts machine clients implements nothing (`IAuthUser.cs:25-33`).
 2. **A service account never signs in interactively.** Password login
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:197-209`,
-   through `CanSignInWithPassword` at `:946-947`), sign-in links (`:576-582`) and passkeys
-   (`:622-628`) refuse it, and the private `IssueTokensCoreAsync` refuses it as the backstop behind
-   every interactive path (`:740-750`): the framework's own sign-in paths mint through it directly,
-   and the protected `IssueTokensAsync` that app-level flows such as external login call skips the
-   second-factor challenge for a service account and delegates to it (`:706-728`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:66-79`,
+   through `CanSignInWithPassword` at `:180-181`), sign-in links
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:48-54`)
+   and passkeys (`AuthenticationServiceBase.AlternateSignIn.cs:94-100`) refuse it, and the private
+   `IssueTokensCoreAsync` refuses it as the backstop behind every interactive path
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:223-241`,
+   refusal at `:229-233`): the framework's own sign-in paths mint through it directly, and the
+   protected `IssueTokensAsync` that app-level flows such as external login call skips the
+   second-factor challenge for a service account and delegates to it
+   (`AuthenticationServiceBase.Sessions.cs:189-211`, skip at `:196-208`, delegation at `:210`).
    View-as refuses it as a target through `ViewAsSubject.IsServiceAccount`
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:177-181`).
 3. **One call registers it, and two checks catch a half-configuration.**
@@ -75,8 +81,8 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    The settings validator fails an enabled host that has no `IServiceAccountProvisioner`
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:37-40`),
    and the startup tripwire fails `MachineClients:Enabled` true without the call
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:44-49`,
-   `:71-75`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:46-51`,
+   `:81-85`).
 4. **The token endpoint is its own controller base.** `MachineTokenControllerBase` (the app's sealed
    subclass routes it at `auth/token`) serves one anonymous `POST` on the `auth-ip` policy, form
    encoded with `grant_type=client_credentials`, the client authenticating with HTTP Basic or with
@@ -137,7 +143,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:44-45`,
     `:54`, `:74`, `:105`, `:133`, `:158`), and a routeless Common.UI page sits over it
     (`AddMachineClientAdministrationUI`,
-    `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:371`). Create and rotate
+    `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:400`). Create and rotate
     also run under the operator's privilege ceiling: a client whose role grants a permission the
     caller does not hold is refused with `UserAdministration.PrivilegeCeiling` (403), the rule user
     and role administration already apply
@@ -180,7 +186,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
 
 ## Trade-offs
 - **Turning it on needs consumer code:** the provisioner, the `IsServiceAccount` answer on the app's
-  user type and the view-as resolver flag (`MMCA.Common/UPGRADING.md:897-910`). MMCA.ADC is the first
+  user type and the view-as resolver flag (`MMCA.Common/UPGRADING.md:976-989`). MMCA.ADC is the first
   consumer to carry that code (see Consequences).
 - **A machine identity is a user row.** It shows up wherever the app lists users unless the app
   filters on `IsServiceAccount`.
@@ -207,7 +213,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
 ## Consequences
 - A consumer that opts in implements the provisioner, calls `AddMachineClients`, adds the
   `MachineClients` migration on its Identity database, routes the two controller subclasses, and grants
-  `clients:manage` to an operator role that no client can hold (`MMCA.Common/UPGRADING.md:897-910`).
+  `clients:manage` to an operator role that no client can hold (`MMCA.Common/UPGRADING.md:976-989`).
   It also points `MachineClients:DataSourceName` at the source its Identity database resolves to
   whenever that is not `Default`, because the contributor matches the source name exactly and maps
   the table nowhere else
@@ -259,7 +265,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   notice in place of the create form and the list, because its list load answers not found
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:56-61`;
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor:7-13`;
-  `MMCA.Common/CHANGELOG.md:1177`). The
+  `MMCA.Common/CHANGELOG.md:1246`). The
   `AddMachineClients` migration adds `Identity.User.IsServiceAccount` (default false), creates the
   `MachineClients` table and a unique index on `ServiceAccountUserId` filtered to undeleted rows
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192549_AddMachineClients.cs:14-55`).
@@ -274,7 +280,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   declared on a controller it covers every action, the permission-gated ones included, and it adds
   nothing to the API description
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/RefuseMachineClientsAttribute.cs:13-37`,
-  check at `:44-49`; `MMCA.Common/CHANGELOG.md:1138`). ADC declares it at class level on eight
+  check at `:44-49`; `MMCA.Common/CHANGELOG.md:1207`). ADC declares it at class level on eight
   controllers: Engagement's `BookmarksController`, `CheckInsController`, `LivePollVotingController`,
   `PointsController`, `SessionQuestionsController` and `TicketsController`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/BookmarksController.cs:36`,
@@ -372,6 +378,26 @@ mechanisms the ADR did not describe are now recorded, and most anchors moved wit
    `MMCA.ADC.Gateway/appsettings.json:108-114`, `CheckInsController.cs:44`,
    `LivePollVotingController.cs:38`, `PointsController.cs:37`, `SessionQuestionsController.cs:39`,
    `TicketsController.cs:44`, and both Conference answer controllers at `:67`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision and every behavior are unchanged: password login,
+sign-in links and passkeys still refuse a service account, the private `IssueTokensCoreAsync` is
+still the backstop, and the protected `IssueTokensAsync` still skips the second-factor challenge for
+a service account and delegates to it. Only locations moved: v1.340.0 split
+`AuthenticationServiceBase` into partial files, so the refusals no longer live in
+`AuthenticationServiceBase.cs`, and later releases moved the other anchors. The dated anchor lists
+of the 2026-11-23 and 2026-12-06 revisions stay as written.
+
+1. Anchors re-verified against current source: password login at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:66-79`
+   (check at `:70`), `CanSignInWithPassword` at `:180-181`; sign-in links at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:48-54`
+   (check at `:50`), passkeys at `:94-100` (check at `:96`); `IssueTokensAsync` at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:189-211`
+   (skip at `:196-208`, delegation at `:210`), `IssueTokensCoreAsync` at `:223-241` (refusal at
+   `:229-233`); `CloudAdapterTripwire.cs:46-51`, `:81-85`;
+   `MMCA.Common.UI/DependencyInjection.cs:400`; `MMCA.Common/UPGRADING.md:976-989`;
+   `MMCA.Common/CHANGELOG.md:1207`, `:1246`.
 
 ## Related
 [ADR-004](004-authentication-dual-fetch.md) (the JWKS validation every service already does),

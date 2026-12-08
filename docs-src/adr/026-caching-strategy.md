@@ -80,6 +80,7 @@ prefixes by generation tokens, `AddCommonHybridCache` throws at registration wit
 distributed cache, the public output-cache policy also gates on and keys by the API version, ADC
 Conference's `ConferenceCache` policy is gone, and anchors are refreshed. See the Revision
 (2026-12-06) at the end.
+Revised 2026-12-08: anchors refreshed after the v1.341.0 release.
 
 ## Context
 The framework needs caching in two distinct places. Inside the application pipeline, query results
@@ -284,7 +285,7 @@ v1.301.0:
   up to 60 seconds old, which failed four end-to-end workflows and skipped the deploy. No consumer
   opted in afterwards.
 - **What replaced it is a plain read.** `EntityServiceBase.SendGetAsync<T>(url, cancellationToken)`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:226`) is the GET
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:248`) is the GET
   through the retry pipeline that the cache path wrapped; the former `GetCachedAsync` callers call it.
   The `UiReadCache` configuration section is ignored, and sign-out no longer has a client cache to clear.
 - **Client-side staleness stays an application decision.** A UI that needs to avoid re-reading hot
@@ -369,7 +370,7 @@ v1.301.0:
   Redis strings under their own `ctr:` segment, disjoint from the hash-shaped cache entries under
   `hc:` (`RedisCounterStore.cs:16-21`). This reverses the earlier accepted position (a non-atomic
   read-modify-write through the cache, chosen for readability) as of MMCA.Common v1.325.0
-  (`MMCA.Common/CHANGELOG.md:401`); see the Revision (2026-12-06).
+  (`MMCA.Common/CHANGELOG.md:470`); see the Revision (2026-12-06).
 - **Output caching is opt-in per service.** The composed host registers `AddOutputCache` with the
   `NoCache` base for every service
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:112-116`), so a
@@ -1387,3 +1388,14 @@ policy.
    bypass overloads `:173`, `:191-197`, `:214`, sessions policy `:184-190` (rationale `:179-183`),
    `NowNextCache` `:200`; Catalog policies `:60-61`, `:65-66`, `:69-70`; `HybridCacheService.cs:410`
    from the Revision (2026-12-03) is now `:413`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The two tiers, the substrate swap, the counter store and the
+output-cache edge are unchanged; only two anchors in the live sections moved. The dated revisions
+keep their anchors as written on their date.
+
+1. **Anchors re-verified against current source:** `EntityServiceBase.SendGetAsync<T>` is now
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:248` (was `:226`
+   in the Decision); the v1.325.0 entry removing `ICacheService.IncrementAsync` is now
+   `MMCA.Common/CHANGELOG.md:470` under the `[1.325.0]` header at `:464` (was `:401` in the
+   Trade-offs counter bullet).

@@ -13,6 +13,7 @@ Revised 2026-10-26: anchors refreshed after the Store Sales, Gateway and `main.b
 Revised 2026-10-28: anchors refreshed after the Store Sales, Gateway and `main.bicep` edits and the Common caching registration changes since 2026-10-26.
 Revised 2026-11-23: the handler also records refunds and disputes and registration subscribes six event types, adding missing ones to an existing endpoint; a host holding a live key with no usable webhook secret and no `WebhookBaseUrl` refuses to start, and the earlier text that registration skips an empty `SecretKey` (and that the Stripe settings stand outside ADR-070) was corrected, since `[Required]` with `ValidateOnStart` already refused that at startup; only a `whsec_`-prefixed value counts as a signing secret; and the shared secret is stored protected when the Data Protection key ring is shared.
 Revised 2026-12-06: an accepted refund or dispute event that arrives within an hour of its creation for a payment intent no order carries yet is answered 503 so Stripe redelivers it (the one failed result past acceptance the endpoint deliberately answers non-200), the Sales service itself now meters `/Payments` per replica on its anonymous hub partition (so a burst can draw a 429), and the remaining anchors were refreshed.
+Revised 2026-12-08: anchors refreshed after the Common gateway rate-limiting kit and the `StripeWebhookSecretProvider` lines moved.
 ## Context
 Four ADRs already cover how a message crosses a boundary in this workspace. ADR-003 decides how an
 event leaves a service (outbox, at-least-once). ADR-021 decides how a redelivered broker message is
@@ -193,7 +194,7 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   `IStripeWebhookSecretStore` (`:143`, implemented at `:254-263`). Stripe returns a signing secret
   only at creation time (`:235-241`), so the created value is written first to that shared store
   (`:242`) and then to the singleton `StripeWebhookSecretProvider` (`:243`), a volatile-backed holder
-  (`StripeWebhookSecretProvider.cs:16-26`). The shared entry is stored protected under its own Data
+  (`StripeWebhookSecretProvider.cs:17-27`). The shared entry is stored protected under its own Data
   Protection purpose when the host registers `SharedDataProtectionKeyRing`
   ([ADR-069](069-shared-data-protection-key-ring.md)), and as the plain secret otherwise, with one
   `Information` line saying so; an entry this host cannot unprotect is treated as absent with a
@@ -303,7 +304,7 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   (`:21-25`); the `Critical` creation log names only the endpoint id and tells the operator to reveal
   that endpoint's secret in the Dashboard (`:389`). Zero-touch provisioning still holds for the
   running deployment through the shared store and the runtime provider: a replica already running
-  keeps its in-memory secret (`StripeWebhookSecretProvider.cs:18`), and a restart with no usable
+  keeps its in-memory secret (`StripeWebhookSecretProvider.cs:19`), and a restart with no usable
   configured value and no shared entry deletes the endpoint and mints again
   (`StripeWebhookRegistrationService.cs:197-204,232-245`). The lasting gap is a stale configured
   value: until a human saves the revealed value into `Stripe:WebhookSecret`, a restart whose shared
@@ -353,7 +354,7 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:16-21`), which exempts the whole
   prefix from both edge limiters, the per-client-IP fixed window and the replica-wide concurrency
   ceiling
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:109,121-130,222-225,270-273,343-352,412-416`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:86,98-107,204-207,252-255,333-334,395-399`).
   The exemption is deliberate and stated where the kit is wired up
   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:89-96`): a 429 is a non-2xx, so throttling
   Stripe buys the retry storm and the disabled endpoint this whole ADR exists to avoid. The meter
@@ -766,6 +767,23 @@ written.
      `:2700`, `additionalPortMappings` at `:2707-2713`, `ConnectionStrings__redis` at `:2771`,
      `Stripe__WebhookBaseUrl` at `:2813`.
    - `Sales.Service/appsettings.json`: `SecretKey` at `:107`, `WebhookSecret` at `:108`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The ingress contract, the Decision, the Rationale and the
+Trade-offs are unchanged: `/Payments` is still exempt from both edge limiters through
+`BypassPathPrefixes` (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20`), and the
+runtime secret provider is still a volatile-backed singleton. Only anchors moved. They were
+re-pointed in Decision and Trade-offs; the anchors inside the earlier dated revisions stay as
+written.
+
+1. Anchors re-verified against current source:
+   - `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs`:
+     `AlwaysBypassedPrefixes` at `:86`, `IsBypassed` at `:98-107`, `IsExemptFromLimiters` at
+     `:204-207`, the `ClientIpPartition` no-limiter branch at `:252-255` (its trusted-caller branch
+     also returns no limiter on a bypassed path, `:236-243`), the `ConcurrencyPartition` exemption
+     at `:333-334`, the chained `GlobalLimiter` at `:395-399`.
+   - `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeWebhookSecretProvider.cs`:
+     class at `:17-27`, volatile `_secret` field at `:19`, `Secret` property at `:22-26`.
 
 ## Related
 ADR-003 (outbound at-least-once delivery, the other end of the same family), ADR-021 (broker-side

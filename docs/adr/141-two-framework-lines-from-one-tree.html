@@ -268,7 +268,9 @@
           corrected in place.
           Revised 2026-12-06: the conditional count moves to twelve, the <code>net10.0</code> check&#39;s suite scope and the
           model-drift omission&#39;s reason are corrected, the missing integration and E2E tiers join the open
-          items, MMCA.ADC&#39;s audit suppression is recorded as absent, and anchors are refreshed.</p>
+          items, MMCA.ADC&#39;s audit suppression is recorded as absent, and anchors are refreshed.
+          Revised 2026-12-08: the open item cites the release-blocking device check and the store state,
+          decision 6 records the ten required checks, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>.NET 11 shipped on 2026-11-10. The workspace had one target framework, <code>net10.0</code>, named once per
           repo. Three forces met on that day:</p>
@@ -326,24 +328,25 @@
           <code>MmcaMauiVersion</code> (10.0.130 / 11.0.10), <code>MmcaMauiToolkitVersion</code> (16.0.0 / 17.0.0) and
           <code>MmcaAndroidBiometricVersion</code> (1.1.0.30 / 1.1.0.33) cover the MAUI train. <code>MmcaEfCoreVersion</code> and
           <code>MmcaNpgsqlVersion</code> (decision 5), <code>MmcaExtensionsVersion</code>, <code>MmcaAspNetOAuthVersion</code> and
-          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props:43-53</code>
-          for <code>net10.0</code>, <code>:54-64</code> for <code>net11.0</code>).
+          <code>MmcaSerilogAspNetCoreVersion</code> follow the same pattern (<code>MMCA.Common/Directory.Packages.props:45-55</code>
+          for <code>net10.0</code>, <code>:56-66</code> for <code>net11.0</code>).
           Never a second <code>PackageVersion</code> item. A consumer that pins the same packages mirrors the properties
           (<code>MMCA.ADC/Directory.Packages.props:38-53</code>).</p>
           <p><strong>5. EF Core and Npgsql follow the framework (reversed 2026-11-23).</strong>
           <code>MmcaEfCoreVersion</code> is 10.0.15 on <code>net10.0</code> and 11.0.0 on <code>net11.0</code>, and <code>MmcaNpgsqlVersion</code> is
-          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props:45-46</code>, <code>:56-57</code>). A <code>net11.0</code> host runs
+          10.0.4 and 11.0.0 (<code>MMCA.Common/Directory.Packages.props:47-48</code>, <code>:58-59</code>). A <code>net11.0</code> host runs
           EF Core 11; a <code>net10.0</code> host runs EF Core 10. This shipped as a breaking change for <code>net11.0</code>
-          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:619-621</code>). MMCA.ADC mirrors the EF Core property
+          consumers in v1.315.0 (<code>MMCA.Common/CHANGELOG.md:688-690</code>). MMCA.ADC mirrors the EF Core property
           (<code>MMCA.ADC/Directory.Packages.props:40</code>, <code>:48</code>) and pins no Npgsql package.</p>
           <p><strong>6. Both lines are gated.</strong>
           MMCA.Common&#39;s test projects run on both frameworks, one CI leg per framework
           (<code>build-and-test-tfm</code>, <code>MMCA.Common/.github/workflows/ci.yml:104</code>, matrix <code>:114</code>). MMCA.ADC adds a
-          required check (<code>MMCA.ADC/CONTRIBUTING.md:103</code>), <code>build-and-test-net10</code>
+          required check (<code>MMCA.ADC/CONTRIBUTING.md:84-86</code>, <code>:105</code>), <code>build-and-test-net10</code>
           (<code>MMCA.ADC/.github/workflows/deploy.yml:629</code>), which restores from a second lock file set
-          (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props:90</code>; <code>deploy.yml:651</code>), builds with
-          analyzers at error severity (<code>:657</code>, stated in the job comment at <code>:622</code>), fails if the build did not target <code>net10.0</code> (<code>:659-668</code>), and
-          runs the <code>CI.slnf</code> unit, architecture and bUnit suites (<code>:686</code>, described at <code>:620-628</code>). <code>CI.slnf</code>
+          (<code>packages.net10.0.lock.json</code>, <code>MMCA.ADC/Directory.Build.props:90</code>; <code>deploy.yml:653-655</code>), builds
+          with analyzers at error severity (<code>:659-661</code>, stated in the job comment at <code>:622</code>), fails if the
+          build did not target <code>net10.0</code> (<code>:663-672</code>), and runs the <code>CI.slnf</code> unit, architecture and bUnit
+          suites (<code>:687-690</code>, described at <code>:619-628</code>). <code>CI.slnf</code>
           holds no integration or E2E project, so the <code>net10.0</code> line runs neither tier.</p>
           <p><strong>7. The second line is deployable.</strong>
           <code>deploy.yml</code> takes a <code>runtime</code> input (<code>MMCA.ADC/.github/workflows/deploy.yml:23</code>, <code>:38</code>). Each
@@ -375,8 +378,8 @@
           both lines, checked once on the default line (<code>MMCA.ADC/.github/workflows/deploy.yml:625-628</code>; the
           gate itself at <code>:602</code>); no gate covers the cross-major rollback combination.</li>
           <li>The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC&#39;s compressed budget went
-          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml:731</code>, the earlier budget noted at
-          <code>:696</code>).</li>
+          from 5900 KB to 6510 KB (<code>MMCA.ADC/.github/workflows/deploy.yml:735</code>, the earlier budget noted at
+          <code>:700</code>).</li>
           <li>The MAUI package builds eight targets instead of four, and its Android bindings need a version
           per framework (decision 4). <code>Xamarin.Firebase.Messaging</code> is held at 124.1.2 on both: the newer
           release fails restore on either MAUI line.</li>
@@ -439,7 +442,11 @@
           <li>A build compiler server left running across MAUI or second-line builds can report a wall of
           Razor errors on a clean tree; <code>dotnet build-server shutdown</code> clears it.</li>
           <li>Open: the first <code>net11.0</code> mobile build has not run on a device and has not been uploaded to a
-          store. The <code>runtime=net10.0</code> deploy path has not been exercised against production, and with
+          store; the stores still carry 1.10.0 (build 100), and the device checklist is release-blocking,
+          for iOS explicitly (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205</code>). The head&#39;s R8 note calls
+          the Android store build device-verified (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>),
+          but the change that wrote it records an emulator run (API 35), not a device.
+          The <code>runtime=net10.0</code> deploy path has not been exercised against production, and with
           decision 5 that path would now run EF Core 10 against databases migrated by EF Core 11, a
           cross-major combination no gate covers (<code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:625-628</code>).
           The <code>net10.0</code> line also runs no integration tier and no E2E (decision 6), so a rollback deploys a
@@ -513,6 +520,28 @@
           <code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:602</code>, <code>:629</code>, <code>:651</code>, <code>:657</code>, <code>:659-668</code>, <code>:696</code>,
           <code>:731</code>; <code>MMCA.ADC/CONTRIBUTING.md:103</code>; <code>MMCA.ADC/Directory.Build.props:90</code>, <code>:92-96</code>, <code>:246</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. Decisions 1 to 5, 7 and 8 hold as written and decision 6 holds
+          in substance; the open item gains its evidence, and several anchors moved.</p>
+          <ol>
+          <li>Consequences: the open item (no device run, no store upload) stays open. The manual suite&#39;s
+          release case says the stores still carry 1.10.0 (build 100), built before the .NET 11 head,
+          and that the device checklist must run on a build from <code>main</code> before any store upload, the iOS
+          launch being release-blocking (<code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205</code>). The head&#39;s R8
+          note calls the Android store build device-verified
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>), but the change that wrote it
+          (ADC PR #380) records an API 35 emulator run, so the note does not close the device half.</li>
+          <li>Decision 6: MMCA.ADC&#39;s required-check list now names ten checks, <code>build-and-test-net10</code> among
+          them (<code>MMCA.ADC/CONTRIBUTING.md:84-86</code>, the applied configuration at <code>:105</code>). The <code>net10.0</code>
+          test step carries the same solution-wide floor as the default leg
+          (<code>--minimum-expected-tests 6800</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:690</code>).</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:45-55</code>,
+          <code>:56-66</code>, <code>:47-48</code>, <code>:58-59</code>; <code>MMCA.Common/CHANGELOG.md:688-690</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:21</code>, <code>:23</code>, <code>:38</code>, <code>:602</code>, <code>:619-628</code>, <code>:622</code>, <code>:629</code>,
+          <code>:653-655</code>, <code>:659-661</code>, <code>:663-672</code>, <code>:687-690</code>, <code>:700</code>, <code>:735</code>; <code>MMCA.ADC/CONTRIBUTING.md:84-86</code>,
+          <code>:105</code>; <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115</code>;
+          <code>MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -532,6 +561,7 @@
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

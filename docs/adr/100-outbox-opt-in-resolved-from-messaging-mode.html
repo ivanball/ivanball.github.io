@@ -277,7 +277,10 @@
           Revised 2026-12-06: Decision 1 and the Rationale no longer call the outbox rule identical to the
           inbox rule (the unset default matches, but an in-process host can opt into the outbox and never into
           an inbox), and anchors refreshed after the settings, registration, guard, interceptor, bus and model
-          configuration moved.</p>
+          configuration moved.
+          Revised 2026-12-08: anchors refreshed after the registration block moved and <code>ApplicationDbContext</code>
+          was split into partial files by concern (the outbox model configuration now sits in the <code>Model</code> and
+          <code>FrameworkTables</code> partials).</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 gives every host a transactional outbox: domain and integration events are written to
           <code>OutboxMessages</code> in the same transaction as the aggregate changes, <code>OutboxProcessor</code> publishes them,
@@ -320,8 +323,8 @@
           <li><p><strong>Resolution happens once, at registration.</strong> <code>AddInfrastructure</code> binds the section, and on the
           enabled path registers <code>OutboxProcessor</code> and <code>OutboxCleanupService</code>; on the disabled path it
           registers neither and adds <code>OutboxDisabledNoticeService</code> instead
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:299-307</code>, settings read at
-          <code>:295-296</code>, reasoning at <code>:289-294</code>).</p>
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-313</code>, settings read at
+          <code>:301-302</code>, reasoning at <code>:295-300</code>).</p>
           </li>
           <li><p><strong>The row writes are gated at both write points</strong>, not only the background services:
           <code>InProcessEventBus</code> takes its direct-dispatch branch when the outbox is off, with no rows, no save
@@ -338,7 +341,7 @@
           <code>EnsureOutboxAvailableForProvider</code> throws when the provider is anything other than <code>InProcess</code> and
           <code>EnableOutbox</code> is explicitly <code>false</code>
           (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263</code>, guard at <code>:265</code>,
-          throw at <code>:267-268</code>; called from <code>DependencyInjection.cs:297</code> and from <code>AddBrokerMessaging</code> at
+          throw at <code>:267-268</code>; called from <code>DependencyInjection.cs:303</code> and from <code>AddBrokerMessaging</code> at
           <code>DependencyInjection.Messaging.cs:80</code>, so a broker host that skips <code>AddInfrastructure</code> still fails
           at startup). The message names the
           mechanism (<code>BrokerEventBus</code> writes the rows, <code>OutboxProcessor</code> publishes them), the consequence
@@ -355,8 +358,9 @@
           </li>
           <li><p><strong>The EF model does not change.</strong> <code>OutboxMessage</code> is configured in <code>OnModelCreating</code> for every
           relational provider
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:647</code>,
-          <code>ConfigureOutbox</code> called at <code>:659</code>, configuration at <code>:905-973</code>),
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:151</code>,
+          <code>ConfigureOutbox</code> called at <code>:163</code>, configuration in the
+          <code>ApplicationDbContext.FrameworkTables.cs</code> partial at <code>:63-131</code>),
           independent of the setting. Flipping the flag in either direction is a configuration change and a
           restart, with no migration in any consumer.</p>
           </li>
@@ -535,6 +539,24 @@
           <code>:659</code> (was <code>:559</code>), body <code>:905-973</code> (was <code>:810-868</code>; <code>IX_OutboxMessages_Ordering</code> at <code>:967-972</code>),
           Cosmos skip documented at <code>:897</code>. Unchanged: <code>OutboxDisabledNoticeService.cs:22</code>, message <code>:37</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision, default or rationale changed: <code>AddInfrastructure</code>
+          still calls the startup guard and then registers <code>OutboxProcessor</code> and <code>OutboxCleanupService</code> on the
+          enabled path and <code>OutboxDisabledNoticeService</code> otherwise, and <code>OnModelCreating</code> still calls
+          <code>ConfigureOutbox</code> with no setting check. <code>ApplicationDbContext</code> is now split into partial files by
+          concern, so the model-configuration anchors in Decision 6 name the <code>Model</code> and <code>FrameworkTables</code>
+          partials instead of <code>ApplicationDbContext.cs</code>. Only anchors in Decisions 2, 4 and 6 moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.cs:305-313</code> (enabled/disabled
+          registration, was <code>:299-307</code>; processor <code>:307</code>, cleanup <code>:308</code>, notice <code>:312</code>), settings read
+          <code>:301-302</code> (was <code>:295-296</code>), reasoning comment <code>:295-300</code> (was <code>:289-294</code>),
+          <code>EnsureOutboxAvailableForProvider</code> call <code>:303</code> (was <code>:297</code>);
+          <code>Persistence/DbContexts/ApplicationDbContext.Model.cs:151</code> (<code>OnModelCreating</code>, was
+          <code>ApplicationDbContext.cs:647</code>), <code>ConfigureOutbox</code> call <code>:163</code> (was <code>:659</code>);
+          <code>Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131</code> (<code>ConfigureOutbox</code> body,
+          was <code>ApplicationDbContext.cs:905-973</code>; <code>IX_OutboxMessages_Ordering</code> at <code>:125-130</code>), Cosmos skip
+          documented at <code>:55</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox itself: the dual-dispatch contract, the processor,
           the retry and dead-letter policy, all unchanged for a host that runs it),
@@ -569,6 +591,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

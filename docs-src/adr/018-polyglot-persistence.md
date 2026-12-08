@@ -38,6 +38,8 @@ Revised 2026-12-06: Cosmos entities assign their own ids (the client-side `Cosmo
 was removed in v1.324.0 and `[IdValueGenerated]` on a Cosmos entity now fails model build, so moving
 an entity with a generated key to Cosmos also means dropping the attribute and assigning its id in
 its factory), and the work list for adding an engine is stated.
+Revised 2026-12-08: anchors refreshed after the Common v1.340.0 release (the v1.324.0
+`CosmosIntIdValueGenerator` removal now sits at `MMCA.Common/CHANGELOG.md:512`).
 
 ## Context
 ADR-006 (database-per-service) splits storage along the **Name** axis: several physically separate
@@ -448,3 +450,25 @@ key generation moved: the client-side `CosmosIntIdValueGenerator` was removed in
    `EntityTypeConfiguration.cs:77`, and the 2026-10-07 revision cites Cosmos `SubstitutionPriority` at
    `CosmosDataSourceEngine.cs:28`; the current lines are `:78` and `:27`, left as written because
    those dated notes are historical.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. No decision changed: the engine registry, the engine-delegated
+mapping, the Cosmos `ValueGeneratedNever` key and the model-build refusal of `[IdValueGenerated]`,
+the relational-only outbox gate and the 2026-08-29 substitution rule all behave as described. The
+live sections need no edit; only anchors inside the dated revisions moved, and those revisions stay
+as written.
+
+1. Anchors re-verified against current source: the v1.324.0 removal of `CosmosIntIdValueGenerator`
+   is at `MMCA.Common/CHANGELOG.md:512` (inside the `[1.324.0]` section, `:496`), not the `:443`
+   the 2026-12-06 revision cites. The 2026-08-29 substitution behavior sits in
+   `Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs` at: the
+   preference order (`:35-36`), the no-database case (`:47-52`), the per-engine map loop
+   (`:75-78`), the configured engines and the pick (`:80-81`, `HasAnyConnectionString` at
+   `:195-200`), the startup message (`:526`), `ResolveLogical` (`:93`), the substitution call
+   (`:97`) and body (`:128-129`), and the doc comment quoting "The ConnectionString property has
+   not been initialized" (`:109-119`). The 2026-10-01 and 2026-10-06 revisions cite
+   `CosmosDbContext.cs:119-121`, `Extensions.Health.cs:213-238`, `DataSourceEntrySettings.cs:53`,
+   `CosmosDataSourceEngine.cs:44` and resolver lines `:96`/`:127-128`; the current lines are
+   `:123-127`, `:237-285`, `:55`, `:43` and `:97`/`:128-129`, as the live sections already cite.
+   Cosmos `SubstitutionPriority` is at `CosmosDataSourceEngine.cs:27`.

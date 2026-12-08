@@ -62,6 +62,9 @@ Status records that the inbox and outbox settings also part on an explicit `true
 and anchors are refreshed; the Decision's opt-in lead and MassTransit retry clause gain markers
 (broker default ON, retry owned by the framework receive pipeline) and the unused-inbox cost is
 corrected to two scoped registrations (`EfInboxStore`, `EfInboxRecorder`).
+Revised 2026-12-08: anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial
+files (the inbox mapping now lives in `ApplicationDbContext.FrameworkTables.cs`); no decision or
+inventory change. See the Revision (2026-12-08) at the end.
 
 ## Context
 ADR-003 makes integration-event delivery **at-least-once**: the outbox guarantees a published event
@@ -234,7 +237,7 @@ default.
   granularity); a producer that re-published the *same* business action under a *new* `MessageId`
   would not be deduped by the inbox. (Since the Revision (2026-11-30) the key is the pair
   (`MessageId`, `Consumer`), under the unique `IX_InboxMessages_MessageId_Consumer`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:999-1001`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:157-159`);
   it is still message identity per handler, not payload.)
 
 ## Revision (2026-09-07)
@@ -783,3 +786,20 @@ claim, and the anchors; older Revision sections keep their original anchors and 
    `ApplicationDbContext.cs`, `ConfigureInbox` is called at `:662` and defined at `:980`, the
    `Consumer` property at `:990`, the unique `IX_InboxMessages_MessageId_Consumer` at `:999-1001` and
    `IX_InboxMessages_ProcessedOn` at `:1006`.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision changed: the inbox row is still keyed on
+(`MessageId`, `Consumer`) under a unique index, with a separate `ProcessedOn` index for the
+retention purge. What moved is where the mapping lives: v1.340.0 split `ApplicationDbContext` into
+partial files by concern (a moves-only split), and the inbox configuration is now in
+`ApplicationDbContext.FrameworkTables.cs`, so no inbox anchor in `ApplicationDbContext.cs`
+resolves any more. Older Revision sections keep their original anchors and wording.
+
+1. Anchors re-verified against current source: `ConfigureInbox` is called at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:166`
+   and defined at `.../Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:138`; the
+   `Consumer` property (required, `InboxConsumerNameAttribute.MaxLength`, non-Unicode, database
+   default `''`) at `:148-152`, with its backfill comment at `:145-147`; the comment on keying the
+   pair rather than `MessageId` alone at `:154-156`; the unique
+   `IX_InboxMessages_MessageId_Consumer` at `:157-159` (also the anchor in the "Dedup is keyed on
+   `MessageId`" Trade-offs entry); and `IX_InboxMessages_ProcessedOn` at `:163-164`.

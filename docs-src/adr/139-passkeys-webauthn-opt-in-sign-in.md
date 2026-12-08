@@ -14,6 +14,8 @@ challenge first; Fido2 is at 4.3.3; anchors refreshed.
 Revised 2026-12-06: the `PasskeyCredentials` gate is a model contributor registered by
 `AddInfrastructure` ([ADR-148](148-model-contributors-for-optional-framework-tables.md)), not code in
 `ApplicationDbContext`, and the `auth_time` step-up also gates two-factor enrollment; anchors refreshed.
+Revised 2026-12-08: anchors refreshed after `AuthenticationServiceBase` was split into partial files
+by concern.
 
 ## Context
 A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
@@ -26,16 +28,17 @@ Five forces shaped the decision:
 - **The token path already has one choke point.** Every interactive sign-in mints through the
   private `AuthenticationServiceBase.IssueTokensCoreAsync`, which refuses a service account and
   hands off to `AuthSessionIssuer.IssueAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:740-758`), which
-  opens a refresh session ([ADR-097](097-multi-device-refresh-sessions.md)). The framework's own
-  sign-ins call it directly (`AuthenticationServiceBase.cs:279`, `:395`, `:597`, `:639`); an app-level
-  sign-in goes through the protected `IssueTokensAsync` wrapper, which runs the second-factor
-  challenge first (`AuthenticationServiceBase.cs:706-728`). A new app-level sign-in method that mints
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:223-241`),
+  which opens a refresh session ([ADR-097](097-multi-device-refresh-sessions.md)). The framework's own
+  sign-ins call it directly (`AuthenticationServiceBase.Login.cs:151`,
+  `AuthenticationServiceBase.Registration.cs:116`, `AuthenticationServiceBase.AlternateSignIn.cs:69`,
+  `:111`); an app-level sign-in goes through the protected `IssueTokensAsync` wrapper, which runs the
+  second-factor challenge first (`AuthenticationServiceBase.Sessions.cs:189-211`). A new app-level sign-in method that mints
   through `IssueTokensAsync` (and so reaches `IssueTokensCoreAsync`) inherits sessions, sign-in history and revocation with no second path.
 - **The second-factor claim already exists.** `mfa` is an amr-style claim whose presence is the
   assertion and whose value names the method (`otp`, `recovery`;
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:49-70`), and a refresh carries it
-  over (`AuthenticationServiceBase.cs:443-448`).
+  over (`AuthenticationServiceBase.Sessions.cs:68`).
 - **WebAuthn verification is security-critical parsing.** Attestation and assertion verification means
   CBOR, COSE keys, signature formats and origin binding. The maintained .NET library for it,
   Fido2NetLib, pulls `NSec.Cryptography` and the native libsodium.
@@ -55,7 +58,7 @@ claim. Web heads only.**
 1. **One package holds the WebAuthn library, behind a core contract.** `MMCA.Common.Passkeys`
    references Application and the `Fido2` package and nothing else
    (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/MMCA.Common.Passkeys.csproj:7-13`), at 4.3.3
-   (`MMCA.Common/Directory.Packages.props:135`; the comment at `:129-134` states why it is kept to one
+   (`MMCA.Common/Directory.Packages.props:137`; the comment at `:131-136` states why it is kept to one
    reviewed version and inside this package). The CPM entry is a bare version, which NuGet reads as
    a floor (`[4.3.3, )`); what holds it to 4.3.3 is the committed lock file
    (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json:7-8`) restored with
@@ -80,8 +83,8 @@ claim. Web heads only.**
    (`PasskeySettings.cs:24-46`).
 3. **A startup tripwire catches the silent half-configuration.** `Passkeys:Enabled` true with no
    `IPasskeyCeremony` registered fails startup naming the package and the call
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:43`,
-   `:65-69`), the same check native push already had, because without it every passkey route would
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:44`,
+   `:74-79`), the same check native push already had, because without it every passkey route would
    answer 404 and nothing would say why.
 4. **Credentials live in a gated, hard-deleted framework table.** `PasskeyCredential` is flat
    bookkeeping beside `RefreshSession`: no audit stamps, no soft-delete flag, deleted outright
@@ -93,7 +96,7 @@ claim. Web heads only.**
    `AfterEntityPasses` phase
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:72-85`,
    `AppliesTo` at `:78-80`) that `AddInfrastructure` registers with `TryAddEnumerable`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:234-235`), the
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:240-241`), the
    optional-table shape of [ADR-148](148-model-contributors-for-optional-framework-tables.md). With
    no `AddPasskeys` call the settings read as their disabled defaults, so no model changes.
    `DesignTimeDbContextOptions.EnablePasskeys`
@@ -114,15 +117,16 @@ claim. Web heads only.**
 7. **A passkey sign-in is a normal sign-in with `mfa=passkey`.**
    `AuthenticationServiceBase.SignInWithPasskeyAsync` runs the app's login-candidate check, sets the
    method to `AuthClaimTypes.MultiFactorMethodPasskey` and mints through `IssueTokensCoreAsync`
-   (`AuthenticationServiceBase.cs:616-645`, candidate check `:630-634`, method `:636`, mint `:639`;
+   (`AuthenticationServiceBase.AlternateSignIn.cs:88-117`, candidate check `:102-106`, method `:108`,
+   mint `:111`;
    `AuthClaimTypes.cs:72-77`), so the token pair, the refresh session and the sign-in history are
    the ones every other sign-in produces. A passkey is possession plus the authenticator's own user
    verification, so it satisfies the second factor itself, which is why it skips the second-factor
-   challenge `IssueTokensAsync` would run (`AuthenticationServiceBase.cs:609-613`). Failures answer one vague `AssertionFailed` to the caller and log the specific reason as a
+   challenge `IssueTokensAsync` would run (`AuthenticationServiceBase.AlternateSignIn.cs:80-86`). Failures answer one vague `AssertionFailed` to the caller and log the specific reason as a
    Warning with no key material (`PasskeyService.cs:18-24`, `:277-281`).
 8. **Registration needs a recent interactive sign-in, judged by `auth_time`.** Every interactive
    sign-in that opens a session stamps `auth_time` (Unix seconds), and a refresh carries it UNCHANGED
-   (`AuthClaimTypes.cs:99-112`; `AuthenticationServiceBase.cs:450-453`;
+   (`AuthClaimTypes.cs:99-112`; `AuthenticationServiceBase.Sessions.cs:73`;
    `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:173-190`).
    `PasskeyStepUp.IsSatisfiedBy` admits a caller whose `auth_time` is at most `MaxSignInAge` (10
    minutes) old; a token with no `auth_time` never qualifies
@@ -145,7 +149,7 @@ claim. Web heads only.**
    an external login, under a per-account lock so two concurrent deletes cannot both see "one more
    remains" (`PasskeyService.cs:153-179`; `PasskeyChallenges.cs:92-94`); the app answers the external
    half by overriding `HasExternalLoginAsync`, which `HasSignInMethodBesidesPasskeysAsync` asks
-   (`AuthenticationServiceBase.cs:653-665`; the virtual at `:667-677`, default false).
+   (`AuthenticationServiceBase.AlternateSignIn.cs:125-137`; the virtual at `:148-149`, default false).
 10. **One more token-issuing proxy path.** `auth/passkeys/signin` joins the same-origin proxy's
     default token-issuing paths
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:33`,
@@ -154,13 +158,13 @@ claim. Web heads only.**
     hides the passkey button and the add-passkey action; `AddBrowserDeviceCapabilities` swaps in the
     browser implementation over `passkeys.js`
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`,
-    `:110`, `:126`). The login page offers passkeys only when `SignIn:OfferPasskeys` is true, the
+    `:113`, `:129`). The login page offers passkeys only when `SignIn:OfferPasskeys` is true, the
     capability is available and an `IPasskeyUIService` is registered
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:196-203`),
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:202-205`),
     and browser autofill asks for a challenge only where conditional mediation is available
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/passkeys.js:137-143`).
 12. **Service accounts never sign in with a passkey.** `SignInWithPasskeyAsync` treats an account
-    whose `IAuthUser.IsServiceAccount` is true as vanished (`AuthenticationServiceBase.cs:622-628`;
+    whose `IAuthUser.IsServiceAccount` is true as vanished (`AuthenticationServiceBase.AlternateSignIn.cs:94-100`;
     [ADR-140](140-machine-clients-oauth-client-credentials.md)).
 
 ## Rationale
@@ -216,7 +220,7 @@ claim. Web heads only.**
 - A host opts in by referencing `MMCA.Common.Passkeys` from its Identity service, calling
   `AddPasskeys`, setting `Passkeys:Enabled`, `Passkeys:RelyingPartyId` and `Passkeys:Origins`, adding the `PasskeyCredentials` migration with
   `EnablePasskeys`, routing a `PasskeysControllerBase` subclass, setting `SignIn:OfferPasskeys` and
-  placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:912-928`).
+  placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:991-1007`).
 - MMCA.ADC is the first consumer to carry the code path, and carries it switched OFF in
   production. Its Identity service references
   the package (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:34`)
@@ -238,7 +242,7 @@ claim. Web heads only.**
   page's passkey button and ADC's profile Passkeys card
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:110`)
   never render where it is false; the login button also needs an available passkey capability and a
-  registered passkey UI service (`Login.razor.cs:196-203`). The controller is a sealed `PasskeysControllerBase` subclass routed
+  registered passkey UI service (`Login.razor.cs:202-205`). The controller is a sealed `PasskeysControllerBase` subclass routed
   at `auth/passkeys`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/Passkeys/PasskeysController.cs:19-21`).
   The `AddPasskeyCredentials` migration creates the one `PasskeyCredentials` table with a unique
@@ -321,6 +325,28 @@ most anchors.
    `MMCA.Common/UPGRADING.md:912-928`; the Identity service's `Program.cs:170-174` and
    `appsettings.json:126-127`, `:130-131`; `MMCA.ADC.AppHost/Program.cs:489-490`, `:492`;
    `MMCA.ADC.UI.Web/Program.cs:108-116`, `:120`, `:122-126` and `appsettings.json:48-54`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The package boundary, Fido2 4.3.3 held by the lock file and the
+CI `--locked-mode` restore, the startup tripwire, the gated hard-deleted table and its model
+contributor, `mfa=passkey` minted through `IssueTokensCoreAsync` with no second-factor challenge,
+the `auth_time` step-up, the service-account refusal, the last-passkey rule, web-only capability
+and the login gate's three conditions are unchanged. What moved is where the
+`AuthenticationServiceBase` members live (the class is now split into partial files by concern) and
+the anchors around them.
+
+1. Anchors re-verified against current source: `AuthenticationServiceBase.Sessions.cs:223-241`
+   (`IssueTokensCoreAsync`), `:189-211` (`IssueTokensAsync` wrapper), `:68` (mfa carried on
+   refresh), `:73` (auth_time carried); `AuthenticationServiceBase.Login.cs:151`,
+   `AuthenticationServiceBase.Registration.cs:116`, `AuthenticationServiceBase.AlternateSignIn.cs:69`,
+   `:111` (direct callers); `AuthenticationServiceBase.AlternateSignIn.cs:88-117`
+   (`SignInWithPasskeyAsync`), `:94-100` (service account as vanished), `:102-106` (candidate check),
+   `:108` (method), `:80-86` (no challenge), `:125-137` (`HasSignInMethodBesidesPasskeysAsync`),
+   `:148-149` (`HasExternalLoginAsync`, default false); `Directory.Packages.props:137` (comment
+   `:131-136`); `packages.lock.json:7-8`; `ci.yml:149`; `CloudAdapterTripwire.cs:44`, `:74-79`;
+   `MMCA.Common.Infrastructure/DependencyInjection.cs:240-241`;
+   `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`, `:113`, `:129`;
+   `Login.razor.cs:202-205`; `MMCA.Common/UPGRADING.md:991-1007`.
 
 ## Related
 [ADR-036](036-external-oauth-login.md) (the exchange-code burn the challenge store copies),

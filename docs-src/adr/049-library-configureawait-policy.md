@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-07-20; measurements re-anchored 2026-08-07, 2026-08-14, 2026-08-18, 2026-08-23,
 2026-08-31, 2026-09-01, 2026-09-03, 2026-09-11, 2026-09-19, 2026-10-01, 2026-10-06, 2026-10-07, 2026-10-21,
-2026-10-26, 2026-10-28, 2026-11-23 and 2026-12-06).
+2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06 and 2026-12-08).
 Revised 2026-09-19: the framework site counts and the consumer-scale upper bound are re-measured, and
 the occurrence-versus-line delta still turns on the same two ADC handler lines. The policy, the gate
 and the exemption are unchanged.
@@ -28,6 +28,9 @@ Revised 2026-12-06: the framework site counts (2,274, 229 exempt, 2,045 gated) a
 consumer-scale upper bound (2,421 combined, Store 862, ADC 1,559) are re-measured, and the
 `.editorconfig`, `Directory.Build.props`, `ServerTokenStorageService` and double-await anchors are
 refreshed.
+Revised 2026-12-08: the framework site counts (2,284, 236 exempt, 2,048 gated) and the
+consumer-scale upper bound (2,422 combined, ADC 1,560) are re-measured, and the calls are
+re-measured to 2,047 gated and 234 exempt.
 
 ## Context
 MMCA.Common ships as NuGet packages consumed by host applications, not as an application itself.
@@ -76,8 +79,8 @@ application code do not.
 - **Standard .NET library guidance, applied at the boundary where it holds.** The rule is scoped to
   exactly the code that ships in packages; it is not blanket-applied to the apps, where it would be
   360+ sites of pure noise (measured across Store/ADC before this decision, and the current scale is
-  far past that: a raw `\bawait\b` scan of `*.cs` on 2026-12-06 counts 862 occurrences in
-  `MMCA.Store/Source` and 1,559 in `MMCA.ADC/Source`, 2,421 combined, which is the upper bound on the
+  far past that: a raw `\bawait\b` scan of `*.cs` on 2026-12-08 counts 862 occurrences in
+  `MMCA.Store/Source` and 1,560 in `MMCA.ADC/Source`, 2,422 combined, which is the upper bound on the
   CA2007 sites the rule would open there).
 - **Mechanical, with the enforcement and the remediation at different levels.** The build gate is the
   enforced half: a new context-capturing await in packaged non-UI code fails the build, so it costs no
@@ -88,9 +91,9 @@ application code do not.
 ## Trade-offs
 - **Visual noise in framework source.** Every await in `Source/` (except UI packages) carries
   `.ConfigureAwait(false)` (the adoption commit added 324 calls, bringing the gated total to 537;
-  2,045 gated occurrences as of the 2026-12-06 snapshot, out of 2,274 across `Source/` once the 229
+  2,048 gated occurrences as of the 2026-12-08 snapshot, out of 2,284 across `Source/` once the 236
   occurrences in the exempt UI packages are counted back in; three of those occurrences are comments
-  rather than calls, so the call counts are 2,044 gated and 227 exempt).
+  rather than calls, one gated and two exempt, so the call counts are 2,047 gated and 234 exempt).
   The gate makes it uniform, so the noise is consistent rather than sporadic.
 - **A per-repo delta in an otherwise shared analyzer baseline.** The workspace keeps one
   byte-identical `.editorconfig` baseline across the four repos; this policy lives in the marked
@@ -832,3 +835,41 @@ over tracked files at MMCA.Common `main` `5f7d506f`; consumer counts at Store `o
    `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53`
    (previously `:48`), with its four `ConfigureAwait(false)` calls at `:124`, `:237`, `:267` and
    `:274` (previously `:138`, `:251`, `:281` and `:288`).
+
+## Revision (2026-12-08)
+Re-verified against current source. The policy, the `[Source/**.cs]` gate and the
+`[Source/Presentation/MMCA.Common.UI*/**.cs]` exemption are unchanged, with the same globs,
+severities and anchors. What moved is the framework site counts, the ADC side of the consumer-scale
+upper bound, and the per-side call counts once the three comment lines are set aside (the same
+three comments as at the 2026-12-06 measurement, one gated and two exempt). Framework counts are
+taken with `git grep` over tracked files at MMCA.Common `origin/main` `b8fe87cf`; consumer counts at
+Store `origin/main` `fa11a5f1` and ADC `origin/main` `2d68cc032`.
+
+1. **Framework site counts.** `MMCA.Common/Source/**/*.cs` holds 2,284 `ConfigureAwait(false)`
+   occurrences across 384 files (2,284 matching lines, so no line carries two), of which 236 sit
+   inside the exempt UI packages across 56 files (`MMCA.Common.UI` 116 across 29 files, unchanged;
+   `MMCA.Common.UI.Maui` 90 across 23, previously 83 across 22; `MMCA.Common.UI.Web` 30 across 4,
+   unchanged), leaving 2,048 under the gate across 328 files. The `MMCA.Common.UI.Maui` growth is in
+   `Capabilities/Media/MauiMediaPickerService.cs` (7, previously 2),
+   `Capabilities/Files/MauiSensitiveFileSaver.cs` (3, previously 2) and the new
+   `Capabilities/Files/MauiStagedFileViewer.cs` (1). The `MMCA.Common.UI.Web` per-file split is
+   unchanged (`SameOriginApiProxyEndpoint.cs` 16, `SameOriginProxyTransformer.cs` 9,
+   `ServerTokenStorageService.cs` 4, `SessionHandoffEndpoints.cs` 1). The Trade-offs entry now
+   carries these figures.
+2. **Three occurrences are comments, one gated and two exempt.** The gated comment is
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:40`; the
+   exempt ones are
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:26`
+   and
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:63`.
+   The call counts are therefore 2,047 gated and 234 exempt, and the Trade-offs entry now names the
+   split.
+3. **Consumer-scale upper bound.** A raw `\bawait\b` scan of `*.cs` gives 862 occurrences (859
+   matching lines) across 172 files in `MMCA.Store/Source` (unchanged) and 1,560 occurrences (1,557
+   lines) across 357 files in `MMCA.ADC/Source` (previously 1,559 and 1,556), 2,422 occurrences
+   (2,416 lines) combined. The Rationale now carries the occurrence figures. Raw `await` still
+   overcounts CA2007 sites, so this remains an upper bound.
+4. **Anchors re-verified against current source:** the gate `[Source/**.cs]` at
+   `MMCA.Common/.editorconfig:812` with `warning` at `:813`, the exemption at `:815` with `none` at
+   `:816`, the marker line at `:798`, the rationale comment starting at `:805`, and the
+   shared-baseline `CA2007` `none` at `:349`, all unchanged from the 2026-12-06 revision.

@@ -267,7 +267,8 @@
           broker keyspace is now the topic prefix (queues are not namespaced), a broker host must set
           <code>Application:Namespace</code> explicitly and fails at startup without it, the endpoint-prefix keys are gone,
           ADC and Store share one namespace across their services, and the Redis counter store is recorded as
-          a namespaced keyspace; anchors refreshed.</p>
+          a namespaced keyspace; anchors refreshed. Revised 2026-12-08: anchors refreshed after the
+          Common CHANGELOG and <code>DependencyInjection.cs</code> lines moved.</p>
           <h2 id="context">Context</h2>
           <p>Several framework subsystems write into infrastructure that more than one deployed application can
           point at: Redis (distributed cache entries, distributed-lock keys, fixed-window counters,
@@ -345,7 +346,7 @@
           host set explicitly (<code>DependencyInjection.Caching.cs:75-82</code>, the keep-explicit check at <code>:78</code>).
           The registration comment records that the store prefixes both its value keys and its tag keys
           with that name, so tag eviction sees the same key shape (<code>:69-74</code>); no test pins that key shape. <code>AddInfrastructure</code> calls <code>AddCaching</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147</code>), so no consumer
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:153</code>), so no consumer
           change is needed: <code>AddRedisOutputCaching</code> registers the store, adds a Redis client when none is
           registered yet, points the store at the shared <code>IConnectionMultiplexer</code> through
           <code>ConnectionMultiplexerFactory</code>, and sets no <code>InstanceName</code>
@@ -442,14 +443,14 @@
           <li><strong>Adopting the default renames resources.</strong> Cache and lock keys gain a prefix (a cold cache after
           deploy) and the backplane moves channel; the SEC-Common-53 CHANGELOG entry tells hosts to set
           <code>Application:Namespace</code> where two hosts of one application must share a keyspace
-          (<code>MMCA.Common/CHANGELOG.md:3959-3966</code>). Output-cache entries and tag keys gain the same prefix, so
-          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:1596</code>). Broker
+          (<code>MMCA.Common/CHANGELOG.md:4028-4035</code>). Output-cache entries and tag keys gain the same prefix, so
+          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:1665</code>). Broker
           entity names come from <code>BrokerNaming</code> (topics carry the namespace, queues take
           <code>MessageBus:QueueName</code>), and existing entities under other names are not reused, so a deployment
-          drains or republishes across a rename (<code>MMCA.Common/CHANGELOG.md:581</code>).</li>
+          drains or republishes across a rename (<code>MMCA.Common/CHANGELOG.md:650</code>).</li>
           <li><strong>A broker host fails at startup without the namespace.</strong> Any provider other than <code>InProcess</code>
           throws at registration when <code>Application:Namespace</code> is unset (<code>DependencyInjection.Messaging.cs:285-296</code>;
-          <code>MMCA.Common/CHANGELOG.md:587</code>), so a service that relied on the per-service fallback to keep its
+          <code>MMCA.Common/CHANGELOG.md:656</code>), so a service that relied on the per-service fallback to keep its
           cache and lock keys apart from its siblings sets <code>Cache:KeyPrefix</code> per service instead.</li>
           <li><strong>Two hosts of one application need the override.</strong> If they run under different application
           names, the default separates keyspaces that are meant to be shared, so a backplane message or a
@@ -627,6 +628,18 @@
           <code>:3959-3966</code> (SEC-Common-53), <code>:984</code> -&gt; <code>:1596</code> (output cache starts cold). The earlier Revisions&#39;
           anchors record those passes as written.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The resolver, its precedence and sanitization, and every
+          covered keyspace behave as recorded in the Revision (2026-12-06). Only line anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147</code> -&gt; <code>:153</code>
+          (<code>AddInfrastructure</code> calls <code>AddCaching</code>); <code>MMCA.Common/CHANGELOG.md:3959-3966</code> -&gt; <code>:4028-4035</code>
+          (SEC-Common-53), <code>:1596</code> -&gt; <code>:1665</code> (output cache starts cold), <code>:581</code> -&gt; <code>:650</code> (broker entity
+          names from <code>BrokerNaming</code>, drain or republish on cutover), <code>:587</code> -&gt; <code>:656</code> (a broker host without
+          <code>Application:Namespace</code> throws at registration). The earlier Revisions&#39; anchors record those passes
+          as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="019-rate-limiting.html">ADR-019</a> (Layered Rate Limiting): owns the distributed rate-limit counter
@@ -664,6 +677,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

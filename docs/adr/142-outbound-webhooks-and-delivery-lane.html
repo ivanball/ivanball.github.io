@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-142: Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:511 (entries at :547, :580 and :581). Off unless the host calls…">
+  <meta name="description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:1192 (entries at :1228, :1261 and :1262). Off unless the host calls…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-142: Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane)">
-  <meta property="og:description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:511 (entries at :547, :580 and :581). Off unless the host calls…">
+  <meta property="og:description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:1192 (entries at :1228, :1261 and :1262). Off unless the host calls…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-142: Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane)">
-  <meta name="twitter:description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:511 (entries at :547, :580 and :581). Off unless the host calls…">
+  <meta name="twitter:description" content="Accepted (2026-11-12). Released in v1.289.0, MMCA.Common/CHANGELOG.md:1192 (entries at :1228, :1261 and :1262). Off unless the host calls…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"142 · Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane)","item":"https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -257,13 +257,14 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-142-outbound-webhooks-signed-delivery-over-internal-commands-with-a-dedicated-delivery-lane">ADR-142: Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-11-12). Released in v1.289.0, <code>MMCA.Common/CHANGELOG.md:511</code> (entries at <code>:547</code>,
-          <code>:580</code> and <code>:581</code>). Off unless the host calls <code>AddWebhooks(configuration)</code> and sets <code>Webhooks:Enabled</code>
+          <p>Accepted (2026-11-12). Released in v1.289.0, <code>MMCA.Common/CHANGELOG.md:1192</code> (entries at <code>:1228</code>,
+          <code>:1261</code> and <code>:1262</code>). Off unless the host calls <code>AddWebhooks(configuration)</code> and sets <code>Webhooks:Enabled</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:16-17</code>, default false).
           Revised 2026-11-23: the delivery handler&#39;s disabled-host failure is now stated (a delivery row run
           where <code>Webhooks:Enabled</code> is false fails, retries and dead-letters without sending), and anchors are
           refreshed. Revised 2026-12-06: Decision 1 names the model contributor (ADR-148) that keeps the table
-          unmapped unless webhooks are on, and anchors are refreshed.</p>
+          unmapped unless webhooks are on, and anchors are refreshed. Revised 2026-12-08: anchors refreshed
+          after the changelog and the shared-loop tests grew.</p>
           <h2 id="context">Context</h2>
           <p>An integration event leaves its aggregate through the outbox (<a href="003-outbox-dual-dispatch.html">ADR-003</a>,
           <a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>) and reaches two kinds of receiver: the
@@ -420,13 +421,13 @@
           and its registry are registered only when <code>Webhooks:Enabled</code> and <code>InternalCommands:Enabled</code> are both
           true (<code>WebhookDeliveryLane.cs:51-80</code>). A host that drains the queue with webhooks disabled registers no
           lane, so its shared loop still picks up a delivery row
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:624</code>),
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:630</code>),
           and, when that host called <code>AddWebhookDelivery()</code> (a registration independent of <code>Webhooks:Enabled</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:94-97</code>), the real
           handler there fails it without sending (Decision 4,
           <code>DeliverWebhookInternalCommandHandler.cs:41-50</code>), spending an attempt and eventually dead-lettering it
           (a host without that call has no handler and dead-letters the row at once,
-          <code>InternalCommandProcessorTests.cs:370</code>):
+          <code>InternalCommandProcessorTests.cs:376</code>):
           every replica that drains a queue holding delivery rows needs the same <code>Webhooks:Enabled</code> value.</p>
           <ul>
           <li><strong>One guarded predicate on the shared loop.</strong> The registry <code>InternalCommandLanes</code> exists only together
@@ -470,8 +471,8 @@
           </li>
           <li><p><strong>The gates that keep it true.</strong> In <code>MMCA.Common/Tests/</code>: the shared loop carries no command-type
           predicate without a lane and skips only lane rows with one
-          (<code>Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:606</code>,
-          <code>:624</code>, <code>:642</code>, <code>:678</code>); the lane claims only its type, never opens or extends a cooldown from a
+          (<code>Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:612</code>,
+          <code>:630</code>, <code>:648</code>, <code>:684</code>); the lane claims only its type, never opens or extends a cooldown from a
           charge, charges a cooling receiver&#39;s row without renew or handler, retries it on the normal backoff
           and dead-letters it on its last attempt
           (<code>.../InternalCommandLaneProcessorTests.cs:65</code>, <code>:273</code>, <code>:297</code>, <code>:320</code>, <code>:343</code>); host default handlers
@@ -662,6 +663,20 @@
           <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58</code>.
           The Status paragraph&#39;s <code>CHANGELOG.md:511</code> anchors stand as first written; <code>:1123</code> is the current line.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The eight decisions, the lane design, every default and range, and
+          the adopter wiring are unchanged; only the changelog and shared-loop test anchors moved, and the Status
+          paragraph&#39;s release anchors now point at the current changelog lines.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/CHANGELOG.md:1192</code> ([1.289.0]; entries
+          <code>:1228</code> (outbound webhooks added), <code>:1261</code> (model cache key covers the gated tables) and <code>:1262</code>
+          (lane cooldown runs from the failed attempt), all inside 1.289.0, whose next heading is <code>:1265</code>);
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:612</code>
+          (no lane, no command-type predicate), <code>:630</code> (no lane, a delivery row runs in the shared loop;
+          recording handler registered at <code>:635</code>), <code>:648</code> (lane registered, lane rows skipped), <code>:684</code> (pending
+          depth counts shared rows only), <code>:376</code> (no handler, dead-lettered at once). The Status paragraph and
+          Decisions 7 and 8 now carry these lines.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -681,6 +696,7 @@
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

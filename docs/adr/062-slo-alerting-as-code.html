@@ -342,7 +342,8 @@
           Revised 2026-10-28: ADC&#39;s runbook preamble and Governance caveat now count twelve operational alerts, all with triage, so the 2026-10-26 &quot;still count nine&quot; statement and the second honour-system miss it recorded are withdrawn, and the ADC <code>OPERATIONS.md</code> triage and Governance anchors are re-pointed. No decision changed.
           Revised 2026-11-23: the ungated space is twenty-five declared alerts (ADC fifteen with <code>native-push-failed</code>, <code>internal-command-backlog-age</code> and <code>key-ring-access</code>; Store ten with three security signals provisioned only when <code>enableSecuritySignalAlerts</code> is on), all with triage; the shared <code>auth-failure-spike</code> rule runs different thresholds and measures (25 on ADC, 50 on Store) while <code>forbidden-burst</code> keeps 20 on both and differs only in what it counts, ADC&#39;s <code>dependency-failures</code> also skips deploy windows, and the outbox paragraph is corrected (an open broker circuit spends no retry and only a failed half-open probe does, which supports ADC&#39;s backlog premise, not Store&#39;s). No decision changed.
           Revised 2026-12-05: the ungated space is thirty-two declared alerts (ADC eighteen, with the broker dead-letter metric alert and the gated <code>sql-auth-failures</code>, <code>key-vault-secret-read</code> and <code>registry-push</code> rules; Store fourteen, with the broker dead-letter metric alert, <code>internal-command-backlog-age</code> and six gated security signals), all with triage; the coverage-boundary paragraph, the triage paragraph and the ungated trade-off are rewritten around what the templates and runbooks hold today, and their anchors are refreshed. No decision changed.
-          Revised 2026-12-06: each template&#39;s <code>broker-dead-letter</code> metric alert is recorded beside the gateway alert (the &quot;only metric alert&quot; statement is withdrawn), both workbooks are recorded as charting 404/429 rejections, the Common deployment sample&#39;s floor is 5, the inventory trade-off counts all nine gated security signals, Store&#39;s outbox comment is recorded as describing the open-circuit case, and every template, runbook and Common anchor in the live sections is re-pointed. No decision changed.</p>
+          Revised 2026-12-06: each template&#39;s <code>broker-dead-letter</code> metric alert is recorded beside the gateway alert (the &quot;only metric alert&quot; statement is withdrawn), both workbooks are recorded as charting 404/429 rejections, the Common deployment sample&#39;s floor is 5, the inventory trade-off counts all nine gated security signals, Store&#39;s outbox comment is recorded as describing the open-circuit case, and every template, runbook and Common anchor in the live sections is re-pointed. No decision changed.
+          Revised 2026-12-08: the Common deployment sample declares a sixth spec, <code>broker-faults</code>, and its floor is 6 with a dedicated fact pinning it; the outbox open-circuit anchors move to <code>OutboxProcessor.Retry.cs</code>, and every ADC <code>main.bicep</code> and <code>deploy.yml</code> anchor is re-pointed. No decision changed.</p>
           <h2 id="context">Context</h2>
           <p>ADR-041 standardized what the fleet <strong>emits</strong>: RED histograms off the CQRS pipeline, an outbox
           dead-letter counter, correlation ids, exporters, and the cost knobs that keep ingestion affordable.
@@ -365,8 +366,8 @@
           2026-07-29 resolved to exactly that, one window holding 8x401 plus 2x499 plus a single readiness 503
           and zero other failures, and five hub connections averaging 11.3s dragged the fleet-wide average to
           5539ms against a 3000ms threshold while every real request was fast
-          (<code>MMCA.ADC/infra/main.bicep:424-459</code>, the 401/499 page at <code>:429-432</code>, the hub lifetime at
-          <code>:433-435</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep:431-466</code>, the 401/499 page at <code>:436-439</code>, the hub lifetime at
+          <code>:440-442</code>).</li>
           </ol>
           <h2 id="decision">Decision</h2>
           <p>Declare each consumer&#39;s SLO alerts as <strong>data in its Bicep template</strong>, materialize them as Log Analytics
@@ -374,63 +375,63 @@
           <ul>
           <li><p><strong><code>sloAlertSpecs</code> is the declaration.</strong> A single array of records carrying <code>key</code>, <code>description</code>,
           <code>query</code>, <code>timeAggregation</code>, <code>metricMeasureColumn</code>, <code>threshold</code> and <code>severity</code>
-          (<code>MMCA.ADC/infra/main.bicep:460</code>, <code>MMCA.Store/infra/main.bicep:388</code>). Both consumers declare the same
+          (<code>MMCA.ADC/infra/main.bicep:467</code>, <code>MMCA.Store/infra/main.bicep:388</code>). Both consumers declare the same
           five SLOs with the same numbers: <code>failed-requests</code> (severity 2, more than 10 per 15 min),
           <code>request-rejections</code> (severity 3, more than 50 per 15 min), <code>server-response-time</code> (severity 3,
           average above 3000ms), <code>dependency-failures</code> (severity 2, more than 10 per 15 min)
-          (<code>MMCA.ADC/infra/main.bicep:461-496</code>, <code>MMCA.Store/infra/main.bicep:389-424</code>),
+          (<code>MMCA.ADC/infra/main.bicep:468-503</code>, <code>MMCA.Store/infra/main.bicep:389-424</code>),
           and <code>resilience-circuit-open</code> (severity 2, more than 0 rows), which fires on the first Polly
           <code>OnCircuitOpened</code> event a service reports in the window rather than on a rate, because an open
           breaker is already the failure mode the retry budget was meant to absorb
-          (<code>MMCA.ADC/infra/main.bicep:500-508</code>, reasoning at <code>:497-499</code>;
+          (<code>MMCA.ADC/infra/main.bicep:507-515</code>, reasoning at <code>:504-506</code>;
           <code>MMCA.Store/infra/main.bicep:428-436</code>, reasoning at <code>:425-427</code>). ADC declares a sixth, ADC-only
           spec, <code>ai-scoring-token-ceiling</code> (severity 3, a rolling two-day provider token total above the
           <code>aiScoringTokenCeiling</code> parameter), and declares it inside the array precisely so the gate covers
-          it (<code>MMCA.ADC/infra/main.bicep:546-558</code>, reasoning at <code>:509-545</code>, the in-array placement at
-          <code>:509-513</code>).</p>
+          it (<code>MMCA.ADC/infra/main.bicep:553-565</code>, reasoning at <code>:516-552</code>, the in-array placement at
+          <code>:516-520</code>).</p>
           </li>
           <li><p><strong>Materialized as Log Analytics scheduled query rules.</strong> One <code>Microsoft.Insights/scheduledQueryRules</code>
-          per spec (<code>MMCA.ADC/infra/main.bicep:561</code>, <code>MMCA.Store/infra/main.bicep:439</code>), named
-          <code>${prefix}-alert-${spec.key}-v2</code> (<code>MMCA.ADC/infra/main.bicep:565</code>,
+          per spec (<code>MMCA.ADC/infra/main.bicep:568</code>, <code>MMCA.Store/infra/main.bicep:439</code>), named
+          <code>${prefix}-alert-${spec.key}-v2</code> (<code>MMCA.ADC/infra/main.bicep:572</code>,
           <code>MMCA.Store/infra/main.bicep:444</code>), scoped to the Log Analytics workspace, and by default enabled and
           evaluated every 15 minutes over a 15-minute window with <code>autoMitigate</code>
           (<code>MMCA.Store/infra/main.bicep:451</code>, <code>:460-462</code>). Store pins those four values for every spec. ADC
           reads each from the spec and falls back to the same defaults (<code>enabled</code> at
-          <code>MMCA.ADC/infra/main.bicep:579</code>, <code>evaluationFrequency</code>, <code>windowSize</code> and <code>autoMitigate</code> at
-          <code>:591-596</code>, reasoning at <code>:587-590</code>), because one spec needs different values: the AI ceiling
+          <code>MMCA.ADC/infra/main.bicep:586</code>, <code>evaluationFrequency</code>, <code>windowSize</code> and <code>autoMitigate</code> at
+          <code>:598-603</code>, reasoning at <code>:594-597</code>), because one spec needs different values: the AI ceiling
           evaluates a two-day window every twelve hours and switches itself off when no AI key is deployed
-          (<code>:554-557</code>). For every other spec evaluation frequency equals window size, so consecutive windows
+          (<code>:561-564</code>). For every other spec evaluation frequency equals window size, so consecutive windows
           tile instead of overlapping: each rule still reads the same 15 minutes of data against the same
           threshold, and what the cadence trades is billed evaluations against worst-case detection latency.
           Both templates state the billing half inline and Store&#39;s comment also states the latency half
-          (<code>MMCA.ADC/infra/main.bicep:581-585</code>, <code>MMCA.Store/infra/main.bicep:453-459</code>). A <code>union(...)</code> supplies <code>metricMeasureColumn</code> only for an
+          (<code>MMCA.ADC/infra/main.bicep:588-592</code>, <code>MMCA.Store/infra/main.bicep:453-459</code>). A <code>union(...)</code> supplies <code>metricMeasureColumn</code> only for an
           aggregate rule; the empty-string case makes a rule count returned <strong>rows</strong>, which is what the
-          row-count SLOs want (<code>MMCA.ADC/infra/main.bicep:602-614</code>, <code>MMCA.Store/infra/main.bicep:468-480</code>).</p>
+          row-count SLOs want (<code>MMCA.ADC/infra/main.bicep:609-621</code>, <code>MMCA.Store/infra/main.bicep:468-480</code>).</p>
           </li>
           <li><p><strong>The KQL predicate is the point of the migration.</strong> Both consumers&#39; <code>failed-requests</code> query
-          excludes 401, 404, 429 and 499 (<code>MMCA.ADC/infra/main.bicep:464</code>, <code>MMCA.Store/infra/main.bicep:392</code>).
+          excludes 401, 404, 429 and 499 (<code>MMCA.ADC/infra/main.bicep:471</code>, <code>MMCA.Store/infra/main.bicep:392</code>).
           404 and 429 are the volume a scanner, crawler or rate limiter produces with no fault behind it,
-          which on ADC paged on 10/6, 10/9 and 10/10 (<code>MMCA.ADC/infra/main.bicep:439-443</code>), so
+          which on ADC paged on 10/6, 10/9 and 10/10 (<code>MMCA.ADC/infra/main.bicep:446-450</code>), so
           <code>request-rejections</code> watches them separately at a volume threshold and drops the crawler probes for
-          <code>/robots.txt</code> and <code>/sitemap.xml</code> (<code>MMCA.ADC/infra/main.bicep:473</code>, <code>MMCA.Store/infra/main.bicep:401</code>;
+          <code>/robots.txt</code> and <code>/sitemap.xml</code> (<code>MMCA.ADC/infra/main.bicep:480</code>, <code>MMCA.Store/infra/main.bicep:401</code>;
           the robots/sitemap page that first prompted that exclusion is recorded at
-          <code>MMCA.ADC/infra/main.bicep:436-438</code>). Both <code>dependency-failures</code> queries exclude 401 and 499 and
+          <code>MMCA.ADC/infra/main.bicep:443-445</code>). Both <code>dependency-failures</code> queries exclude 401 and 499 and
           also anti-join away every row of an operation whose request answered 499, because a dependency call
           cancelled by a disconnecting caller logs <code>ResultCode</code> 0 with a <code>TaskCanceledException</code>, never 499
-          (<code>MMCA.ADC/infra/main.bicep:491</code>, reasoning at <code>:444-446</code>; <code>MMCA.Store/infra/main.bicep:419</code>,
+          (<code>MMCA.ADC/infra/main.bicep:498</code>, reasoning at <code>:451-453</code>; <code>MMCA.Store/infra/main.bicep:419</code>,
           reasoning at <code>:375-377</code>); a timeout with no 499 parent still counts
-          (<code>MMCA.ADC/infra/main.bicep:450-451</code>). The latency
+          (<code>MMCA.ADC/infra/main.bicep:457-458</code>). The latency
           query excludes <code>/hubs/</code> requests, <code>ResultCode</code> 101 (a hub or Blazor circuit connection, whose
           duration is its lifetime) and requests with no <code>Url</code> (background consumer spans), and averages
           <code>DurationMs</code> only when the window holds at least 5 requests, so a single cold request cannot page
-          (<code>MMCA.ADC/infra/main.bicep:482</code>, described at <code>:481</code>; <code>MMCA.Store/infra/main.bicep:410</code>, described
+          (<code>MMCA.ADC/infra/main.bicep:489</code>, described at <code>:488</code>; <code>MMCA.Store/infra/main.bicep:410</code>, described
           at <code>:409</code>). It also skips any window in which <code>ContainerAppSystemLogs_CL</code> records a
           <code>RevisionCreation</code> or <code>RevisionUpdate</code>, because during a rollout the post-deploy probes alone
           supply the 5 rows and one of them is a cold first request; a release that stays slow pages in the
-          next window (reasoning at <code>MMCA.ADC/infra/main.bicep:452-459</code> and
+          next window (reasoning at <code>MMCA.ADC/infra/main.bicep:459-466</code> and
           <code>MMCA.Store/infra/main.bicep:383-387</code>). ADC&#39;s <code>dependency-failures</code> query carries the same deploy
-          skip (<code>MMCA.ADC/infra/main.bicep:491</code>), on the reasoning that a rollout&#39;s own transient peer
-          failures are not a dependency incident and a real one pages in the next window (<code>:452-455</code>);
+          skip (<code>MMCA.ADC/infra/main.bicep:498</code>), on the reasoning that a rollout&#39;s own transient peer
+          failures are not a dependency incident and a real one pages in the next window (<code>:459-462</code>);
           Store&#39;s does not (<code>MMCA.Store/infra/main.bicep:419</code>), so the two consumers&#39; gated specs differ in
           that one predicate while keeping the same thresholds and severities. A genuine 400 or 500 burst
           still pages at the same threshold as before.</p>
@@ -439,29 +440,29 @@
           carries a <code>legacySloMetricAlertSpecs</code> array or a metric alert on <code>requests/failed</code>,
           <code>requests/duration</code> or <code>dependencies/failed</code>. Each still declares two
           <code>Microsoft.Insights/metricAlerts</code> resources, neither of them an SLO signal: the severity 2
-          <code>broker-dead-letter</code> alert over the Service Bus namespace (<code>MMCA.ADC/infra/main.bicep:799</code>,
+          <code>broker-dead-letter</code> alert over the Service Bus namespace (<code>MMCA.ADC/infra/main.bicep:806</code>,
           <code>MMCA.Store/infra/main.bicep:577</code>) and the severity 1 gateway-availability alert, which stays
           because availability has no status-code confound and never produced a false page
-          (<code>MMCA.ADC/infra/main.bicep:1270</code>, severity at <code>:1276</code>;
+          (<code>MMCA.ADC/infra/main.bicep:1277</code>, severity at <code>:1283</code>;
           <code>MMCA.Store/infra/main.bicep:1215</code>, severity at <code>:1221</code>). The <code>-v2</code> suffix on
           the replacements is what made that removal safe and is now part of each rule&#39;s identity in Azure:
           renaming it would create a second rule alongside the live one rather than update it, and the
           unsuffixed names stay occupied in the resource group by the superseded alerts, which an incremental
           ARM deployment does not delete just because they left the template
-          (<code>MMCA.ADC/infra/main.bicep:563-564</code>, <code>MMCA.Store/infra/main.bicep:441-443</code>).</p>
+          (<code>MMCA.ADC/infra/main.bicep:570-571</code>, <code>MMCA.Store/infra/main.bicep:441-443</code>).</p>
           </li>
           <li><p><strong>One unconditional action group.</strong> <code>alertEmailAddress</code> is a required parameter with no default
           (<code>MMCA.ADC/infra/main.bicep:154</code>, <code>MMCA.Store/infra/main.bicep:139</code>), so the action group&#39;s email
-          receiver is not conditional (<code>MMCA.ADC/infra/main.bicep:408-422</code>, its receiver at <code>:414-420</code>;
+          receiver is not conditional (<code>MMCA.ADC/infra/main.bicep:415-429</code>, its receiver at <code>:421-427</code>;
           <code>MMCA.Store/infra/main.bicep:346-360</code>, its receiver at <code>:352-358</code>) and every scheduled query rule routes to it
-          (<code>MMCA.ADC/infra/main.bicep:618</code>, <code>MMCA.Store/infra/main.bicep:484</code>). The monthly cost budget
-          notifies the same group (<code>MMCA.ADC/infra/main.bicep:1333</code>, <code>contactGroups</code> at <code>:1349</code>, <code>:1357</code>;
+          (<code>MMCA.ADC/infra/main.bicep:625</code>, <code>MMCA.Store/infra/main.bicep:484</code>). The monthly cost budget
+          notifies the same group (<code>MMCA.ADC/infra/main.bicep:1340</code>, <code>contactGroups</code> at <code>:1356</code>, <code>:1364</code>;
           <code>MMCA.Store/infra/main.bicep:1277</code>, <code>contactGroups</code> at <code>:1293</code>, <code>:1301</code>).</p>
           </li>
           <li><p><strong>A saved workbook renders four of the SLO signals.</strong> <code>sloWorkbook</code>
-          (<code>MMCA.ADC/infra/main.bicep:1312</code>, <code>MMCA.Store/infra/main.bicep:1256</code>) is bound to the Log Analytics
+          (<code>MMCA.ADC/infra/main.bicep:1319</code>, <code>MMCA.Store/infra/main.bicep:1256</code>) is bound to the Log Analytics
           workspace and embeds <code>workbooks/adc-slo-workbook.json</code> / <code>workbooks/store-slo-workbook.json</code> at
-          compile time via <code>loadTextContent</code> (<code>MMCA.ADC/infra/main.bicep:1321</code>,
+          compile time via <code>loadTextContent</code> (<code>MMCA.ADC/infra/main.bicep:1328</code>,
           <code>MMCA.Store/infra/main.bicep:1265</code>), grouped per service by <code>AppRoleName</code>, so the visualization cannot
           diverge from the alerts by being maintained somewhere else. Both workbooks carry the same five
           panels (titles at <code>:47</code>, <code>:60</code>, <code>:78</code>, <code>:96</code> and <code>:114</code> of each file): request volume with failures
@@ -500,7 +501,7 @@
           (<code>MonitoringViewResourceRegex</code>, <code>:200-201</code>) whenever the virtual <code>RequireWorkbook</code> is true, which
           is the default (<code>:60</code>, since MMCA.Common v1.243.0); a subclass opts out by overriding it to false,
           and the fact then returns immediately. Neither ADC&#39;s nor Store&#39;s subclass overrides it, so the fact
-          runs for both consumers, and both templates satisfy it (<code>MMCA.ADC/infra/main.bicep:1312</code>,
+          runs for both consumers, and both templates satisfy it (<code>MMCA.ADC/infra/main.bicep:1319</code>,
           <code>MMCA.Store/infra/main.bicep:1256</code>).</li>
           <li><code>SloAlertSpecs_AreDiscovered_GateIsNotVacuous</code> requires at least <code>MinimumAlertSpecs</code> discovered
           specs, default 3 (<code>ObservabilityConventionTestsBase.cs:39</code>, asserted at <code>:86-88</code>), so a drifted
@@ -556,37 +557,40 @@
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:22</code>,
           embedded at
           <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/MMCA.Common.Architecture.Tests.csproj:59-64</code>),
-          which sets <code>MinimumAlertSpecs</code> to 5 (<code>:43</code>), the five specs the sample declares (<code>failed-requests</code>,
-          <code>server-response-time</code>, <code>availability</code>, <code>ai-token-spend</code> and <code>signin-failures</code>,
-          <code>MMCA.Common/samples/deployment/main.bicep:317-365</code>), and states <code>RequireWorkbook</code> as true
-          explicitly (<code>:47</code>), the same value every subclass now inherits. It runs against a sample template, not a deployed environment.</p>
+          which sets <code>MinimumAlertSpecs</code> to 6 (<code>:43</code>), the six specs the sample declares (<code>failed-requests</code>,
+          <code>server-response-time</code>, <code>availability</code>, <code>ai-token-spend</code>, <code>signin-failures</code> and <code>broker-faults</code>,
+          <code>MMCA.Common/samples/deployment/main.bicep:317-382</code>, the last at <code>:374</code>), and states
+          <code>RequireWorkbook</code> as true explicitly (<code>:47</code>), the same value every subclass now inherits. A
+          dedicated fact, <code>SampleDeployment_AlertsOnDeadLetteredIntegrationEvents</code>, also requires the
+          <code>broker-faults</code> spec inside the parse window, reading the <code>broker.fault.count</code> counter against a
+          parameterized threshold (<code>SampleDeploymentObservabilityTests.cs:98-106</code>). It runs against a sample template, not a deployed environment.</p>
           <p><strong>Coverage boundary inside the templates.</strong> The gate covers exactly the alerts declared between the two
           parse anchors: six specs on ADC (the five shared SLOs plus <code>ai-scoring-token-ceiling</code>) and five on
           Store. Thirty-two further alerts are declared outside that window, eighteen on ADC and fourteen on
           Store, nine of them (three on ADC, six on Store) provisioned only when <code>enableSecuritySignalAlerts</code> is on.
-          ADC provisions a nine-entry <code>scheduledQueryAlertSpecs</code> array (<code>MMCA.ADC/infra/main.bicep:684</code>, keys
-          <code>outbox-dead-letter</code> at <code>:686</code>, <code>sql-dependency-failures</code> at <code>:695</code>, <code>revision-activation-failed</code>
-          at <code>:701</code>, <code>signalr-backplane-errors</code> at <code>:707</code>, the last watching warning-or-above lines from
-          the Notification service&#39;s SignalR Redis backplane logger, <code>outbox-backlog-age</code> at <code>:713</code> (an outbox
-          row waiting more than 15 minutes for dispatch), <code>outbox-broker-circuit-open</code> at <code>:719</code>,
-          <code>live-broadcast-dropped</code> at <code>:725</code> (Engagement dropping a live-channel broadcast under backpressure),
-          <code>native-push-failed</code> at <code>:731</code> (an OS-level push send failing for at least one recipient) and
-          <code>internal-command-backlog-age</code> at <code>:737</code> (a due internal command waiting more than 15 minutes), each
-          described in the comment above the array at <code>:627-683</code>, all materialized by one loop at <code>:744</code> and
-          pinned to severity 2 at <code>:751</code>), a <code>broker-dead-letter</code> metric alert over the Service Bus namespace
-          (<code>:799</code>, severity 2 at <code>:805</code>), a <code>log-ingestion-cap-reached</code> rule (<code>:863</code>, severity 2 at <code>:870</code>)
-          whose query matches <code>ApproachingQuota</code> as well as <code>OverQuota</code> (<code>:879</code>), <code>auth-failure-spike</code>
-          (<code>:946</code>, severity 2 at <code>:953</code>), <code>forbidden-burst</code> (<code>:987</code>, severity 3 at <code>:994</code>) and
-          <code>key-ring-access</code> (<code>:1047</code>, severity 2 at <code>:1054</code>), which fires when a request on the private
+          ADC provisions a nine-entry <code>scheduledQueryAlertSpecs</code> array (<code>MMCA.ADC/infra/main.bicep:691</code>, keys
+          <code>outbox-dead-letter</code> at <code>:693</code>, <code>sql-dependency-failures</code> at <code>:702</code>, <code>revision-activation-failed</code>
+          at <code>:708</code>, <code>signalr-backplane-errors</code> at <code>:714</code>, the last watching warning-or-above lines from
+          the Notification service&#39;s SignalR Redis backplane logger, <code>outbox-backlog-age</code> at <code>:720</code> (an outbox
+          row waiting more than 15 minutes for dispatch), <code>outbox-broker-circuit-open</code> at <code>:726</code>,
+          <code>live-broadcast-dropped</code> at <code>:732</code> (Engagement dropping a live-channel broadcast under backpressure),
+          <code>native-push-failed</code> at <code>:738</code> (an OS-level push send failing for at least one recipient) and
+          <code>internal-command-backlog-age</code> at <code>:744</code> (a due internal command waiting more than 15 minutes), each
+          described in the comment above the array at <code>:634-690</code>, all materialized by one loop at <code>:751</code> and
+          pinned to severity 2 at <code>:758</code>), a <code>broker-dead-letter</code> metric alert over the Service Bus namespace
+          (<code>:806</code>, severity 2 at <code>:812</code>), a <code>log-ingestion-cap-reached</code> rule (<code>:870</code>, severity 2 at <code>:877</code>)
+          whose query matches <code>ApproachingQuota</code> as well as <code>OverQuota</code> (<code>:886</code>), <code>auth-failure-spike</code>
+          (<code>:953</code>, severity 2 at <code>:960</code>), <code>forbidden-burst</code> (<code>:994</code>, severity 3 at <code>:1001</code>) and
+          <code>key-ring-access</code> (<code>:1054</code>, severity 2 at <code>:1061</code>), which fires when a request on the private
           <code>dataprotection-keys</code> container succeeds for a principal other than the shared apps identity and the
-          identity and UI apps, or by any means other than trusted access and OAuth (<code>:1063</code>). Three more are
-          declared <code>if (enableSecuritySignalAlerts)</code>: <code>sql-auth-failures</code> (<code>:1092</code>, severity 2 at <code>:1099</code>),
-          <code>key-vault-secret-read</code> (<code>:1151</code>, severity 2 at <code>:1158</code>), which fires on a secret read by a
-          principal outside the app identities (<code>:1140</code>), and <code>registry-push</code> (<code>:1191</code>, severity 2 at
-          <code>:1198</code>), which fires on an image push or import by anything other than the deploy identity
-          (<code>:1207</code>). The last is a severity 1 gateway-availability metric alert over a three-location
-          Standard availability web test (<code>:1237</code>, <code>kind: &#39;standard&#39;</code> at <code>:1243</code>, alert at <code>:1270</code>, severity
-          at <code>:1276</code>).
+          identity and UI apps, or by any means other than trusted access and OAuth (<code>:1070</code>). Three more are
+          declared <code>if (enableSecuritySignalAlerts)</code>: <code>sql-auth-failures</code> (<code>:1099</code>, severity 2 at <code>:1106</code>),
+          <code>key-vault-secret-read</code> (<code>:1158</code>, severity 2 at <code>:1165</code>), which fires on a secret read by a
+          principal outside the app identities (<code>:1147</code>), and <code>registry-push</code> (<code>:1198</code>, severity 2 at
+          <code>:1205</code>), which fires on an image push or import by anything other than the deploy identity
+          (<code>:1214</code>). The last is a severity 1 gateway-availability metric alert over a three-location
+          Standard availability web test (<code>:1244</code>, <code>kind: &#39;standard&#39;</code> at <code>:1250</code>, alert at <code>:1277</code>, severity
+          at <code>:1283</code>).
           Store declares fourteen as standalone resources rather than from an array. Eight are unconditional:
           the <code>outbox-dead-letter</code> scheduled query rule (<code>MMCA.Store/infra/main.bicep:517</code>, severity 2 at
           <code>:524</code>), a <code>broker-dead-letter</code> metric alert (<code>:577</code>, severity 2 at <code>:583</code>), the
@@ -601,22 +605,22 @@
           <code>signin-failures</code> (<code>:932</code>, severity 2 at <code>:939</code>), <code>stripe-webhook-signature</code> (<code>:979</code>, severity 2
           at <code>:986</code>), <code>key-vault-secret-read</code> (<code>:1051</code>, severity 2 at <code>:1058</code>), <code>registry-push</code> (<code>:1091</code>,
           severity 2 at <code>:1098</code>) and <code>key-ring-access</code> (<code>:1134</code>, severity 2 at <code>:1141</code>). That parameter
-          defaults to false in both templates (<code>MMCA.Store/infra/main.bicep:50</code>, <code>MMCA.ADC/infra/main.bicep:172</code>)
+          defaults to false in both templates (<code>MMCA.Store/infra/main.bicep:50</code>, <code>MMCA.ADC/infra/main.bicep:178</code>)
           and each deploy workflow sets it only when the <code>ENABLE_SECURITY_SIGNAL_ALERTS</code> repository variable is
           <code>true</code> (<code>MMCA.Store/.github/workflows/deploy.yml:1605</code>, <code>:1852-1853</code>;
-          <code>MMCA.ADC/.github/workflows/deploy.yml:1835</code>, <code>:2102-2103</code>). All of these sit alongside the SLO rules
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1856</code>, <code>:2135-2136</code>). All of these sit alongside the SLO rules
           and the budget notifications. No other <code>infra/*.bicep</code> file in either repo declares a scheduled
           query rule or metric alert. The two security-signal rules both consumers share unconditionally do not
           measure the same quantity, and one of them also differs in threshold. <code>forbidden-burst</code> pages above
           20 on both, but ADC weights each 403 row by its <code>ItemCount</code> sampling weight
-          (<code>MMCA.ADC/infra/main.bicep:1003</code>, threshold at <code>:1007</code>) while Store counts rows
+          (<code>MMCA.ADC/infra/main.bicep:1010</code>, threshold at <code>:1014</code>) while Store counts rows
           (<code>MMCA.Store/infra/main.bicep:811-814</code>). <code>auth-failure-spike</code> on ADC pages above 25 on a summed
           value, failed password sign-ins from the <code>mmca.auth.signin</code> counter plus the other <code>/Auth</code> 401 and
-          429 requests weighted by <code>ItemCount</code> and halved for the two hops (<code>MMCA.ADC/infra/main.bicep:962</code>,
-          threshold at <code>:966</code>), because head sampling made a row count undercount real traffic (<code>:924-930</code>);
+          429 requests weighted by <code>ItemCount</code> and halved for the two hops (<code>MMCA.ADC/infra/main.bicep:969</code>,
+          threshold at <code>:973</code>), because head sampling made a row count undercount real traffic (<code>:926-930</code>);
           on Store it pages above 50 on a raw row count of <code>/Auth</code> 401 and 429 requests
           (<code>MMCA.Store/infra/main.bicep:771-774</code>). Every one of those thirty-two sits after its own template&#39;s
-          <code>sloAlerts</code> loop closes (<code>MMCA.ADC/infra/main.bicep:561-622</code>, <code>MMCA.Store/infra/main.bicep:439-488</code>)
+          <code>sloAlerts</code> loop closes (<code>MMCA.ADC/infra/main.bicep:568-629</code>, <code>MMCA.Store/infra/main.bicep:439-488</code>)
           and therefore outside the parse window, so the pairing gate neither requires nor forbids runbook
           sections for any of them.</p>
           <p>Both consumers write triage for all of that ungated space, and both keep it out of the gate&#39;s
@@ -667,23 +671,24 @@
           <code>stripe-webhook-signature</code> has none, and <code>signin-failures</code> (the <code>mmca.auth.signin</code> counter for
           <code>invalid_credentials</code> and <code>locked_out</code> above 25) is folded into ADC&#39;s <code>auth-failure-spike</code>, which
           sums the same counter and outcomes into its value at the same threshold
-          (<code>MMCA.ADC/infra/main.bicep:962</code>, <code>:966</code>). For outbox row age Store records the reason in its
+          (<code>MMCA.ADC/infra/main.bicep:969</code>, <code>:973</code>). For outbox row age Store records the reason in its
           template: row age is queryable but gets no alert, because a row the broker refuses dead-letters
           within about 150 seconds and pages through <code>outbox-dead-letter</code>, while an open broker circuit leaves
           rows to age rather than dead-letter (<code>MMCA.Store/infra/main.bicep:498-507</code>), and the outbox twin and
           the broker breaker stay without a rule there as an accepted divergence (<code>:685-686</code>). ADC&#39;s
           template justifies its <code>outbox-backlog-age</code> rule on the opposite premise, that a row older than 15
           minutes means the broker is refusing it or the drain cannot keep up, &quot;neither of which dead-letters
-          until every retry is spent&quot; (<code>MMCA.ADC/infra/main.bicep:662-666</code>, rule description at <code>:714</code>).
+          until every retry is spent&quot; (<code>MMCA.ADC/infra/main.bicep:669-673</code>, rule description at <code>:721</code>).
           Common&#39;s processor supports ADC&#39;s reading of the open-broker case: a publish rejected by an open
           broker circuit (<code>BrokenCircuitException</code>) does not increment <code>RetryCount</code> and cannot dead-letter the
           row, and the row is re-leased for the break duration instead of a retry backoff
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:750-759</code>,
-          <code>BrokenCircuitException</code> at <code>:755</code>, the re-lease at <code>:764-775</code>; <code>MMCA.Common/CHANGELOG.md:1303</code>,
-          under 1.282.0). Only a real publish failure spends one of the default <code>MaxRetries</code> of 5
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Retry.cs:34-38</code>,
+          <code>BrokenCircuitException</code> at <code>:34</code>, the re-lease at <code>:51-54</code>, the open-circuit return with no
+          dead-letter at <code>:58-72</code>; <code>MMCA.Common/CHANGELOG.md:1372</code>, under 1.282.0). Only a real publish
+          failure spends one of the default <code>MaxRetries</code> of 5
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:26</code>)
-          with a count-keyed backoff (<code>OutboxProcessor.cs:775</code>), and so does the failed half-open probe,
-          which reaches the broker (<code>OutboxProcessor.cs:753-754</code>) once per 15 second break
+          with a count-keyed backoff (<code>OutboxProcessor.Retry.cs:54</code>), and so does the failed half-open probe,
+          which reaches the broker (<code>OutboxProcessor.Retry.cs:32-33</code>) once per 15 second break
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs:57</code>). So during
           a sustained broker outage most of Store&#39;s rows age without spending a retry, and only a row that
           repeatedly lands as the probe can exhaust its budget, dead-letter and page <code>outbox-dead-letter</code>; how
@@ -744,7 +749,7 @@
           <code>:444</code>, <code>:467</code>, <code>:487</code>, <code>:510</code>, <code>:527</code>, <code>:541</code>; ADC <code>MMCA.ADC/infra/OPERATIONS.md:203</code>, <code>:254</code>,
           <code>:365</code>, <code>:391</code>, <code>:421</code>, <code>:451</code>, <code>:472</code>, <code>:492</code>, <code>:510</code>, <code>:529</code>, <code>:548</code>, <code>:585</code>, <code>:645</code>, <code>:668</code>,
           <code>:704</code>, <code>:731</code>, <code>:750</code>, <code>:766</code>), but the cost of the honour system has already been paid once:
-          ADC&#39;s <code>signalr-backplane-errors</code> rule (<code>MMCA.ADC/infra/main.bicep:707</code>) shipped with no <code>####</code>
+          ADC&#39;s <code>signalr-backplane-errors</code> rule (<code>MMCA.ADC/infra/main.bicep:714</code>) shipped with no <code>####</code>
           section and nothing failed until the 2026-10-19 drift wave wrote one by hand. Because those
           sections are invisible to the gate by design, a new ungated alert with no section, or a re-tiered
           or renamed one whose section was not moved, fails nothing. Both runbooks record the honour-system
@@ -763,7 +768,7 @@
           (<code>MMCA.Store/infra/main.bicep:441-443</code>). The reverse also holds: the gated security-signal rules,
           six on Store and three on ADC, are in the templates but exist in Azure only when
           <code>enableSecuritySignalAlerts</code> is on (Store parameter at <code>MMCA.Store/infra/main.bicep:50</code>, rules at
-          <code>:891</code>, <code>:932</code>, <code>:979</code>, <code>:1051</code>, <code>:1091</code>, <code>:1134</code>; ADC parameter at <code>MMCA.ADC/infra/main.bicep:172</code>),
+          <code>:891</code>, <code>:932</code>, <code>:979</code>, <code>:1051</code>, <code>:1091</code>, <code>:1134</code>; ADC parameter at <code>MMCA.ADC/infra/main.bicep:178</code>),
           so a declared alert is not proof of a provisioned one. Anything that exists only in Azure is invisible to every check in this record:
           the pairing gate parses the template, not the deployment.</li>
           <li><strong>The runbook heading is not the deployed resource name.</strong> The gate matches only from the <code>-alert-&lt;key&gt;</code>
@@ -772,7 +777,7 @@
           so the prefix in a heading is unchecked. Live rules resolve from <code>prefix</code> and carry the <code>-v2</code>
           suffix. ADC&#39;s headings spell that deployed name out in full, <code>adc-prod-alert-failed-requests-v2</code>
           (<code>MMCA.ADC/infra/OPERATIONS.md:17</code>), which matches only because <code>prefix</code> is <code>adc-${environmentName}</code>
-          (<code>MMCA.ADC/infra/main.bicep:196</code>) and the deployed environment is <code>prod</code>: the same runbook read
+          (<code>MMCA.ADC/infra/main.bicep:202</code>) and the deployed environment is <code>prod</code>: the same runbook read
           against any other environment names rules that do not exist. On Store the prefix does not match at
           all: <code>prefix</code> is <code>mmca-${environmentName}</code> (<code>MMCA.Store/infra/main.bicep:160</code>), so the deployed rule
           is <code>mmca-&lt;env&gt;-alert-failed-requests-v2</code> against a heading that reads <code>store-alert-failed-requests</code>
@@ -1145,6 +1150,57 @@
           <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/MMCA.Common.Architecture.Tests.csproj:59-64</code>.
           The dated revisions above keep their original anchors as a historical record.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The gate, its four facts, the consumer spec counts and values
+          (six on ADC, five on Store), the consumer floors, the thirty-two ungated alerts and their triage,
+          the outbox open-circuit behavior and the adoption boundary are unchanged. What moved is the Common
+          deployment sample, the home of the outbox retry logic, and the anchors.</p>
+          <ol>
+          <li><strong>The Common deployment sample declares six specs and its floor is 6.</strong>
+          <code>SampleDeploymentObservabilityTests</code> overrides <code>MinimumAlertSpecs</code> to 6
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:43</code>,
+          the comment naming the six at <code>:41-42</code>), matching the sample&#39;s keys at
+          <code>MMCA.Common/samples/deployment/main.bicep:319</code>, <code>:328</code>, <code>:337</code>, <code>:348</code>, <code>:361</code> and <code>:374</code>
+          (<code>broker-faults</code>), with <code>sloAlertSpecs</code> at <code>:317</code> and <code>resource sloAlerts</code> at <code>:384</code>. A dedicated
+          fact, <code>SampleDeployment_AlertsOnDeadLetteredIntegrationEvents</code>, requires the <code>broker-faults</code> spec,
+          the <code>broker.fault.count</code> counter and a parameterized threshold inside the parse window
+          (<code>:98-106</code>). <code>RequireWorkbook</code> stays true (<code>:47</code>). This replaces the adoption-boundary statement
+          of five specs and a floor of 5.</li>
+          <li><strong>The outbox open-circuit handling lives in the <code>OutboxProcessor.Retry.cs</code> partial.</strong> The behavior
+          is unchanged: <code>circuitOpen</code> is <code>ex is BrokenCircuitException</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Retry.cs:34</code>),
+          <code>RetryCount</code> increments only when the circuit is not open (<code>:35-38</code>), the row is re-leased for the
+          break duration or a count-keyed backoff (<code>:51-54</code>), the open-circuit path returns without
+          dead-lettering (<code>:58-72</code>), and the comment records that the failed half-open probe still counts
+          (<code>:32-33</code>). The 1.282.0 changelog entry is at <code>MMCA.Common/CHANGELOG.md:1372</code> (heading <code>:1352</code>).</li>
+          <li>Anchors re-verified against current source: in <code>MMCA.ADC/infra/main.bicep</code> (everything from the
+          action group onward moved by seven lines, the parameters by six), <code>alertEmailAddress</code> <code>:154</code>
+          (unchanged), <code>enableSecuritySignalAlerts</code> <code>:178</code>, <code>prefix</code> <code>:202</code>, the action group <code>:415-429</code>
+          (receiver <code>:421-427</code>), the Context reasoning <code>:431-466</code> (401/499 <code>:436-439</code>, hub lifetime
+          <code>:440-442</code>, crawler <code>:443-445</code>, scanner pages <code>:446-450</code>, dependency <code>:451-453</code>, timeout
+          <code>:457-458</code>, deploy skip <code>:459-466</code>, dependency deploy skip <code>:459-462</code>), <code>sloAlertSpecs</code> <code>:467</code>
+          (specs <code>:468-503</code>, queries <code>:471</code>, <code>:480</code>, <code>:489</code> described at <code>:488</code>, and <code>:498</code>), resilience
+          <code>:507-515</code> (reasoning <code>:504-506</code>), the AI ceiling <code>:553-565</code> (reasoning <code>:516-552</code>, placement
+          <code>:516-520</code>, overrides <code>:561-564</code>), the <code>sloAlerts</code> loop <code>:568-629</code> (<code>-v2</code> note <code>:570-571</code>, name
+          <code>:572</code>, <code>enabled</code> <code>:586</code>, billing note <code>:588-592</code>, cadence note <code>:594-597</code>, cadence fields
+          <code>:598-603</code>, <code>union</code> <code>:609-621</code>, action group <code>:625</code>), <code>scheduledQueryAlertSpecs</code> <code>:691</code> (comment
+          <code>:634-690</code>, keys <code>:693</code> to <code>:744</code>, backlog-age premise <code>:669-673</code>, its description <code>:721</code>, loop
+          <code>:751</code>, severity <code>:758</code>), <code>brokerDeadLetterAlert</code> <code>:806</code> (severity <code>:812</code>), the ingestion rule
+          <code>:870</code> (severity <code>:877</code>, <code>ApproachingQuota</code> <code>:886</code>), <code>auth-failure-spike</code> <code>:953</code> (severity <code>:960</code>,
+          query <code>:969</code>, threshold <code>:973</code>, sampling reasoning <code>:926-930</code>), <code>forbidden-burst</code> <code>:994</code> (severity
+          <code>:1001</code>, query <code>:1010</code>, threshold <code>:1014</code>), <code>key-ring-access</code> <code>:1054</code> (severity <code>:1061</code>, query
+          <code>:1070</code>), <code>sql-auth-failures</code> <code>:1099</code> (severity <code>:1106</code>), <code>key-vault-secret-read</code> <code>:1158</code>
+          (severity <code>:1165</code>, principals <code>:1147</code>), <code>registry-push</code> <code>:1198</code> (severity <code>:1205</code>, query <code>:1214</code>),
+          the web test <code>:1244</code> (<code>kind: &#39;standard&#39;</code> <code>:1250</code>), the gateway alert <code>:1277</code> (severity <code>:1283</code>),
+          the workbook <code>:1319</code> (<code>loadTextContent</code> <code>:1328</code>) and the budget <code>:1340</code> (<code>contactGroups</code> <code>:1356</code>,
+          <code>:1364</code>); in <code>MMCA.ADC/.github/workflows/deploy.yml</code>, the <code>ENABLE_SECURITY_SIGNAL_ALERTS</code> mapping
+          <code>:1856</code> and the opt-in <code>if</code>/<code>jq</code> <code>:2135-2136</code>. Confirmed unchanged: <code>MMCA.Store/infra/main.bicep:50</code>
+          and <code>:160</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1605</code> and <code>:1852-1853</code>, the workbook panel
+          titles at <code>:47</code>, <code>:60</code>, <code>:78</code>, <code>:96</code> and <code>:114</code> of both workbook files, the sample embed at
+          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/MMCA.Common.Architecture.Tests.csproj:59-64</code>,
+          <code>OutboxSettings.cs:26</code> and <code>BrokerResilienceDefaults.cs:57</code>. The dated revisions above keep their
+          original anchors as a historical record.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-041 (the telemetry this alerts on top of: it defines emission, instrumentation and cost knobs and
           stops before thresholds, severities and runbooks), ADR-009 (recovery objectives and the drilled
@@ -1177,6 +1233,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

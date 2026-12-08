@@ -24,7 +24,8 @@ itself registers the device-capability defaults and the public link builder the 
 used to add, the viewport double answers with a desktop breakpoint, the `AngleSharp` hold moved to
 1.11.0 and is recorded as a compatibility hold, the consumer and call-site counts and the navigation
 and palette fitness bases are recorded, and anchors are refreshed. See Revision (2026-12-06) at the
-end.
+end. Revised 2026-12-08: the `AngleSharp` hold moved to 1.11.1, and anchors refreshed after
+the v1.341.0 release. See Revision (2026-12-08) at the end.
 
 ## Context
 Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates **structure**
@@ -61,19 +62,19 @@ fixes every choice above once, in one file.
   and derived test classes call `RenderUnderTest` / `RenderAs` and never touch the version-specific
   symbols, so a move off that line changes this file and no other
   (`BunitComponentTestBase.cs:32-37`). The line is pinned at `bunit` 2.15.2 in each repo's central
-  package file (`MMCA.Common/Directory.Packages.props:328-329`,
+  package file (`MMCA.Common/Directory.Packages.props:330-331`,
   `MMCA.ADC/Directory.Packages.props:77`, `MMCA.Store/Directory.Packages.props:77`,
   `MMCA.Helpdesk/Directory.Packages.props:29`), and the
   package carries a direct `AngleSharp` reference that holds it at the central version, because the
   test helpers use AngleSharp DOM types (`MMCA.Common.Testing.UI.csproj:15-17`,
-  `MMCA.Common/Directory.Packages.props:330-337`).
+  `MMCA.Common/Directory.Packages.props:332-339`).
 - **MudBlazor services plus the ADR-067 facades, registered once.** The constructor calls
   `Services.AddMudServices()` (`BunitComponentTestBase.cs:49`) and then
   `Services.AddCommonUiFacades()` (`:56`), which is the same call the production shell makes from
-  `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:194`). That
+  `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:205`). That
   call registers `IToastService` -> `MudToastService`, `IAppDialogService` -> `MudAppDialogService`
   and `IPendingToastService` -> `PendingToastService` (the toast that survives a `forceLoad`
-  navigation) with `TryAdd` (`DependencyInjection.cs:295-299`), so a component test resolves the vendor-neutral
+  navigation) with `TryAdd` (`DependencyInjection.cs:308-310`), so a component test resolves the vendor-neutral
   facades and exercises the real Mud-backed toast and dialog path. The pending-toast facade is not
   Mud-backed: it wraps `sessionStorage` through `IJSRuntime`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:7-13`), so under
@@ -206,7 +207,7 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   every UI test class in four repos (`:32-37`).
 - **Test-time and run-time resolve the same facades.** Because the base calls the production
   `AddCommonUiFacades` rather than registering its own doubles (`:56`,
-  `MMCA.Common.UI/DependencyInjection.cs:194,295-299`), a component test asserts against the real
+  `MMCA.Common.UI/DependencyInjection.cs:205,308-310`), a component test asserts against the real
   toast and dialog implementations ADR-067 put behind those interfaces, and a test that wants to
   assert on a toast opts into a double explicitly.
 - **A package matches how every other shipped test tier is delivered.** Runtime conformance
@@ -236,21 +237,21 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   directly as well
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj:10`),
   so each repo's central package file names the number
-  (`MMCA.Common/Directory.Packages.props:329`, `MMCA.ADC/Directory.Packages.props:77`,
+  (`MMCA.Common/Directory.Packages.props:331`, `MMCA.ADC/Directory.Packages.props:77`,
   `MMCA.Store/Directory.Packages.props:77`, `MMCA.Helpdesk/Directory.Packages.props:29`; MMCA.Helpdesk's
   file also names `MMCA.Common.Testing.UI` at `:95`, which its UI test project references), so four
   files have to agree. The `AngleSharp` pin does not spread that way: it is named once, in
-  `MMCA.Common/Directory.Packages.props:338`, and reaches consumers transitively through the
+  `MMCA.Common/Directory.Packages.props:340`, and reaches consumers transitively through the
   package's own direct reference (`MMCA.Common.Testing.UI.csproj:17`); MMCA.Common's own UI tests
   take a direct reference as well
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj:14`). It is a
   compatibility hold rather than a security pin: `bunit` 2.15.2 already floors `AngleSharp` at
-  1.10.1, above the advisory fix, and the central version is 1.11.0, which the lock file requests
+  1.10.1, above the advisory fix, and the central version is 1.11.1, which the lock file requests
   and resolves (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/packages.lock.json:5-10,17-29`).
   It is still constrained by the `bunit` number: an `AngleSharp` that adds an interface member an
   older `bunit` build does not implement fails every `Find` with a `TypeLoadException`, which is why
   the central file's comment ties the two together and asks that the current `bunit` be confirmed
-  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:330-337`).
+  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:332-339`).
 
 ## Related
 [ADR-058](058-runtime-conformance-suites-as-a-package.md) (the runtime conformance tier this sits
@@ -524,4 +525,27 @@ counts and inventories moved.
    `101-common-metapackage.md:68-71` (was `:63-66`), `Pages/DataGridListPageTestsBase.cs:143`,
    `MMCA.Common.UI.Tests.csproj:23` and
    `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/MMCA.Helpdesk.UI.Web.csproj:1,3,11`
+   (unchanged).
+
+## Revision (2026-12-08)
+**The decision and the mechanism are unchanged.** Re-verified against current source: `bunit` is
+still pinned at 2.15.2 in all four central package files (`MMCA.Common/Directory.Packages.props:331`,
+`MMCA.ADC/Directory.Packages.props:77`,
+`MMCA.Store/Directory.Packages.props:77`, `MMCA.Helpdesk/Directory.Packages.props:29`, and
+MMCA.Helpdesk's file still names `MMCA.Common.Testing.UI` at `:95`); `AddCommonUiFacades` still
+registers the three facades with `TryAdd`; the `AngleSharp` central comment's content is unchanged
+(a compatibility hold, the 1.10.1 floor, the 1.8.6 / 2.12.5 `TypeLoadException` history and the
+"confirm the current bUnit still loads" rule); `AngleSharp` is still named only in MMCA.Common's
+central package file. The `AngleSharp` number and several anchors moved.
+1. `AngleSharp` is held at 1.11.1, not 1.11.0 (`MMCA.Common/Directory.Packages.props:340`), and the
+   lock file requests and resolves 1.11.1 for both target frameworks against `bunit` 2.15.2's 1.10.1
+   floor (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/packages.lock.json:5-10,23,268-272,286`).
+   The per-repo pin trade-off now says 1.11.1.
+2. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:330-331`
+   (were `:328-329`) and `:331` (was `:329`), `MMCA.Common/Directory.Packages.props:332-339` (was `:330-337`),
+   `MMCA.Common/Directory.Packages.props:340` (was `:338`), `DependencyInjection.cs:205` (was `:194`),
+   `DependencyInjection.cs:308-310` (was `:295-299`, which now falls inside the method's XML doc
+   comment), `BunitComponentTestBase.cs:49,56,85-92`,
+   `MMCA.Common.Testing.UI/packages.lock.json:5-10,17-29`, `MMCA.ADC/Directory.Packages.props:77`,
+   `MMCA.Store/Directory.Packages.props:77` and `MMCA.Helpdesk/Directory.Packages.props:29,95`
    (unchanged).

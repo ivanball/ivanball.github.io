@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-001-manual-dto-mapping-over-automapper">ADR-001: Manual DTO Mapping over AutoMapper</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted. <em>Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged.</em> <em>Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC.</em> <em>Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store).</em> <em>Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added <code>PartnerDTOMapper</code> and <code>SessionAssetDTOMapper</code>.</em> <em>Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written <code>UserListDTOMapper</code>, the one mapper that is not Mapperly-generated.</em> <em>Revised 2026-10-28: anchors refreshed after the <code>SpeakerDTOMapper</code> wrapper lines moved.</em> <em>Revised 2026-12-06: recount to 34 DTO mappers across Store + ADC (21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store), and the Decision now names the framework&#39;s own <code>AddAssignableTypes</code> scan as the registration mechanism instead of Scrutor.</em></p>
+          <p>Accepted. <em>Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged.</em> <em>Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC.</em> <em>Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store).</em> <em>Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added <code>PartnerDTOMapper</code> and <code>SessionAssetDTOMapper</code>.</em> <em>Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written <code>UserListDTOMapper</code>, the one mapper that is not Mapperly-generated.</em> <em>Revised 2026-10-28: anchors refreshed after the <code>SpeakerDTOMapper</code> wrapper lines moved.</em> <em>Revised 2026-12-06: recount to 34 DTO mappers across Store + ADC (21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store), and the Decision now names the framework&#39;s own <code>AddAssignableTypes</code> scan as the registration mechanism instead of Scrutor.</em> <em>Revised 2026-12-08: anchors refreshed after the Scrutor version pin moved in <code>MMCA.Common/Directory.Packages.props</code>.</em></p>
           <h2 id="context">Context</h2>
           <p>Domain entities must be mapped to DTOs for API responses. The two common approaches are:</p>
           <ol>
@@ -322,6 +322,19 @@
           (<code>MapToDTO</code>) and <code>:34</code> (<code>MapToDTOs</code>); the wrapper mappers&#39; class declarations at
           <code>EventDTOMapper.cs:15</code> and <code>SpeakerDTOMapper.cs:17</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the mapper count (34: 21 ADC, 13 Store), the
+          registration through <code>AddAssignableTypes</code> and the test-only Scrutor reference are unchanged; only
+          the Scrutor version pin cited in the 2026-12-06 revision moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the Scrutor <code>PackageVersion</code> (7.0.0) now sits at
+          <code>MMCA.Common/Directory.Packages.props:96</code> (the 2026-12-06 revision&#39;s <code>:94</code> stays as recorded
+          then). The mapper registrations stay at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:60</code>
+          (<code>IEntityDTOMapper&lt;,,&gt;</code>) and <code>:67</code> (<code>IEntityRequestMapper&lt;,,&gt;</code>), and the only Scrutor
+          <code>PackageReference</code> stays at
+          <code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj:14</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -340,6 +353,7 @@
             <li><a href="#revision-2026-10-21">Revision (2026-10-21)</a></li>
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

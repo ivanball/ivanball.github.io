@@ -36,7 +36,9 @@ token; see the Revision (2026-12-03) at the end. Revised 2026-12-06: the Blazor 
 runs identity-transition participants on sign-in, sign-out and a server-ended session, the 30-second
 skew is one shared `JwtTokenInfo` constant, the MAUI refresher treats an unreadable 2xx body as
 unavailable, and the view-as overlay and the hub-handshake 401 are recorded; anchors refreshed
-through MMCA.Common v1.338.0.
+through MMCA.Common v1.338.0. Revised 2026-12-08: anchors refreshed against MMCA.Common v1.340.0
+(the two UI registration files, the solution file and the windows MAUI CI job moved; no behavior
+changed).
 
 ## Context
 ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host's
@@ -233,8 +235,8 @@ match its safe-storage story; the UI code above them never branches on render mo
   `MauiSecureTokenStore.cs:69-85`, `MauiSecureTokenStore.cs:91-104`,
   `MauiSecureTokenStore.cs:107-120`); both MAUI heads register the pair through the one
   `AddCommonMauiTokenStorage` call
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:142`,
-  `DependencyInjection.cs:144-145`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:143`,
+  `DependencyInjection.cs:145-146`).
 - **`ISecureTokenStore` isolates raw persistence, and only MAUI implements it.** It reads back exactly
   what was written and never triggers a refresh
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISecureTokenStore.cs:16`). Splitting
@@ -257,7 +259,7 @@ match its safe-storage story; the UI code above them never branches on render mo
   `DELETE /auth/session-cookie` tried twice, so the resulting `Set-Cookie` lands in the user's cookie
   jar (`JsFetchSessionCookieSync.cs:27`, `mmca-auth-cookie.js:7-24`). The sync is registered via
   `AddClientAuthSessionCookieSync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:309-311`), which the shared
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:320-322`), which the shared
   Server host and both WASM clients call
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:124`;
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:49`,
@@ -273,8 +275,8 @@ match its safe-storage story; the UI code above them never branches on render mo
   `AuthDelegatingHandler.cs:233`, `AuthDelegatingHandler.cs:236`). On the Blazor Server host the
   storage it resolves in its `IHttpClientFactory` handler scope is the `CircuitRoutedTokenStorage`
   router, so the token it reads is the calling circuit's own (above). It is registered into the shared named
-  `"APIClient"` HttpClient pipeline via `AddHttpMessageHandler` (`DependencyInjection.cs:149`,
-  `DependencyInjection.cs:159`, `DependencyInjection.cs:181`), so the handler is head-agnostic: it
+  `"APIClient"` HttpClient pipeline via `AddHttpMessageHandler` (`DependencyInjection.cs:160`,
+  `DependencyInjection.cs:170`, `DependencyInjection.cs:192`), so the handler is head-agnostic: it
   depends only on the storage abstraction, which supplies the correctly-hydrated token per head. Two
   requests pass through without reading storage: one that sets the `SkipBearer` option
   (`AuthDelegatingHandler.cs:45`, `AuthDelegatingHandler.cs:226`), which the MAUI refresh POST sets
@@ -298,7 +300,7 @@ match its safe-storage story; the UI code above them never branches on render mo
   (`AuthDelegatingHandler.cs:248-252`, `AuthDelegatingHandler.cs:281`). On a WASM client of a
   proxy host the handler's bearer never reaches the API: the `"APIClient"` base address is the proxy
   endpoint and an innermost `SameOriginProxyRequestHandler` strips every `Authorization` header
-  (`DependencyInjection.cs:155-156`, `DependencyInjection.cs:171`, `DependencyInjection.cs:188-189`),
+  (`DependencyInjection.cs:166-167`, `DependencyInjection.cs:182`, `DependencyInjection.cs:199-200`),
   and the host proxy stamps the bearer server-side: the endpoint takes it from the
   validated-or-refreshed cookie session, except when a view-as overlay (ADR-137) forwards its own
   bearer, in which case the cookie-session refresh is skipped and the overlay's bearer is forwarded,
@@ -322,7 +324,7 @@ match its safe-storage story; the UI code above them never branches on render mo
   (`JwtAuthenticationStateProvider.cs:148-153`, `JwtAuthenticationStateProvider.cs:168-173`); each
   participant is bounded by a 5-second timeout (`JwtAuthenticationStateProvider.cs:140`,
   runner at `:186-189`), and the framework registers `LocalCacheIdentityTransitionParticipant`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:202`; ADR-144). The provider
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:213`; ADR-144). The provider
   subscribes to `SessionEnded` when its storage is an `ISessionAwareTokenStorage` (it does not
   implement the interface), and on that event starts the participants without awaiting them,
   forgets the list-page state and flips the state to anonymous through `NotifyUserLogout`, so a
@@ -353,7 +355,7 @@ match its safe-storage story; the UI code above them never branches on render mo
   with no new sign-in; a refresh driven by an API 401 through `RenewRejectedAccessTokenAsync` does not
   report (`SecureStoreTokenStorageService.cs:41-48`, `SecureStoreTokenStorageService.cs:139-142`,
   `SecureStoreTokenStorageService.cs:154-173`; registered
-  at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:107`).
+  at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:108`).
 - **Each head wires its own trio in Program.cs.** The WASM client registers `WasmTokenStorageService`
   + `SameOriginProxyTokenRefresher` + `JwtAuthenticationStateProvider`
   (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:48-50`,
@@ -411,9 +413,9 @@ match its safe-storage story; the UI code above them never branches on render mo
   `MMCA.Common.UI.Maui` (`MauiSecureTokenStore.cs:17-19`), which is deliberately outside
   `MMCA.Common.slnx` (the solution's Presentation folder lists `MMCA.Common.API`, `MMCA.Common.Mcp`,
   `MMCA.Common.Grpc`, `MMCA.Common.UI` and `MMCA.Common.UI.Web` but not the MAUI package,
-  `MMCA.Common/MMCA.Common.slnx:26-32`) and is built for android, ios, maccatalyst and windows on each
+  `MMCA.Common/MMCA.Common.slnx:26-31`) and is built for android, ios, maccatalyst and windows on each
   framework version by a separate windows-only CI job
-  (`MMCA.Common/.github/workflows/ci.yml:280-285`, `ci.yml:286-289`, `ci.yml:326`;
+  (`MMCA.Common/.github/workflows/ci.yml:292-297`, `ci.yml:298-301`, `ci.yml:338`;
   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18`; ADR-042). A
   change to the raw MAUI store is therefore verified on a different, slower path than the rest.
 - **The split multiplies the paths to keep correct.** Four `ITokenStorageService` implementations
@@ -898,3 +900,22 @@ anchors as written.
    `:78`; the MAUI hosts at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:172-174` and
    `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:129-131`; `MMCA.Common.slnx:26-32`;
    `ci.yml:280-285`, `:286-289`, `:326`.
+
+## Revision (2026-12-08)
+Re-verified against current source (MMCA.Common v1.340.0). No decision changed: the bearer handler
+and the innermost proxy strip on the `"APIClient"` pipeline, the cookie-sync registration, the
+framework's identity-transition participant, the MAUI storage pair and device reporter, the slnx
+exclusion of the MAUI package and its windows-only CI job all stand as described. Only line anchors
+moved; the Decision and Trade-offs are re-pointed in place and the dated Revisions above keep their
+anchors as written.
+
+1. Anchors re-verified against current source: `MMCA.Common.UI/DependencyInjection.cs:160`
+   (`AuthDelegatingHandler` registered), `:170` (the `"APIClient"` client), `:192` (its
+   `AddHttpMessageHandler`), `:166-167` (the same-origin proxy switch), `:182` (the proxy base
+   address), `:199-200` (`SameOriginProxyRequestHandler` registered and added innermost), `:213`
+   (`LocalCacheIdentityTransitionParticipant`), `:320-322` (`AddClientAuthSessionCookieSync`);
+   `MMCA.Common.UI.Maui/DependencyInjection.cs:108` (`IDeviceMetadataReporter`), `:143`
+   (`AddCommonMauiTokenStorage`), `:145-146` (the scoped `ISecureTokenStore` and
+   `ITokenStorageService`); `MMCA.Common.slnx:26-31` (the Presentation folder, still without the
+   MAUI package); `ci.yml:292-297` (the job's rationale comment), `:298-301` (the `build-maui` job on
+   `windows-latest`), `:338` (the Release build of the MAUI csproj).

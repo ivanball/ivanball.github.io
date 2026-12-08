@@ -267,7 +267,8 @@
           Revised 2026-11-17 (MMCA.Common v1.300.0): the <code>mcp</code> policy no longer sits beside a <code>UserPolicy</code>, which was removed with <code>FixedPolicy</code> because no consumer named them; <code>auth-ip</code> and <code>mcp</code> are the only named rate-limit policies, and the rate-limit anchors are refreshed. See the Revision (2026-11-17) at the end.
           Revised 2026-11-23: <code>MapCommonMcp</code> now refuses startup when a registered tool declares neither access attribute (MMCA.Common v1.313.0), so the declaration is enforced at startup as well as by the test, superseding the 2026-11-08 test-time-only sentence above; <code>McpHiddenText</code> is public with a <code>Strip</code> for tool results (v1.315.0); ADC has adopted the endpoint and wraps speaker-written result text as untrusted. See the Revision (2026-11-23) at the end.
           Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC&#39;s two list tools report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
-          Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), <code>wellknown</code> is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.</p>
+          Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), <code>wellknown</code> is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.
+          Revised 2026-12-08 (MMCA.Common v1.341.0): Common&#39;s own build declares and locks the MCP SDK at 2.4.1 (ADC&#39;s committed lock file on <code>main</code> still resolves 2.4.0 until it moves to that release), and anchors are refreshed. See the Revision (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
           through tools a server exposes. A consumer that wants to offer its data to such a client had no
@@ -298,8 +299,8 @@
           <ol>
           <li><strong>One package, the only reference to the SDK.</strong> <code>MMCA.Common.Mcp</code> sits under <code>Source/Presentation</code>,
           references <code>MMCA.Common.API</code> and <code>ModelContextProtocol.AspNetCore</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12</code>), at version 2.4.0
-          (<code>MMCA.Common/Directory.Packages.props:163</code>), which the committed lock files
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12</code>), at version 2.4.1
+          (<code>MMCA.Common/Directory.Packages.props:165</code>), which the committed lock files
           (<code>MMCA.Common/Directory.Build.props:20</code>) plus the CI locked-mode restore
           (<code>MMCA.Common/.github/workflows/ci.yml:149</code>, <code>release.yml:117</code>) hold for the repo&#39;s own build, and is in the solution
           (<code>MMCA.Common/MMCA.Common.slnx:28</code>). No other framework package references it.</li>
@@ -675,6 +676,42 @@
           <code>Program.cs:372</code>, <code>:383</code>. The 2026-11-07 Status sentence keeps its as-accepted ordinal and anchors;
           <code>MMCA.Common/FACTS.md:20</code> holds the current package count.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The package boundary, the opt-in calls, the per-tool filters,
+          the endpoint-wide <code>mcp</code> policy, the startup refusals and ADC&#39;s adoption are unchanged. What moved: the
+          SDK version, and the anchors of earlier revisions after the CHANGELOG and ADC files grew.</p>
+          <ol>
+          <li><strong>Common&#39;s build is on SDK 2.4.1</strong> (MMCA.Common v1.341.0, <code>MMCA.Common/CHANGELOG.md:7</code>, <code>:11</code>).
+          <code>ModelContextProtocol.AspNetCore</code> is declared <code>Version=&quot;2.4.1&quot;</code>
+          (<code>MMCA.Common/Directory.Packages.props:165</code>), still a plain version rather than a bracketed range,
+          and the committed lock file requests <code>[2.4.1, )</code> and resolves 2.4.1
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/packages.lock.json:23-26</code>), restored in locked
+          mode in CI (<code>MMCA.Common/Directory.Build.props:20</code>; <code>MMCA.Common/.github/workflows/ci.yml:149</code>,
+          <code>release.yml:117</code>). This replaces the Revision (2026-12-06) item 4 statement that the build stays
+          on 2.4.0. The comment above the entry (<code>Directory.Packages.props:161-164</code>) still says &quot;Pinned
+          EXACTLY&quot; over a plain version; this record follows the declaration. Point 1 is updated in place.
+          This is Common&#39;s own build: ADC, the one adopter, still resolves 2.4.0 in its committed lock file on
+          <code>main</code> (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/packages.lock.json:46</code>, <code>:677</code>)
+          until it takes v1.341.0.</li>
+          <li>Anchors re-verified against current source (the dated revisions keep theirs as written):
+          in <code>MMCA.Common/CHANGELOG.md</code>, the v1.313.0 undeclared-access breaking note at <code>:743</code> (section
+          <code>:727</code>), the v1.315.0 <code>McpHiddenText</code> entry at <code>:694</code> (section <code>:688</code>), the v1.328.0
+          variation-selector and one-caller-key entries at <code>:373</code> and <code>:374</code> (section <code>:346</code>), the v1.332.0
+          <code>wellknown</code> note at <code>:197</code> (section <code>:189</code>) and the v1.335.0 shared per-tool limiter at <code>:156</code>
+          (section <code>:132</code>); <code>MMCA.Common/FACTS.md:33</code> lists <code>MMCA.Common.Mcp</code> (the Status sentence of
+          2026-11-07 keeps its as-accepted ordinal and anchors). In ADC,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372</code> (<code>AddCommonMcpServer</code>) and
+          <code>:383</code> (<code>MapCommonMcp</code>), <code>Mcp:Enabled</code> true at its <code>appsettings.json:99</code>, and the Gateway&#39;s
+          <code>conference-mcp</code> route at <code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:301</code> (match
+          <code>/mcp/{**catch-all}</code> at <code>:304</code>); in
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpResults.cs</code>,
+          <code>McpSessionSummary</code> <code>:50-59</code> (<code>EventId</code>, <code>EventName</code> <code>:52-53</code>), <code>McpSessionDetail</code> <code>:99-110</code>
+          (<code>EventId</code>, <code>EventName</code> <code>:101-102</code>; title and abstract <code>:103-104</code>), <code>McpEventSummary</code> <code>:120-127</code>,
+          <code>McpSpeakerSummary</code> <code>:136-139</code>, <code>McpSpeakerDetail</code> <code>:152-162</code>, <code>McpNowNext</code> <code>:173-178</code> and the
+          <code>now_next</code> session title in <code>McpNowNextSession</code> <code>:188-195</code> (<code>:190</code>); in <code>ConferenceMcpReader.cs</code>,
+          <code>Mcp.EventNotFound</code> defined at <code>:337-342</code> and raised at <code>:376</code>, the live-window <code>StatusOf</code> at
+          <code>:347-356</code> and the current-or-next selection at <code>:373</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline every tool call goes through),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>perm:</code> policy the permission attribute reuses),
@@ -705,6 +742,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

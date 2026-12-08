@@ -18,6 +18,7 @@ Revised 2026-10-26: the per-user hub connection cap is recorded as per replica, 
 Revised 2026-10-28: the Store guest order-received email is recorded as an inline best-effort send outside ADR-114 (so not every order email retries and dead-letters), the three further durable Store order-email call sites are named, and anchors refreshed.
 Revised 2026-11-23: the native-push leg is recorded as also storing its per-platform outcome on the `PushNotification` audit row, `AddPushNotifications` as also registering a startup warning when no `IChannelJoinAuthorizer` is registered, and anchors refreshed.
 Revised 2026-12-06: delivery is recorded as an asynchronous keyset-paged internal-command walk (the send request saves the audit row, queues the first page and returns `Pending`; each page is its own transaction), the recipient provider as required with no null default, channel joins as failing closed without an `IChannelJoinAuthorizer`, a dead-lettered page as truncating the walk and marking the notification `Failed`, the native outcome as accumulated per page through `AddNativePushOutcome`, and anchors refreshed.
+Revised 2026-12-08: the framework password-reset and email-confirmation workflows are recorded as only scheduling an ADR-114 internal command inline and sending in the scheduled run, where a failed send propagates and the row is retried and dead-lettered (password reset no longer swallows a failed send), the Store guest order-received notifier as the one remaining swallow-on-failure email call site and as skipping a send its hourly per-recipient throttle refuses, and anchors refreshed.
 ## Context
 The framework needs to deliver user-facing notifications (an organizer broadcasting a schedule change,
 a per-user alert). Two delivery models each fail on their own. A pure real-time push over a WebSocket
@@ -123,7 +124,7 @@ recipient policy both behind abstractions.
   which accumulates the counts across pages, `:199`) and saved with each page
   (`DeliverPushNotificationPageInternalCommandHandler.cs:102`), and an outcome with no counts and no
   failure leaves the row unchanged (`DeliverPushNotificationPageInternalCommandHandler.cs:199`).
-  It defaults to `NullNativePushSender` (`MMCA.Common.Infrastructure`, `DependencyInjection.cs:429`),
+  It defaults to `NullNativePushSender` (`MMCA.Common.Infrastructure`, `DependencyInjection.cs:435`),
   so it stays inert until a native hub is configured. The design of that channel is ADR-044's scope; this ADR
   keeps its own on the inbox and SignalR channels, so the "Two-Channel" title names the durable and
   transient channels this record governs, not a hard cap on the number of delivery legs.
@@ -239,8 +240,9 @@ browser-edge auth context the UI client runs in), ADR-044 (the optional OS-level
 each delivery page fires after its inbox and SignalR legs, defaulting to `NullNativePushSender`),
 ADR-069 (the record of the Identity service running with no session affinity; the WebSockets-only,
 negotiate-free hub client gives the hub the same posture), ADR-114 (the durable internal-command
-processor the Store order emails other than the inline guest order-received mail are scheduled
-through, which is where their retry and dead-letter posture comes from),
+processor the Store order emails other than the inline guest order-received mail, and the framework
+password-reset, email-confirmation and sign-in-link emails, are scheduled through, which is where
+their retry and dead-letter posture comes from),
 ADR-135 (One Application Namespace Isolates Shared
 Infrastructure Keyspaces: the record that owns the application-namespace decision behind the
 per-application backplane channel prefix).
@@ -654,3 +656,70 @@ send-wide unit and open channel joins are superseded by this one.
    takes `IEmailSender` at `:33`, sends at `:81` and builds the body at `:88` (as recorded).
    The 2026-11-23 statement that its list gave current locations is superseded by this one for the
    anchors above.
+
+## Revision (2026-12-08)
+Re-verified against current source. The two-channel decision, the paged delivery walk, the
+transport abstraction, the opt-in sender-scoped dedup, the WebSockets-only hub client, the
+backplane, the ADC scale block and the email primitive itself are unchanged. What moved is the
+failure policy of the two framework user-email workflows the record names, password reset and email
+confirmation (both now send only from an ADR-114 internal command, the same shape as the framework
+sign-in link workflow the record does not carry:
+`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:90-92`,
+scheduled at `:98`, sent with no catch at `:146`), one guest-email behavior the record did not
+carry, and several anchors. The
+earlier Revisions are left as recorded; their statements about which email paths swallow a failed
+send are superseded by this one.
+
+1. **Password reset no longer swallows a failed send.** `ForgotPasswordHandlerBase` branches on
+   `InternalCommandExecution.IsActive`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:86-88`).
+   The inline dispatch (the anonymous endpoint) only schedules the command as an ADR-114 internal
+   command and answers success, returning a scheduling failure as a failure (`:92-102`). The
+   scheduled run resolves the account (`:114-122`), issues the token (`:124-129`) and sends with no
+   catch (`:131-136`), so a
+   failed send propagates and the row is retried with backoff (a retry issues a fresh token) and
+   dead-lettered if it never clears (remarks `:33-40`); a malformed address, an address with no
+   account and a throttled request complete the row without an email (`:107-129`). The 2026-08-07
+   items 3 to 5, the 2026-10-26 item 5 anchors and the 2026-10-28 item 1 reading that password reset
+   swallows a failed send are superseded: password reset now has the durable posture of the Store
+   order emails.
+2. **Email confirmation has no send on the HTTP path.** `SendEmailConfirmationHandlerBase` has the
+   same shape
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:85-87`,
+   summary `:20-23`): the inline dispatch only schedules and answers success (`:91-101`), so nothing
+   on the HTTP path sends or swallows a send failure. The scheduled run propagates a failed send and
+   returns a throttle refusal as a failure, so the row is retried instead of acked (remarks
+   `:35-43`). The 2026-08-07 items 3 and 4 reading that its HTTP request swallows like password reset
+   is superseded.
+3. **The guest order-received notifier is the one remaining swallow site, and it is throttled.**
+   `GuestOrderPlacedNotifier`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestOrderPlacedNotifier.cs:30`,
+   `IEmailSender` at `:31`, remarks `:16-29`) still sends inline and catches, logs and swallows a
+   non-cancellation send failure (send `:69`, catch `:71-75`). It also skips the email when
+   `GuestCheckoutThrottle` refuses the recipient's hourly share of guest order mail (`:60-64`,
+   summary `:11-15`), which the record did not carry; the checkout response carries the token either
+   way. The 2026-10-28 item 1 wording that its failure policy is "the password-reset one" no longer
+   holds, since password reset no longer swallows (item 1). The count of seven `IEmailSender` call
+   sites in Sales holds.
+4. Anchors re-verified against current source: the `NullNativePushSender` default in the Decision
+   moves to `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:435`. Current
+   locations for facts in earlier Revisions (those sections are left as recorded): the default
+   registrations in `DependencyInjection.cs` (`IEmailSender` `:427`, `IPushNotificationSender` `:428`,
+   `ILiveChannelPublisher` `:429`, `INativePushSender` `:435`, `IPushDeviceRegistrar` `:436`, all
+   TryAdd, inside `AddServices()` `:395`, called at `:322`); `ForgotPasswordHandlerBase.cs` takes
+   `IEmailSender` at `:66` and sends at `:136`; `SendEmailConfirmationHandlerBase.cs` takes it at
+   `:67`; `InternalCommandExecution.cs` `AsyncLocal` at `:24` and `IsActive` at `:31`, opened by
+   `InternalCommandExecution.Begin()` at `InternalCommandProcessor.cs:543`; the ADC and Store
+   `ForgotPasswordHandler.cs` take `IEmailSender` at `:24` and `:27` and pass it to the base at `:28`
+   and `:31`; `SendGuestOrderLinkInternalCommandHandler.cs` takes `IEmailSender` at `:37` and sends at
+   `:83`; the other five Sales handlers (`SendOrderPaidEmailInternalCommandHandler.cs:33`,
+   `SendOrderPaymentFailedEmailInternalCommandHandler.cs:30`,
+   `SendOrderShippedEmailInternalCommandHandler.cs:28`,
+   `SendOrderCancelledEmailInternalCommandHandler.cs:25`,
+   `SendOrderDeliveredEmailInternalCommandHandler.cs:23`) are as recorded; the ADC Notification scale
+   comment at `MMCA.ADC/infra/main.bicep:3403-3421` ("more than one replica safe" `:3406`, cap back to
+   1 `:3416`, the backplane-errors alert `:3417`, "not a backplane limit" `:3419`, the
+   `conferenceScaledMaxReplicas` note `:3420-3421`), the scale rule (`maxReplicas: 2`) at `:3422`, the
+   `signalr-backplane-errors` entry key at `:714`, and `TwoReplicaHubFanOutTests.cs:34` (as
+   recorded). The 2026-12-06 statement that its list gave current locations is superseded by this
+   one for the anchors above.

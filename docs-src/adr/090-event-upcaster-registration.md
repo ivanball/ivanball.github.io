@@ -20,6 +20,9 @@ banned, ADR-118), so the draining registration is an `IBrokerConsumerBuilder` me
 consumer is registered, and a terminal unresolvable-type miss now stamps `DeadLetteredOn` rather than
 saturating `RetryCount`, clears `LockedUntil`, and starts the dead-letter retention window from
 `DeadLetteredOn`.
+Revised 2026-12-08: the outbox aliasing trade-off now states declared-name-aware resolution and the
+one retry before an unresolvable type dead-letters, and outbox anchors are refreshed after the
+`OutboxProcessor` partial-class split.
 
 ## Context
 ADR-010 splits event evolution into a signal and a discipline. The signal (`SchemaVersion`, a
@@ -131,7 +134,9 @@ x.RegisterUpcastedIntegrationEventConsumer<ProductVariantChanged>(); // the old 
   calls (Infrastructure), accepted to avoid growing
   Application's public surface with a shared invoker service.
 - **Outbox type-name aliasing is deliberately out of scope.** `OutboxMessage.DeserializeEvent`
-  resolves by assembly-qualified name and dead-letters an unresolvable type. That is not a gap this
+  resolves the stored event name (CLR name first, then the `[EventName]` declared identity) and
+  dead-letters an unresolvable type (after one retry through the normal backoff when `MaxRetries` is
+  above 1, on the first miss otherwise). That is not a gap this
   mechanism needs to close: the policy keeps the old CLR type alive until every consumer has drained
   it, so resolution always succeeds during the migration window. Remapping stale type names for
   types deleted ahead of policy would paper over a policy violation rather than support the policy.
@@ -359,3 +364,40 @@ inside the earlier revisions are left as recorded.
    `ResolveEventType` at `:219` (defined at `:240`, delegating to `ResolveStoredEventType` at
    `:250`), and the `Type.GetType(...) ?? EventNameResolver.FindTypeByDeclaredName(...)` fallback is
    at `:260`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the mechanism, both delivery paths, and the
+terminal unresolvable-type behavior recorded by the 2026-12-06 revision (one retry through the
+normal backoff, then `RetryCount` incremented, `DeadLetteredOn` and `DeadLetterReason` stamped,
+`LockedUntil` cleared, `ProcessedOn` left null) are unchanged. What moved is the code's layout:
+`OutboxProcessor` is now a partial class split across files, so the 2026-12-06 anchors into
+`OutboxProcessor.cs` no longer point at this logic. Anchors inside the earlier revisions are left as
+recorded.
+
+1. **The outbox aliasing trade-off now states the current resolution.** The Trade-offs bullet said
+   `DeserializeEvent` resolves by assembly-qualified name alone and dead-letters a miss outright.
+   `FromDomainEvent` stores `EventNameResolver.GetStorageName`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:188`),
+   and `ResolveStoredEventType` (`:250`) tries `Type.GetType` first and falls back to
+   `EventNameResolver.FindTypeByDeclaredName` (`:260`), treating a resolved type that is not an
+   `IDomainEvent` as unresolvable (`:265`). The first miss is retried once through the normal
+   backoff when `MaxRetries` is above 1 (`.../Outbox/Processing/OutboxProcessor.Retry.cs:118-125`)
+   before the row dead-letters. The bullet now says both; the out-of-scope call is unchanged.
+2. **Anchors re-verified against current source:** In
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/`,
+   `HandleUnresolvableType` is at `OutboxProcessor.Retry.cs:112`, with its XML summary at `:95-106`
+   (`ProcessedOn` stays null, `:101-103`), the one-shot retry at `:118-125` (the `MaxRetries` of 1
+   comment at `:116-117`), `RetryCount` incremented at `:129`, the
+   `DeadLetter(message, TypeUnresolvableReason)` call at `:130` and the counter tagged `event_type`
+   and `reason` at `:131-134`. `DeadLetter` is at `OutboxProcessor.Retry.cs:148`, stamping
+   `DeadLetteredOn` (`:150`) and `DeadLetterReason` (`:151`) and clearing `LockedUntil` (`:152`);
+   exhausted retries dead-letter through it at `:80`. The `type_unresolvable` constant is at
+   `OutboxProcessor.cs:98`. The `DeserializeEvent` call is at `OutboxProcessor.Dispatch.cs:137` and
+   the `HandleUnresolvableType` call at `:140`; the failed row persists through
+   `RecordFailureAsync` (`OutboxProcessor.Outcomes.cs:209`). The poll and the backlog gauge still
+   exclude rows by `DeadLetteredOn == null`: `PendingCandidates` is at `OutboxProcessor.Fetch.cs:122`
+   (predicate `:123-125`), `CountPendingAsync` at `:47` (predicate `:63-65`), and the claim repeats
+   the filter at `OutboxProcessor.Claim.cs:117`; there is still no `RetryCount < MaxRetries` poll
+   filter. In `OutboxMessage.cs`, `FromDomainEvent` (`:180`), `DeserializeEvent` (`:217`, calling
+   `ResolveEventType` at `:219`), `ResolveEventType` (`:240`) and `ResolveStoredEventType` (`:250`)
+   are unchanged from the 2026-12-06 revision.

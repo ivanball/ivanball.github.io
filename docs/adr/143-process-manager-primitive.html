@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123,1160); it is opt-in, with no table, no migration and…">
+  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123,1160); it is opt-in, with no table, no migration and…">
+  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1123,1160); it is opt-in, with no table, no migration and…">
+  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"143 · Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)","item":"https://ivanball.github.io/docs/adr/143-process-manager-primitive.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -258,8 +258,8 @@
           <h1 id="adr-143-process-manager-primitive-consumer-owned-process-aggregate-timeouts-over-internal-commands">ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-          (<code>MMCA.Common/CHANGELOG.md:1123,1160</code>); it is opt-in, with no table, no
-          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:833-834</code>). MMCA.Store is its first
+          (<code>MMCA.Common/CHANGELOG.md:1192,1229</code>); it is opt-in, with no table, no
+          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:912-913</code>). MMCA.Store is its first
           adopter. Revised 2026-11-23: Store&#39;s payment deadline and its unpaid-order expiry sweep now measure
           from <code>Order.PaymentWindowStartedOn</code> (falling back to the last transition only for older rows and
           for an order whose checkout could not start the window), so a
@@ -268,14 +268,17 @@
           window equal to the deadline&#39;s; anchors refreshed. Revised 2026-12-06: a failed step&#39;s default
           <code>ProcessStepFailedException</code> gets the event redelivered only when the outbox is enabled; with the
           outbox off (the in-process default) the failure is logged and not retried; anchors refreshed after
-          Common&#39;s #860 and Store&#39;s 2026-12-05 changes.</p>
+          Common&#39;s #860 and Store&#39;s 2026-12-05 changes. Revised 2026-12-08: anchors refreshed after Store
+          split <code>Order</code> into partial files (<code>DecideTimeout</code> now lives in <code>Order.Cancellation.cs</code>) and later
+          MMCA.Common releases moved the CHANGELOG and UPGRADING entries; the primitive and Store&#39;s adoption are
+          unchanged.</p>
           <h2 id="context">Context</h2>
           <p>A long-running flow (a process that spans several events and has a deadline) had no framework shape.
           Each flow kept its state and its deadlines ad hoc on its own aggregate and its own handlers, and the
           rules that make such a flow safe under redelivery had to be rediscovered per flow.</p>
           <p>Store&#39;s unpaid-order deadline is the concrete case. The order&#39;s saga state is two members of the
           aggregate, <code>Order.Status</code> and <code>Order.InventoryRestored</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:198,240</code>). The deadline is a
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:191,233</code>). The deadline is a
           durable internal command, <code>Sales.ExpireUnpaidOrder</code>, armed inside the checkout transaction
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:16-20</code>)
           and armed again when a payment fails, so the retry window starts over
@@ -422,7 +425,7 @@
           must find at least <code>MinimumTimeoutCommands</code> timeout commands, default 1, so a map that omits the
           declaring module fails instead of letting both rules pass without reading anything
           (<code>.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34</code>). A repo subclasses the base only when it uses
-          the primitive (<code>MMCA.Common/UPGRADING.md:852-855</code>).</p>
+          the primitive (<code>MMCA.Common/UPGRADING.md:931-934</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>The aggregate already is the state.</strong> ADR-054&#39;s rationale holds that <code>Order.Status</code> plus
@@ -434,7 +437,8 @@
           aggregate computes the due instant from its own stored state (Store&#39;s order from the stored start
           of its payment window), a timeout superseded by a later transition answers <code>NotYetDue</code> and a
           timeout fired twice applies once
-          (<code>.../ProcessManagerAggregateRoot.cs:36-38</code>; <code>.../Orders/Order.cs:1113-1116</code>). No row needs to be
+          (<code>.../ProcessManagerAggregateRoot.cs:36-38</code>;
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs:79-81</code>). No row needs to be
           found and cancelled when the process moves.</li>
           <li><strong>Every outcome decided by stored state completes the row.</strong> Retrying a missing process, a
           timeout that does not apply, an early row or a refused transition cannot change the answer, so only
@@ -449,7 +453,7 @@
           (<code>.../ProcessDomainEventHandlerBase.cs:21-24</code>).</li>
           <li><strong>Nothing new to deploy.</strong> Timeouts ride the existing internal-command queue and steps ride
           existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-          (<code>MMCA.Common/UPGRADING.md:833-834</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md:912-913</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -490,7 +494,8 @@
           change, restarts every timeout window measured from it. An adopter that needs a window immune to
           unrelated saves stores the window&#39;s start itself and measures from that: Store&#39;s order keeps
           <code>PaymentWindowStartedOn</code> and decides from it, so a save that is not a payment transition (a link
-          refresh, a label) leaves the deadline where it was (<code>.../Orders/Order.cs:71,1117-1123,1138</code>).</li>
+          refresh, a label) leaves the deadline where it was (<code>.../Orders/Order.cs:64</code>;
+          <code>.../Orders/Order.Cancellation.cs:84-88,104</code>).</li>
           <li><strong>Scope is one aggregate.</strong> The base assumes the whole process state lives on one aggregate; a
           flow whose state spans aggregates or services gets no help from it.</li>
           <li><strong>Opt-in wiring is the adopter&#39;s.</strong> <code>AddProcessManagers()</code> is not part of <code>AddApplication()</code>, and
@@ -519,10 +524,11 @@
           </ul>
           <h2 id="consequences">Consequences</h2>
           <p><strong>Store adopted it without changing its stored command.</strong> <code>Order</code> derives
-          <code>ProcessManagerAggregateRoot&lt;OrderIdentifierType&gt;</code> (<code>.../Orders/Order.cs:49</code>) and its <code>DecideTimeout</code>
+          <code>ProcessManagerAggregateRoot&lt;OrderIdentifierType&gt;</code> (<code>.../Orders/Order.cs:42</code>) and its <code>DecideTimeout</code>
           checks the timeout name <code>PaymentExpiry</code> and the status first, then the due instant from
           <code>PaymentWindowStartedOn</code> (the last transition only when that column is null), then cancels with
-          <code>OrderCancellationReason.PaymentExpired</code> (<code>.../Orders/Order.cs:56,1128-1148</code>). <code>ExpireUnpaidOrderInternalCommandHandler</code> derives the timeout
+          <code>OrderCancellationReason.PaymentExpired</code> (<code>.../Orders/Order.cs:49</code>;
+          <code>.../Orders/Order.Cancellation.cs:94-114</code>). <code>ExpireUnpaidOrderInternalCommandHandler</code> derives the timeout
           base, resolves the window from <code>UnpaidOrderExpirySettings.Minutes</code> and maps each report to its log
           line
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94</code>).
@@ -550,7 +556,7 @@
           <code>ProcessDomainEventHandlerBase</code> subclasses that save for themselves; calls <code>AddProcessManagers()</code> in
           the module&#39;s Application DI and re-arms the timeout from every step that moves the process; keeps a
           reconciliation sweep; and subclasses <code>ProcessTimeoutConventionTestsBase</code>, raising the floor to its
-          known count (<code>MMCA.Common/UPGRADING.md:837-855</code>).</p>
+          known count (<code>MMCA.Common/UPGRADING.md:916-934</code>).</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The primitive itself (the base aggregate, the step and timeout
           handler bases, the scheduler, the registration and the convention gate) is unchanged; what moved is
@@ -623,6 +629,25 @@
           (<code>AddProcessManagers()</code>);
           <code>.../InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94</code> (the timeout handler).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The primitive (the base aggregate, the step and timeout handler
+          bases, the scheduler, the registration and the convention gate) and Store&#39;s adoption are unchanged;
+          what moved is where Store&#39;s order code lives, plus the anchors.</p>
+          <ol>
+          <li>Store&#39;s <code>Order</code> is now a <code>sealed partial</code> class, and its <code>DecideTimeout</code> override lives in the
+          <code>Order.Cancellation.cs</code> part rather than in <code>Order.cs</code>. Its behaviour is as Consequences states:
+          name and status check first, the due instant from <code>PaymentWindowStartedOn ?? GetLastTransitionOn()</code>,
+          then <code>MarkAsCancelled(OrderCancellationReason.PaymentExpired)</code> mapped to <code>Applied</code> or <code>Rejected</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42</code>;
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs:94-114</code>).</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/CHANGELOG.md:1192,1229</code> (the 1.289.0
+          section and its process-manager entry); <code>MMCA.Common/UPGRADING.md:912-913</code> (opt-in, no table, no
+          migration, no key), <code>:916-934</code> (adopter steps) and <code>:931-934</code> (convention base only when used);
+          <code>.../Orders/Order.cs:191,233</code> (saga state), <code>:42</code> (class declaration), <code>:49</code>
+          (<code>PaymentExpiryTimeout</code>) and <code>:64</code> (<code>PaymentWindowStartedOn</code>);
+          <code>.../Orders/Order.Cancellation.cs:79-81</code> (stale or doubled timeout is harmless), <code>:84-88</code>
+          (fallback) and <code>:94-114</code> (<code>DecideTimeout</code>, due instant at <code>:104</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="003-outbox-dual-dispatch.html">ADR-003</a>: the outbox that, when enabled, redelivers the events
@@ -654,6 +679,7 @@
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

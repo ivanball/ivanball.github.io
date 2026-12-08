@@ -314,7 +314,10 @@
           tenanted row (v1.330.0), the parameterless <code>IgnoreQueryFilters()</code> form is now gated by
           <code>SoftDeleteEnforcementTestsBase</code> and has no call site left in Common, the <code>Header</code> strategy is read only
           when trusted, Helpdesk subclasses both tenancy conformance bases, and the cache trade-off names the
-          unprefixed keyspace an all-tenants scope shares; anchors refreshed.</p>
+          unprefixed keyspace an all-tenants scope shares; anchors refreshed.
+          Revised 2026-12-08: the Decision now states the fail-closed tenant predicate
+          (<code>IsAllTenantsScope || TenantId == CurrentTenantId</code>) in place of the null-tenant-sees-all form, and
+          anchors are refreshed after v1.340.0 split <code>ApplicationDbContext</code> and <code>OutboxProcessor</code> into partial files.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -322,13 +325,15 @@
           to&quot;, had no recorded answer, which meant every consumer that ever needed one would invent it: a <code>TenantId</code>
           column here, a <code>Where</code> clause in each handler there, and one forgotten handler is a customer data leak.</p>
           <p>The framework does have the machinery this needs, built for a different reason. <code>ApplySoftDeleteFilters</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:694</code>,
-          called from <code>OnModelCreating</code> (<code>:647</code>) at <code>:654</code>) proves that a global predicate applied by expression tree
-          to every matching entity type makes an invariant unforgettable, and EF10&#39;s <strong>named</strong> query filters
-          (<code>modelBuilder.Entity(clrType).HasQueryFilter(SoftDeleteFilterName, filter)</code>, <code>:706</code>, the name itself a
-          constant at <code>:715</code>) mean a second filter can be added beside the first rather than replacing it. The
-          interceptor pipeline resolved in <code>OnConfiguring</code> (declared at <code>:515</code>, the audit, tenant and domain-event
-          interceptors resolved at <code>:522-536</code>, the optional audit-trail interceptor appended at <code>:544-546</code>) proves that a write-side rule can be enforced once for every context.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:18</code>,
+          called from <code>OnModelCreating</code> (<code>ApplicationDbContext.Model.cs:151</code>) at <code>:158</code>) proves that a global
+          predicate applied by expression tree to every matching entity type makes an invariant unforgettable, and
+          EF10&#39;s <strong>named</strong> query filters (<code>modelBuilder.Entity(clrType).HasQueryFilter(SoftDeleteFilterName, filter)</code>,
+          <code>ApplicationDbContext.QueryFilters.cs:30</code>, the name itself a constant at <code>ApplicationDbContext.cs:188</code>)
+          mean a second filter can be added beside the first rather than replacing it. The interceptor pipeline
+          resolved in <code>OnConfiguring</code> (declared at <code>ApplicationDbContext.Model.cs:19</code>, the audit, tenant and
+          domain-event interceptors resolved at <code>:26-40</code>, the optional audit-trail interceptor appended at <code>:48-50</code>)
+          proves that a write-side rule can be enforced once for every context.</p>
           <p>That left a specific set of open questions: whether a tenant is a row discriminator or a database, what
           happens when no tenant is resolved, where the tenant comes from on an inbound request, whether the outbox
           and the migration runner (which have no request and therefore no claims) can reach tenant data at all, and
@@ -340,7 +345,7 @@
           <p><code>ApplicationDbContext</code> gains <code>ApplyTenantFilters</code>, applied beside <code>ApplySoftDeleteFilters</code> in
           <code>OnModelCreating</code>. Named filters compose with AND automatically, so an entity that is both
           <code>IAuditableEntity</code> and <code>ITenantEntity</code> carries both predicates and neither knows about the other. The
-          tenant predicate is <code>e =&gt; CurrentTenantId == null || e.TenantId == CurrentTenantId</code>, built as an
+          tenant predicate is <code>e =&gt; IsAllTenantsScope || e.TenantId == CurrentTenantId</code>, built as an
           expression tree that embeds <code>Expression.Constant(this)</code>: EF rewrites a context-typed constant inside a
           filter to the executing context instance at query-compile time, so <strong>one cached model per source serves
           every tenant</strong> and the tenant value arrives as a SQL parameter rather than as a literal baked into a
@@ -416,12 +421,12 @@
           non-excluded path, it returns 400 with a ProblemDetails body.</p>
           <h3 id="writes-are-guarded-by-their-own-interceptor">Writes are guarded by their own interceptor</h3>
           <p><code>TenantSaveChangesInterceptor</code> is a <strong>separate</strong> interceptor from the audit one (one concern per
-          interceptor, matching how audit stamping and domain-event capture are already split at <code>:522-523</code>, where
-          it is registered between the two at <code>:532</code>). It stamps <code>TenantId</code> on Added entries and throws
+          interceptor, matching how audit stamping and domain-event capture are already split at
+          <code>ApplicationDbContext.Model.cs:26-27</code>, where it is registered between the two at <code>:36</code>). It stamps <code>TenantId</code> on Added entries and throws
           <code>CrossTenantWriteException</code> on any Added, Modified, or Deleted entry whose tenant differs from the
           resolved one. It is always registered
           (<code>TryAddSingleton&lt;TenantSaveChangesInterceptor&gt;</code>,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:72</code>), and it is inert for every
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:78</code>), and it is inert for every
           entity that does not carry <code>ITenantEntity</code>. With no tenant resolved, only an all-tenants scope (one that
           called <code>SetAllTenants()</code>) is unrestricted, the same flag the read side requires: its updates and deletes
           pass unchecked
@@ -437,11 +442,11 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:173</code>),
           so <code>dotnet ef</code> scaffolds against exactly the runtime interceptor pipeline for consumers with and without
           tenancy. Its absence is survivable rather than fatal: <code>OnConfiguring</code> resolves the tenant interceptor with
-          <code>GetService</code> (<code>ApplicationDbContext.cs:530</code>) and falls back to the two-interceptor chain (<code>:536</code>), so a
+          <code>GetService</code> (<code>ApplicationDbContext.Model.cs:34</code>) and falls back to the two-interceptor chain (<code>:40</code>), so a
           directly-constructed test or design-time context that never registered it still builds.</p>
           <h3 id="the-tenant-is-read-live-not-copied-at-context-creation">The tenant is read live, not copied at context creation</h3>
           <p><code>ApplicationDbContext</code> gains <code>internal Func&lt;string?&gt;? TenantIdAccessor</code> and
-          <code>CurrentTenantId =&gt; TenantIdAccessor?.Invoke()</code> (<code>ApplicationDbContext.cs:143</code>, <code>:150</code>). The scoped
+          <code>CurrentTenantId =&gt; TenantIdAccessor?.Invoke()</code> (<code>ApplicationDbContext.cs:128</code>, <code>:135</code>). The scoped
           context factory assigns <code>() =&gt; tenantContext.TenantId</code> when it creates a context, inside
           <code>AttachScopeAccessors</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:147-163</code>,
@@ -481,24 +486,25 @@
           <p><code>OutboxProcessor</code> and <code>OutboxCleanupService</code> enumerate <code>(source, tenant?)</code> pairs from <code>TenancySettings</code>
           (<code>TenantDataSourceTargets.Expand</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:52</code>,
-          reached through <code>FrameworkTableTargets.Relational</code> (<code>FrameworkTableTargets.cs:44</code>, <code>:64</code>), which
-          <code>OutboxProcessor.GetOutboxTargets</code> (<code>OutboxProcessor.cs:160-161</code>) and
+          reached through the two-argument <code>FrameworkTableTargets.Relational</code> overload (<code>FrameworkTableTargets.cs:55</code>, <code>:64</code>), which
+          <code>OutboxProcessor.GetOutboxTargets</code> (<code>OutboxProcessor.cs:153-154</code>) and
           <code>OutboxCleanupService.GetRelationalTargets</code> (<code>OutboxCleanupService.cs:244-245</code>) call: one shared target per
           source plus one target per tenant that overrides that source) and call <code>ITenantContext.SetTenant</code> inside
           the per-target scope before obtaining the context, through the shared <code>CreateTenantScope</code> helper
           (<code>TenantDataSourceTargets.cs:100-119</code>, which sets the tenant under <code>AmbientOrigin.Suppress</code> at <code>:105</code>;
-          called at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:200</code>
+          called at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:193</code>
           and <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:128</code>), so the
-          factory routes to the tenant&#39;s database and the claim-lease update (<code>OutboxProcessor.cs:495-496</code>, the <code>ExecuteUpdateAsync</code>
-          at <code>:495</code> that sets <code>LockedUntil</code> and <code>LockToken</code> at <code>:496</code>) runs against the right rows. The processor
-          also opens a fresh tenant scope per dispatched row through the same helper (<code>OutboxProcessor.cs:675</code>), on
-          which the row&#39;s stored origin, its tenant included, is restored before dispatch (<code>AmbientOrigin.Restore</code>,
-          <code>:682-689</code>, the tenant passed at <code>:687</code>). Routing does not depend on a tenant
+          factory routes to the tenant&#39;s database and the claim-lease update (<code>OutboxProcessor.Claim.cs:60-61</code>, the
+          <code>ExecuteUpdateAsync</code> at <code>:60</code> that sets <code>LockedUntil</code> and <code>LockToken</code> at <code>:61</code>) runs against the right
+          rows. The processor also opens a fresh tenant scope per dispatched row through the same helper
+          (<code>OutboxProcessor.Dispatch.cs:121</code>), on which the row&#39;s stored origin, its tenant included, is restored
+          before dispatch (<code>AmbientOrigin.Restore</code>, <code>:128-135</code>, the tenant passed at <code>:133</code>). Routing does not depend on a tenant
           column, but the row does carry one: <code>OutboxMessage.TenantId</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:135</code>, assigned from the origin at
           <code>:194</code>) is a nullable string mapped with a 64-character, non-Unicode limit
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:935</code>,
-          inside the <code>OutboxMessage</code> mapping at <code>:906</code>, the length from <code>TenantIdMaxLength</code> at <code>:724</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:93</code>,
+          inside the <code>OutboxMessage</code> mapping at <code>:64</code>, the length from <code>TenantIdMaxLength</code> at
+          <code>ApplicationDbContext.cs:197</code>),
           and it records the tenant the row was written under so delivery can restore it (see the Revision
           (2026-09-11)).</p>
           <p><code>InitializeDatabaseAsync</code> gains a per-tenant pass: a fresh scope per tenant, <code>SetTenant</code>, then the same
@@ -997,6 +1003,39 @@
           <code>AmbientOrigin.cs:309</code> and now throws on a mismatched resolved tenant (<code>:317-323</code>), and the
           <code>[1.324.0]</code> heading the Revision (2026-11-30) cites as <code>CHANGELOG.md:11</code> is at <code>:427</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The isolation model (two named filters composed by AND, one cached
+          model per source, the separate write interceptor, DB-per-tenant routing behind the same <code>DataSourceKey</code>,
+          per-tenant background drain) is unchanged. MMCA.Common v1.340.0 split <code>ApplicationDbContext</code> and
+          <code>OutboxProcessor</code> into partial files, so most anchors moved to new file names, and one live Decision
+          sentence still described the pre-v1.324.0 predicate.</p>
+          <ol>
+          <li><strong>The Decision states the fail-closed predicate.</strong> The tenant filter is
+          <code>IsAllTenantsScope || TenantId == CurrentTenantId</code>, built with <code>Expression.OrElse</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:120-124</code>,
+          documented at <code>:58-60</code>), so a scope with no resolved tenant reads no tenant-owned row. The Decision&#39;s
+          predicate sentence still read <code>CurrentTenantId == null || ...</code> with no supersede marker (the Revision
+          (2026-11-30) marked only the following null-tenant paragraph); it now gives the current predicate.</li>
+          <li>Anchors re-verified against current source:
+          <code>ApplicationDbContext.QueryFilters.cs</code> <code>ApplySoftDeleteFilters</code> <code>:18</code> with its named <code>HasQueryFilter</code>
+          <code>:30</code>, <code>ApplyTenantFilters</code> <code>:68</code>, the tenant filter lambda <code>:120-124</code> and its <code>HasQueryFilter</code> <code>:126</code>;
+          <code>ApplicationDbContext.Model.cs</code> <code>OnConfiguring</code> <code>:19</code> (audit and domain-event interceptors <code>:26-27</code>,
+          tenant <code>GetService</code> <code>:34</code>, three-interceptor chain <code>:36</code>, two-interceptor fallback <code>:40</code>, optional
+          audit-trail interceptor <code>GetService</code> <code>:48</code> appended at <code>:50</code>), <code>OnModelCreating</code> <code>:151</code> calling both
+          filters at <code>:158-159</code>; <code>ApplicationDbContext.cs</code> <code>TenantIdAccessor</code> <code>:128</code>, <code>CurrentTenantId</code> <code>:135</code>,
+          <code>AllTenantsAccessor</code> <code>:144</code>, <code>IsAllTenantsScope</code> <code>:151</code>, <code>SoftDeleteFilterName</code> <code>:188</code>,
+          <code>TenantFilterName</code> <code>:191</code>, <code>TenantIdMaxLength</code> <code>:197</code>; <code>ApplicationDbContext.FrameworkTables.cs</code> the
+          <code>OutboxMessage</code> mapping <code>:64</code> with <code>TenantId</code> at <code>:93</code>, the <code>InternalCommandMessage</code> mapping <code>:183</code>
+          with <code>TenantId</code> at <code>:199</code>; <code>DbContextFactory.cs</code> accessors assigned <code>:152-153</code>;
+          <code>DependencyInjection.cs</code> <code>TryAddSingleton&lt;TenantSaveChangesInterceptor&gt;</code> <code>:78</code>, <code>AddMultiTenancy</code>
+          <code>:366-386</code> (raw-strategy <code>Validate</code> <code>:376-378</code>, validator <code>TryAddEnumerable</code> <code>:382-383</code>);
+          <code>DesignTimeDbContextHelper.cs:173</code>; <code>OutboxProcessor.cs</code> <code>GetOutboxTargets</code> <code>:153-154</code>, per-target
+          <code>CreateTenantScope</code> <code>:193</code>; <code>OutboxProcessor.Claim.cs</code> claim lease <code>:60-61</code>;
+          <code>OutboxProcessor.Dispatch.cs</code> per-row scope <code>:121</code>, <code>AmbientOrigin.Restore</code> <code>:128-135</code> (tenant <code>:133</code>);
+          <code>OutboxCleanupService.cs</code> <code>:244-245</code>, scope <code>:128</code>; <code>TenantDataSourceTargets.cs</code> <code>Expand</code> <code>:52</code>,
+          <code>CreateTenantScope</code> <code>:100</code>, <code>AmbientOrigin.Suppress</code> <code>:105</code>; <code>FrameworkTableTargets.cs</code> two-argument <code>Relational</code> <code>:55</code>, <code>Expand</code> call <code>:64</code>;
+          <code>OutboxMessage.cs</code> <code>:135</code>, assigned <code>:194</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1024,6 +1063,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

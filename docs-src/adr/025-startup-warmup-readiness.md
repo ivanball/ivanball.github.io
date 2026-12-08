@@ -38,7 +38,10 @@ is polled until it answers 200; only the during-outage read is a single unpolled
 refreshed against current source. Revised 2026-12-06: the authority's discovery endpoint is recorded as
 keeping a serialized-document copy (rebuilt only when `Jwt:Issuer` changes) and advertising a 5-minute
 HTTP cache, so the OIDC task warms the route and the process and fills that copy only when it is the
-authority's first discovery request; anchors refreshed.
+authority's first discovery request; anchors refreshed. Revised 2026-12-08: the caller-hop retry is
+recorded as also skipping a 429 whose `Retry-After` exceeds the 8-second `MaxRetryAfterWait` and a
+response carrying the commit-outcome-unknown header (set by the framework only on a 500); anchors
+refreshed.
 
 ## Context
 On the Azure Container Apps Consumption plan a replica that has been idle is CPU-throttled, and a
@@ -128,18 +131,21 @@ gets it.
   `WarmupHostedService.cs:84-88`, `:95-97`), so the missed warm-up simply happens on the first real
   request. The Polly pipeline (ADR-009) wraps only `IHttpClientFactory` clients, since the standard
   resilience handler is attached through `ConfigureHttpClientDefaults`
-  (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125`, the resilience handler at `:69-100`), so on the warming host's own hop it covers a
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139`, the resilience handler at `:83-114`), so on the warming host's own hop it covers a
   lazy retry only for a dependency called through such a client. Neither lazy path on that hop goes
   through one: the JwtBearer middleware's discovery re-fetch runs over its own default backchannel
   `HttpClient` (see the OIDC task below), and a missed self-request warm-up is paid by the first inbound
   request (a `SelfHttpWarmupTaskBase` task builds a plain `HttpClient` over its own
   `SocketsHttpHandler`, `Source/Hosting/MMCA.Common.Aspire/Warmup/SelfHttpWarmupTaskBase.cs:111-112`).
   That inbound request normally arrives from an MMCA caller's factory-built client, such as the UI's
-  `APIClient` (`Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:159`) or a gRPC typed client
+  `APIClient` (`Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:170`) or a gRPC typed client
   with its own resilience handler (`Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:115`,
   handler at `:190`),
   so the caller's pipeline does see a slow first request, whatever its cause, and the standard handler
-  retries it once for idempotent verbs (POST and PATCH are excluded, `Extensions.cs:85`). A task that
+  retries it once for idempotent verbs (POST and PATCH are excluded, `Extensions.cs:99`; a 429 whose
+  `Retry-After` exceeds the 8-second `MaxRetryAfterWait` and a response carrying the
+  commit-outcome-unknown header, which the framework sets only on a 500, are not retried either,
+  `:108-113`; `Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`). A task that
   trips the 120-second ceiling takes the same route: the `TimeoutException` is caught and logged at
   warning level (`WarmupHostedService.cs:77-82`, `:103-105`), the abandoned task keeps running detached,
   and the dependency is retried lazily on first use. The one exception that is rethrown is an
@@ -220,7 +226,7 @@ gets it.
 - **Free for every host, cheap for the ones that do not need it.** Putting it in `AddServiceDefaults`
   makes it the default posture; the built-in task self-disables when there is no authority, so a host
   without JwtBearer pays only for the runner and the gate (`AddWarmupReadiness` is called
-  unconditionally, `Source/Hosting/MMCA.Common.Aspire/Extensions.cs:40`; see Trade-offs).
+  unconditionally, `Source/Hosting/MMCA.Common.Aspire/Extensions.cs:54`; see Trade-offs).
 
 ## Trade-offs
 - **A replica can enter rotation not fully warm.** The gate is opened in a `finally` once the
@@ -230,7 +236,7 @@ gets it.
   and its first request pays the lazy cost. Every host-registered task in ADC and Store is a
   `SelfHttpWarmupTaskBase` subclass, whose missed warm-up the warming host's own pipeline does not
   cover; the mitigation is at the caller hop, where an MMCA caller's factory-built client retries the
-  slow first request once for idempotent verbs (`Extensions.cs:85`), and it never eliminates the cost.
+  slow first request once for idempotent verbs (`Extensions.cs:99`), and it never eliminates the cost.
   This is deliberate (availability over warmth) but means the gate is a best-effort warm-up signal,
   not a guarantee.
 - **The per-task ceiling is a backstop, not a latency budget.** The gap recorded on 2026-07-28 (an
@@ -239,7 +245,7 @@ gets it.
   ceiling (`WarmupHostedService.cs:42`, applied at `:69`), and a task that trips it surfaces as a
   `TimeoutException`, is logged, and lets the gate open (`:77-82`). The number deliberately sits above the
   90-second shared Polly total-request timeout that already bounds the built-in OIDC task's HTTP call
-  (`Extensions.cs:73`, `Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21`), so a
+  (`Extensions.cs:87`, `Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21`), so a
   host-registered task doing non-HTTP work, which previously had no bound at all, now inherits the same backstop. Two costs follow. A replica whose
   warm-up hangs stays out of rotation for the full two minutes before it is admitted, so the ceiling
   bounds the damage rather than making it cheap. And `WaitAsync` abandons rather than cancels, so the
@@ -451,6 +457,28 @@ document, plus anchors.
    `:140-141`, `:168`, `HealthReportCacheOptions.cs:44`, `:45`, `:55`,
    `HttpResilienceDefaults.cs:21`, `Extensions.Health.cs:83-84`, `:92-100`, `:158-161`, `:174-176`,
    `:192`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The readiness gate, the 120-second per-task ceiling, the 90-second
+total-request timeout, the one-retry budget, the POST and PATCH retry exclusion and the unconditional
+`AddWarmupReadiness` call in `AddServiceDefaults` are unchanged. What moved is the account of which
+caller-hop failures the standard handler retries, plus anchors.
+
+1. The standard resilience handler's retry also declines a 429 whose `Retry-After` exceeds the
+   8-second `MaxRetryAfterWait` (`Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`,
+   compared at `Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:79-81`) and a response
+   carrying the commit-outcome-unknown header
+   (`Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:59-62`), which the framework sets
+   only on a 500 (`Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:143-144`)
+   (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:108-113`). The Decision bullet on per-task
+   failure now says so; idempotent verbs are otherwise still retried once
+   (`MaxRetryAttempts = 1`, `Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:32`).
+2. Anchors re-verified against current source: Aspire `Extensions.cs:54` (`AddWarmupReadiness`
+   inside `AddServiceDefaults` at `:45`, was `:40`), `:72-139` (`ConfigureHttpClientDefaults`, was
+   `:58-125`, with the resilience handler at `:83-114`, was `:69-100`), `:87` (total-request timeout
+   assignment, was `:73`), `:99` (POST and PATCH retry exclusion, was `:85`); UI
+   `DependencyInjection.cs:170` (`APIClient`, was `:159`); unchanged and re-checked:
+   `HttpResilienceDefaults.cs:21`.
 
 ## Related
 ADR-004 (the OIDC discovery document the built-in task pre-fetches, and the auth-side view of the same

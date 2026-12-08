@@ -25,16 +25,18 @@ MassTransit with its own transports over the broker SDKs rather than adopting Wo
 transports are kept and the cutover is a single release. Decisions 1, 4 and 6 are superseded; Decisions
 2, 3 and 5 stand. See **Amendment (2026-11-23): native transports** at the end.
 Revised 2026-12-06: the title, Context, Decision, Rationale, Trade-offs and Related now describe the native transports that replaced MassTransit in MMCA.Common 1.316.0 (no MassTransit entry in any repo, a build-gated ban that all four repos run, and `IBrokerConsumerBuilder` registration in every consumer host), Decisions 1, 4 and 6 are marked superseded in place, Decision 2 now bars any messaging library's outbox or inbox feature rather than MassTransit's outbox alone, Decision 3 records the acted-on trigger, and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after later MMCA.Common releases (the props, CHANGELOG and ADC workflow lines moved and the `OutboxProcessor` delivery code moved into `OutboxProcessor.Dispatch.cs`).
 
 ## Context
 The publish and consume leg is framework code: MMCA.Common references no message-broker library,
 and its broker transports are written over the vendor SDKs. The props file says so and names the
-gate (`MMCA.Common/Directory.Packages.props:164-167`). The SDKs it pins are `RabbitMQ.Client` 7.3.0
-for the built-in RabbitMQ transport (`:429`), `Npgsql` for the built-in PostgreSQL transport
-(`:427`), `Azure.Messaging.ServiceBus` 7.21.0 for the `MMCA.Common.Azure` Service Bus transport and
-its emulator test tier (`:173`, the comment at `:168-172`), and `AWSSDK.SQS` (the receive half,
-`:207`) with `AWSSDK.SimpleNotificationService` (the publish half, `:203`, the comment at
-`:200-202`) for the `MMCA.Common.Aws` SQS/SNS transport. Neither consumer pins a MassTransit package, and each
+gate (`MMCA.Common/Directory.Packages.props:166-169`). The SDKs it pins are `RabbitMQ.Client` 7.3.0
+for the built-in RabbitMQ transport (`:431`), `Npgsql` for the built-in PostgreSQL transport
+(`:429`; the two share the comment at `:422-428`), `Azure.Messaging.ServiceBus` 7.21.0 for the
+`MMCA.Common.Azure` Service Bus transport and its emulator test tier (`:175`, the comment at
+`:170-174`), and `AWSSDK.SQS` (the receive half, `:209`, the comment at `:206-208`) with
+`AWSSDK.SimpleNotificationService` (the publish half, `:205`, the comment at `:202-204`) for the
+`MMCA.Common.Aws` SQS/SNS transport. Neither consumer pins a MassTransit package, and each
 props file says so (`MMCA.ADC/Directory.Packages.props:111-114`,
 `MMCA.Store/Directory.Packages.props:113-115`).
 
@@ -44,8 +46,8 @@ vendor's own public record, not something this repository can assert). A v9 bus 
 licence check and every broker-enabled service host crashes, which is a failure mode a build cannot
 see because CI never starts a broker, and a blanket package update once bumped the version to 9.1.2
 and reintroduced the crash. The **Amendment (2026-11-23): native transports** below ended the pin by
-removing the library, in MMCA.Common 1.316.0 (`MMCA.Common/CHANGELOG.md:577`; the dependency entry
-at `:597`). The build gate is now a ban rather than a ceiling: `MassTransit_MustNotBeReferenced`
+removing the library, in MMCA.Common 1.316.0 (`MMCA.Common/CHANGELOG.md:646`; the dependency entry
+at `:666`). The build gate is now a ban rather than a ceiling: `MassTransit_MustNotBeReferenced`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13`)
 calls `ArchitectureRules.NoPackageVersionWithPrefix("MassTransit")` (`:14-18`) over the repo's
 `Directory.Packages.props`, and the base's doc comment invites consumers to subclass it as-is
@@ -81,13 +83,13 @@ so the question this record answers is narrower than the usual framework-lock-in
   ([ADR-021](021-consumer-inbox-idempotency.md)). A broker supplies the redelivery; nothing else here
   is the broker's.
 - **The publish and consume leg is the only part a transport owns.** `OutboxProcessor` resolves
-  `IMessageBus` from the per-row scope
-  (`.../Persistence/Outbox/Processing/OutboxProcessor.cs:930`) and publishes every integration event
-  through it (`PublishAsync` at `:939`), and only that `IMessageBus` publish is wrapped in the
-  circuit breaker (`:937-941`, the comment saying so at `:932-936`). In broker mode that publish is
-  the broker hop; on a monolith the default `InProcessMessageBus` runs the integration-event
-  handlers inside the same breaker (the field doc at `:118-132`, that sentence at `:120-122`, the
-  field at `:133`)
+  `IMessageBus` from the per-row scope in `DeliverAsync`
+  (`.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:185`, `:189`) and publishes every
+  integration event through it (`PublishAsync` at `:198`), and only that `IMessageBus` publish is
+  wrapped in the circuit breaker (`:196-200`, the comment saying so at `:191-195`; the domain-event
+  branch at `:204-205` is not). In broker mode that publish is the broker hop; on a monolith the
+  default `InProcessMessageBus` runs the integration-event handlers inside the same breaker (the
+  field doc in `OutboxProcessor.cs` at `:111-125`, that sentence at `:113-115`, the field at `:126`)
   ([ADR-087](087-broker-poison-message-handling.md)).
 
 The abstractions between application code and the transports are this workspace's own types:
@@ -202,9 +204,9 @@ numbered decisions below record which parts still govern.**
    nightly Service Bus emulator smoke is authoritative rather than advisory: it has carried no
    `continue-on-error` since 2026-08-31 (TD-17), and `deploy.yml`'s cross-service-freshness gate
    requires it to have concluded success alongside the `cross-service` job in the same qualifying
-   nightly (`MMCA.ADC/.github/workflows/cross-service-tests.yml:160`, the gating rationale at
-   `:134-144`; the gate at `MMCA.ADC/.github/workflows/deploy.yml:1374`, its `required-jobs` at
-   `:1389-1391` and `required-jobs-mode: same-run` at `:1392`), so a transport change that regresses
+   nightly (`MMCA.ADC/.github/workflows/cross-service-tests.yml:169`, the gating rationale at
+   `:143-153`; the gate at `MMCA.ADC/.github/workflows/deploy.yml:1391`, its `required-jobs` at
+   `:1406-1408` and `required-jobs-mode: same-run` at `:1409`), so a transport change that regresses
    Service Bus topology or the AMQP round-trip blocks the next deploy.
 
 ## Rationale
@@ -243,10 +245,10 @@ numbered decisions below record which parts still govern.**
   ships in MMCA.Common.Infrastructure because any PostgreSQL is the broker
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:16`,
   `:40`), and it is written on Npgsql; Dapper, which arrived with the MassTransit SQL transport, left
-  with it (`MMCA.Common/CHANGELOG.md:597`).
+  with it (`MMCA.Common/CHANGELOG.md:666`).
 - **The emulator test tier is coupled to the Service Bus SDK.** `ServiceBusEmulatorFixtureBase`
   shares the `Azure.Messaging.ServiceBus` 7.21.0 pin with the `MMCA.Common.Azure` Service Bus
-  transport (`MMCA.Common/Directory.Packages.props:168-173`), so a bump of that SDK re-checks both.
+  transport (`MMCA.Common/Directory.Packages.props:170-175`), so a bump of that SDK re-checks both.
 
 ## Revision (2026-10-01)
 No decision, trigger, replacement order or rationale changed. Facts restated from source: all five
@@ -599,6 +601,34 @@ Amendment and the revisions above are left as written.
    `:118-132` (the monolith sentence at `:120-122`); `IMessageBus.cs:30` and `IEventBus.cs:13`; `BrokerEventBus.cs:31`, `:35`;
    `MicroserviceExtractionTestsBase.cs:9` and `ArchitectureRules.Transport.cs:14-23` (the layers at
    `:28`, the edges at `:8-9`).
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision, rationale or fact changed: there is still no
+MassTransit `PackageVersion` in any repo, the ban still names its gate, Decisions 2 and 5 stand (no
+MediatR reference exists in any project or props file of the four repos), and the Service Bus
+emulator smoke is still authoritative and deploy-gated (`cross-service-tests.yml` has no
+`continue-on-error` key). Only anchors moved, and the `OutboxProcessor` delivery code now sits in a
+partial file. The anchors inside the 2026-12-06 and earlier revisions are left as written.
+
+1. **The outbox publish leg lives in `OutboxProcessor.Dispatch.cs`.** `DeliverAsync`
+   (`.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:185`) resolves `IMessageBus` at
+   `:189` and wraps only its `PublishAsync` (`:198`) in `_brokerPublishPipeline.ExecuteAsync`
+   (`:196-200`, the comment at `:191-195`); the domain-event branch (`:204-205`) is not wrapped. The
+   breaker's field doc stays in `OutboxProcessor.cs` (`:111-125`, the monolith sentence at
+   `:113-115`, the field at `:126`). Context is re-pointed in place.
+2. Anchors re-verified against current source: the messaging comment at
+   `MMCA.Common/Directory.Packages.props:166-169`; `Npgsql` at `:429` and `RabbitMQ.Client` 7.3.0 at
+   `:431` under the shared comment at `:422-428`; `Azure.Messaging.ServiceBus` 7.21.0 at `:175` under
+   the comment at `:170-174`; `AWSSDK.SimpleNotificationService` at `:205` (comment `:202-204`) and
+   `AWSSDK.SQS` at `:209` (comment `:206-208`); the 1.316.0 heading at `MMCA.Common/CHANGELOG.md:646`
+   and its MassTransit and Dapper removal entry at `:666`, re-pointed in Context and the PostgreSQL
+   Trade-offs bullet; the `servicebus-emulator-smoke` job at
+   `MMCA.ADC/.github/workflows/cross-service-tests.yml:169` with its TD-17 rationale at `:143-153`
+   (`continue-on-error` only in comments, `:143`, `:151`); and the `cross-service-freshness` gate at
+   `MMCA.ADC/.github/workflows/deploy.yml:1391`, its `required-jobs` at `:1406-1408` and
+   `required-jobs-mode: same-run` at `:1409`. The consumer props anchors
+   (`MMCA.ADC/Directory.Packages.props:111-114`, `MMCA.Store/Directory.Packages.props:113-115`) are
+   unchanged.
 
 ## Related
 [ADR-016](016-lockstep-versioning-masstransit-pin.md) (the lockstep release policy the transport SDK

@@ -17,7 +17,9 @@ the framework now requests the camera permission itself through a third contract
 1.9.0, and the scanner and package anchors are refreshed. Revised 2026-12-06: the scanner contract
 gained the `ScanContinuouslyAsync` session (one modal page per session, outcome text over the camera,
 adopted by ADC's check-in page), the never-throws contract now rethrows the caller's own callback
-exception, and the scanner, package and check-in anchors are refreshed.
+exception, and the scanner, package and check-in anchors are refreshed. Revised 2026-12-08: the MAUI
+continuous session is recorded as applying the same `RepeatScanFilter` as the default body, and the
+package anchors are refreshed.
 
 ## Context
 ADC's badge check-in feature ([ADR-072](072-qr-badge-check-in-and-points.md)) needs two things that
@@ -111,7 +113,9 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
   `onScanned` on the main thread, the text it returns is shown and announced over the camera view
   (`BarcodeScanPage.cs:129-139`), and detection holds for `OutcomeDwell`, 1500 ms
   (`MauiBarcodeScannerService.cs:151`, `:230`), so the operator reads the outcome before the camera
-  looks again. A callback exception is captured and rethrown only after the page is popped (`:142`).
+  looks again. The session applies the same `RepeatScanFilter` as the default body (`:219`, checked
+  before the callback at `:222`), and a skipped repeat also waits `OutcomeDwell` (`:228-230`), so a
+  code held in view is not decoded at the camera's frame rate. A callback exception is captured and rethrown only after the page is popped (`:142`).
   Only 2D formats are read (`BarcodeScanPage.cs:54`), because the affordance is a QR/DataMatrix scan
   and admitting the 1D formats multiplies false positives on a shaky handheld frame (`:52-53`).
 - **The head declares the permission; the framework requests it.** The head still declares the
@@ -133,7 +137,7 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
 
 Packaging follows ADR-042 exactly: `QRCoder` 1.9.0 is a `MMCA.Common.UI` dependency and
 `ZXing.Net.Maui.Controls` 0.10.4 (MIT) a `MMCA.Common.UI.Maui` one, both pinned in
-`MMCA.Common/Directory.Packages.props` (`:278`, `:315`), and the MAUI package keeps its
+`MMCA.Common/Directory.Packages.props` (`:280`, `:317`), and the MAUI package keeps its
 windows-job build and pack.
 
 ## Rationale
@@ -310,6 +314,17 @@ grew a continuous session, the never-throws contract gained one carve-out, and m
    (ZXing.Net.Maui.Controls 0.10.4); `CheckInScan.razor:79-103` (the `@if (ScannerAvailable)` scan
    card) and `:123-128` (the always-rendered manual fallback ending in `AttendeeSearchPanel` at
    `:128`); `CheckInScan.razor.cs:46` (`ScannerAvailable`, unmoved).
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision or rationale changed, and both package versions are
+unchanged (QRCoder 1.9.0, ZXing.Net.Maui.Controls 0.10.4); the MAUI continuous-session bullet gains
+the repeat filter it already applies, and the package anchors moved.
+1. The modal-page bullet now records that `RunSessionOnMainThreadAsync` builds the same
+   `RepeatScanFilter` as the default-interface body (`MauiBarcodeScannerService.cs:219`), checks
+   `IsRepeat` before `HandleDecodeAsync` (`:222-223`), and holds `OutcomeDwell` after a skipped repeat
+   too (`:228-230`). `MMCA.Common.UI.csproj:23-25` shares the internal type with the MAUI package.
+2. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:280` (QRCoder
+   1.9.0) and `:317` (ZXing.Net.Maui.Controls 0.10.4).
 
 ## Related
 [ADR-042](042-device-capability-abstraction.md) (the capability pattern this extends: contract in

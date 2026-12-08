@@ -1,7 +1,7 @@
 # ADR-129: The Tactical Aggregate Contract
 
 ## Status
-Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed.
+Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed. Revised 2026-12-08: anchors refreshed for the `AggregateConventionTestsBase` no-public-constructor fact and its rule body.
 
 ## Context
 Every entity in the four repos is written the same way: a sealed class over a framework base, a
@@ -137,8 +137,8 @@ of `Result.Combine` are framework members and a convention every repo follows, n
   keeps the smaller `AggregateConventionTestsBase` over `CommonArchitectureMap`
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/AggregateConventionTests.cs:9`),
   which adds a no-public-constructor rule scoped to the whole Domain layer rather than module domains
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs:14-24`,
-  rule at `ArchitectureRules.Entities.cs:90-100`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs:22-23`,
+  rule at `ArchitectureRules.Entities.cs:91-101`).
 
 ## Rationale
 - **One contract, one record.** The pieces were each correct in their own ADR, but an agent writing a
@@ -296,6 +296,19 @@ every other change is a moved anchor.
    (`DeleteChildren` in `Delete()`). `ArchitectureRules.Entities.cs:150-165` (setter rule), compliance
    at `:130-137` and `:134-137`, limits at `:140-142` and `:145-146`, `:167-178` (constructor rule),
    `:180-192` (layer placement, layer array at `:183`) and `:194-218` (DTO and request rule).
+
+## Revision (2026-12-08)
+Re-verified against current source. The contract is unchanged, including the smaller
+`AggregateConventionTestsBase` Common keeps alongside the full entity suite. Only the anchor for its
+no-public-constructor rule was imprecise: the cited range ran from the `Map` property through the
+start of the last fact rather than landing on the rule.
+
+1. Anchors re-verified against current source: the no-public-constructor fact
+   `AggregateRoots_ShouldHave_NoPublicConstructors` at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/AggregateConventionTestsBase.cs:22-23`
+   (was `:14-24`), calling `DomainAggregateRootsHaveNoPublicConstructors` at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs:91-101`
+   (was `:90-100`).
 
 ## Related
 [ADR-013](013-result-pattern.md) (the `Result<T>` factories this contract requires),

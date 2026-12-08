@@ -278,7 +278,8 @@
           <p>Amended 2026-11-17 (MMCA.Common v1.301.0): reads go straight through <code>SendGetAsync&lt;T&gt;</code>, because the optional client read cache is removed (ADR-026, Revision 2026-11-17), and <code>UpdateAsync</code> sends an <code>Idempotency-Key</code> minted once beside <code>If-Match</code>, so a retried update whose response was lost replays the stored 204 instead of answering 412. See the Revision (2026-11-17) at the end.</p>
           <p>Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory <code>&quot;APIClient&quot;</code> call is recorded as anonymous on Blazor Server (so Store&#39;s <code>CustomerLookupService</code> now derives from the root), the root&#39;s 401 renewal hand-off, Store&#39;s quote keys and the list page&#39;s out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.
           Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
-          Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.</p>
+          Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.
+          Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common&#39;s <code>ApiFileFetcher</code> is recorded as running its GET through <code>IdempotentReadRetry</code>, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
@@ -319,17 +320,17 @@
           derived service that replays the request reads the renewed token (<code>StorageRenewsRejectedTokens</code>,
           <code>:106</code>; <code>ReadRenewedAccessTokenAsync</code>, <code>:117</code>) instead of refreshing a second time (the token
           lifecycle itself is ADR-051&#39;s). The client itself is registered once, in <code>AddUIShared</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:159-182</code>): base address from <code>ApiSettings</code>
-          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:171</code>), <code>Accept: application/json</code> (<code>:179</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
-          pinned to the shared 90-second budget (<code>:177</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:170-193</code>): base address from <code>ApiSettings</code>
+          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:182</code>), <code>Accept: application/json</code> (<code>:190</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
+          pinned to the shared 90-second budget (<code>:188</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
           so the BCL&#39;s uncoordinated 100-second default cannot cut a call off mid-policy. When
-          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:155-156</code>, the opt-in same-origin proxy a WebAssembly
+          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:166-167</code>, the opt-in same-origin proxy a WebAssembly
           client receives from its Server host), one more handler, <code>SameOriginProxyRequestHandler</code>, is added
-          innermost (<code>:184-190</code>, the add at <code>:189</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
+          innermost (<code>:195-201</code>, the add at <code>:200</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
           attached and stamps the proxy&#39;s CSRF header; without it the chain keeps only the two handlers
-          <code>AddUIShared</code> adds (<code>:181-182</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
+          <code>AddUIShared</code> adds (<code>:192-193</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
           standard resilience and service-discovery handlers through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>).</li>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139</code>).</li>
           <li><strong>Typed CRUD is <code>EntityServiceBase&lt;TEntityDTO, TIdentifierType&gt;</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35</code>), implementing
           <code>IEntityService&lt;TEntityDTO, TIdentifierType&gt;</code> (<code>.../MMCA.Common.UI/Common/Interfaces/IEntityService.cs:20</code>).
@@ -387,8 +388,8 @@
           keeps the backoff (<code>:392-395</code>). The exception arm
           sees no request, so <code>AuthDelegatingHandler</code>, the outermost of the handlers <code>AddUIShared</code> registers
           on <code>&quot;APIClient&quot;</code> (on a host that calls <code>AddServiceDefaults</code> the service-discovery handler wraps
-          it, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:101</code>; the default resilience
-          handler that call adds to every factory client, <code>:69</code>, is taken back off this one client by
+          it, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:115</code>; the default resilience
+          handler that call adds to every factory client, <code>:83</code>, is taken back off this one client by
           <code>AddMmcaBlazorWebHost</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:108</code>,
           through <code>RemoveApiClientResilienceHandler</code>, <code>:263</code>,
           so every render mode runs one 90 s <code>HttpClient.Timeout</code> under these retries), stamps each transport failure that passes through it with the request&#39;s replay safety
@@ -448,7 +449,7 @@
           pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a domain exception
           before falling back to <code>EnsureSuccessStatusCode</code>: that helper is deleted, not deprecated, and the
           framework no longer ships a domain exception type for a client to rethrow into
-          (<code>MMCA.Common/CHANGELOG.md:15</code>). <code>ChildEntityServiceBase</code> dispatches through the same
+          (<code>MMCA.Common/CHANGELOG.md:549</code>). <code>ChildEntityServiceBase</code> dispatches through the same
           <code>SendRequestAsync</code> (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:45</code>, <code>:61</code>, <code>:83</code>).</li>
           <li><strong>Join entities use <code>ChildEntityServiceBase</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20</code>), the many-to-many sibling: two
@@ -477,7 +478,7 @@
           <li><strong>Read services that run a GET on their own client reuse the same policy.</strong>
           <code>IdempotentReadRetry</code>
           (<code>.../MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18</code>) is a public static class whose only
-          entry point is a GET (<code>GetAsync</code>, <code>:35-44</code>), run through the very policy object the root exposes
+          public entry point is a GET (<code>GetAsync</code>, <code>:35-44</code>), run through the very policy object the root exposes
           (<code>AuthenticatedServiceBase.SharedRetryPolicy</code>, <code>AuthenticatedServiceBase.cs:52</code>, over <code>RetryPolicy</code>
           at <code>:41</code>; taken at <code>IdempotentReadRetry.cs:24</code>), so the two paths cannot drift. It takes whatever
           <code>HttpClient</code> the caller hands it. Some callers create the named <code>&quot;APIClient&quot;</code> straight from the
@@ -485,7 +486,7 @@
           takes the factory and <code>IOptions&lt;ApiSettings&gt;</code> but no token store,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:23</code>,
           and <code>BestSellerService</code>). Such a bare-factory client leaves the bearer to <code>AuthDelegatingHandler</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:181</code>), which attaches the token held by its own
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:192</code>), which attaches the token held by its own
           handler-scope storage to a request with no <code>Authorization</code> header
           (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:231-236</code>). That storage resolves in
           the <code>IHttpClientFactory</code> handler scope, which in a browser host is not the instance the component
@@ -513,10 +514,13 @@
           <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs:46</code>), and one in <code>BestSellerService</code>
           (<code>.../Services/Storefront/BestSellerService.cs:39</code>), which fills the storefront&#39;s Best Sellers
           rows: the home page&#39;s
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Home/StoreHome.razor.cs:38</code>) and
-          the catalog browse page&#39;s suggestions when a filtered search comes back empty
-          (<code>.../Pages/Catalog/CatalogBrowse.razor.cs:29,266</code>, <code>CatalogBrowse.Filters.razor.cs:124</code>).
-          Helpdesk and the rest of Common do not call it.
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Home/StoreHome.razor.cs:96</code>,
+          injected at <code>:47</code>) and the catalog browse page&#39;s suggestions when a filtered search comes back
+          empty (<code>.../Pages/Catalog/CatalogBrowse.razor.cs:30</code>, loaded at <code>:211</code> and <code>:285</code>;
+          <code>CatalogBrowse.Filters.razor.cs:124</code>). Inside the framework, <code>ApiFileFetcher</code> runs its GET through
+          the helper&#39;s internal <code>Policy</code> (<code>.../MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:93</code>, the
+          property at <code>IdempotentReadRetry.cs:24</code>), building a fresh request per attempt. Helpdesk does not
+          call it.
           Writes are deliberately not offered: a write that needs retries goes through <code>EntityServiceBase</code>,
           whose creates and updates carry an <code>Idempotency-Key</code>.</li>
           <li><strong>UI state is per circuit, never process-wide.</strong> Blazor Server runs every user&#39;s circuit in one
@@ -526,7 +530,7 @@
           fitness function authored once in
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Ui/StateManagementConventionTestsBase.cs:18</code>
           (reflection over the <code>Layer.Ui</code> assemblies, <code>:29-64</code>; a source scan for singleton stateful
-          registrations, <code>:67-79</code>, pattern at <code>:125</code>). A subclass may exempt named members through
+          registrations, <code>:67-79</code>, pattern at <code>:136-140</code>). A subclass may exempt named members through
           <code>AllowedStaticMembers</code> (<code>:26</code>, honored at <code>:57</code>). Common&#39;s subclass exempts four
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs:29-35</code>,
           rationale at <code>:15-28</code>): <code>ErrorMessages._localizer</code>
@@ -537,9 +541,10 @@
           Server host does. It also adds a singleton-scan test of its own.
           The rule runs in
           <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs:11</code>,
-          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/StateManagementConventionTests.cs:9</code>
-          and <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/StateManagementConventionTests.cs:10</code>.
-          MMCA.Helpdesk declares no subclass, so the rule is not enforced there.</li>
+          <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/StateManagementConventionTests.cs:9</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/StateManagementConventionTests.cs:10</code>
+          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Ui/StateManagementConventionTests.cs:11</code>,
+          so all four repos enforce it; Helpdesk exempts no static member.</li>
           </ul>
           <p>Adoption inventory as of 2026-11-23. Most services sit under their aggregate folder; a module with a
           single aggregate per service keeps them at the <code>Services/</code> root (both <code>UserListService</code> types and
@@ -568,7 +573,7 @@
           the join DELETEs require, not a service). <strong>Twenty-nine more take
           <code>AuthenticatedServiceBase</code> directly</strong> (each cited at its base clause): sixteen in ADC, ten of them
           in Engagement, five in Conference (four files:
-          <code>Services/Feedback/OrganizerFeedbackService.cs</code> declares two of them, at <code>:17</code> and <code>:72</code>, next to
+          <code>Services/Feedback/OrganizerFeedbackService.cs</code> declares two of them, at <code>:16</code> and <code>:58</code>, next to
           <code>Services/Speakers/SpeakerDashboardService.cs:16</code>,
           <code>Services/Sessions/Selection/SessionSelectionService.cs:16</code> and
           <code>Services/SessionAssets/SessionAssetService.cs:26</code>) and Identity&#39;s
@@ -610,75 +615,95 @@
           separately because the two are used as a pair: a list page inherits the base and hands it a fetch
           delegate that is almost always an <code>EntityServiceBase.GetPagedAsync</code> call.</p>
           <p><code>DataGridListPageBase&lt;TDto&gt;</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:24</code>, an
-          abstract partial class whose column-filter state lives in the sibling
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:21</code>, an
+          abstract partial class split across the main file and ten partial siblings in the same folder, among them the paged load in
+          <code>DataGridListPageBase.PagedLoad.cs</code>, the fetch wrapper and virtualized path in
+          <code>DataGridListPageBase.Fetch.cs</code>, filter and sort extraction in <code>DataGridListPageBase.FetchParameters.cs</code>,
+          the mobile and viewport path in <code>DataGridListPageBase.Layout.cs</code>, state writes in
+          <code>DataGridListPageBase.StatePersistence.cs</code>, the route guard in <code>DataGridListPageBase.Navigation.cs</code>,
+          the pager-restore workarounds in <code>DataGridListPageBase.Restore.cs</code> and column-filter state in
           <code>DataGridListPageBase.ColumnFilters.cs</code>) owns:</p>
           <ul>
-          <li><strong>Server-side paging through MudDataGrid <code>ServerData</code>.</strong> <code>LoadServerDataAsync</code> (<code>:1051</code>) is a thin
-          entry point over <code>LoadPagedAsync</code> (<code>:1137</code>) and <code>FetchPagedAsync</code> (<code>:1204</code>). A page can run its
-          own asynchronous step before every fetch through the <code>OnBeforeFetchAsync</code> hook (<code>:1077</code>, called at
-          <code>:1216</code>). The fetch flattens the
+          <li><strong>Server-side paging through MudDataGrid <code>ServerData</code>.</strong> <code>LoadServerDataAsync</code>
+          (<code>DataGridListPageBase.PagedLoad.cs:32</code>) is a thin entry point over <code>LoadPagedAsync</code> (<code>:118</code>) and
+          <code>FetchPagedAsync</code> (<code>:190</code>). A page can run its own asynchronous step before every fetch through
+          the <code>OnBeforeFetchAsync</code> hook (<code>:58</code>, called in the paged fetch at <code>:203</code>). The fetch flattens the
           grid&#39;s filter definitions into a dictionary keyed by column, with the newest row winning when the
-          user stacks two filters on one column (<code>ExtractGridFilters</code>, <code>:1699</code>), then lets the page&#39;s
-          own filter callback (search box, status dropdown) edit it through <code>ApplyAdditionalFilters</code>
-          (<code>:1733</code>): an injected filter that collides with a grid column filter does not overwrite it
-          but moves to the aliased key <code>QueryFilterKeys.Alias(key, SearchTag)</code> (<code>Name~search</code>, <code>:1753</code>),
-          which the server resolves to the same property and ANDs, so one column can carry two keys. It
-          resolves sort from <code>GridState</code> (<code>ResolveSortParameters</code>, called in the paged fetch at <code>:1223</code>,
-          defined at <code>:1770</code>: it reads the grid&#39;s own <code>SortDefinition</code> through <code>ExtractSortParameters</code>,
-          <code>:1757</code>, and falls back to the sort restored from the query string when the grid has not
-          picked one up yet, which is the normal case on a first fetch with a URL-driven sort), and converts
-          the grid&#39;s zero-based page to the API&#39;s one-based <code>pageNumber</code> (<code>:1274</code>).</li>
-          <li><strong>A page past the end falls back to the last page.</strong> <code>FetchWithinRangeAsync</code> (<code>:1265</code>)
-          refetches the last page when the requested one comes back empty while <code>TotalItems</code> is above zero
-          (a hand-typed or stale <code>?p=</code> past the end, or rows deleted since, the refetch at <code>:1292</code>), and
-          <code>MovePagerToRows</code> (<code>:1307</code>, called at <code>:1238</code>) moves the pager to the page whose rows the grid
-          receives, so the grid never shows no rows under a non-empty total.</li>
+          user stacks two filters on one column (<code>ExtractGridFilters</code>,
+          <code>DataGridListPageBase.FetchParameters.cs:19</code>), then lets the page&#39;s own filter callback (search
+          box, status dropdown) edit it through <code>ApplyAdditionalFilters</code> (<code>:53</code>): an injected filter that
+          collides with a grid column filter does not overwrite it but moves to the aliased key
+          <code>QueryFilterKeys.Alias(key, SearchTag)</code> (<code>Name~search</code>, <code>:73</code>), which the server resolves to the
+          same property and ANDs, so one column can carry two keys. Sort is resolved once, when the load
+          starts, and passed into the fetch (<code>ResolveSortParameters</code>, called in <code>LoadPagedAsync</code> at
+          <code>DataGridListPageBase.PagedLoad.cs:131</code>, defined at <code>DataGridListPageBase.FetchParameters.cs:90</code>:
+          it reads the grid&#39;s own <code>SortDefinition</code> through <code>ExtractSortParameters</code>, <code>:77</code>, and falls back to
+          the sort restored from the query string when the grid has not picked one up yet, which is the
+          normal case on a first fetch with a URL-driven sort), and the grid&#39;s zero-based page is converted
+          to the API&#39;s one-based <code>pageNumber</code> (<code>DataGridListPageBase.PagedLoad.cs:261</code>).</li>
+          <li><strong>A page past the end falls back to the last page.</strong> <code>FetchWithinRangeAsync</code>
+          (<code>DataGridListPageBase.PagedLoad.cs:252</code>) refetches the last page when the requested one comes
+          back empty while <code>TotalItems</code> is above zero (a hand-typed or stale <code>?p=</code> past the end, or rows
+          deleted since, the refetch at <code>:279</code>), and <code>MovePagerToRows</code> (<code>:294</code>, called at <code>:157</code> and <code>:225</code>)
+          moves the pager to the page whose rows the grid receives, so the grid never shows no rows under a
+          non-empty total.</li>
           <li><strong>The newest load owns the grid.</strong> MudDataGrid applies whichever <code>ServerData</code> call completes last,
           so a superseded paged call does not hand back its own result: <code>NewestPagedResultAsync</code>
-          (<code>:1187</code>, tracking <code>_newestPagedLoad</code>, <code>:142</code>) answers it with the newest load&#39;s result. A load
-          checks it is still current (<code>IsCurrentLoad</code>, <code>:1673</code>) and <code>ThrowIfSuperseded</code> (<code>:1680</code>) after
-          each fetch, so only the newest load writes rows, flags and the empty state.</li>
+          (<code>DataGridListPageBase.PagedLoad.cs:173</code>, tracking <code>_newestPagedLoad</code>,
+          <code>DataGridListPageBase.cs:139</code>) answers it with the newest load&#39;s result. A load checks it is
+          still current (<code>IsCurrentLoad</code>, <code>DataGridListPageBase.Fetch.cs:289</code>) and <code>ThrowIfSuperseded</code>
+          (<code>:296</code>) after each fetch, so only the newest load writes rows, flags and the empty state.</li>
           <li><strong>Cancellation-token management.</strong> Each fetch swaps in a fresh source before tearing down the
           previous one, tolerating the <code>ObjectDisposedException</code> race a debounced reload after disposal would
-          otherwise raise (<code>ResetCancellationTokenAsync</code>, <code>:1639</code>); during SSR pre-render the token
-          additionally times out after <code>PrerenderFetchTimeoutMs</code> (5000 ms) so a cold backend cannot block the
-          page load (<code>:128</code>, <code>CreateFetchCts</code>, <code>:1560</code>, the timeout applied at <code>:1567</code>).</li>
-          <li><strong>An opt-in virtualized fetch path.</strong> A page that overrides <code>VirtualizeGrid</code> (<code>:227</code>, default
-          false) binds MudDataGrid <code>VirtualizeServerData</code> to <code>LoadVirtualizedServerDataAsync</code> (<code>:1356</code>), which
-          maps the requested row window onto the same page-based fetch delegate (one or two pages, trimmed to
-          the window) through the same <code>RunFetchAsync</code> (<code>:1374</code>) and <code>ExtractGridFilters</code> (<code>:1382</code>), so a page
-          switches to virtualization without a second API contract. A virtualized grid renders no pager, so
-          the pager-restore workarounds are skipped for it (<code>RestoreGridStateAsync</code>, <code>:905</code>, the skip at <code>:911</code>).</li>
-          <li><strong>A <code>LoadFailed</code> flag that distinguishes error-with-retry from genuinely empty</strong> (<code>:55</code>). The paged
-          grid, virtualized grid and mobile paths share one fetch wrapper, <code>RunFetchAsync</code> (<code>:1453</code>), which
-          clears the flag (<code>:1462</code>) and sets it on a thrown fetch of the current load (<code>:1498</code>); a thrown fetch
-          from a superseded load returns its cancelled result and leaves the flag alone (<code>:1487</code>), since
-          it describes a query nobody is showing. <code>FailedFetch</code> (<code>:1516</code>) sets it on a failed <code>Result</code>
-          (<code>:1519</code>). A failed fetch renders zero rows, which is visually identical to an empty list once the
-          error snackbar expires, so pages branch on this flag in <code>NoRecordsContent</code> instead of showing the
-          &quot;no records&quot; state.</li>
-          <li><strong>An <code>EmptyConfirmed</code> flag for the genuinely empty case</strong> (<code>:66-70</code>). It is true only when the
-          newest load completed with <code>TotalItems == 0</code> (set at <code>:1167</code>, <code>:1242</code>, <code>:1410</code> and <code>:1612</code>, cleared by
-          <code>RunFetchAsync</code> at <code>:1463</code>) and only while the renderer is interactive, and a page binds it to
-          <code>ListNoRecordsContent.EmptyConfirmed</code>, so the &quot;no records&quot; text does not flash before a non-empty
-          page arrives.</li>
-          <li><strong>Viewport-driven mobile card state.</strong> <code>IsMobile</code> (<code>:75</code>) flips from the browser-viewport observer
-          (<code>NotifyBrowserViewportChangeAsync</code>, <code>:444</code>) below the 960 px sidebar-collapse threshold, and
-          the card view has its own paged fetch path (<code>MobileItems</code> / <code>MobileTotalItems</code> /
-          <code>MobileCurrentPage</code> / <code>MobilePageSize</code>, <code>:93-96</code>; <code>LoadMobileDataAsync</code>, <code>:1577</code>).</li>
+          otherwise raise (<code>ResetCancellationTokenAsync</code>, <code>DataGridListPageBase.Fetch.cs:255</code>); during SSR
+          pre-render the token additionally times out after <code>PrerenderFetchTimeoutMs</code> (5000 ms) so a cold
+          backend cannot block the page load (<code>DataGridListPageBase.cs:125</code>, <code>CreateFetchCts</code>,
+          <code>DataGridListPageBase.Fetch.cs:238</code>, the timeout applied at <code>:245</code>).</li>
+          <li><strong>An opt-in virtualized fetch path.</strong> A page that overrides <code>VirtualizeGrid</code>
+          (<code>DataGridListPageBase.cs:224</code>, default false) binds MudDataGrid <code>VirtualizeServerData</code> to
+          <code>LoadVirtualizedServerDataAsync</code> (<code>DataGridListPageBase.Fetch.cs:34</code>), which maps the requested
+          row window onto the same page-based fetch delegate (one or two pages, trimmed to the window)
+          through the same <code>RunFetchAsync</code> (<code>:52</code>) and <code>ExtractGridFilters</code> (<code>:60</code>), so a page switches to
+          virtualization without a second API contract. A virtualized grid renders no pager, so the
+          pager-restore workarounds are skipped for it (<code>RestoreGridStateAsync</code>,
+          <code>DataGridListPageBase.Restore.cs:90</code>, the skip at <code>:96</code>).</li>
+          <li><strong>A <code>LoadFailed</code> flag that distinguishes error-with-retry from genuinely empty</strong>
+          (<code>DataGridListPageBase.cs:52</code>). The paged grid, virtualized grid and mobile paths share one fetch
+          wrapper, <code>RunFetchAsync</code> (<code>DataGridListPageBase.Fetch.cs:131</code>), which clears the flag (<code>:140</code>) and
+          sets it on a thrown fetch of the current load (<code>:176</code>); a thrown fetch from a superseded load
+          returns its cancelled result and leaves the flag alone (<code>:165</code>), since it describes a query nobody
+          is showing. <code>FailedFetch</code> (<code>:194</code>) sets it on a failed <code>Result</code> (<code>:197</code>). A failed fetch renders
+          zero rows, which is visually identical to an empty list once the error snackbar expires, so pages
+          branch on this flag in <code>NoRecordsContent</code> instead of showing the &quot;no records&quot; state.</li>
+          <li><strong>An <code>EmptyConfirmed</code> flag for the genuinely empty case</strong> (<code>DataGridListPageBase.cs:63-67</code>). It is
+          true only when the newest load completed with <code>TotalItems == 0</code> (set at
+          <code>DataGridListPageBase.PagedLoad.cs:153</code> and <code>:229</code>, <code>DataGridListPageBase.Fetch.cs:88</code> and
+          <code>DataGridListPageBase.Layout.cs:99</code>, cleared by <code>RunFetchAsync</code> at
+          <code>DataGridListPageBase.Fetch.cs:141</code>) and only while the renderer is interactive, and a page binds
+          it to <code>ListNoRecordsContent.EmptyConfirmed</code>, so the &quot;no records&quot; text does not flash before a
+          non-empty page arrives.</li>
+          <li><strong>Viewport-driven mobile card state.</strong> <code>IsMobile</code> (<code>DataGridListPageBase.cs:72</code>) flips from the
+          browser-viewport observer (<code>NotifyBrowserViewportChangeAsync</code>, <code>DataGridListPageBase.Layout.cs:10</code>)
+          below the 960 px Sm breakpoint (<code>BreakpointConstants.IsMobileBreakpoint</code>,
+          <code>DataGridListPageBase.Layout.cs:14</code>; the sidebar collapses separately, below 1024 px,
+          <code>.../MMCA.Common.UI/Common/BreakpointConstants.cs:13</code>), and the card view has its own paged fetch path
+          (<code>MobileItems</code> / <code>MobileTotalItems</code> / <code>MobileCurrentPage</code> / <code>MobilePageSize</code>,
+          <code>DataGridListPageBase.cs:90-93</code>; <code>LoadMobileDataAsync</code>, <code>DataGridListPageBase.Layout.cs:64</code>).</li>
           <li><strong>List state persisted and restored three ways.</strong> <code>ListPageState</code>
-          (<code>.../MMCA.Common.UI/Services/ListPageStateService.cs:9</code>) carries page, page size, mobile page, sort,
-          density, filters and scroll position; <code>ListPageStateService</code> (<code>:63</code>) holds it in memory and mirrors
+          (<code>.../MMCA.Common.UI/Services/ListPageStateService.cs:10</code>) carries page, page size, mobile page, sort,
+          density, filters and scroll position; <code>ListPageStateService</code> (<code>:71</code>) holds it in memory and mirrors
           it to <code>sessionStorage</code>, and <code>ListPageQueryStateService</code>
-          (<code>.../MMCA.Common.UI/Services/ListPageQueryStateService.cs:28</code>) encodes it into the URL. The URL is
+          (<code>.../MMCA.Common.UI/Services/ListPageQueryStateService.cs:29</code>) encodes it into the URL. The URL is
           the source of truth on initialization, with the in-memory entry as the fallback and scroll position
-          read only from it (<code>DataGridListPageBase.cs:286-331</code>); writes go to all three (<code>SaveCurrentState</code>,
-          <code>:1822</code>). Column filter state is restored and persisted through the <code>ColumnFilters</code> partial
-          (<code>ResolveColumnFilters</code>, <code>DataGridListPageBase.ColumnFilters.cs:49</code>); a save that passes no
-          column filters, as the mobile card path does (<code>:1619</code>), keeps the saved ones (<code>:1845</code>). Deferred writes are dropped once the user has navigated away, because the route is
-          pinned at initialization rather than read from the live URI at write time (<code>_ownRoutePath</code>, field at
-          <code>:1939</code>, pinned at <code>:291</code>; <code>IsOwnRouteCurrent</code>, <code>:1967</code>).</li>
+          read only from it (<code>DataGridListPageBase.cs:283-331</code>); writes go to all three (<code>SaveCurrentState</code>,
+          <code>DataGridListPageBase.StatePersistence.cs:19</code>). Column filter state is restored and persisted
+          through the <code>ColumnFilters</code> partial (<code>ResolveColumnFilters</code>,
+          <code>DataGridListPageBase.ColumnFilters.cs:49</code>); a save that passes no column filters, as the mobile
+          card path does (<code>DataGridListPageBase.Layout.cs:106</code>), keeps the saved ones
+          (<code>DataGridListPageBase.StatePersistence.cs:42</code>). Deferred writes are dropped once the user has
+          navigated away, because the route is pinned at initialization rather than read from the live URI
+          at write time (<code>_ownRoutePath</code>, field at <code>DataGridListPageBase.cs:337</code>, pinned at <code>:288</code>, read by
+          <code>GetRoutePath</code>, <code>DataGridListPageBase.Navigation.cs:114</code>; <code>IsOwnRouteCurrent</code>, <code>:140</code>).</li>
           </ul>
           <p><strong>Twenty application types inherit this base</strong>: thirteen in ADC (six directly, seven through the abstract
           <code>Pages/Common/EventFilteredListPageBase.cs:25</code>) and seven in Store, nineteen of them routable list
@@ -724,20 +749,20 @@
           for the binder, <code>EntityServiceBaseTests.cs</code> for the emitter) rather than end to end.</li>
           <li><strong>Retry budgets stack across hops, and are deliberately bounded rather than eliminated.</strong> A host that
           calls <code>AddServiceDefaults</code> applies the standard resilience handler to every factory client through
-          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>),
+          <code>ConfigureHttpClientDefaults</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139</code>),
           including <code>&quot;APIClient&quot;</code>. Because the UI base already makes up to four attempts, the shared
           per-hop retry count is pinned to <strong>one</strong>
-          (<code>HttpResilienceDefaults.cs:32</code>, reasoned at <code>:23-31</code>, applied at <code>Extensions.cs:74</code>), with the reason stated in both
+          (<code>HttpResilienceDefaults.cs:32</code>, reasoned at <code>:23-31</code>, applied at <code>Extensions.cs:88</code>), with the reason stated in both
           places: full budgets at every hop turned a backend brownout into an up-to-16x request storm. The
           shared handler also never replays a POST or PATCH
-          (<code>options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch)</code>, <code>Extensions.cs:85</code>), because a
+          (<code>options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch)</code>, <code>Extensions.cs:99</code>), because a
           timed-out attempt may still be running server-side and the handler does not look for an
           idempotency key (even on <code>&quot;APIClient&quot;</code>, where the UI base&#39;s creates and join POSTs do carry one),
           so a client create is retried only by the UI base, under its key. It also wraps the handler&#39;s own
-          <code>ShouldHandle</code> (<code>Extensions.cs:94-99</code>) to refuse two responses the UI base refuses too: a 429
+          <code>ShouldHandle</code> (<code>Extensions.cs:108-113</code>) to refuse two responses the UI base refuses too: a 429
           whose <code>Retry-After</code> exceeds <code>MaxRetryAfterWait</code> (the same <code>RetryAfterHeader.ExceedsRetryBudget</code>
-          check, <code>:96</code>), so a rate-limited request is retried at neither layer rather than held open for
-          the rest of the window, and a 500 marked <code>CommitOutcomeUnknown</code> (<code>:97</code>, reasoned at <code>:91-93</code>), so
+          check, <code>:110</code>), so a rate-limited request is retried at neither layer rather than held open for
+          the rest of the window, and a 500 marked <code>CommitOutcomeUnknown</code> (<code>:111</code>, reasoned at <code>:101-107</code>), so
           a PUT or DELETE is not run again against a write that may be durable. The cost is that the
           effective attempt count for a UI action is a product of two layers and cannot be read off either
           one alone.</li>
@@ -760,8 +785,8 @@
           rule; any other transient fault on such a write surfaces to the user instead of being absorbed.</li>
           <li><strong>The list-page base is deep.</strong> It coordinates render-mode-aware persistence, three state stores, JS
           interop for scroll tracking, and two MudDataGrid v9 parameter-setter workarounds
-          (<code>RestoreCurrentPageAfterRowsPerPageReset</code>, <code>DataGridListPageBase.cs:844</code>, and the
-          <code>RestoreGridStateAsync</code> safety net, <code>:905</code>). That depth is the price of twenty pages behaving
+          (<code>RestoreCurrentPageAfterRowsPerPageReset</code>, <code>DataGridListPageBase.Restore.cs:29</code>, and the
+          <code>RestoreGridStateAsync</code> safety net, <code>:90</code>), spread across the main file and ten partial siblings. That depth is the price of twenty pages behaving
           identically, but it makes the base itself the hardest type in the UI package to change safely.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -1209,6 +1234,59 @@
           <code>SaveCurrentState</code> <code>:1822</code> (column filters kept <code>:1845</code>), the <code>_ownRoutePath</code> field <code>:1939</code>,
           <code>IsOwnRouteCurrent</code> <code>:1967</code> and the mobile properties <code>:93-96</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The hierarchy, the retry policy, the idempotency-key mint, the
+          <code>Result</code> dispatch, the adoption counts and the list-page contract are unchanged; the per-circuit
+          rule&#39;s reach and the <code>IdempotentReadRetry</code> callers were recorded wrongly, the list-page base is now
+          split across partial files, and anchors moved.</p>
+          <ol>
+          <li><strong>The per-circuit UI state rule runs in all four repos.</strong> The Decision bullet said MMCA.Helpdesk
+          declares no subclass; it declares one
+          (<code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Ui/StateManagementConventionTests.cs:11</code>)
+          with no <code>AllowedStaticMembers</code> override, so it exempts nothing. The bullet now lists it beside
+          Common, ADC and Store.</li>
+          <li><strong>Common&#39;s <code>ApiFileFetcher</code> runs its GET through <code>IdempotentReadRetry</code>.</strong> The bullet said the rest
+          of Common does not call the helper; <code>ApiFileFetcher</code> executes through its internal <code>Policy</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:93</code>, property at
+          <code>IdempotentReadRetry.cs:24</code>), so the bullet now says the public entry point is still only
+          <code>GetAsync</code> (<code>:35-44</code>) and names this framework caller. Helpdesk still has none. The twelve
+          application call sites across nine files hold.</li>
+          <li><strong><code>DataGridListPageBase&lt;TDto&gt;</code> is split across partial files.</strong> The class is at
+          <code>DataGridListPageBase.cs:21</code> with ten partial siblings, so the list-page section cites each
+          member in the file that declares it, and the sort is recorded as resolved once at load start in
+          <code>LoadPagedAsync</code> (<code>DataGridListPageBase.PagedLoad.cs:131</code>) and passed into the fetch.</li>
+          <li>Anchors re-verified against current source: in <code>DataGridListPageBase.cs</code> <code>LoadFailed</code> <code>:52</code>,
+          <code>EmptyConfirmed</code> <code>:63-67</code>, <code>IsMobile</code> <code>:72</code>, the mobile properties <code>:90-93</code>,
+          <code>PrerenderFetchTimeoutMs</code> <code>:125</code>, <code>_newestPagedLoad</code> <code>:139</code>, <code>VirtualizeGrid</code> <code>:224</code>, the restore
+          <code>:283-331</code> (route pinned <code>:288</code>) and the <code>_ownRoutePath</code> field <code>:337</code>; in
+          <code>DataGridListPageBase.PagedLoad.cs</code> <code>LoadServerDataAsync</code> <code>:32</code>, <code>OnBeforeFetchAsync</code> <code>:58</code>
+          (called <code>:203</code>), <code>LoadPagedAsync</code> <code>:118</code>, <code>NewestPagedResultAsync</code> <code>:173</code>, <code>FetchPagedAsync</code>
+          <code>:190</code>, <code>FetchWithinRangeAsync</code> <code>:252</code> (page conversion <code>:261</code>, clamp refetch <code>:279</code>),
+          <code>MovePagerToRows</code> <code>:294</code> (called <code>:157</code>, <code>:225</code>) and <code>EmptyConfirmed</code> sets <code>:153</code>, <code>:229</code>; in
+          <code>DataGridListPageBase.FetchParameters.cs</code> <code>ExtractGridFilters</code> <code>:19</code>, <code>ApplyAdditionalFilters</code>
+          <code>:53</code> (alias <code>:73</code>), <code>ExtractSortParameters</code> <code>:77</code>, <code>ResolveSortParameters</code> <code>:90</code>; in
+          <code>DataGridListPageBase.Fetch.cs</code> <code>LoadVirtualizedServerDataAsync</code> <code>:34</code> (its <code>RunFetchAsync</code> and
+          <code>ExtractGridFilters</code> calls <code>:52</code>, <code>:60</code>, <code>EmptyConfirmed</code> <code>:88</code>), <code>RunFetchAsync</code> <code>:131</code> (cleared
+          <code>:140</code>, <code>:141</code>, superseded catch <code>:165</code>, set <code>:176</code>), <code>FailedFetch</code> <code>:194</code> (set <code>:197</code>),
+          <code>CreateFetchCts</code> <code>:238</code> (timeout <code>:245</code>), <code>ResetCancellationTokenAsync</code> <code>:255</code>, <code>IsCurrentLoad</code>
+          <code>:289</code>, <code>ThrowIfSuperseded</code> <code>:296</code>; in <code>DataGridListPageBase.Layout.cs</code>
+          <code>NotifyBrowserViewportChangeAsync</code> <code>:10</code> and <code>LoadMobileDataAsync</code> <code>:64</code> (<code>EmptyConfirmed</code> <code>:99</code>,
+          save without column filters <code>:106</code>); <code>SaveCurrentState</code> <code>DataGridListPageBase.StatePersistence.cs:19</code>
+          (saved filters kept <code>:42</code>); <code>GetRoutePath</code> and <code>IsOwnRouteCurrent</code>
+          <code>DataGridListPageBase.Navigation.cs:114</code>, <code>:140</code>; <code>RestoreCurrentPageAfterRowsPerPageReset</code> and
+          <code>RestoreGridStateAsync</code> <code>DataGridListPageBase.Restore.cs:29</code>, <code>:90</code> (virtualized skip <code>:96</code>);
+          <code>ListPageState</code> <code>ListPageStateService.cs:10</code>, <code>ListPageStateService</code> <code>:71</code>,
+          <code>ListPageQueryStateService.cs:29</code>; the singleton-registration pattern
+          <code>StateManagementConventionTestsBase.cs:136-140</code>; the UI <code>DependencyInjection.cs</code> registration
+          <code>:170-193</code> (flag <code>:166-167</code>, base address <code>:182</code>, timeout <code>:188</code>, <code>Accept</code> <code>:190</code>, handlers
+          <code>:192-193</code>, proxy <code>:195-201</code>, add <code>:200</code>); in <code>Extensions.cs</code> <code>ConfigureHttpClientDefaults</code>
+          <code>:72-139</code>, <code>AddStandardResilienceHandler</code> <code>:83</code>, retry count <code>:88</code>, <code>DisableFor</code> <code>:99</code>, the
+          <code>ShouldHandle</code> wrap <code>:108-113</code> (<code>ExceedsRetryBudget</code> <code>:110</code>, <code>CommitOutcomeUnknown</code> <code>:111</code>,
+          reasoning <code>:101-107</code>) and service discovery <code>:115</code>; Store&#39;s <code>StoreHome.razor.cs</code> inject <code>:47</code> and
+          call <code>:96</code>, <code>CatalogBrowse.razor.cs</code> inject <code>:30</code> and loads <code>:211</code>, <code>:285</code>;
+          <code>OrganizerFeedbackService.cs</code> base clauses <code>:16</code> and <code>:58</code>; and the removal of the client
+          rethrow exception types at <code>MMCA.Common/CHANGELOG.md:549</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1248,6 +1326,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

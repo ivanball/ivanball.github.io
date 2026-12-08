@@ -1,7 +1,7 @@
 # ADR-082: Two-Tier Cross-Origin Posture: Allow-Listed Service Policies, an Any-Header Gateway Policy
 
 ## Status
-Accepted (2026-08-14). Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the ADC and Store browser clients now send API traffic through the UI host's same-origin proxy (ADR-131), whose own deny-all cross-origin gate replaces the "no UI API surface" statement; anchors refreshed. Revised 2026-10-26: anchors refreshed after the host, Bicep and pipeline-extension lines shifted. Revised 2026-10-28: anchors refreshed after the host and Bicep lines shifted again. Revised 2026-11-23: the service hosts now reach `AddCommonCors` and `UseCommonMiddlewarePipeline()` through the MMCA.Common.ServiceHost package and the UI heads reach the same-origin proxy through the UI.Web host package, the service header allow-list is recorded as a fixed four that omits headers the framework reads, the unsupported SignalR load-bearing claim is withdrawn, and anchors are refreshed. Revised 2026-12-06: anchors refreshed after the framework pipeline, service-host, UI host, proxy and Bicep lines shifted.
+Accepted (2026-08-14). Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the ADC and Store browser clients now send API traffic through the UI host's same-origin proxy (ADR-131), whose own deny-all cross-origin gate replaces the "no UI API surface" statement; anchors refreshed. Revised 2026-10-26: anchors refreshed after the host, Bicep and pipeline-extension lines shifted. Revised 2026-10-28: anchors refreshed after the host and Bicep lines shifted again. Revised 2026-11-23: the service hosts now reach `AddCommonCors` and `UseCommonMiddlewarePipeline()` through the MMCA.Common.ServiceHost package and the UI heads reach the same-origin proxy through the UI.Web host package, the service header allow-list is recorded as a fixed four that omits headers the framework reads, the unsupported SignalR load-bearing claim is withdrawn, and anchors are refreshed. Revised 2026-12-06: anchors refreshed after the framework pipeline, service-host, UI host, proxy and Bicep lines shifted. Revised 2026-12-08: anchors refreshed after the framework pipeline builder and ADC gateway Bicep lines shifted, and the step-order test range now includes its assertion.
 
 ## Context
 Both deployed applications put a YARP gateway in front of per-module service hosts (ADR-008), and
@@ -52,9 +52,9 @@ deliberately broader one for gateways.
   registration.** The selection is one named step of the ADR-079 pipeline: the `Cors` step calls
   `app.UseCors(...)` with `CorsPolicyAllowAll` when `app.Environment.IsDevelopment()` and
   `CorsPolicyAllowSpecificOrigins` otherwise
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:88-92`),
-  seeded by `CreateDefault()` (`:31`) after the `Routing` step (`:78-80`) and before
-  `Authentication` (`:94-96`). Hosts reach it through `UseCommonMiddlewarePipeline()`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:89-93`),
+  seeded by `CreateDefault()` (`:32`) after the `Routing` step (`:79-81`) and before
+  `Authentication` (`:95-97`). Hosts reach it through `UseCommonMiddlewarePipeline()`
   (`WebApplicationExtensions.cs:28`, `:40`), which delegates to that builder (`:164`, `:166`).
   Registration stays environment-agnostic; one step decides the posture.
 - **The gateway gets a different policy, and it is the default policy.**
@@ -72,7 +72,7 @@ deliberately broader one for gateways.
   `#pragma warning disable S5122` whose comment points at the `Cors` step of
   `MiddlewarePipelineBuilder.CreateDefault` as the place that gates it
   (`WebApplicationBuilderExtensions.cs:152-157`; the gating step itself is
-  `MiddlewarePipelineBuilder.cs:88-92`); the gateway's Development branch is the same shape
+  `MiddlewarePipelineBuilder.cs:89-93`); the gateway's Development branch is the same shape
   under the same suppression (`GatewayCorsExtensions.cs:34-41`), selected by `environment
   .IsDevelopment()` at registration time because the gateway has only one policy slot.
 - **Allowed origins are configuration, empty by default, filled at deploy time.** Every host ships
@@ -83,7 +83,7 @@ deliberately broader one for gateways.
   `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:21-22`), and Bicep injects the
   real value into the gateway container of both applications as
   `Cors__AllowedOrigins__0`, pointing at the UI container app's FQDN
-  (`MMCA.ADC/infra/main.bicep:3477`, `MMCA.Store/infra/main.bicep:2921`). With the ADC and Store
+  (`MMCA.ADC/infra/main.bicep:3496`, `MMCA.Store/infra/main.bicep:2921`). With the ADC and Store
   WebAssembly clients routed through the same-origin proxy (Context), no first-party browser fetch
   to the gateway remains, so that allow-listed UI origin now governs no cross-origin browser call
   from the UI; the grant stays in place for any client that still calls the gateway from that
@@ -177,7 +177,7 @@ on them. Helpdesk's UI host does not adopt the proxy.
   `MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Gateway/GatewayCorsExtensionsTests.cs:22`, `:36`,
   `:46` for the gateway), not a real preflight response. For service hosts the position of `UseCors`
   is still pinned, by the shared pipeline's step-order test
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Pipeline/MiddlewarePipelineBuilderTests.cs:14-39`,
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Pipeline/MiddlewarePipelineBuilderTests.cs:14-40`,
   `Cors` between `Routing` and `Authentication`); the gateways' hand-written `app.UseCors()` has no
   such guard, so an ordering regression there would not be caught by a test.
 
@@ -360,6 +360,19 @@ unchanged; only anchors moved.
    (`:82`, `:123`) and ADR-058 (`:89-91`) cross-references. `GatewayCorsExtensions.cs`, the
    `appsettings.json` entries, the `api-version`, `Idempotency-Key` and `If-Match` anchors and the
    test anchors were re-checked and did not move.
+
+## Revision (2026-12-08)
+Re-verified against current source. The two tiers, both policies and their shapes, the environment
+selection step and its `Routing` -> `JsonBodySizeLimit` -> `Cors` -> `Authentication` order, the
+deploy-time origin injection into the gateway container and the step-order test that pins it are
+unchanged; only anchors moved.
+
+1. Anchors re-verified against current source: the pipeline `Cors` step
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:89-93`),
+   `CreateDefault()` (`:32`), the `Routing` step (`:79-81`) and the `Authentication` step
+   (`:95-97`); the ADC gateway Bicep entry for `Cors__AllowedOrigins__0`
+   (`MMCA.ADC/infra/main.bicep:3496`); and the step-order test range, widened to include its
+   assertion (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Pipeline/MiddlewarePipelineBuilderTests.cs:14-40`).
 
 ## Related
 [ADR-079](079-shared-http-middleware-pipeline.md) (the shared middleware pipeline whose fixed order
