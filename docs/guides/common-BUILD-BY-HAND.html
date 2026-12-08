@@ -240,9 +240,11 @@
     Modules/  Architecture/       (the reference app ships three projects here; Integration/E2E are optional adds)</code></pre>
           <h3 id="directorypackagesprops-central-package-management"><code>Directory.Packages.props</code> (Central Package Management)</h3>
           <p>Versions live here, not in individual <code>.csproj</code> files. List <strong>every</strong> <code>MMCA.Common.*</code> package you
-          consume at one version (the count is owned by <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>), and keep <strong>MassTransit pinned
-          to v8</strong> (v9 needs a commercial license, enforced by a build gate in MMCA.Common, see
-          <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a>):</p>
+          consume at one version (the count is owned by <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener">FACTS.md</a>,
+          the lockstep rule by <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a>). Pin no messaging
+          library: the broker transports are framework code, and MassTransit is banned, so
+          <code>DependencyVersionTestsBase</code> fails the build on any <code>MassTransit*</code> entry
+          (<a href="../adr/118-message-transport-library-policy.html">ADR-118</a>):</p>
           <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-tag">&lt;<span class="hljs-name">Project</span>&gt;</span>
   <span class="hljs-tag">&lt;<span class="hljs-name">PropertyGroup</span>&gt;</span>
     <span class="hljs-tag">&lt;<span class="hljs-name">ManagePackageVersionsCentrally</span>&gt;</span>true<span class="hljs-tag">&lt;/<span class="hljs-name">ManagePackageVersionsCentrally</span>&gt;</span>
@@ -266,7 +268,7 @@
     <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.UI&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
     <span class="hljs-tag">&lt;<span class="hljs-name">PackageVersion</span> <span class="hljs-attr">Include</span>=<span class="hljs-string">&quot;MMCA.Common.Testing.Architecture&quot;</span> <span class="hljs-attr">Version</span>=<span class="hljs-string">&quot;1.265.1&quot;</span> /&gt;</span>
     <span class="hljs-comment">&lt;!-- Third-party versions: copy the relevant rows from MMCA.ADC/Directory.Packages.props --&gt;</span>
-    <span class="hljs-comment">&lt;!-- (EF Core, FluentValidation, Riok.Mapperly, Scrutor, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) --&gt;</span>
+    <span class="hljs-comment">&lt;!-- (EF Core, FluentValidation, Riok.Mapperly, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) --&gt;</span>
   <span class="hljs-tag">&lt;/<span class="hljs-name">ItemGroup</span>&gt;</span>
 <span class="hljs-tag">&lt;/<span class="hljs-name">Project</span>&gt;</span></code></pre>
           <p>Then in each <code>.csproj</code> you reference a package with <strong>no version</strong>:
@@ -737,8 +739,8 @@
           (the reference app&#39;s <code>PUT {id}/status</code>) uses a hand-written command instead and passes the same
           token as its init-only <code>RowVersion</code>: <code>new ChangeOrderStatusCommand(id, request.Status) { RowVersion = SupportsIfMatchAttribute.RequiredToken(HttpContext) }</code>.</p>
           <h3 id="what-the-pipeline-does-for-you">What the pipeline does for you</h3>
-          <p>Once <code>AddMmcaApplicationPipeline(...)</code> closes the pipeline (Phase 5), every handler is wrapped by the Scrutor decorator
-          chain (outermost first). See <a href="../adr/014-cqrs-decorator-pipeline.html">ADR-014</a>:</p>
+          <p>Once <code>AddMmcaApplicationPipeline(...)</code> closes the pipeline (Phase 5), every handler is wrapped by the framework&#39;s
+          decorator chain (outermost first). See <a href="../adr/014-cqrs-decorator-pipeline.html">ADR-014</a>:</p>
           <pre class="doc-pre" tabindex="0"><code class="">Commands: FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; Transactional -&gt; your handler
 Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Validating -&gt; Timeout -&gt; your handler</code></pre>
           <p>The order is load-bearing: authorization runs outside caching, so a denied query never reads or
@@ -1296,8 +1298,7 @@ builder.AddProject&lt;Projects.Contoso_Support_UI_Web&gt;(<span class="hljs-stri
           </blockquote>
           <p>When a new MMCA.Common release ships, upgrade in <strong>one pass</strong>: bump <strong>every</strong> <code>MMCA.Common.*</code> entry in
           <code>Directory.Packages.props</code> to the new version together. There is no phased rollout and no per-package
-          skew, and <code>FrameworkVersionConsistencyTestsBase</code> fails the build if you miss an entry. Keep MassTransit
-          at v8. See <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a> and the
+          skew, and <code>FrameworkVersionConsistencyTestsBase</code> fails the build if you miss an entry. See <a href="../adr/016-lockstep-versioning-masstransit-pin.html">ADR-016</a> and the
           <a href="common-VERSIONING.html">versioning policy</a>.</p>
           <p>If your app commits <code>packages.lock.json</code> files (the reference app deliberately does not), the pin bump
           is only half the upgrade: regenerate the locks with <code>dotnet restore &lt;your.slnx&gt; --force-evaluate</code> and
@@ -1402,8 +1403,8 @@ orders.WithJwksDiscovery(identity, gateway);   <span class="hljs-comment">// two
           <p>What changed for the application code: nothing. <code>WithSQLServerDataSource</code> now gives each service its own database
           (<code>Support_Identity</code>, <code>Support_Orders</code>, each with its own <code>OutboxMessages</code> table, so services never
           race for each other&#39;s outbox rows, see <a href="../adr/006-database-per-service.html">ADR-006</a>). The
-          <code>OrderOpenedIntegrationEvent</code> you wrote in Phase 3 now flows monolith-to-broker over MassTransit
-          instead of in-process, selected purely by configuration. Cross-service references become scalar columns
+          <code>OrderOpenedIntegrationEvent</code> you wrote in Phase 3 now flows monolith-to-broker over the framework&#39;s
+          broker transport instead of in-process, selected purely by configuration. Cross-service references become scalar columns
           plus eventual consistency through the outbox, never cross-database foreign keys.</p>
           <hr>
           <h2 id="verification-checklist">Verification checklist</h2>

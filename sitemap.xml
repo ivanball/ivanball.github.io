@@ -67,7 +67,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -117,7 +117,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -247,7 +247,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1002,7 +1002,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/governance/adc-ArchitectureScorecard.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1017,12 +1017,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/governance/common-ArchitectureScorecard.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/governance/common-RemediationBacklog.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1067,12 +1067,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-BUILD-BY-HAND.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-CAPABILITIES.html</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1112,12 +1112,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-TEMPLATES.html</loc>
-    <lastmod>2026-10-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/common-VERSIONING.html</loc>
-    <lastmod>2026-11-24</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

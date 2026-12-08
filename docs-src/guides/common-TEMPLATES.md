@@ -460,7 +460,7 @@ navigation eager-loads it, and leaving the parameter off passes an empty list. T
 into `nameof(...)`, so pass one your aggregate actually has (`Comments` is the only one a scaffolded
 aggregate owns).
 
-Handlers are convention-scanned by Scrutor, so there is no DI registration to add. Two things do
+Handlers are convention-scanned by the framework's own assembly scan, so there is no DI registration to add. Two things do
 need you:
 
 - **The command slice calls `--domain-method` on your aggregate**, and the scaffold cannot invent it.

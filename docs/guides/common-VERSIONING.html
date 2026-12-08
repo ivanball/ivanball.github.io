@@ -213,8 +213,10 @@
           <ul>
           <li>All package versions are centrally pinned (<code>Directory.Packages.props</code>).</li>
           <li>NuGet <strong>lock files</strong> are committed for reproducible restores.</li>
-          <li><code>MassTransit</code> is pinned to <strong>v8</strong> by policy (v9 needs a commercial license), enforced by a
-          fitness test, not just a comment.</li>
+          <li>No messaging library: the broker transports are framework code over the vendor SDKs, and
+          <code>MassTransit</code> is <strong>banned</strong> outright, enforced by a fitness test that fails the build on any
+          <code>MassTransit*</code> pin, not just a comment
+          (<a href="../adr/118-message-transport-library-policy.html">ADR-118</a>).</li>
           <li>A <strong>CycloneDX SBOM</strong> is produced at release; dependency vulnerabilities are audited in CI.</li>
           </ul>
           
