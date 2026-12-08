@@ -750,7 +750,7 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           navigation eager-loads it, and leaving the parameter off passes an empty list. The name goes straight
           into <code>nameof(...)</code>, so pass one your aggregate actually has (<code>Comments</code> is the only one a scaffolded
           aggregate owns).</p>
-          <p>Handlers are convention-scanned by Scrutor, so there is no DI registration to add. Two things do
+          <p>Handlers are convention-scanned by the framework&#39;s own assembly scan, so there is no DI registration to add. Two things do
           need you:</p>
           <ul>
           <li><strong>The command slice calls <code>--domain-method</code> on your aggregate</strong>, and the scaffold cannot invent it.

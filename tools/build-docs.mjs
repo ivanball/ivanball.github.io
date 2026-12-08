@@ -261,6 +261,49 @@ const articleByPage = new Map(ARTICLES.filter((a) => a.page).map((a) => [a.page,
   if (problems.length) throw new Error(`Article series out of step:\n  ${problems.join("\n  ")}`);
 }
 
+/* Retired dependencies in the framework guides. MassTransit left MMCA.Common in
+   1.316.0 (ADR-118) and Scrutor in 1.324.0 (ADR-014), and a guide that still names
+   either as the broker or the decoration mechanism contradicts the code. A
+   common-* guide may name one only in a sentence that also links an ADR or states
+   the ban. Sentences are read within a unit (a paragraph, a list item with its
+   wrapped lines, a table row, or one line of a code fence), so a link in the next
+   sentence does not excuse a stale one. ADRs are not scanned: they record history
+   on purpose. */
+const RETIRED_DEPENDENCY = /\b(MassTransit|Scrutor)\b/;
+const RETIRED_ADR_LINK = /\]\([^)]*adr\/\d{3}-[^)]*\)/;
+const RETIRED_BAN_STATEMENT = /\b(bans?|banned|forbidden|must not|never|refused|leaking|fails the build if)\b/i;
+function guideUnits(md) {
+  const units = [];
+  let current = null;
+  let fenced = false;
+  md.split(/\r?\n/).forEach((line, i) => {
+    if (/^\s{0,3}```/.test(line)) { fenced = !fenced; current = null; return; }
+    if (fenced) { units.push({ line: i + 1, text: line }); return; }
+    if (line.trim() === "") { current = null; return; }
+    if (current === null || /^\s{0,3}([-*+]\s|\d+\.\s|\|)/.test(line)) {
+      current = { line: i + 1, text: line };
+      units.push(current);
+    } else {
+      current.text += `\n${line}`;
+    }
+  });
+  return units;
+}
+{
+  const problems = [];
+  for (const f of guideFiles.filter((g) => g.startsWith("common-"))) {
+    for (const u of guideUnits(readFileSync(path.join(GUIDES_SRC, f), "utf8"))) {
+      for (const sentence of u.text.split(/(?<=[.!?])\s+(?=[A-Z[(*`])/)) {
+        const m = RETIRED_DEPENDENCY.exec(sentence);
+        if (m && !RETIRED_ADR_LINK.test(sentence) && !RETIRED_BAN_STATEMENT.test(sentence)) {
+          problems.push(`docs-src/guides/${f}:${u.line} names ${m[1]} with no ADR link and no statement of the ban`);
+        }
+      }
+    }
+  }
+  if (problems.length) throw new Error(`Retired dependency named in a common-* guide:\n  ${problems.join("\n  ")}`);
+}
+
 const collections = [
   {
     id: "adr",

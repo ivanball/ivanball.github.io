@@ -129,9 +129,11 @@ Contoso.Support/
 ### `Directory.Packages.props` (Central Package Management)
 
 Versions live here, not in individual `.csproj` files. List **every** `MMCA.Common.*` package you
-consume at one version (the count is owned by [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md)), and keep **MassTransit pinned
-to v8** (v9 needs a commercial license, enforced by a build gate in MMCA.Common, see
-[ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md)):
+consume at one version (the count is owned by [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md),
+the lockstep rule by [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md)). Pin no messaging
+library: the broker transports are framework code, and MassTransit is banned, so
+`DependencyVersionTestsBase` fails the build on any `MassTransit*` entry
+([ADR-118](../adr/118-message-transport-library-policy.md)):
 
 ```xml
 <Project>
@@ -157,7 +159,7 @@ to v8** (v9 needs a commercial license, enforced by a build gate in MMCA.Common,
     <PackageVersion Include="MMCA.Common.Testing.UI" Version="1.265.1" />
     <PackageVersion Include="MMCA.Common.Testing.Architecture" Version="1.265.1" />
     <!-- Third-party versions: copy the relevant rows from MMCA.ADC/Directory.Packages.props -->
-    <!-- (EF Core, FluentValidation, Riok.Mapperly, Scrutor, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) -->
+    <!-- (EF Core, FluentValidation, Riok.Mapperly, xunit.v3, Aspire.*, Yarp, the 5 analyzers, etc.) -->
   </ItemGroup>
 </Project>
 ```
@@ -688,8 +690,8 @@ SupportsIfMatchAttribute.RequiredToken(HttpContext) }`.
 
 ### What the pipeline does for you
 
-Once `AddMmcaApplicationPipeline(...)` closes the pipeline (Phase 5), every handler is wrapped by the Scrutor decorator
-chain (outermost first). See [ADR-014](../adr/014-cqrs-decorator-pipeline.md):
+Once `AddMmcaApplicationPipeline(...)` closes the pipeline (Phase 5), every handler is wrapped by the framework's
+decorator chain (outermost first). See [ADR-014](../adr/014-cqrs-decorator-pipeline.md):
 
 ```
 Commands: FeatureGate -> Authorization -> Logging -> Caching -> Validating -> Timeout -> Transactional -> your handler
@@ -1296,8 +1298,7 @@ dotnet test --project Tests/Architecture/Contoso.Support.Architecture.Tests/Cont
 
 When a new MMCA.Common release ships, upgrade in **one pass**: bump **every** `MMCA.Common.*` entry in
 `Directory.Packages.props` to the new version together. There is no phased rollout and no per-package
-skew, and `FrameworkVersionConsistencyTestsBase` fails the build if you miss an entry. Keep MassTransit
-at v8. See [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md) and the
+skew, and `FrameworkVersionConsistencyTestsBase` fails the build if you miss an entry. See [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md) and the
 [versioning policy](common-VERSIONING.md).
 
 If your app commits `packages.lock.json` files (the reference app deliberately does not), the pin bump
@@ -1428,8 +1429,8 @@ orders.WithJwksDiscovery(identity, gateway);   // two-arg gateway form: orders v
 What changed for the application code: nothing. `WithSQLServerDataSource` now gives each service its own database
 (`Support_Identity`, `Support_Orders`, each with its own `OutboxMessages` table, so services never
 race for each other's outbox rows, see [ADR-006](../adr/006-database-per-service.md)). The
-`OrderOpenedIntegrationEvent` you wrote in Phase 3 now flows monolith-to-broker over MassTransit
-instead of in-process, selected purely by configuration. Cross-service references become scalar columns
+`OrderOpenedIntegrationEvent` you wrote in Phase 3 now flows monolith-to-broker over the framework's
+broker transport instead of in-process, selected purely by configuration. Cross-service references become scalar columns
 plus eventual consistency through the outbox, never cross-database foreign keys.
 
 ---
