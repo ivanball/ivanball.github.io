@@ -340,7 +340,9 @@
           MMCA.Common 1.316.0; the transport-library decision is ADR-118&#39;s), the title drops the pin, Decision 1
           no longer names MinVer, Decision 3 keeps the license-pin pattern with no live instance and a gate
           that is now a prefix ban subclassed by all four repos, and <strong>Transport exit options</strong> is closed as
-          history.</p>
+          history.
+          Revised 2026-12-08: the freshness composite action pin is restated as v1.340.0 and the live anchors
+          are refreshed against MMCA.Common <code>main</code> at 1.341.0.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common publishes its <code>MMCA.Common.*</code> NuGet package set (see <code>FACTS.md</code> for the authoritative
           list and count) consumed by three downstream repos: the two
@@ -386,11 +388,11 @@
           MassTransit below major 9 was the last one (v9 demands <code>MT_LICENSE</code> at startup, so every
           broker-enabled host crashed without one), and it ended when MassTransit left the framework in
           MMCA.Common 1.316.0: the four broker transports are now framework code over the vendor SDKs
-          (<code>MMCA.Common/CHANGELOG.md:579</code>, under the 1.316.0 heading at <code>:577</code>), and the transport-library
+          (<code>MMCA.Common/CHANGELOG.md:648</code>, under the 1.316.0 heading at <code>:646</code>), and the transport-library
           decision is <a href="118-message-transport-library-policy.html">ADR-118</a>&#39;s (Amendment 2026-11-23, at
-          <code>:480</code>). No <code>MassTransit*</code> <code>PackageVersion</code> remains in Common
-          (<code>MMCA.Common/Directory.Packages.props:164-167</code>; the native Service Bus SDK is pinned at <code>:173</code>),
-          and the <code>MassTransit*</code> dependabot ignore went with it (<code>MMCA.Common/CHANGELOG.md:613</code>).
+          <code>:490</code>). No <code>MassTransit*</code> <code>PackageVersion</code> remains in Common
+          (<code>MMCA.Common/Directory.Packages.props:166-169</code>; the native Service Bus SDK is pinned at <code>:175</code>),
+          and the <code>MassTransit*</code> dependabot ignore went with it (<code>MMCA.Common/CHANGELOG.md:682</code>).
           SixLabors.ImageSharp, the earlier second instance (gated below major 4), left in v1.258.0. The
           fitness function that remains is a ban, not a ceiling: <code>DependencyVersionTestsBase</code> holds one
           test, <code>MassTransit_MustNotBeReferenced</code>, which fails on any <code>PackageVersion</code> whose id starts with
@@ -400,7 +402,7 @@
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:51-52</code>,
           <code>:61</code>); the ban is owned by ADR-118, not by this record. The pin-a-major helper this pattern used,
           <code>ArchitectureRules.PinnedPackageMajorBelow</code>, was removed in 1.328.0 once it had no use
-          (<code>MMCA.Common/CHANGELOG.md:289</code>), so a new license-boundary pin would bring its own rule. None of
+          (<code>MMCA.Common/CHANGELOG.md:358</code>), so a new license-boundary pin would bring its own rule. None of
           the semver-major ignores under <code>ignore:</code> (<code>MMCA.Common/.github/dependabot.yml:58</code>) is
           license-motivated: <code>Microsoft.VisualStudio.Threading.Analyzers</code> (<code>:62</code>), <code>StackExchange.Redis</code>
           (<code>:65</code>), <code>Xamarin.Firebase.Messaging</code> (<code>:70</code>), <code>Microsoft.EntityFrameworkCore*</code> (<code>:81</code>),
@@ -453,9 +455,9 @@
           <h2 id="transport-exit-options">Transport exit options</h2>
           <p>This section is closed. It tracked the move off MassTransit v8, and the move is done: MMCA.Common 1.316.0 removed MassTransit and ships the
           four broker transports as framework code over the vendor SDKs behind the unchanged <code>IMessageBus</code>
-          (<code>MMCA.Common/CHANGELOG.md:579</code>). <a href="118-message-transport-library-policy.html">ADR-118</a> owns that
+          (<code>MMCA.Common/CHANGELOG.md:648</code>). <a href="118-message-transport-library-policy.html">ADR-118</a> owns that
           decision; its Amendment (2026-11-23) reverses its decision 4 and chooses the raw-SDK option over
-          Wolverine (<code>118-message-transport-library-policy.md:480</code>, <code>:483</code>). Of the three candidates first
+          Wolverine (<code>118-message-transport-library-policy.md:490</code>, <code>:493</code>). Of the three candidates first
           sketched here on 2026-08-28 (the OpenTransit community fork, a commercial MassTransit v9 license,
           and a direct <code>Azure.Messaging.ServiceBus</code> implementation), the third is the shape that shipped, for
           every transport rather than Service Bus alone. The <code>using MassTransit</code> inventory this section once
@@ -476,19 +478,19 @@
           <code>IBrokerTransport</code> contract itself changed in 1.316.0: <code>Configure(IBusRegistrationConfigurator, BrokerTransportContext)</code> became <code>Register(IServiceCollection, BrokerTransportContext)</code> and
           <code>MaxRedeliveryDelay</code> was added
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:36</code>,
-          <code>:53</code>; <code>MMCA.Common/CHANGELOG.md:579</code>).</p>
+          <code>:53</code>; <code>MMCA.Common/CHANGELOG.md:648</code>).</p>
           <p>The proving ground also remains: both consumers&#39; nightlies run an Azure Service Bus emulator smoke
           against their real integration-event contracts, and the tier is authoritative rather than advisory
-          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:160</code>, the gating rationale from <code>:134</code>, and the
+          (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:169</code>, the gating rationale from <code>:143</code>, and the
           equivalent <code>servicebus-emulator-smoke</code> job in <code>MMCA.Store/.github/workflows/cross-service-tests.yml:168</code>,
           rationale from <code>:148</code>; the deploy-side halves are recorded in ADR-066 and ADR-064). The deploy gate
           is a recency gate, not a per-run one: <code>cross-service-freshness</code> requires the <code>cross-service</code> and
           <code>servicebus-emulator-smoke</code> jobs to have both succeeded in one completed run of
           <code>cross-service-tests.yml</code> (whatever triggered it, so a dispatched green run counts too) within
-          <code>window-days: &#39;5&#39;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:1374-1393</code>, window at <code>:1387</code>, jobs at
-          <code>:1389-1391</code>, <code>same-run</code> at <code>:1392</code>; <code>MMCA.Store/.github/workflows/deploy.yml:1158-1177</code>, window at
-          <code>:1171</code>, <code>same-run</code> at <code>:1176</code>), through the shared composite action pinned at v1.335.0
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1381</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1165</code>).
+          <code>window-days: &#39;5&#39;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:1391-1410</code>, window at <code>:1404</code>, jobs at
+          <code>:1406-1408</code>, <code>same-run</code> at <code>:1409</code>; <code>MMCA.Store/.github/workflows/deploy.yml:1158-1177</code>, window at
+          <code>:1171</code>, <code>same-run</code> at <code>:1176</code>), through the shared composite action pinned at v1.340.0
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1398</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1165</code>).
           The proof&#39;s age is floored to whole days and the gate fails only when that age exceeds the window
           (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:25-26</code>, <code>:158-164</code>), so a red nightly blocks
           a deploy only once the last run green on both jobs is six or more whole days old.</p>
@@ -846,6 +848,29 @@
           citation at <code>MMCA.Common/AGENTS.md:40</code> (previously <code>:39</code>), with <code>Directory.Build.props:87-90</code>
           unchanged. Anchors inside earlier revisions and amendments are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source (MMCA.Common, MMCA.ADC and MMCA.Store <code>main</code>).
+          The lockstep rule, the one-pass sweep, the ended MassTransit pin and the five-day <code>same-run</code>
+          broker-proof gate are unchanged. What moved is the line numbers the live sections cite, and the
+          version of the shared freshness composite action both consumers pin.</p>
+          <ol>
+          <li><strong>Transport exit options</strong> now says the <code>cross-service-freshness</code> step uses the composite action
+          pinned at v1.340.0 in both consumers (<code>MMCA.ADC/.github/workflows/deploy.yml:1398</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1165</code>), previously v1.335.0.</li>
+          <li>Anchors re-verified against current source: the 1.316.0 MassTransit-removal entry at
+          <code>MMCA.Common/CHANGELOG.md:648</code> under the heading at <code>:646</code>, the dropped <code>MassTransit*</code> dependabot
+          ignore at <code>:682</code> and the 1.328.0 <code>PinnedPackageMajorBelow</code> removal at <code>:358</code> (previously <code>:579</code>,
+          <code>:577</code>, <code>:613</code>, <code>:289</code>); the messaging comment in <code>MMCA.Common/Directory.Packages.props:166-169</code>
+          and <code>Azure.Messaging.ServiceBus</code> at <code>:175</code> (previously <code>:164-167</code>, <code>:173</code>); ADR-118&#39;s Amendment
+          (2026-11-23) at <code>118-message-transport-library-policy.md:490</code>, the raw-SDK choice at <code>:493</code>
+          (previously <code>:480</code>, <code>:483</code>); the ADC <code>servicebus-emulator-smoke</code> job at
+          <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:169</code>, rationale from <code>:143</code> (previously <code>:160</code>,
+          <code>:134</code>); the ADC <code>cross-service-freshness</code> step at <code>MMCA.ADC/.github/workflows/deploy.yml:1391-1410</code>
+          (window <code>:1404</code>, jobs <code>:1406-1408</code>, <code>same-run</code> <code>:1409</code>), previously <code>:1374-1393</code> (<code>:1387</code>,
+          <code>:1389-1391</code>, <code>:1392</code>). The Store anchors are unchanged. Anchors inside earlier revisions and
+          amendments (the <code>MMCA.Common/AGENTS.md</code> citation, now <code>:41</code>, and <code>PublicAPI.Shipped.txt</code>, now
+          <code>:130</code>) are left as recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the fitness-function posture the license-pin pattern follows), ADR-003 / ADR-006 (the
           outbox and database-per-service flows the broker transports carry).
@@ -879,6 +904,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#amendment-2026-11-24-the-tag-is-the-version-without-minver">Amendment (2026-11-24): the tag is the version, without MinVer</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -14,6 +14,7 @@ Amended 2026-11-12: the test tier gains `ServiceHostTestFactory` and `ReplaceWit
 Revised 2026-11-23: four consumer-host bases outside the seven (`AuthPreferencesTestsBase`, `FallbackAuthorizationTestsBase`, `UiHostHardeningTestsBase`, `AppHostBicepParityTestsBase`) are recorded with their ADC and Store subclasses, Store Catalog's own 412 test and Helpdesk's webhook-delivery registration are added, the lockstep pin is 1.315.0, and anchors are refreshed; see the Revision (2026-11-23) below.
 Revised 2026-12-05: MMCA.Helpdesk's UI host gains a booted-host test project that subclasses `SecurityHeadersTestsBase` and `UiHostHardeningTestsBase<Program, BoundedCircuitHandler>`, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
 Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a `UsesQueryCaching` switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, `ServiceHostTestFactory` exposes the OpenAPI document, the lockstep pin is 1.338.0, and anchors are refreshed; see the Revision (2026-12-06) below.
+Revised 2026-12-08: the consumers' `MMCA.Common.Shared` pin is split, with MMCA.ADC and MMCA.Store on 1.341.0 and MMCA.Helpdesk on 1.340.0 until its bump PR merges; see the Revision (2026-12-08) below.
 
 ## Context
 ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
@@ -803,6 +804,20 @@ and the anchors.
    block `ArchitectureTests.cs:317-321` and `:320-326`; the Store OpenAPI subclasses `:16` and the Store
    Catalog baseline `:31`; and the Context cross-references `015-architecture-fitness-functions.md:160`
    and `046-http-api-versioning.md:112`.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The decision stands: the seven contract bases, the subclass
+inventory and the `ServiceHostTestFactory` order recorded above are unchanged. Only the consumer pin
+moved.
+
+1. **The consumer pin is split across two releases.** On merged `main`, MMCA.ADC and MMCA.Store pin
+   `MMCA.Common.Shared` 1.341.0 (`MMCA.ADC/Directory.Packages.props:146`,
+   `MMCA.Store/Directory.Packages.props:28`), while MMCA.Helpdesk still pins 1.340.0
+   (`MMCA.Helpdesk/Directory.Packages.props:84`) because its 1.341.0 bump PR is not yet merged. None of
+   the three is on the 1.338.0 the 2026-12-06 Revision and Status sentence record.
+2. Anchors re-verified against current source: the three pin anchors above are unchanged in position
+   (`Directory.Packages.props:146`, `:28`, `:84`).
 
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not

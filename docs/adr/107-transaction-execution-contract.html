@@ -287,7 +287,9 @@
           filter records only a 2xx) and the API now answers the exception with the coded <code>CommitOutcomeUnknown</code> 500 that
           Common&#39;s clients never retry; the <code>ApplicationDbContext</code> key-fix-up save is recorded as a second commit-once path,
           the framework&#39;s second <code>ITransactional</code> command, its <code>PermissionRoleEditUnit</code> direct caller and Helpdesk&#39;s
-          <code>TicketCreateRequest</code> are added, and anchors are refreshed after the v1.338.0 release.</p>
+          <code>TicketCreateRequest</code> are added, and anchors are refreshed after the v1.338.0 release.
+          Revised 2026-12-08: anchors refreshed after the v1.340.0 release (the <code>ApplicationDbContext</code> key-fix-up save now
+          lives in its <code>SaveChanges</code> partial file).</p>
           <h2 id="context">Context</h2>
           <p>Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
           described below. <code>IUnitOfWork.ExecuteInTransactionAsync</code>
@@ -307,11 +309,11 @@
           other follows the same rules. When the audit trail is registered, the engine is relational, no transaction is
           open, automatic transactions are not switched off (<code>AutoTransactionBehavior</code> is not <code>Never</code>) and an audited
           insert still has a temporary key, <code>ApplicationDbContext</code> saves inside a transaction it opens itself, inside its own execution strategy
-          (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.cs:286-292</code>; async
-          <code>SaveWithKeyFixUpTransactionAsync</code> <code>:315</code>, sync <code>:355</code>). Its commit is never retried either: <code>TryCommitAsync</code>
-          (<code>:395</code>) and <code>TryCommit</code> (<code>:414</code>) turn a commit failure into a single-source <code>TransactionCommitAmbiguousException</code>
-          (<code>:409</code>, <code>:427</code>), thrown past the strategy (<code>:344-345</code>, <code>:380-381</code>). Any open transaction, an
-          <code>ExecuteInTransactionAsync</code> unit included, makes the save join it instead (<code>:289-290</code>).</p>
+          (<code>NeedsKeyFixUpTransaction</code>, <code>.../Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs:99-105</code>; async
+          <code>SaveWithKeyFixUpTransactionAsync</code> <code>:128</code>, sync <code>:168</code>). Its commit is never retried either: <code>TryCommitAsync</code>
+          (<code>:208</code>) and <code>TryCommit</code> (<code>:227</code>) turn a commit failure into a single-source <code>TransactionCommitAmbiguousException</code>
+          (<code>:222</code>, <code>:240</code>), thrown past the strategy (<code>:157-158</code>, <code>:193-194</code>). Any open transaction, an
+          <code>ExecuteInTransactionAsync</code> unit included, makes the save join it instead (<code>:102-103</code>).</p>
           <p>The name suggests &quot;begin, do work, commit&quot;. The behavior is materially more specific, and every one of those
           specifics is a durability decision. The delegate runs under EF Core&#39;s execution strategy, which for SQL Server and
           PostgreSQL alike is a retrying one with the same budget:
@@ -322,9 +324,9 @@
           and a failure of the commit itself must not be retried at all because its outcome is unknown.</p>
           <p>The neighbouring records decide around this without deciding it. ADR-014 decides that the Transactional decorator
           wraps a command and rolls back on failure, including on a returned failed <code>Result</code>. ADR-006 lists &quot;no cross-database
-          FKs or transactions&quot; as a trade-off of database-per-service (<code>006-database-per-service.md:87</code>). ADR-054 cites
+          FKs or transactions&quot; as a trade-off of database-per-service (<code>006-database-per-service.md:92</code>). ADR-054 cites
           &quot;transactions are per data source and best-effort sequential&quot; as a given it builds compensation on top of
-          (<code>054-saga-compensation-and-reconciliation.md:266-267</code>). Nothing in ADR-001 through ADR-106 records the execution,
+          (<code>054-saga-compensation-and-reconciliation.md:292-293</code>). Nothing in ADR-001 through ADR-106 records the execution,
           retry and ambiguity contract itself, which is the layer all three depend on.</p>
           <h2 id="decision">Decision</h2>
           <p><strong><code>ExecuteInTransactionAsync</code> is a re-entrant, retriable, commit-once unit: the whole delegate is the retriable
@@ -332,7 +334,7 @@
           <code>TransactionCommitAmbiguousException</code> naming what each physical source did rather than being retried or swallowed.</strong></p>
           <ol>
           <li><p><strong>One entry point, per-scope state.</strong> <code>IDbContextFactory</code> and <code>IUnitOfWork</code> are both registered scoped
-          (<code>.../Infrastructure/DependencyInjection.cs:110</code>, <code>:132</code>), and the transaction flag is an instance field
+          (<code>.../Infrastructure/DependencyInjection.cs:116</code>, <code>:138</code>), and the transaction flag is an instance field
           (<code>DbContextFactory.cs:87</code>), so the whole contract below is per request scope. <code>BeginTransaction</code> enlists every
           transaction-capable context and skips one already carrying a transaction (<code>:486-496</code>, <code>:494</code>); a context
           materialized later in the same scope is enlisted on creation (<code>:119-120</code>).</p>
@@ -399,7 +401,7 @@
           default ambiguity text plus a &quot;Per-source outcome&quot; clause that omits empty groups, so a single-source failure
           reads as one clause rather than three (<code>:105-124</code>). With one transactional source, the case every host runs today,
           the ambiguous source is the whole outcome (<code>:88-89</code>); the key-fix-up save in <code>ApplicationDbContext</code> always
-          reports that shape, its own source as the ambiguous one (<code>ApplicationDbContext.cs:409</code>, <code>:427</code>).</p>
+          reports that shape, its own source as the ambiguous one (<code>ApplicationDbContext.SaveChanges.cs:222</code>, <code>:240</code>).</p>
           </li>
           <li><p><strong>Rollback after a commit failure is best-effort in the literal sense.</strong> <code>AbandonAfterCommitFailure</code> rolls back
           whatever is still open and swallows a rollback that itself throws, on the grounds that the transaction is already
@@ -449,7 +451,7 @@
           <code>:34</code>), and Common&#39;s own clients never retry it: <code>AuthenticatedServiceBase</code>
           (<code>.../MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:285</code>), the offline write queue
           (<code>.../MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:285</code>) and the Aspire service defaults&#39; HTTP retry
-          condition (<code>.../MMCA.Common.Aspire/Extensions.cs:97</code>). Two test classes pin the contract:
+          condition (<code>.../MMCA.Common.Aspire/Extensions.cs:111</code>). Two test classes pin the contract:
           <code>.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs</code>, whose six
           cases pin the no-rerun wrapper, the dropped dispatch, the ordinary commit path, the still-retried pre-commit
           failure, the original failure surviving a rollback that throws, and the per-source report (<code>:73</code>, <code>:108</code>,
@@ -554,8 +556,8 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:18-19</code>,
           <code>:42-43</code>; section name <code>TaxSettings.cs:15</code>), so the network round trip the handler&#39;s comment names is opt-in. The write-phase remarks explain why the whole
           read-execute-write unit runs inside (<code>:126-133</code>) and why a commit failure is not retried (<code>:135-140</code>, citing this
-          record for the behavior MMCA.Common shipped in v1.135.0, <code>MMCA.Common/CHANGELOG.md:6117</code>, and that Store consumes at
-          v1.338.0, <code>MMCA.Store/Directory.Packages.props:28</code>). That is discipline, not enforcement: nothing checks that a
+          record for the behavior MMCA.Common shipped in v1.135.0, <code>MMCA.Common/CHANGELOG.md:6186</code>, and that Store consumes at
+          v1.340.0, <code>MMCA.Store/Directory.Packages.props:28</code>). That is discipline, not enforcement: nothing checks that a
           new handler keeps its commit dependencies inside the delegate.</li>
           <li><strong>Cosmos participation is silent.</strong> A Cosmos context in a transactional scope is skipped without a warning
           (<code>DbContextFactory.cs:899-900</code>), so a future host mixing engines gets partial atomicity with no signal at the call
@@ -801,6 +803,29 @@
           Store consumes MMCA.Common v1.338.0 (<code>MMCA.Store/Directory.Packages.props:28</code>). The anchors restated in the
           dated revisions above stay as written.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
+          rules, the second commit-once path, the <code>CommitOutcomeUnknown</code> handling and every adoption count are unchanged;
+          <code>ApplicationDbContext</code> is now a partial class, so the key-fix-up save moved into its <code>SaveChanges</code> file, and a
+          few other anchors and the Store package pin moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the key-fix-up save is in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs</code>
+          (<code>NeedsKeyFixUpTransaction</code> <code>:99-105</code>, the no-open-transaction join conditions <code>:102-103</code>, the
+          <code>AutoTransactionBehavior</code> check <code>:104</code>, <code>SaveWithKeyFixUpTransactionAsync</code> <code>:128</code>, the sync
+          <code>SaveWithKeyFixUpTransaction</code> <code>:168</code>, <code>TryCommitAsync</code> <code>:208</code>, <code>TryCommit</code> <code>:227</code>, the single-source
+          exception <code>:222</code> and <code>:240</code>, the throw past the strategy <code>:157-158</code> and <code>:193-194</code>), so the file the
+          2026-12-06 revision lists as <code>ApplicationDbContext.cs</code> among the six referencing the exception is this one
+          (still six files); the scoped registrations are at <code>DependencyInjection.cs:116</code> and <code>:138</code>; the Aspire
+          retry predicate that skips <code>CommitOutcomeUnknown</code> is at <code>.../MMCA.Common.Aspire/Extensions.cs:111</code>
+          (<code>AuthenticatedServiceBase.cs:285</code> and <code>OfflineWriteQueue.cs:285</code> hold); the v1.135.0 CHANGELOG heading is at
+          <code>MMCA.Common/CHANGELOG.md:6186</code> (its <code>TransactionCommitAmbiguousException</code> entry at <code>:6228</code>) and the
+          v1.330.0 heading and entry cited in the 2026-12-06 revision are at <code>:270</code> and <code>:282</code>; Store consumes
+          MMCA.Common v1.340.0 on merged <code>main</code> (<code>MMCA.Store/Directory.Packages.props:28</code>, every <code>MMCA.Common.*</code>
+          entry at the same version); the ADR-006 trade-off is at <code>006-database-per-service.md:92</code> and the ADR-054
+          premise at <code>054-saga-compensation-and-reconciliation.md:292-293</code>. The anchors restated in the dated
+          revisions above stay as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the Transactional decorator that is the main caller, and whose
           2026-07-19 revision decided the failed-<code>Result</code> rollback this record implements),
@@ -839,6 +864,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

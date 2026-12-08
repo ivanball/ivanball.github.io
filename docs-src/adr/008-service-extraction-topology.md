@@ -30,6 +30,10 @@ Gateway pipeline code, and anchors are refreshed.
 Amended 2026-12-05: the `Disabled*` stubs are gone (`IModule.RegisterDisabledStubs` is removed, ADR-059), so in Strangler Fig step (1) the combined host registers the extracted module's contracts as gRPC clients itself; see the Revision (2026-12-05) at the end.
 Revised 2026-12-06: the Conference host is recorded as registering two Engagement gRPC clients
 (bookmark counts and verified participants), and anchors are refreshed against current source.
+Revised 2026-12-08: asynchronous flows are recorded as running over the outbox through MMCA.Common's
+native broker transports chosen by `MessageBus:Provider` (MassTransit is banned, ADR-118), the
+transport fitness rule's forbidden list is restated from source, the cross-service tier is recorded
+as a required pull-request check as well as a weeknight run, and anchors are refreshed.
 
 ## Context
 ADC began as a modular monolith: one `MMCA.ADC.WebAPI` host loaded every module (Identity, Conference,
@@ -106,14 +110,21 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
   `anonymous` too, but it registers no authorization middleware, by design
   (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-56`).
 - **Cross-service communication uses edge transports:** synchronous calls over gRPC contracts (ADR-007);
-  asynchronous flows over the outbox to MassTransit broker (ADR-003, ADR-006). Token validation is
+  asynchronous flows over the outbox through MMCA.Common's native broker transports, the transport
+  chosen by `MessageBus:Provider` (RabbitMQ locally, Azure Service Bus in production, where every
+  service sets `MessageBus__Provider` to `AzureServiceBus`, `MMCA.ADC/infra/main.bicep:2743`, `:3009`,
+  `:3175`, `:3340`; transport policy in
+  [ADR-118](118-message-transport-library-policy.md); ADR-003, ADR-006). Token validation is
   federated via JWKS (ADR-004): locally the AppHost points each service at Identity through the Gateway
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), while in production each service
-  sets its JWT authority to Identity's internal URL directly (`MMCA.ADC/infra/main.bicep:2973`, `:3126`,
-  `:3301`). Each service owns its own database (ADR-006).
+  sets its JWT authority to Identity's internal URL directly (`MMCA.ADC/infra/main.bicep:2992`, `:3145`,
+  `:3320`). Each service owns its own database (ADR-006).
 - **Transport stays at the edge, enforced.** `MicroserviceExtractionTests` in the architecture suite
-  forbid gRPC / MassTransit / Protobuf dependencies in any Domain, Application, or Shared assembly, so the
-  core stays host-agnostic and the split stays reversible.
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`)
+  forbid the broker clients (RabbitMQ, Azure Service Bus, Amazon SQS and SNS), MassTransit (banned
+  outright, ADR-118), and the gRPC and Protobuf runtime in any Domain, Application, or Shared assembly
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:14-23`),
+  so the core stays host-agnostic and the split stays reversible.
 
 ## Rationale
 - **No business-logic rewrite.** Because a service is just the monolith with one module enabled,
@@ -144,7 +155,7 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Per-host wiring.** Each service still has its own host project, but the shared start-up is one
   framework call: `AddMmcaServiceHost` from `MMCA.Common.ServiceHost` runs the configuration sources,
   the endpoints, Serilog, `AddServiceDefaults` (declared in `MMCA.Common.Aspire` at
-  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:36`), Redis caching, `AddModuleHost` and
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45`), Redis caching, `AddModuleHost` and
   the infrastructure health checks in a fixed order
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65-106`), and a
   host supplies only its options (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`).
@@ -169,15 +180,17 @@ first of all to demonstrate and continuously exercise the extraction path end to
 nothing runs is a claim. They are not the output of a scale, team or deploy-cadence trigger. The
 conference peaked at roughly 67 concurrent users (Context above), one team owns every module, and all
 six deployables still ship in a single pipeline run from one template
-(`MMCA.ADC/infra/main.bicep:2590`, `:2890`, `:3053`, `:3215`, `:3415`, `:3578`, deployed together by a
-single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:2191-2197`), so the
+(`MMCA.ADC/infra/main.bicep:2609`, `:2909`, `:3072`, `:3234`, `:3434`, `:3597`, deployed together by a
+single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:2226-2229`), so the
 independent-deploy benefit this record lists is available rather than taken. What ADC does buy with the split is proof under load that the path
 works: transport stays out of Domain, Application and Shared under a build gate
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`), and the
-genuine cross-process flows (outbox to broker to consumer, and a real gRPC read) run on weeknights against
-real containers (`MMCA.ADC/.github/workflows/cross-service-tests.yml:6-10`, schedule at `:26-32`;
+genuine cross-process flows (outbox to broker to consumer, and a real gRPC read) run against real
+containers on every pull request to `main`, as the required `cross-service` and
+`servicebus-emulator-smoke` checks, and on weeknights against `main`
+(`MMCA.ADC/.github/workflows/cross-service-tests.yml:4-11`, `:25-30`, trigger block at `:33-41`;
 a scheduled night is skipped only when the branch head equals the head of the last successful run,
-`:69-87`). A consumer adopting this topology should extract on an observable constraint (a module that must scale
+`:85-95`). A consumer adopting this topology should extract on an observable constraint (a module that must scale
 or fail apart from the rest, or an owner who must deploy on their own clock) and stay a modular
 monolith until then; ADC deliberately runs ahead of its own constraints so that consumers do not have
 to discover the path for themselves.
@@ -411,6 +424,41 @@ live statement and the anchors moved; the dated revisions above keep their ancho
    `foundation.bicep` arm-deploy step at `:1477-1483` (template at `:1482`); the cross-service
    should-run guard's skip logic at `MMCA.ADC/.github/workflows/cross-service-tests.yml:69-87` (the
    trigger block at `:26-32` and header at `:6-10` hold).
+
+## Revision (2026-12-08)
+Re-verified against current source. The topology and every decision above stand: production still
+points the JWT authority at Identity's internal URL, and exactly six container apps (and no container
+app jobs) still deploy from one `main.bicep` arm-deploy step beside the separate `foundation.bicep`
+step. Three live statements and the anchors moved; the dated revisions above keep their anchors as
+written.
+
+1. Asynchronous flows no longer run through MassTransit. Integration events go over the outbox
+   through MMCA.Common's native broker transports, the transport chosen by `MessageBus:Provider`
+   (production sets `MessageBus__Provider` to `AzureServiceBus` in every service,
+   `MMCA.ADC/infra/main.bicep:2743`, `:3009`, `:3175`, `:3340`), and MassTransit is banned
+   ([ADR-118](118-message-transport-library-policy.md)). The Decision bullet now says so and links
+   ADR-118.
+2. The transport fitness rule forbids more than gRPC, MassTransit and Protobuf: its list is
+   MassTransit, `RabbitMQ.Client`, `Azure.Messaging.ServiceBus`, `Amazon.SQS`,
+   `Amazon.SimpleNotificationService`, `Grpc` and `Google.Protobuf`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:14-23`),
+   applied to Domain, Application and Shared (`:26-28`) through the shared base ADC subclasses
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`).
+   The Decision bullet now names the full list.
+3. The cross-service tier is no longer a weeknight run alone: it runs on every pull request to `main`,
+   with `cross-service` and `servicebus-emulator-smoke` as required checks, and keeps its weeknight
+   schedule on `main` (`MMCA.ADC/.github/workflows/cross-service-tests.yml:4-5`, `:25-30`; trigger
+   block at `:33-41`, `pull_request` at `:34`, cron `0 6 * * 1-5` at `:41`). The should-run guard
+   skips only scheduled runs (`:78-81`). The Applicability section now says so.
+4. Anchors re-verified against current source: production JWT authority at
+   `MMCA.ADC/infra/main.bicep:2992`, `:3145` and `:3320`; the six container apps at `:2609`
+   (Identity), `:2909` (Conference), `:3072` (Engagement), `:3234` (Notification), `:3434` (Gateway)
+   and `:3597` (UI); the `main.bicep` arm-deploy step at `MMCA.ADC/.github/workflows/deploy.yml:2226`
+   (template at `:2229`) and the `foundation.bicep` arm-deploy step at `:1496` (template at `:1499`);
+   `AddServiceDefaults` declared at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45`;
+   the cross-service should-run skip logic at
+   `MMCA.ADC/.github/workflows/cross-service-tests.yml:85-95` (head SHA `:85`, last-success lookup
+   `:86`, equality skip `:90`).
 
 ## Related
 ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database

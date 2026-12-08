@@ -37,6 +37,9 @@ refreshed; no decision changed.
 Revised 2026-12-06: the MMCA.Helpdesk test inventory now records its bUnit and booted-host test project alongside
 `Architecture` and `Modules` (still no E2E project), and the Helpdesk pin anchor is refreshed; the
 Store suite count (32 scans) is re-measured and unchanged; no decision changed.
+Revised 2026-12-08: the deploy-gate narrative now records ADC's second conditional deploy gate
+(`ai-eval-gate`) and the per-job 10-day recency check, and the helper, CI and deploy anchors are
+refreshed after source and workflow edits moved them; no decision changed.
 
 ## Context
 Accessibility was documented before it was enforced. The narrative guide
@@ -70,11 +73,11 @@ the package's own workflow bases, and wire it as a required merge check and a de
   (`:12-15`), so the gate fails only on conformance violations, never on advisories.
 - **A violation is a thrown test failure, not a report.**
   `AssertNoAccessibilityViolationsAsync(AxeRunOptions?)`
-  (`.../Testing.E2E/Infrastructure/PageExtensions.cs:385`) runs axe and, on any violation, throws
-  `AccessibilityViolationException` (`:424`; the type is
+  (`.../Testing.E2E/Infrastructure/PageExtensions.cs:381`) runs axe and, on any violation, throws
+  `AccessibilityViolationException` (`:420`; the type is
   `.../Testing.E2E/Infrastructure/AccessibilityViolationException.cs:7`) carrying each rule's impact,
-  id, help text, and the offending markup compacted to one line per node (`:414-422`, the per-node
-  `CompactHtml` line at `:420`), so a red gate
+  id, help text, and the offending markup compacted to one line per node (`:410-418`, the per-node
+  `CompactHtml` line at `:416`), so a red gate
   points at the element rather than at a dashboard.
 - **The package's Identity workflow bases assert it, so a consumer inherits the scan.** Four bases carry
   the assertion, so a subclass gets a login-page, register-page, profile-page, forgot-password-page, and
@@ -85,9 +88,9 @@ the package's own workflow bases, and wire it as a required merge check and a de
   password-recovery flow of [ADR-091](091-cache-backed-password-reset.md)) each call the assert with
   `AxeOptions.Wcag21Aa`.
 - **Consumer page scans go through two helpers that make strictness explicit.** On
-  `.../Testing.E2E/Infrastructure/E2ETestBase.cs`, `ScanAsync()` (`:659`) waits for any loading bar to
-  clear and asserts the strict options (`:662`); `ScanGridAsync()` (`:649`) additionally waits for a
-  seeded data row before scanning and asserts with the one recorded exception (`:654`). Which helper a
+  `.../Testing.E2E/Infrastructure/E2ETestBase.cs`, `ScanAsync()` (`:671`) waits for any loading bar to
+  clear and asserts the strict options (`:674`); `ScanGridAsync()` (`:661`) additionally waits for a
+  seeded data row before scanning and asserts with the one recorded exception (`:666`). Which helper a
   page uses is the declaration of which rule set applies to it.
 - **Exactly one recorded exception exists, and it is a value, not a switch.**
   `AxeOptions.Wcag21AaExceptMudPagerCombobox` (`AxeOptions.cs:35`) carries the same four WCAG tags
@@ -97,20 +100,21 @@ the package's own workflow bases, and wire it as a required merge check and a de
   `MudTablePager` exposes no `Label`/`aria-label` parameter, so it is not fixable from app markup
   (`:26-33`). Every other WCAG 2.1 AA rule still runs on those pages.
 - **Common gates it cross-browser as a required merge check.** The `ui-e2e` job
-  (`MMCA.Common/.github/workflows/ci.yml:331`) builds the out-of-slnx gallery plus E2E project and runs
-  the axe scans across a `chromium, firefox, webkit` matrix (`:340`), one engine per leg via
-  `E2E_BROWSER` (`:488`), with `fail-fast: false` so each engine reports independently (`:338`). All
+  (`MMCA.Common/.github/workflows/ci.yml:368`) builds the out-of-slnx gallery plus E2E project and runs
+  the axe scans across a `chromium, firefox, webkit` matrix (`:377`), one engine per leg via
+  `E2E_BROWSER` (`:527`), with `fail-fast: false` so each engine reports independently (`:375`). All
   three contexts block merges (`MMCA.Common/CONTRIBUTING.md:63-64`, enumerated in the branch-protection
-  payload at `:202-204`).
+  payload at `:210-212`).
 - **Both deployed apps gate the deploy on it.** The `e2e-gate` jobs
-  (`MMCA.ADC/.github/workflows/deploy.yml:1201`, `MMCA.Store/.github/workflows/deploy.yml:965`) call the
-  reusable `e2e.yml` workflow (ADC `:1213`, Store `:976`) chromium-only (ADC `:1215`, Store `:978`)
-  against the full Aspire stack, and the `deploy` job waits on that gate (ADC `:1571`, Store `:1318`).
-  The same `deploy` needs list also carries the `freshness` job (ADC `:1571`, Store `:1318`; the job
-  itself at ADC `:1229`, Store `:991`), whose `cross-browser-freshness` step (ADC `:1321`, Store
-  `:1073`) launches no browser: it asserts that the scheduled firefox and webkit `e2e.yml` legs (Monday
-  firefox, Thursday webkit) each have a recent successful run, so engine coverage beyond chromium gates
-  the deploy by recency rather than per commit (ADC rationale at `:1305-1320`, Store at `:1065-1072`).
+  (`MMCA.ADC/.github/workflows/deploy.yml:1306`, `MMCA.Store/.github/workflows/deploy.yml:1076`) call the
+  reusable `e2e.yml` workflow (ADC `:1318`, Store `:1087`) chromium-only (ADC `:1320`, Store `:1089`)
+  against the full Aspire stack, and the `deploy` job waits on that gate (ADC `:1729`, Store `:1483`).
+  The same `deploy` needs list also carries the `freshness` job (ADC `:1729`, Store `:1483`; the job
+  itself at ADC `:1334`, Store `:1102`), whose `cross-browser-freshness` step (ADC `:1430`, Store
+  `:1189`) launches no browser: it asserts that the scheduled firefox and webkit `e2e.yml` legs (Monday
+  firefox, Thursday webkit) each have a recent successful run, checked per job within a 10-day window
+  (ADC `:1443-1448`, Store `:1205-1210`), so engine coverage beyond chromium gates the deploy by
+  recency rather than per commit (ADC rationale at `:1414-1429`, Store at `:1181-1188`).
 - **The gate already owns design-token decisions.** Contrast values in the shared theme are set to
   what the scan will accept, with the ratio recorded in place: light-palette `WarningContrastText`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/MMCATheme.cs:36`, rationale at `:28-34`,
@@ -204,7 +208,7 @@ browser accessibility gate today.
   (`AxeOptions.cs:12-15`).
 - **One accepted exception, with real blast radius.** `Wcag21AaExceptMudPagerCombobox` disables
   `aria-input-field-name` for the whole page scan, not just for the pager node. A grid page that later
-  gains a genuinely unnamed combobox of its own would pass `ScanGridAsync` (`E2ETestBase.cs:654`). The
+  gains a genuinely unnamed combobox of its own would pass `ScanGridAsync` (`E2ETestBase.cs:666`). The
   exception is documented as "use only where the sole combobox is a pager" (`AxeOptions.cs:33`), which is
   a convention the compiler cannot enforce. It is upstream-owned: it stands until MudBlazor labels the
   pager select.
@@ -212,10 +216,12 @@ browser accessibility gate today.
   not machine-checkable and are covered by the manual screen-reader checklist in
   [common-ACCESSIBILITY.md](../guides/common-ACCESSIBILITY.md), which is a periodic human pass, not a gate.
 - **The deploy gate is ui-scoped and may legitimately skip.** Both apps gate `e2e-gate` on a `ui` change
-  filter (ADC `deploy.yml:1212`, Store `deploy.yml:975`), and `deploy` accepts `success` or `skipped` for
-  it (ADC `:1608`, Store `:1351`), so a backend-only or infra-only deploy ships without a browser scan. That
-  is the intended cost trade (a backend change cannot alter rendered markup) with the post-deploy smoke
-  gate as backstop, but it does mean "deployed" does not always mean "axe ran on this commit".
+  filter (ADC `deploy.yml:1317`, Store `deploy.yml:1086`), and `deploy` accepts `success` or `skipped` for
+  it (ADC `:1767`, Store `:1517`), so a backend-only or infra-only deploy ships without a browser scan.
+  That is the intended cost trade (a backend change cannot alter rendered markup) with the post-deploy
+  smoke gate as backstop, but it does mean "deployed" does not always mean "axe ran on this commit".
+  (ADC's `deploy` accepts a second conditional gate the same way, the scoring-scoped `ai-eval-gate` at
+  `:1768`, which has no accessibility role.)
 - **Consumer breadth is hand-maintained.** Nothing forces a new page into `AccessibilityTests`, so
   coverage grows by discipline: 52 scans in ADC and 32 in Store today, against far larger page inventories.
 - **MMCA.Helpdesk has no browser (axe) accessibility gate.** Its only accessibility check is the
@@ -376,6 +382,33 @@ Helpdesk's test tree, plus one anchor.
 3. Anchors re-verified against current source: the MMCA.Helpdesk pin
    (`MMCA.Helpdesk/Directory.Packages.props:94`), still referenced by no project, and the Store
    `AccessibilityTests` class declaration (`Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs:22`).
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision or rationale changed: the target is still
+`AxeOptions.Wcag21Aa`, a violation still throws with impact, id, help and node markup, Common still
+requires all three engines, and both apps still gate the deploy on a chromium-only `e2e-gate` that may
+legitimately skip plus the `cross-browser-freshness` recency step. What moved is one clarification on
+ADC's deploy conditions, plus nearly every workflow and helper anchor.
+1. ADC's `deploy` job accepts two conditional gates as `success` or `skipped`: `e2e-gate`
+   (`MMCA.ADC/.github/workflows/deploy.yml:1767`) and the scoring-scoped `ai-eval-gate` (`:1768`), as
+   its comment states (`:1754-1756`). That acceptance predates the 2026-10-06 and 2026-10-07 revisions;
+   only this record of it is new. The Trade-offs bullet now names the second gate so its `e2e-gate`
+   sentence is not read as the full list of skippable deploy gates; `ai-eval-gate` has no accessibility
+   role. Store accepts only `e2e-gate` (`MMCA.Store/.github/workflows/deploy.yml:1517`).
+2. The deploy-gate bullet now states how the `cross-browser-freshness` step checks recency: per job,
+   `E2E (firefox)` and `E2E (webkit)` each within a 10-day window (ADC `:1443-1448`, Store
+   `:1205-1210`).
+3. Anchors re-verified against current source: `PageExtensions.cs` (method `:381`, summary
+   `:410-418`, `CompactHtml` line `:416`, throw `:420`); the `E2ETestBase` helpers (`ScanGridAsync`
+   `:661`/`:666`, `ScanAsync` `:671`/`:674`), in the Decision and the Trade-offs; the Common `ui-e2e`
+   job (`ci.yml:368`, `fail-fast` `:375`, matrix `:377`, `E2E_BROWSER` `:527`) and its
+   branch-protection payload contexts (`CONTRIBUTING.md:210-212`); the ADC and Store `e2e-gate` jobs
+   (ADC `deploy.yml:1306`, Store `deploy.yml:1076`), their `ui` filter (ADC `:1317`, Store `:1086`),
+   reusable `e2e.yml` call (ADC `:1318`, Store `:1087`) and chromium-only browsers (ADC `:1320`, Store
+   `:1089`); the `deploy` needs lists (ADC `:1729`, Store `:1483`) and their `success`-or-`skipped`
+   acceptance of `e2e-gate` (ADC `:1767`, Store `:1517`); the `freshness` job (ADC `:1334`, Store
+   `:1102`), its `cross-browser-freshness` step (ADC `:1430`, Store `:1189`) and rationale comment (ADC
+   `:1414-1429`, Store `:1181-1188`).
 
 ## Related
 ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the

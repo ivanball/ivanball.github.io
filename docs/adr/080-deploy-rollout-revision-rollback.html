@@ -287,18 +287,20 @@
           minutes of the 40-minute job back for the rollback loop, so the Trade-offs no longer say a
           slow-failing total outage keeps the loop from running and instead record what the deadline does not
           bound; the Gateway <code>/alive</code> readiness rationale follows the current bicep comments, and anchors are
-          refreshed after the Store and ADC <code>deploy.yml</code> and <code>main.bicep</code> growth.</p>
+          refreshed after the Store and ADC <code>deploy.yml</code> and <code>main.bicep</code> growth.
+          Revised 2026-12-08: anchors refreshed after the ADC <code>deploy.yml</code> and <code>main.bicep</code> growth and the
+          ADR-057 and ADR-030 edits; the rollout and revision-only rollback model is unchanged.</p>
           <h2 id="context">Context</h2>
           <p>Both production apps deploy to Azure Container Apps from a single <code>deploy.yml</code> job on push to <code>main</code>,
           and every gate runs <strong>before</strong> anything rolls out. The <code>deploy</code> job waits on seven needs in Store
           (<code>MMCA.Store/.github/workflows/deploy.yml:1483</code>) and eight in ADC
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:1712</code>): the shared seven are <code>changes</code>, <code>supply-chain</code>,
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1729</code>): the shared seven are <code>changes</code>, <code>supply-chain</code>,
           <code>cost-guard</code>, the <code>freshness</code> job (whose four steps are the recency gates <code>dr-freshness</code>, <code>load-freshness</code>,
           <code>cross-service-freshness</code> and <code>cross-browser-freshness</code>), the chromium <code>e2e-gate</code>, <code>foundation</code> and
           <code>build-images</code>, and ADC adds <code>ai-eval-gate</code> for its AI session scorer (ADR-111). The
           image matrix pushes to ACR without rolling anything out. The rollout itself is one <code>azure/arm-deploy</code>
           step over <code>infra/main.bicep</code> (<code>MMCA.Store/.github/workflows/deploy.yml:1940-1946</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2191-2197</code>).</p>
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2224-2230</code>).</p>
           <p>The question that step leaves open is what happens <strong>after</strong> ARM returns success. ARM success means
           the revision was accepted by the control plane, not that it serves: a container that boots, fails to
           reach Key Vault or its database, and crash-loops is still a successful template deployment. Without a
@@ -306,11 +308,11 @@
           <p>Two existing records already reason from an answer that was never itself written down. ADR-057 states
           the premise outright: &quot;production rollback is <strong>revision-only</strong>&quot;, the deploy reverts the image &quot;and
           nothing else&quot;, and the previous release therefore keeps serving against the <strong>new</strong> schema
-          (<code>Website/docs-src/adr/057-expand-contract-schema-evolution-gate.md:31-40</code>), which is the entire
+          (<code>Website/docs-src/adr/057-expand-contract-schema-evolution-gate.md:37-46</code>), which is the entire
           justification for its expand/contract guard. ADR-030 depends on the same model from the other side:
           startup migration is the sole migrator, so a failed startup migration fails the new revision and
           &quot;there is no automated down-migration&quot;
-          (<code>Website/docs-src/adr/030-startup-sole-migrator.md:128-130</code>). Both CONTRIBUTING files say the same
+          (<code>Website/docs-src/adr/030-startup-sole-migrator.md:140-142</code>). Both CONTRIBUTING files say the same
           thing to contributors (<code>MMCA.Store/CONTRIBUTING.md:58-62</code>, <code>MMCA.ADC/CONTRIBUTING.md:59-63</code>). This
           ADR records the rollout and rollback model those documents assume.</p>
           <h2 id="decision">Decision</h2>
@@ -321,12 +323,12 @@
           replaces the serving revision rather than splitting traffic across two: Store&#39;s identity, catalog,
           sales, gateway and ui apps (<code>MMCA.Store/infra/main.bicep:2333,2560,2694,2869,2998</code>) and ADC&#39;s
           identity, conference, engagement, notification, gateway and ui apps
-          (<code>MMCA.ADC/infra/main.bicep:2603,2903,3066,3228,3428,3591</code>). There is no canary or blue/green stage
+          (<code>MMCA.ADC/infra/main.bicep:2622,2922,3085,3247,3447,3610</code>). There is no canary or blue/green stage
           and no traffic-splitting step.</li>
           <li><strong>Readiness gating is the first line of defence.</strong> Every app carries startup, liveness and
           readiness probes, so ACA holds user traffic on the old revision until the new one is ready
           (<code>MMCA.Store/infra/main.bicep:2527-2530</code>, five apps at <code>:2527,2661,2837,2947,3070</code>;
-          <code>MMCA.ADC/infra/main.bicep:2854-2872</code>, six apps at <code>:2854,3017,3179,3356,3519,3673</code>). Every
+          <code>MMCA.ADC/infra/main.bicep:2873-2891</code>, six apps at <code>:2873,3036,3198,3375,3538,3692</code>). Every
           backend and the UI take readiness on <code>/health/ready</code>, which is the ADR-025 warm-up gate doing
           rollout duty. The Gateway is the exception in both repos: its readiness probe is <code>/alive</code>, which
           makes no downstream request, while its downstream checks (<code>AddGatewayDownstreamHealthChecks</code>) sit
@@ -334,25 +336,25 @@
           never marks the only Gateway replica unready. ADC&#39;s comment adds the cost reason: a 30-second
           readiness probe that made no downstream request never keeps an idle service replica off the
           Container Apps idle rate. The Gateway also has no JwtBearer warm-up task to wait for
-          (<code>MMCA.Store/infra/main.bicep:2950-2957</code>, <code>MMCA.ADC/infra/main.bicep:3535-3544</code>).</li>
+          (<code>MMCA.Store/infra/main.bicep:2950-2957</code>, <code>MMCA.ADC/infra/main.bicep:3554-3563</code>).</li>
           <li><strong>A two-tier post-deploy smoke gate is the last gating step of the deploy job.</strong> <code>Smoke test (rollback on failure)</code> verifies the freshly deployed fleet from outside Azure
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1980</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2236</code>):
+          (<code>MMCA.Store/.github/workflows/deploy.yml:1980</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2269</code>):
           tier 1 proves the new revisions activated, tier 2 probes them over HTTP, and only these two can
           fail the job. The shared <code>probe</code> helper retries 12 times with a 15-second curl timeout and a
           10-second sleep between attempts (<code>MMCA.Store/.github/workflows/deploy.yml:2013-2026</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2261-2274</code>); Store adds a <code>probe_post</code> twin with the same
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2294-2307</code>); Store adds a <code>probe_post</code> twin with the same
           retry loop and exact-status rule (<code>MMCA.Store/.github/workflows/deploy.yml:2030-2044</code>). Before each
           attempt both helpers check the job-anchored smoke deadline described under Trade-offs and, once it
-          has passed, return early counted as failed (Store <code>:2016-2019,2033-2036</code>, ADC <code>:2264-2267</code>). The
-          step runs under <code>set -uo pipefail</code> without <code>-e</code> (<code>:1991</code>, <code>:2247</code>), so a failed probe records the
+          has passed, return early counted as failed (Store <code>:2016-2019,2033-2036</code>, ADC <code>:2297-2300</code>). The
+          step runs under <code>set -uo pipefail</code> without <code>-e</code> (<code>:1991</code>, <code>:2280</code>), so a failed probe records the
           failure instead of aborting the step before the rollback loop can run.</li>
           <li><strong>Tier 1 is a revision activation gate and runs before any probe.</strong> For every app the newest
           revision by <code>createdTime</code> must report <code>healthState</code> <code>Healthy</code>, a <code>runningState</code> of <code>Running</code> or
           <code>RunningAtMaxScale</code>, and <code>trafficWeight</code> 100, polled 30 times at 20-second intervals (about ten
           minutes), and stops early, counted as an activation failure, at the same smoke deadline
           (<code>MMCA.Store/.github/workflows/deploy.yml:2068-2109</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2298-2332</code>; deadline checks Store <code>:2080-2084</code>, ADC
-          <code>:2308-2312</code>). This is the tier that proves the code this run
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2331-2365</code>; deadline checks Store <code>:2080-2084</code>, ADC
+          <code>:2342-2345</code>). This is the tier that proves the code this run
           built is the code now serving, and Store&#39;s comment records the incident it closes
           (<code>MMCA.Store/.github/workflows/deploy.yml:1963-1969</code>): between 2026-08-28 and 2026-09-02 every
           backend revision failed activation, ACA kept the previous revision serving, and the step went green
@@ -361,33 +363,33 @@
           multiselect list rendered as TSV prints one element per line instead of one tab-separated row and
           every field after the first parses back empty
           (<code>MMCA.Store/.github/workflows/deploy.yml:1976-1979,2046-2056</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2276-2287</code>).</li>
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2309-2320</code>).</li>
           <li><strong>Tier 2 probes assert an expected status code, not merely &quot;not an error&quot;.</strong> Store checks Gateway
           <code>/health</code>, <code>/.well-known/jwks.json</code> (through to Identity), <code>/Products</code> (Catalog, anonymous),
           <code>/Orders</code> asserted as exactly <strong>401</strong>, an unsigned <code>POST /Payments/webhook</code> asserted as exactly
           <strong>400</strong> (the Stripe webhook path rejecting a delivery with no signature), plus the UI root
           (<code>MMCA.Store/.github/workflows/deploy.yml:2111-2129</code>); ADC checks Gateway <code>/health</code>,
           JWKS, <code>/Events</code> (Conference, anonymous), <code>/Bookmarks</code> and <code>/Notifications/inbox</code> both asserted as
-          <strong>401</strong>, plus the UI root (<code>MMCA.ADC/.github/workflows/deploy.yml:2334-2345</code>). An
+          <strong>401</strong>, plus the UI root (<code>MMCA.ADC/.github/workflows/deploy.yml:2367-2378</code>). An
           anonymous 200 on a protected route is a failure, because it would mean authorization stopped being
           enforced; a 401 from the service proves the request traversed Gateway to service to auth pipeline.</li>
           <li><strong>Hardening checks observe, they do not gate.</strong> The Gateway <code>X-Content-Type-Options</code> check prints a
           warning and never sets the failure flag, because a missing hardening header is not a
           &quot;revision not serving&quot; condition and must not trip a fleet-wide rollback
           (<code>MMCA.Store/.github/workflows/deploy.yml:2131-2138</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2347-2354</code>).</li>
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2380-2387</code>).</li>
           <li><strong>On failure, walk every app back to its last healthy revision.</strong> The loop iterates the full app
           list (five for Store at <code>MMCA.Store/.github/workflows/deploy.yml:1992</code>, six for ADC at
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2248</code>). Per app it first re-reads the newest revision and
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2281</code>). Per app it first re-reads the newest revision and
           skips that app entirely when the revision is already Healthy, Running and holding 100% of the
           traffic (<code>MMCA.Store/.github/workflows/deploy.yml:2159-2170</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2371-2379</code>), so a gate that failed for some other reason
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2404-2412</code>), so a gate that failed for some other reason
           cannot undo a good activation. For the rest it selects the newest revision that is <code>active</code>,
           <code>Provisioned</code>, <code>Healthy</code> and not the newest by name, then issues
           <code>az containerapp revision copy --from-revision</code>
           (<code>MMCA.Store/.github/workflows/deploy.yml:2171-2191</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2380-2404</code>). Every app is attempted before any failure is
-          reported (<code>MMCA.ADC/.github/workflows/deploy.yml:2362-2364</code>), so one bad app does not abandon the
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2413-2437</code>). Every app is attempted before any failure is
+          reported (<code>MMCA.ADC/.github/workflows/deploy.yml:2395-2397</code>), so one bad app does not abandon the
           rest, and the <code>az</code> call is deliberately <strong>not</strong> piped: a pipeline would report <code>tail</code>&#39;s exit status
           and every rollback would look successful (<code>MMCA.Store/.github/workflows/deploy.yml:2178-2180</code>).</li>
           <li><strong>A failed rollback escalates louder than a failed deploy.</strong> Apps whose rollback failed accumulate
@@ -397,20 +399,20 @@
           and always append a &quot;Rollback summary: N rolled back, N skipped (newest revision live), N no
           candidate revision, N rollback failed&quot; line to the job summary
           (<code>MMCA.Store/.github/workflows/deploy.yml:2147,2193-2202</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2369,2406-2414</code>); neither has a clean-revert message.</li>
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2402,2439-2447</code>); neither has a clean-revert message.</li>
           <li><strong>The run fails either way.</strong> After the rollback loop the step exits 1
-          (<code>MMCA.Store/.github/workflows/deploy.yml:2203</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2415</code>), so
+          (<code>MMCA.Store/.github/workflows/deploy.yml:2203</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2448</code>), so
           a reverted deploy is still a red run: recovery is automatic, but it is never silent.</li>
           <li><strong>What runs after the gate is housekeeping and cannot fail the deploy.</strong> A build-cache purge is the
           job&#39;s final step and carries <code>continue-on-error: true</code>
           (<code>MMCA.Store/.github/workflows/deploy.yml:2205-2223</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2417-2437</code>), so a throttled or failed ACR purge can neither
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2450-2470</code>), so a throttled or failed ACR purge can neither
           redden a good rollout nor reach the rollback path. Verification ends at the smoke gate.</li>
           <li><strong>Rollback is revision-only and never touches data or schema.</strong> There is no down-migration step and
           no deploy-time <code>sqlcmd</code> backstop anywhere in the pipeline; each service self-applies its own
           migrations at startup as the sole migrator
           (<code>MMCA.Store/.github/workflows/deploy.yml:1948-1958</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2199-2212</code>). Reverting the image therefore leaves the new
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2232-2245</code>). Reverting the image therefore leaves the new
           schema in place, which is exactly why ADR-057 requires every migration to be backward compatible
           one release back.</li>
           </ul>
@@ -421,12 +423,12 @@
           should be green on. Neither repo rests on it as its only backend backstop: in both, the test gate is
           the pull request&#39;s required checks, because branch protection enforces admins and requires an
           up-to-date branch, so the merged tree is the PR-tested tree
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1484-1492</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:1713-1725</code>),
+          (<code>MMCA.Store/.github/workflows/deploy.yml:1484-1492</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:1730-1742</code>),
           and the smoke gate is a second line of defence rather than the gate of record.</li>
           <li><strong>Activation is a different question from reachability, so it gets its own tier.</strong> Every HTTP probe
           enters through the Gateway, and a healthy Gateway keeps answering from the previous backend
           revision when the new one never goes ready, so probes alone can only prove that <em>something</em> serves
-          (<code>MMCA.ADC/.github/workflows/deploy.yml:2219-2226</code>). Asking the control plane which revision holds
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:2252-2259</code>). Asking the control plane which revision holds
           the traffic is the only check that distinguishes a shipped deploy from a silently skipped one.</li>
           <li><strong>Probing through the Gateway exercises the real path.</strong> Hitting the public Gateway FQDN rather than
           each service directly proves ingress, YARP routing, service discovery and the target service&#39;s auth
@@ -462,7 +464,7 @@
           webhook POST that must be rejected with 400, never a signed delivery
           (<code>MMCA.Store/.github/workflows/deploy.yml:2120-2127</code>); ADC never probes the live layer beyond a 401.</li>
           <li><strong>The app list is hand-maintained.</strong> <code>APPS</code> is a literal string
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1992</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2248</code>), so a
+          (<code>MMCA.Store/.github/workflows/deploy.yml:1992</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2281</code>), so a
           new container app added to Bicep is neither activation-checked nor rolled back until someone
           remembers to add it here.</li>
           <li><strong>A failed revision listing is indistinguishable from &quot;nothing to roll back&quot;.</strong> The <code>az revision list</code> call swallows errors into an empty string, which is also what a genuinely empty result looks
@@ -470,7 +472,7 @@
           app join <code>rollback_failed</code>. Both repos log &quot;no candidate revision ... left on &lt;current&gt;&quot; and count
           the app under &quot;no candidate revision&quot; in the rollback summary
           (<code>MMCA.Store/.github/workflows/deploy.yml:2173-2175,2188-2191</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2389-2391,2401-2404</code>), so the case is visible in both but
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2422-2424,2434-2437</code>), so the case is visible in both but
           still not separated from a listing failure.</li>
           <li><strong>Detection is slow, and the job-anchored deadline bounds when the rollback starts, not when it
           ends.</strong> The activation gate runs first and can spend at least ten minutes before a single probe is
@@ -479,24 +481,24 @@
           whose curl hits the full 15-second timeout costs about five minutes (12 x (15s + 10s)), while one
           that gets a wrong status code or a refused connection back at once costs about two minutes
           (12 x 10s of sleep), all inside a <code>timeout-minutes: 40</code> job
-          (<code>MMCA.Store/.github/workflows/deploy.yml:1482</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:1711</code>).
+          (<code>MMCA.Store/.github/workflows/deploy.yml:1482</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:1728</code>).
           Both repos bound the activation tier on one shared budget (see the 2026-09-10 revision), and both
           stop the whole gate at a deadline of job start plus 40 minus <code>ROLLBACK_RESERVE_MINUTES</code> (5)
           minutes, the start stamped by the job&#39;s first step (Store <code>DEPLOY_JOB_START_EPOCH</code> at
           <code>MMCA.Store/.github/workflows/deploy.yml:1528</code>, deadline <code>:1986-1989,2001-2008</code>; ADC
-          <code>JOB_START_EPOCH</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:1762</code>, deadline <code>:2242-2245,2254-2256</code>).
+          <code>JOB_START_EPOCH</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:1779</code>, deadline <code>:2275-2278,2287-2289</code>).
           Past it, every activation pass and probe attempt counts as failed, so a slow-failing total outage
           reaches the rollback loop with about five minutes of the job left. Three limits remain. The check
           runs only at the start of a pass or an attempt, so a pass already under way finishes its sequential
           <code>az</code> reads and its 20-second sleep, a curl already in flight runs out its 15-second timeout and
-          10-second sleep, and the non-gating hardening curl (Store <code>:2134</code>, ADC <code>:2350</code>) is not checked at
+          10-second sleep, and the non-gating hardening curl (Store <code>:2134</code>, ADC <code>:2383</code>) is not checked at
           all. The deadline does not bound the steps before the smoke step (<code>arm-deploy</code> among them, Store
-          <code>:1940-1946</code>, ADC <code>:2191-2197</code>), so when those steps end past minute 35 of the job the loop gets
+          <code>:1940-1946</code>, ADC <code>:2224-2230</code>), so when those steps end past minute 35 of the job the loop gets
           less than its reserve, and when they run past minute 40 the job ends with no rollback. And the
           five-minute reserve is sized by a comment (five or six apps, two revision reads
-          plus one copy each; Store <code>:1986-1987</code>, ADC <code>:2242-2243</code>), not by measured <code>az</code> latency. When the
+          plus one copy each; Store <code>:1986-1987</code>, ADC <code>:2275-2276</code>), not by measured <code>az</code> latency. When the
           start stamp is missing, Store warns and anchors the deadline at the smoke step&#39;s own start
-          (<code>:2001-2006</code>) while ADC falls back to the same anchor silently (<code>:2254</code>). Either way the deadline
+          (<code>:2001-2006</code>) while ADC falls back to the same anchor silently (<code>:2287</code>). Either way the deadline
           becomes the smoke step&#39;s start plus 35 minutes, and every earlier step has already counted against
           the 40-minute job, so once those steps took more than five minutes (the normal case) the deadline
           falls after the job timeout and the protection is lost: a slow-failing outage is again cancelled
@@ -802,6 +804,39 @@
           ADC <code>:2872,3035,3197,3374,3691</code>; Gateway <code>/alive</code> readiness rationale and probe Store
           <code>:2950-2957</code>, ADC <code>:3535-3544</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p><strong>Re-verified against current source. No content correction: the rollout and revision-only rollback
+          model, the seven and eight <code>deploy</code> needs (<code>MMCA.Store/.github/workflows/deploy.yml:1483</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1729</code>), the probe set and its 401/400 assertions, the shared
+          30 x 20s activation budget, the job-anchored smoke deadline and its silent fallback in ADC, the skip,
+          selector and copy rules, the four-outcome rollback summary and the Gateway <code>/alive</code> readiness
+          rationale all still match source.</strong> ADC&#39;s <code>deploy.yml</code> grew (+17 lines above the smoke step&#39;s job
+          head, +33 from <code>arm-deploy</code> on) and ADC&#39;s <code>main.bicep</code> grew (+19), so the 2026-12-06 revision&#39;s ADC
+          anchors no longer resolve and stay as recorded; the Store anchors still resolve.</p>
+          <ol>
+          <li>The ADR-057 citation for &quot;revision-only&quot;, &quot;nothing else&quot; and &quot;<strong>new</strong> schema&quot; now spans
+          <code>057-expand-contract-schema-evolution-gate.md:37-46</code> (&quot;revision-only&quot; at <code>:37</code>, &quot;nothing else&quot; at
+          <code>:44</code>, &quot;<strong>new</strong> schema&quot; at <code>:46</code>), and the ADR-030 citation for &quot;a failed startup migration fails
+          the new revision ... no automated down-migration&quot; now points at
+          <code>030-startup-sole-migrator.md:140-142</code>. Both CONTRIBUTING citations are unchanged
+          (<code>MMCA.Store/CONTRIBUTING.md:58-62</code>, <code>MMCA.ADC/CONTRIBUTING.md:59-63</code>).</li>
+          <li>Anchors re-verified against current source (ADC only; Store as in the 2026-12-06 revision):
+          <code>timeout-minutes: 40</code> <code>MMCA.ADC/.github/workflows/deploy.yml:1728</code>; test-gate rationale
+          <code>:1730-1742</code>; job-start stamp <code>:1779</code>; arm-deploy <code>:2224-2230</code>; no-sqlcmd sole-migrator note
+          <code>:2232-2245</code>; gateway-serves-old-code rationale <code>:2252-2259</code>; smoke step <code>:2269</code>; reserve env and
+          its sizing comment <code>:2275-2278</code> (comment <code>:2275-2276</code>); <code>set -uo pipefail</code> <code>:2280</code>; <code>APPS</code> <code>:2281</code>;
+          deadline <code>:2283-2289</code> (fallback anchor <code>:2287</code>); <code>probe</code> <code>:2294-2307</code> (deadline check
+          <code>:2297-2300</code>); JSON plus <code>jq</code> revision read <code>:2309-2320</code>; tier 1 <code>:2331-2365</code> (<code>seq 1 30</code> <code>:2341</code>,
+          deadline check <code>:2342-2345</code>, <code>sleep 20</code> <code>:2360</code>); tier-2 probes <code>:2367-2378</code>; hardening
+          <code>:2380-2387</code> (curl <code>:2383</code>); attempt-every-app comment <code>:2395-2397</code>; counters <code>:2402</code>; rollback
+          loop <code>:2403-2438</code>; skip guard <code>:2404-2412</code>; selector, copy and no-candidate branch <code>:2413-2437</code>
+          (swallowed listing <code>:2422-2424</code>, no-candidate <code>:2434-2437</code>); incomplete block and summary
+          <code>:2439-2447</code>; <code>exit 1</code> <code>:2448</code>; purge <code>:2450-2470</code>; <code>activeRevisionsMode: &#39;Single&#39;</code>
+          <code>MMCA.ADC/infra/main.bicep:2622,2922,3085,3247,3447,3610</code>; probe blocks
+          <code>:2873,3036,3198,3375,3538,3692</code> (first block <code>:2873-2891</code>); backend and UI readiness
+          <code>/health/ready</code> <code>:2891,3054,3216,3393,3710</code>; Gateway <code>/alive</code> readiness rationale and probe
+          <code>:3554-3563</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="057-expand-contract-schema-evolution-gate.html">ADR-057</a> (built on this model: revision-only rollback
           is why every migration must be backward compatible one release back),
@@ -837,6 +872,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -84,6 +84,9 @@ the PUBLISHED contract (the `.proto` files at the merge base, read through git) 
 snapshot, with deliberate removals named in `AcceptedBreakingChanges`, and a new
 `ServiceCallCycleTestsBase` fails on a cycle in the synchronous service call graph unless it is
 allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
+Revised 2026-12-08: `build-and-test` is one of twelve required merge gates on MMCA.Common `main`, not
+eight as the 2026-08-18 entry counts; the consumer build guard anchor is refreshed. See Revision
+(2026-12-08) at the end.
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -109,7 +112,7 @@ projects, runtime fitness functions, and a compile-time public API surface gate.
 2. **Consumer compile-time guard.** `MMCA.Common.Shared.targets`, shipped in the Shared package's
    `buildTransitive/`, applies the layer rules to every `{App}.{Module}.{Layer}` consumer project
    through its `MmcaEnforceConsumerLayerBoundaries` target
-   (`MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67`; `MMCA.Common/AGENTS.md:91`).
+   (`MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67`; `MMCA.Common/AGENTS.md:92`).
 3. **Runtime fitness functions.** A shared `MMCA.Common.Testing.Architecture` package
    holds the rule bodies once: an `ArchitectureRules.*` library (layers, modules, transport, events,
    entities, handlers, naming, controllers, immutability, governance, purity, specifications, slices,
@@ -1252,6 +1255,26 @@ proves nothing in a pull request (it fails closed there) and skips elsewhere. `A
 is a second baseline beside the snapshot, kept after the removal ships as the record of the decision.
 The call graph sees registrations, not calls on a request path, so a client registered but never
 called still counts as an edge.
+
+## Revision (2026-12-08): the required-gate count, one moved anchor
+
+Re-verified against current source. The four enforcement layers, the rule library and the consumer
+adoption the Decision describes are unchanged. One count stated in an earlier dated section no
+longer holds, and one anchor in the Decision moved.
+
+1. **`build-and-test` is one of twelve required gates, not eight.** The Revision (2026-08-18) entry
+   counts "the eight required gates on `main`". `MMCA.Common/CONTRIBUTING.md:60` now reads "The
+   twelve required merge gates are:" and still lists `build-and-test` first (`:61`). The suite
+   runs in the `build-and-test-tfm` matrix legs (`MMCA.Common/.github/workflows/ci.yml:104`,
+   `:114`), which the required `build-and-test` context aggregates (`ci.yml:102-103`), so the
+   suite still sits behind a required gate, one step removed. That job placement was already
+   corrected by Revision (2026-11-23); this entry supersedes the count. The dated entry stays as
+   recorded.
+2. Anchors re-verified against current source: the consumer build guard's AGENTS.md paragraph
+   `MMCA.Common/AGENTS.md:92` (was `:91`, now a blank line), updated in Decision item 2;
+   `MmcaEnforceConsumerLayerBoundaries` still at
+   `MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67`. The `:91` cite inside the Revision
+   (2026-12-06) entry stays as recorded.
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the

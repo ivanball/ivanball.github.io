@@ -53,6 +53,8 @@ Revised 2026-12-06: the `AuthenticationServiceBase<TUser>` constraint now also r
 imported speaker, a new GUID otherwise), the Decision now records that Sessionize-imported `int` ids
 sit beside a reserved manual range for organizer-created ones, and anchors were re-pointed. See the
 Revision (2026-12-06) at the end.
+Revised 2026-12-08: anchors refreshed after the `AuthenticationServiceBase<TUser>` constraint moved
+without its text changing. See the Revision (2026-12-08) at the end.
 
 ## Context
 Every entity needs an identity type. The framework's base entity is generic over that type:
@@ -101,7 +103,7 @@ Separately, three framework entities in Common are typed by a bare primitive wit
   (`Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:27,31`), and constrains the user
   type parameter of `AuthenticationServiceBase<TUser>`
   (`where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IAuthUser, IEmailIdentifiedUser`,
-  `Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86`), with each consuming
+  `Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`), with each consuming
   app supplying the concrete `User` entity that satisfies it.
   Consumers follow the same pattern: ADC Identity
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2`),
@@ -490,3 +492,14 @@ manual id range beside the Sessionize-assigned `int` ids) and a set of anchors.
    `IdentityModuleDbSeeder.cs:43`, `UserRegistered.cs:39`, `UserConfiguration.cs:13`,
    `TicketComment.cs:17` and `TicketCommentId.cs:19` hold. The anchors recorded in earlier revisions
    stay as recorded on their dates.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, its rationale, the alias census in the Revision
+(2026-11-23) and the constraint text quoted in the Revision (2026-12-06) are unchanged. Only the
+constraint's anchor moved.
+
+1. Anchors re-verified against current source: the `AuthenticationServiceBase<TUser>` constraint
+   `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IAuthUser, IEmailIdentifiedUser` is
+   at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`, below the
+   class declaration at line 70; the Decision now cites line 78. The anchors recorded in earlier
+   revisions stay as recorded on their dates.

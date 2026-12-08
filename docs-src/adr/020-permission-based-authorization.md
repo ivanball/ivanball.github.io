@@ -36,6 +36,12 @@ host-supplied role string that withholds a listed role, and the permission claim
 from a validated bearer principal without MFA.
 Revised 2026-12-06: anchors refreshed after source edits moved the token-issuance, claim-type,
 navigation-filter, grant-registration, role-change and device-controller lines.
+Revised 2026-12-08: the trade-offs record the fitness rules that now catch a named permission
+missing from the declared set (forward direction only, action-level attributes only where
+declared) and a governed Blazor page that loses its capability gate (pages a subclass maps only;
+ADC pins its management pages with a local test), note that existing controller gates are pinned
+per controller while no generic rule flags a new one, and the Decision names ADC Engagement's
+grant registration and Store's three-map token composition.
 ## Context
 The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
 `[Authorize(Policy = "RequireOrganizer")]` against a named policy that calls `RequireRole(...)`, and a
@@ -105,7 +111,8 @@ the whole set plus the framework's `AdministrationPermissions.ManageFeatures` (`
 `engagement:points:view-overview` gating the organizer points rollup, and
 `engagement:tickets:manage` for the ticket roster, at `EngagementPermissions.cs:17`, `:24`, `:31`,
 `:39`, all four in `All` at `:42-48`), granted to `Organizer` together with `ManageFeatures`
-(`EngagementPermissionGrants.cs:42`); and its Identity module defines `identity:users:read`, the only
+(`EngagementPermissionGrants.cs:42`, applied from
+`MMCA.ADC.Engagement.API/DependencyInjection.cs:60`); and its Identity module defines `identity:users:read`, the only
 member of its `IdentityPermissions.All`
 (`MMCA.ADC.Identity.Shared/Authorization/IdentityPermissions.cs:13`, `All` at `:73-76`). Four
 framework administration capabilities are aliased there (`UsersManage` at `:26`, `RolesManage` at
@@ -178,7 +185,12 @@ That claim is what makes the model work when the modules run as separate service
 tokens (the Identity service) has to register every module's compiled grants, so a token carries the
 full permission set rather than only the Identity module's; stored grants live in that one host and
 reach the other services through the claims alone. A module therefore declares its role-to-permission
-grants in its own Shared project and registers them twice: in its own host, and in the Identity host.
+grants in its own Shared project and registers them twice: in its own host, and in the Identity host
+(ADC's Identity service composes the Identity, Conference, Engagement and Notification maps in
+`ApplyAll`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs:53-59`,
+registered at `:45`; Store's Identity service composes its Identity, Catalog and Sales maps in
+`ApplyAll`, `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Authorization/TokenPermissionGrants.cs:50-55`,
+registered at `:42`).
 A permission change is visible after the next sign-in. A role change is visible at the next refresh:
 `SetRolesAsync` saves the role and leaves the refresh sessions live, and the refresh path mints from the
 stored role
@@ -203,13 +215,43 @@ token already issued keeps its claims until it expires.
   resource or attribute conditions. Per-resource ownership ("a customer may read only their own
   data") stays a separate concern (`OwnerOrAdminFilter`), and a route needing both composes the two.
 - **Another indirection to keep honest.** A capability check is only as good as its grant; a missing
-  or wrong `Grant(...)` silently denies or over-permits. The registry tests are the mitigation, but
-  the mapping is declared in code and is not enforced by a fitness rule.
+  or wrong `Grant(...)` silently denies or over-permits. A fitness rule catches most missing grants:
+  `PermissionCoverageTestsBase.NamedPermissions_ShouldBe_GrantedToARole`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PermissionCoverageTestsBase.cs:40`)
+  fails when a permission a controller, page, MCP tool or menu entry names is missing from the
+  subclass's declared set. MMCA.ADC and MMCA.Store subclass it against their granted permissions
+  (each repo's `Api/PermissionCoverageTests.cs`); MMCA.Common subclasses it against the framework's
+  own permission constants, since it grants no role anything
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/PermissionCoverageTests.cs:15-17`,
+  set at `:28-38`); MMCA.Helpdesk opts out because its seed grants no role anything. Method-level
+  attributes are read only where they are declared
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.PermissionCoverage.cs:33-36`),
+  so an action-level permission an app controller inherits from a framework base controller is not
+  checked against the app's grants. The rule checks the forward direction only
+  (`PermissionCoverageTestsBase.cs:11-12`), so a wrong or over-broad grant is still caught only by
+  the registry and grant tests.
 - **Opt-in per endpoint.** A route that should state a capability but carries a bare `[Authorize]` is
-  authenticated-only, and nothing flags it: the same audit-the-inventory caveat as ADR-005
-  (`IAnonymizable`) and ADR-017 (`[Idempotent]`). Some routes are deliberately in that category (a
-  signed-in user managing their own device installations, `DevicesController.cs:26`), which is what
-  makes the inventory a judgement call rather than a rule a test could assert.
+  authenticated-only. For Blazor pages a subclass can pin the gate:
+  `PagePermissionRouteAuthorizationTestsBase.GovernedPages_RequireDeclaredPermission`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PagePermissionRouteAuthorizationTestsBase.cs:45`)
+  fails when a page the subclass maps to a permission lacks `[HasPagePermission]` for it or carries
+  `[AllowAnonymous]`. It governs only the pages a subclass maps explicitly (MMCA.Store's Catalog,
+  Identity and Sales UI test projects subclass it, for example
+  `MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/CatalogRouteAuthorizationTests.cs:22`).
+  MMCA.ADC pins its Conference management pages with an ADC-local test instead,
+  `ManagementRouteAuthorizationTests.ManagementPages_RequireTheirConferencePermission`
+  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/ManagementRouteAuthorizationTests.cs:71`,
+  a floor of 28 pages at `:33`), which sits on `RouteAuthorizationTestsBase` (`:26`) and does not
+  check `[AllowAnonymous]`. On the API side, ADC and Store pin `[HasPermission]` on specific
+  controller actions with per-controller unit tests (for example
+  `MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.API.Tests/Controllers/CheckInsControllerTests.cs:378`,
+  `MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:478`),
+  so an existing gate that regresses is caught, but no generic rule flags a new controller that
+  carries a bare `[Authorize]` where it should state a capability: the same
+  audit-the-inventory caveat as ADR-005 (`IAnonymizable`) and ADR-017 (`[Idempotent]`). Some routes
+  are deliberately in that category (a signed-in user managing their own device installations,
+  `DevicesController.cs:26`), which is what makes the endpoint inventory a judgement call rather
+  than a rule a test could assert.
 - **Grants must be registered before the host is built.** The registry is built once on first
   resolve; an `AddPermissions(...)` call after it has been materialized is not seen. Permission
   strings are also stringly-typed, mitigated by exposing them as constants (for example
@@ -431,6 +473,64 @@ unchanged; only live anchors moved. The earlier dated revisions keep their ancho
    `MMCA.Store.Sales.API/DependencyInjection.cs:50`; `SetRolesAsync` saves without revoking at
    `UserAdministrationServiceBase.cs:209-211`, and `RefreshSessionRevocation.cs:20-21` states that a
    role change needs no revocation because the refresh path mints from the stored role.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the grant model, every permission count, the
+fallback policy and the explicit-authorization-decision gate are unchanged. Two trade-offs were
+stated more broadly than current reality: fitness rules now catch a permission nobody is granted and
+a governed Blazor page that loses its capability gate. The earlier dated revisions keep their anchors
+as written.
+
+1. A missing grant is caught by a fitness rule:
+   `PermissionCoverageTestsBase.NamedPermissions_ShouldBe_GrantedToARole`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PermissionCoverageTestsBase.cs:40`)
+   fails when a permission named by a controller, page, MCP tool or menu entry is missing from the
+   subclass's declared set (an app's granted permissions; for MMCA.Common, which grants no role
+   anything, the framework's own permission constants,
+   `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/PermissionCoverageTests.cs:15-17`,
+   `:28-38`). Method-level attributes are read only where declared
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.PermissionCoverage.cs:33-36`),
+   so an action-level permission inherited from a framework base controller is not checked against
+   an app's grants. It checks the forward direction only (`PermissionCoverageTestsBase.cs:11-12`),
+   so a wrong or over-broad grant still is not caught by it. Subclasses: MMCA.Common
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/PermissionCoverageTests.cs:19`),
+   MMCA.ADC (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/PermissionCoverageTests.cs:35`)
+   and MMCA.Store (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/PermissionCoverageTests.cs:34`);
+   MMCA.Helpdesk opts out
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:299`).
+   The Trade-offs bullet is narrowed accordingly.
+2. A governed Blazor page cannot regress to a bare `[Authorize]`:
+   `PagePermissionRouteAuthorizationTestsBase.GovernedPages_RequireDeclaredPermission`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PagePermissionRouteAuthorizationTestsBase.cs:45`)
+   requires `[HasPagePermission]` for the permission a subclass maps to each page. MMCA.Store
+   subclasses it in its Catalog, Identity and Sales UI test projects
+   (`MMCA.Store/Tests/Modules/Catalog/MMCA.Store.Catalog.UI.Tests/CatalogRouteAuthorizationTests.cs:22`,
+   `MMCA.Store/Tests/Modules/Identity/MMCA.Store.Identity.UI.Tests/IdentityRouteAuthorizationTests.cs:27`,
+   `MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.UI.Tests/SalesRouteAuthorizationTests.cs:24`);
+   MMCA.ADC has no subclass and pins its Conference management pages with an ADC-local test
+   instead (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/ManagementRouteAuthorizationTests.cs:71`,
+   floor of 28 at `:33`, on `RouteAuthorizationTestsBase` at `:26`, with no `[AllowAnonymous]`
+   check). ADC and Store pin `[HasPermission]` on existing controller actions with per-controller
+   tests (for example
+   `MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.API.Tests/Controllers/CheckInsControllerTests.cs:378`,
+   `MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:478`),
+   but no generic rule flags a new controller, so the "Opt-in per endpoint" bullet keeps its
+   judgement-call framing for the endpoint inventory.
+3. The Decision paragraph now names ADC Engagement's registration,
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/DependencyInjection.cs:60`, and the
+   access-token paragraph anchors the Identity-host composition it describes
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Authorization/TokenPermissionGrants.cs:45`,
+   `ApplyAll` at `:53-59`;
+   `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Authorization/TokenPermissionGrants.cs:42`,
+   whose `ApplyAll` at `:50-55` composes three maps: Identity, Catalog and Sales).
+4. Anchors re-verified against current source: the module `AddPermissions(...)` registrations are
+   ADC Conference `MMCA.ADC.Conference.API/DependencyInjection.cs:43`, ADC Engagement
+   `MMCA.ADC.Engagement.API/DependencyInjection.cs:60`, ADC Identity
+   `MMCA.ADC.Identity.API/DependencyInjection.cs:45`, ADC Notification
+   `MMCA.ADC.Notification.API/DependencyInjection.cs:45`, Store Catalog
+   `MMCA.Store.Catalog.API/DependencyInjection.cs:43`, Store Identity
+   `MMCA.Store.Identity.API/DependencyInjection.cs:66` and Store Sales
+   `MMCA.Store.Sales.API/DependencyInjection.cs:50`.
 
 ## Related
 ADR-004 (the authenticated principal and claims this keys on, including the optional `permission`

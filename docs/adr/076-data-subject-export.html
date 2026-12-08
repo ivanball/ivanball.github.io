@@ -278,6 +278,8 @@
           Revised 2026-12-06: the export base now records every completed export as one <code>Exported</code> audit-trail
           row (and fails the export when that write fails), both Identity hosts turn the trail on, so the
           &quot;no export audit&quot; trade-off is retired; anchors refreshed after MMCA.Common, ADC and Store source moved.
+          Revised 2026-12-08: anchors refreshed after MMCA.Common added the refresh-session model contributor
+          registration (ADR-148) beside the store, moving the <code>SignInSessions</code> section registration.
           The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release.
           It is opt-in: an app subclasses <code>ExportUserDataHandlerBase</code> and registers its own
           <code>IUserDataExportSection</code> implementations, and the shipped controller base is subclassed and routed by
@@ -285,7 +287,7 @@
           <code>AddInfrastructure</code> registers <code>RefreshSessionUserDataExportSection</code> (section name <code>SignInSessions</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:29</code>,
           <code>:32</code>) beside the refresh-session store
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191-202</code>), so every app with
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:197-208</code>), so every app with
           an export handler includes every session row, revoked and expired included, with its IP address, user
           agent and device fields, and never the token hashes (<code>RefreshSessionUserDataExportSection.cs:14-22</code>).</p>
           <h2 id="context">Context</h2>
@@ -658,6 +660,21 @@
           <code>:64</code>; ADC <code>DependencyInjection.cs</code> section registrations <code>:66-68</code>; Store <code>IdentityModule.cs</code> Sales
           <code>:31</code> and Catalog <code>:36</code>; ADC <code>IUserEngagementExportService.cs:15</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the framework <code>SignInSessions</code> section, its
+          registration in <code>AddInfrastructure</code> beside the refresh-session store and its contents (every row,
+          never a token hash) are unchanged. Only the registration lines moved: <code>AddInfrastructure</code> now
+          registers the refresh-session table&#39;s model contributor (ADR-148) between the store and the section.
+          The dated revisions above keep their anchors as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs</code> refresh-session block
+          comment <code>:191</code>, the <code>IRefreshSessionStore</code> registration <code>:197</code>, the <code>RefreshSessionModelContributor</code>
+          registration <code>:202-203</code> and the <code>SignInSessions</code> section registration
+          (<code>AddUserDataExportSection&lt;RefreshSessionUserDataExportSection&gt;()</code>) <code>:208</code>, so the Status citation
+          now reads <code>:197-208</code>; <code>RefreshSessionUserDataExportSection.cs</code> class <code>:29</code>,
+          <code>Name = &quot;SignInSessions&quot;</code> <code>:32</code>, remarks <code>:14-22</code> (unchanged).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="005-soft-delete-vs-erasure.html">ADR-005</a> (the erasure half of the same privacy obligation, whose
           <code>IAnonymizable</code> opt-in and <code>[Pii]</code> guard are this contract&#39;s mirror: one erases what the other copies),
@@ -694,6 +711,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

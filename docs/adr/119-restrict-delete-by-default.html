@@ -269,7 +269,9 @@
           soft-deletable entities, the Context list adds the view-as grant and passkey credential hard
           deletes, and the framework gate now also covers every optional table. Revised 2026-12-06: anchors
           refreshed after MMCA.Common moved the convention registration, the batched retention sweeps and the
-          internal-command hard delete.</p>
+          internal-command hard delete. Revised 2026-12-08: the Context list adds the inbox revoke hard
+          delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
+          <code>ApplicationDbContext.Model.cs</code> partial.</p>
           <h2 id="context">Context</h2>
           <p>EF Core picks a delete behavior for you. A required relationship gets <code>Cascade</code>, an optional one gets
           <code>ClientSetNull</code>, and neither choice appears anywhere a reviewer reads. The consequence is a database
@@ -298,7 +300,9 @@
           grants at <code>.../Persistence/Auth/EFPermissionGrantStore.cs:145</code>, view-as grants at
           <code>.../Persistence/Auth/EFViewAsGrantStore.cs:109</code>, passkey credentials through the change tracker at
           <code>.../Persistence/Auth/EFPasskeyCredentialStore.cs:79</code>, internal commands at
-          <code>.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229</code>), ADC&#39;s
+          <code>.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229</code>, and a
+          consumer&#39;s inbox row revoked after its handler fails at
+          <code>.../Persistence/Inbox/EfInboxRecorder.cs:77-80</code>), ADC&#39;s
           session-score replacement
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:169</code>),
           and Store&#39;s product image blob removal
@@ -337,8 +341,8 @@
           </li>
           <li><p><strong>It is registered on the one base context, after the other two finalizing conventions.</strong>
           <code>ApplicationDbContext.ConfigureConventions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:608</code>)
-          adds it at <code>:630</code>, deliberately last of the three, so it never stamps a relationship the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112</code>)
+          adds it at <code>:134</code>, deliberately last of the three, so it never stamps a relationship the
           cross-source degrade convention has already removed. Because there is one context class per engine
           over one abstract base (<a href="006-database-per-service.html">ADR-006</a>), that single registration reaches
           every module, every database and every repo.</p>
@@ -395,7 +399,7 @@
           because those models had no convention-sourced foreign key to flip. MMCA.Common&#39;s own
           tables (outbox, inbox, internal commands, scheduler, audit trail, refresh sessions, permission
           grants, notifications) declare no relationships between each other
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs:22-24</code>),
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs:26-27</code>),
           and neither do the nine tables a host maps only when it opts in (audit trail, scheduler, refresh
           sessions, stored permission grants, view-as grants, feature-flag overrides, passkey credentials,
           machine clients, webhook subscriptions; switched on at <code>:149-157</code>).
@@ -523,6 +527,33 @@
           model <code>:35-51</code>). Every other anchor in the live sections was re-checked and is unchanged. The
           earlier dated revisions keep the anchors that were accurate on their own dates.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed: the convention is
+          still registered once, last of the three finalizing conventions, and every cited hard delete is
+          still a delete against a leaf table. The Context list gains one omitted framework hard delete, and
+          the convention registration moved to a partial file.</p>
+          <ol>
+          <li>The Context list now names the inbox revoke: when a consumer&#39;s handler fails, its own inbox row
+          is removed by one set-based <code>ExecuteDeleteAsync</code> issued outside the batched retention helper
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxRecorder.cs:68</code>,
+          delete at <code>:77-80</code>). <code>InboxMessage</code> is a plain leaf table and not an <code>IAuditableEntity</code>
+          (<code>.../Persistence/Inbox/InboxMessage.cs:14</code>), so no soft-deletable row is at risk.</li>
+          <li><code>ApplicationDbContext</code> is now a partial class, and <code>ConfigureConventions</code> lives in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112</code>,
+          registering the degrade convention at <code>:121</code>, the soft-delete unique index convention at <code>:127</code>
+          and <code>RestrictDeleteByDefaultConvention</code> at <code>:134</code>. <code>PostgreSQLDbContext</code> overrides the method
+          (<code>.../Persistence/DbContexts/PostgreSQLDbContext.cs:116</code>) but calls the base at <code>:120</code>, so the
+          registration still reaches every engine.</li>
+          <li>The framework gate&#39;s &quot;no relationships between framework tables&quot; Trade-offs bullet now cites the
+          vacuous-gate remark at <code>DeleteBehaviorConventionTests.cs:26-27</code> rather than the rule summary at
+          <code>:22-24</code>. No <code>HasOne</code>, <code>HasMany</code>, <code>WithOne</code>, <code>WithMany</code> or <code>HasForeignKey</code> configuration exists in
+          <code>MMCA.Common.Infrastructure</code>.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.Model.cs:112</code> with the
+          registration at <code>:134</code> (degrade <code>:121</code>, soft-delete unique index <code>:127</code>),
+          <code>EfInboxRecorder.cs:77-80</code>, and <code>DeleteBehaviorConventionTests.cs:26-27</code> (Sqlite model <code>:33</code>, SQL
+          Server model <code>:35-51</code>, every-optional-table facts <code>:57-76</code> and <code>:78-94</code>, opt-ins <code>:149-157</code>).
+          The earlier dated revisions keep the anchors that were accurate on their own dates.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine over one abstract base, which is
           what makes this a single registration),
@@ -554,6 +585,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

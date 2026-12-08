@@ -304,6 +304,7 @@
           <code>AddTypedGrpcClient</code> shape (single pipeline, 5-second default deadline, widened breaker predicate,
           concurrency limiter, message-size limits) are recorded, the test coverage and DR-table entries are
           corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.</p>
+          <p>Revised 2026-12-08: anchors refreshed after the v1.340.0 release.</p>
           <h2 id="context">Context</h2>
           <p>The framework already supplies the <em>mechanisms</em> for surviving partial failure: a standard Polly
           resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -342,9 +343,9 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194</code>,
           rationale at <code>:208-215</code>, removal at <code>:216-225</code>). The HTTP default is the
           global <code>ConfigureHttpClientDefaults</code> registration
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58-125</code>, scoped by its comment at
-          <code>:55-57</code>, the handler at <code>:69-100</code>), which takes its timeouts, retry budget and sampling window from
-          <code>HttpResilienceDefaults</code> (<code>:71-74</code>) and switches the retry off for POST and PATCH (<code>:85</code>). Its
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139</code>, scoped by its comment at
+          <code>:69-71</code>, the handler at <code>:83-114</code>), which takes its timeouts, retry budget and sampling window from
+          <code>HttpResilienceDefaults</code> (<code>:85-88</code>) and switches the retry off for POST and PATCH (<code>:99</code>). Its
           retry predicate also refuses, for every verb, a 429 whose <code>Retry-After</code> asks for longer than the
           8-second <code>MaxRetryAfterWait</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40</code>, checked by
@@ -352,10 +353,10 @@
           the <code>CommitOutcomeUnknown</code> header <code>X-Commit-Outcome: unknown</code> (the server sends it with a 500;
           <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:7</code>, the check at
           <code>:59-62</code>), because a PUT or DELETE replayed against a write that may already be durable would run
-          twice (<code>Extensions.cs:91-99</code>, the condition at <code>:97</code>). The
+          twice (<code>Extensions.cs:108-113</code>, the condition at <code>:111</code>). The
           framework no longer ships a typed HTTP service-client helper: <code>AddTypedServiceClient</code> was removed
           in v1.254.0, gRPC through <code>AddTypedGrpcClient</code> is the supported cross-service client, and a host
-          that wants a typed <code>HttpClient</code> registers it itself (<code>MMCA.Common/CHANGELOG.md:1742</code>).
+          that wants a typed <code>HttpClient</code> registers it itself (<code>MMCA.Common/CHANGELOG.md:1811</code>).
           <code>AddTypedGrpcClient</code> reads the <code>Grpc</code>-prefixed members of the same <code>HttpResilienceDefaults</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225</code>). It first
           strips the host default&#39;s resilience handler, so the client carries exactly one pipeline, its
@@ -472,7 +473,7 @@
           that span (<code>:295-296</code>), and Store&#39;s last rows are 2026-07-28
           (<code>MMCA.Store/infra/DISASTER-RECOVERY.md:259-261</code>). So the table is not the operative mitigation:
           drill recency is enforced from <code>dr-drill.yml</code> run history by each consumer&#39;s <code>dr-freshness</code> deploy
-          gate (<code>MMCA.ADC/.github/workflows/deploy.yml:1330-1346</code>,
+          gate (<code>MMCA.ADC/.github/workflows/deploy.yml:1343-1363</code>,
           <code>MMCA.Store/.github/workflows/deploy.yml:1116-1132</code>).</li>
           <li>A gRPC client that needs bespoke timeouts passes <code>AddTypedGrpcClient</code>&#39;s <code>configureResilience</code>
           callback, which adjusts the standard handler after the defaults
@@ -997,6 +998,25 @@
           <code>failure-key-job-prefix: &#39;drill (&#39;</code> at <code>:1344</code> and <code>:1130</code>). Citations inside the earlier Revision
           sections are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The Decision&#39;s three points, the reference objectives, the
+          HTTP default&#39;s POST and PATCH opt-out and its refusal of an over-budget 429 or a
+          <code>CommitOutcomeUnknown</code> 500, the removal of <code>AddTypedServiceClient</code>, and both consumers&#39; 8-day
+          <code>dr-freshness</code> gates keyed on <code>failure-key-job-prefix: &#39;drill (&#39;</code> stand as recorded. Only line
+          positions moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>ConfigureHttpClientDefaults</code> at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139</code> (scoping comment <code>:69-71</code>,
+          <code>AddStandardResilienceHandler</code> <code>:83-114</code>, <code>HttpResilienceDefaults</code> values <code>:85-88</code>, POST and
+          PATCH excluded <code>:99</code>, the <code>ShouldHandle</code> wrapper <code>:108-113</code> with the <code>Retry-After</code> budget check
+          at <code>:110</code> and the <code>CommitOutcomeUnknown.Is</code> condition at <code>:111</code>); the <code>AddTypedServiceClient</code>
+          removal at <code>MMCA.Common/CHANGELOG.md:1811</code>, under the <code>## [1.254.0] - 2026-10-24</code> section at
+          <code>:1796</code>; and ADC&#39;s <code>dr-freshness</code> gate at <code>MMCA.ADC/.github/workflows/deploy.yml:1343-1363</code>
+          (the <code>freshness-gate</code> action pinned to v1.340.0 at <code>:1355</code>, <code>window-days: &#39;8&#39;</code> at <code>:1359</code>,
+          <code>failure-key-job-prefix: &#39;drill (&#39;</code> at <code>:1361</code>), with Store&#39;s at
+          <code>MMCA.Store/.github/workflows/deploy.yml:1116-1132</code> (pinned to v1.340.0 at <code>:1124</code>, window at
+          <code>:1128</code>, prefix at <code>:1130</code>). Citations inside the earlier Revision sections are left as recorded.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1025,6 +1045,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

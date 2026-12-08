@@ -280,7 +280,8 @@
           Revised 2026-11-24: the framework carries no audit suppression again (MMCA.Common 1.318.0 drops the
           Pkcs pin and its two net11.0 entries); the Consequences bullet is corrected in place.
           Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
-          Revised 2026-12-06: Store&#39;s product-image check reaches <code>ImageContentSniffer</code> through <code>ProductImageContent</code>, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).</p>
+          Revised 2026-12-06: Store&#39;s product-image check reaches <code>ImageContentSniffer</code> through <code>ProductImageContent</code>, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
+          Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).</p>
           <h2 id="context">Context</h2>
           <p>The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
           BR-116 to include user avatar photos. That needs binary blob storage (the databases store
@@ -330,7 +331,7 @@
           (<code>AzureBlobFileStorageService.cs:95-98</code>;
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25</code>), while GCS fails at start-up
           instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
-          <code>MMCA.Common/CHANGELOG.md:86</code>).</p>
+          <code>MMCA.Common/CHANGELOG.md:155</code>).</p>
           <p>The container or bucket is provisioned by infrastructure, never created by the app (the GCS
           identity needs only object create and delete, <code>GcpServiceCollectionExtensions.cs:44-46</code>).</p>
           </li>
@@ -398,7 +399,7 @@
           (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.</li>
           <li>Image decoding is an application dependency, not a framework one: <code>AddInfrastructure</code> registers
           no image processor and MMCA.Common.Infrastructure takes no image library
-          (<code>MMCA.Common/CHANGELOG.md:1641</code>), and the framework accepts no advisory risk: it carries no
+          (<code>MMCA.Common/CHANGELOG.md:1710</code>), and the framework accepts no advisory risk: it carries no
           <code>NuGetAuditSuppress</code> entry (<code>MMCA.Common/Directory.Build.props:65-69</code>). ADC confines SkiaSharp&#39;s native libraries to the
           projects that run it: <code>MMCA.ADC.Identity.Infrastructure</code> takes the managed assembly only
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10</code>),
@@ -843,6 +844,38 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
+          read, the credential-failure Results, the image processor&#39;s ownership and allowlist, the avatar
+          contract and the durable blob deletion are unchanged; one client-side step of the native photo pick
+          is recorded, and the CHANGELOG sections through MMCA.Common v1.341.0 moved the release cites. The
+          dated sections above keep their anchors.</p>
+          <ol>
+          <li><strong>The Android photo pick re-encodes only when it must.</strong> <code>MauiMediaPickerService</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Media/MauiMediaPickerService.cs:19</code>)
+          reads a photo picked on Android as its original bytes and re-encodes it on the device only when
+          it is larger than the 2 MB avatar cap (<code>DownscaleAboveBytes</code>, <code>:29</code>) or carries an EXIF rotation,
+          fitting it within 1024 px (<code>:21</code>) at JPEG quality 85 (<code>:22</code>) with the rotation applied and no
+          metadata; otherwise it uploads the file as picked, so a corrupt file reaches the server and is
+          refused as <code>Image.Undecodable</code> rather than being re-encoded into a valid image. Capture, and pick
+          on the other platforms, keep the platform resize (MMCA.Common v1.339.0,
+          <code>MMCA.Common/CHANGELOG.md:65</code>). The client step is a size and orientation convenience; the
+          server re-encode through <code>IImageProcessor</code> stays the security boundary.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>The v1.335.0 cloud-adapter entry (credential failures as Results, GCS validated at start-up)
+          is at <code>MMCA.Common/CHANGELOG.md:155</code> (heading <code>:132</code>), and the v1.259.0 Breaking entry
+          (<code>AddInfrastructure</code> registers no image processor, no SkiaSharp dependency) at <code>:1710</code>
+          (heading <code>:1706</code>); both re-pointed in place.</li>
+          <li><code>InternalCommands:MaxAttempts</code> (still default 5) is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41</code>
+          (<code>[Range(1, 20)]</code> at <code>:40</code>), and the <code>attempts_exhausted</code> dead-letter is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:502</code>
+          (the <code>MaxAttempts</code> check at <code>:500</code>).</li>
+          <li><code>SkiaSharp</code>, <code>SkiaSharp.NativeAssets.Linux.NoDependencies</code> and <code>SkiaSharp.NativeAssets.Win32</code>
+          are still pinned at <code>MMCA.ADC/Directory.Packages.props:85-87</code>, now all 4.159.0.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -869,6 +902,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

@@ -2,8 +2,8 @@
 
 ## Status
 Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-(`MMCA.Common/CHANGELOG.md:1123,1160`); it is opt-in, with no table, no
-migration and no configuration key (`MMCA.Common/UPGRADING.md:833-834`). MMCA.Store is its first
+(`MMCA.Common/CHANGELOG.md:1192,1229`); it is opt-in, with no table, no
+migration and no configuration key (`MMCA.Common/UPGRADING.md:912-913`). MMCA.Store is its first
 adopter. Revised 2026-11-23: Store's payment deadline and its unpaid-order expiry sweep now measure
 from `Order.PaymentWindowStartedOn` (falling back to the last transition only for older rows and
 for an order whose checkout could not start the window), so a
@@ -12,7 +12,10 @@ now bounds both sweep classes and new payment sessions, and a startup validator 
 window equal to the deadline's; anchors refreshed. Revised 2026-12-06: a failed step's default
 `ProcessStepFailedException` gets the event redelivered only when the outbox is enabled; with the
 outbox off (the in-process default) the failure is logged and not retried; anchors refreshed after
-Common's #860 and Store's 2026-12-05 changes.
+Common's #860 and Store's 2026-12-05 changes. Revised 2026-12-08: anchors refreshed after Store
+split `Order` into partial files (`DecideTimeout` now lives in `Order.Cancellation.cs`) and later
+MMCA.Common releases moved the CHANGELOG and UPGRADING entries; the primitive and Store's adoption are
+unchanged.
 
 ## Context
 A long-running flow (a process that spans several events and has a deadline) had no framework shape.
@@ -21,7 +24,7 @@ rules that make such a flow safe under redelivery had to be rediscovered per flo
 
 Store's unpaid-order deadline is the concrete case. The order's saga state is two members of the
 aggregate, `Order.Status` and `Order.InventoryRestored`
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:198,240`). The deadline is a
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:191,233`). The deadline is a
 durable internal command, `Sales.ExpireUnpaidOrder`, armed inside the checkout transaction
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:16-20`)
 and armed again when a payment fails, so the retry window starts over
@@ -172,7 +175,7 @@ its rows, two make the resolution ambiguous, and a plain `ICommandHandler` does 
 must find at least `MinimumTimeoutCommands` timeout commands, default 1, so a map that omits the
 declaring module fails instead of letting both rules pass without reading anything
 (`.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34`). A repo subclasses the base only when it uses
-the primitive (`MMCA.Common/UPGRADING.md:852-855`).
+the primitive (`MMCA.Common/UPGRADING.md:931-934`).
 
 ## Rationale
 - **The aggregate already is the state.** ADR-054's rationale holds that `Order.Status` plus
@@ -184,7 +187,8 @@ the primitive (`MMCA.Common/UPGRADING.md:852-855`).
   aggregate computes the due instant from its own stored state (Store's order from the stored start
   of its payment window), a timeout superseded by a later transition answers `NotYetDue` and a
   timeout fired twice applies once
-  (`.../ProcessManagerAggregateRoot.cs:36-38`; `.../Orders/Order.cs:1113-1116`). No row needs to be
+  (`.../ProcessManagerAggregateRoot.cs:36-38`;
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs:79-81`). No row needs to be
   found and cancelled when the process moves.
 - **Every outcome decided by stored state completes the row.** Retrying a missing process, a
   timeout that does not apply, an early row or a refused transition cannot change the answer, so only
@@ -199,7 +203,7 @@ the primitive (`MMCA.Common/UPGRADING.md:852-855`).
   (`.../ProcessDomainEventHandlerBase.cs:21-24`).
 - **Nothing new to deploy.** Timeouts ride the existing internal-command queue and steps ride
   existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-  (`MMCA.Common/UPGRADING.md:833-834`).
+  (`MMCA.Common/UPGRADING.md:912-913`).
 
 ## Trade-offs
 - **A `NotYetDue` decision does not re-arm.** The handler completes the row without scheduling
@@ -239,7 +243,8 @@ the primitive (`MMCA.Common/UPGRADING.md:852-855`).
   change, restarts every timeout window measured from it. An adopter that needs a window immune to
   unrelated saves stores the window's start itself and measures from that: Store's order keeps
   `PaymentWindowStartedOn` and decides from it, so a save that is not a payment transition (a link
-  refresh, a label) leaves the deadline where it was (`.../Orders/Order.cs:71,1117-1123,1138`).
+  refresh, a label) leaves the deadline where it was (`.../Orders/Order.cs:64`;
+  `.../Orders/Order.Cancellation.cs:84-88,104`).
 - **Scope is one aggregate.** The base assumes the whole process state lives on one aggregate; a
   flow whose state spans aggregates or services gets no help from it.
 - **Opt-in wiring is the adopter's.** `AddProcessManagers()` is not part of `AddApplication()`, and
@@ -267,10 +272,11 @@ the primitive (`MMCA.Common/UPGRADING.md:852-855`).
 
 ## Consequences
 **Store adopted it without changing its stored command.** `Order` derives
-`ProcessManagerAggregateRoot<OrderIdentifierType>` (`.../Orders/Order.cs:49`) and its `DecideTimeout`
+`ProcessManagerAggregateRoot<OrderIdentifierType>` (`.../Orders/Order.cs:42`) and its `DecideTimeout`
 checks the timeout name `PaymentExpiry` and the status first, then the due instant from
 `PaymentWindowStartedOn` (the last transition only when that column is null), then cancels with
-`OrderCancellationReason.PaymentExpired` (`.../Orders/Order.cs:56,1128-1148`). `ExpireUnpaidOrderInternalCommandHandler` derives the timeout
+`OrderCancellationReason.PaymentExpired` (`.../Orders/Order.cs:49`;
+`.../Orders/Order.Cancellation.cs:94-114`). `ExpireUnpaidOrderInternalCommandHandler` derives the timeout
 base, resolves the window from `UnpaidOrderExpirySettings.Minutes` and maps each report to its log
 line
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94`).
@@ -300,7 +306,7 @@ and one sealed `ProcessTimeoutHandlerBase` subclass; drives event steps with
 `ProcessDomainEventHandlerBase` subclasses that save for themselves; calls `AddProcessManagers()` in
 the module's Application DI and re-arms the timeout from every step that moves the process; keeps a
 reconciliation sweep; and subclasses `ProcessTimeoutConventionTestsBase`, raising the floor to its
-known count (`MMCA.Common/UPGRADING.md:837-855`).
+known count (`MMCA.Common/UPGRADING.md:916-934`).
 
 ## Revision (2026-11-23)
 Re-verified against current source. The primitive itself (the base aggregate, the step and timeout
@@ -373,6 +379,25 @@ the anchors.
    `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:50`
    (`AddProcessManagers()`);
    `.../InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94` (the timeout handler).
+
+## Revision (2026-12-08)
+Re-verified against current source. The primitive (the base aggregate, the step and timeout handler
+bases, the scheduler, the registration and the convention gate) and Store's adoption are unchanged;
+what moved is where Store's order code lives, plus the anchors.
+
+1. Store's `Order` is now a `sealed partial` class, and its `DecideTimeout` override lives in the
+   `Order.Cancellation.cs` part rather than in `Order.cs`. Its behaviour is as Consequences states:
+   name and status check first, the due instant from `PaymentWindowStartedOn ?? GetLastTransitionOn()`,
+   then `MarkAsCancelled(OrderCancellationReason.PaymentExpired)` mapped to `Applied` or `Rejected`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42`;
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs:94-114`).
+2. Anchors re-verified against current source: `MMCA.Common/CHANGELOG.md:1192,1229` (the 1.289.0
+   section and its process-manager entry); `MMCA.Common/UPGRADING.md:912-913` (opt-in, no table, no
+   migration, no key), `:916-934` (adopter steps) and `:931-934` (convention base only when used);
+   `.../Orders/Order.cs:191,233` (saga state), `:42` (class declaration), `:49`
+   (`PaymentExpiryTimeout`) and `:64` (`PaymentWindowStartedOn`);
+   `.../Orders/Order.Cancellation.cs:79-81` (stale or doubled timeout is harmless), `:84-88`
+   (fallback) and `:94-114` (`DecideTimeout`, due instant at `:104`).
 
 ## Related
 - [ADR-003](003-outbox-dual-dispatch.md): the outbox that, when enabled, redelivers the events

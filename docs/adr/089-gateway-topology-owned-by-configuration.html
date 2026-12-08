@@ -289,7 +289,8 @@
           live counted-comment example is now ADC&#39;s <code>RouteMapTests</code> summary calling its three auth-tight
           routes &quot;the only two&quot; (the comment half stays ungated), and anchors are
           refreshed after the gateway, AppHost, bicep, <code>GatewaySettings</code> and <code>RouteMapTests</code> edits that moved
-          them.</p>
+          them. Revised 2026-12-08: anchors refreshed after the ADC bicep edits that moved the gateway address
+          book.</p>
           <h2 id="context">Context</h2>
           <p>Before this record, both gateways built their route table by hand, in code. ADC made 26
           <code>MapForwarder</code> calls and Store made 10. Neither host called <code>AddReverseProxy</code> or <code>LoadFromConfig</code>, and neither <code>appsettings.json</code> had
@@ -324,7 +325,7 @@
           references and waits for (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367</code>,
           <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:311-320</code>), and the bicep templates hold
           <code>services__&lt;name&gt;__http__0</code> environment variables on the gateway container app
-          (<code>MMCA.ADC/infra/main.bicep:3483-3486</code>, <code>MMCA.Store/infra/main.bicep:2927-2929</code>). Both are <strong>address
+          (<code>MMCA.ADC/infra/main.bicep:3502-3505</code>, <code>MMCA.Store/infra/main.bicep:2927-2929</code>). Both are <strong>address
           books</strong>: service name to URL, with no path prefix anywhere in them. They answer &quot;where does
           <code>conference</code> resolve&quot; and never &quot;what reaches conference&quot;, so neither is a second route table and
           neither should become one.</p>
@@ -729,6 +730,25 @@
           <code>:377-379</code>, <code>:398-400</code>, <code>IHttpForwarder</code> replacement <code>:478</code>). The 2026-11-23 revision&#39;s anchors
           are superseded by these.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision and no current-state statement changed: both
+          gateways still call <code>AddReverseProxy().LoadFromConfig(...)</code> with
+          <code>AddServiceDiscoveryDestinationResolver</code> and <code>MapReverseProxy</code>, both <code>ReverseProxy</code> tables and the
+          shared <code>MmcaGateway</code> profiles sit where the 2026-12-06 revision cites them,
+          <code>HttpResilienceDefaults.TotalRequestTimeout</code> is still 90 seconds under the shared 100-second
+          <code>ActivityTimeout</code>, and both bicep gateway address books still carry bare <code>http://&lt;app&gt;</code> destinations
+          with no path prefix. Only the ADC bicep anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the ADC bicep gateway address book
+          (<code>MMCA.ADC/infra/main.bicep:3502-3505</code>, inside <code>gatewayApp</code> at <code>:3434</code>), re-pointed in the
+          Context. The ADC and Store gateway wiring (<code>Program.cs:171-174</code>, <code>:236</code>; <code>Program.cs:158-161</code>,
+          <code>:193</code>), both AppHost <code>WithMmcaGateway</code> calls
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:367</code>,
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:320</code>), the Store bicep address book
+          (<code>MMCA.Store/infra/main.bicep:2927-2929</code>), <code>GatewaySettings</code> (<code>:23</code>, <code>:30</code>, <code>:88</code>, <code>:94</code>, <code>:97</code>,
+          <code>:100</code>) and both <code>RouteMapTests</code> anchors still hold. The 2026-12-06 revision&#39;s ADC bicep anchors
+          are superseded by these.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> (amended: the Gateway keeps the route-to-service map it
           was given, now expressed as configuration rather than as forwarder registrations),
@@ -769,6 +789,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

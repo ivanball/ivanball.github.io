@@ -291,7 +291,8 @@
           erasure base&#39;s refresh-session, view-as and push-scheduling steps are required and always run, the
           marker write is confirmed by a shared-store read-back that throws after one retry, a lock whose
           marker did not land answers 503, <code>ICacheService.GetFromSharedStoreAsync</code> has no default body, and
-          anchors are refreshed.</p>
+          anchors are refreshed. Revised 2026-12-08: anchors refreshed after a one-line shift in the pipeline
+          builder.</p>
           <h2 id="context">Context</h2>
           <p>Soft-delete is the framework&#39;s default deletion model (ADR-005): <code>AuditableBaseEntity.Delete()</code> sets
           <code>IsDeleted = true</code> and EF global query filters hide the row, but the record survives for audit,
@@ -328,21 +329,21 @@
           overload at <code>:40</code>) delegates to the
           private <code>ApplyPipeline</code> helper (<code>WebApplicationExtensions.cs:164</code>), which seeds the framework steps
           from <code>MiddlewarePipelineBuilder.CreateDefault()</code> (<code>WebApplicationExtensions.cs:166</code>;
-          <code>Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-151</code>). This middleware
+          <code>Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:32-152</code>). This middleware
           is the <code>SoftDeletedUserFilter</code> step (<code>MiddlewarePipelineStepNames.cs:60</code>), applied as
-          <code>app.UseMiddleware&lt;SoftDeletedUserMiddleware&gt;()</code> at <code>MiddlewarePipelineBuilder.cs:114-116</code>.
-          Consecutive steps fix its place: <code>UseAuthentication</code> (<code>:94-96</code>), then <code>TenantResolutionMiddleware</code>
-          (<code>:98-104</code>, ADR-073, which has to sit immediately after authentication because its claim strategy
-          reads <code>HttpContext.User</code>), then <code>UseRateLimiter</code> (<code>:106-112</code>, ADR-019), then this middleware
-          (<code>:114-116</code>), then the read-only view-as guard, <code>ViewAsGuardMiddleware</code> (<code>:118-125</code>, ADR-137), and
-          only after them <code>UseAuthorization</code> (<code>:127-129</code>). So <code>HttpContext.User</code> is already populated when the
+          <code>app.UseMiddleware&lt;SoftDeletedUserMiddleware&gt;()</code> at <code>MiddlewarePipelineBuilder.cs:115-117</code>.
+          Consecutive steps fix its place: <code>UseAuthentication</code> (<code>:95-97</code>), then <code>TenantResolutionMiddleware</code>
+          (<code>:99-105</code>, ADR-073, which has to sit immediately after authentication because its claim strategy
+          reads <code>HttpContext.User</code>), then <code>UseRateLimiter</code> (<code>:107-113</code>, ADR-019), then this middleware
+          (<code>:115-117</code>), then the read-only view-as guard, <code>ViewAsGuardMiddleware</code> (<code>:119-126</code>, ADR-137), and
+          only after them <code>UseAuthorization</code> (<code>:128-130</code>). So <code>HttpContext.User</code> is already populated when the
           check runs, and the check still gates every downstream endpoint. The order is frozen by a fitness
           function rather than by a comment: <code>MiddlewarePipelineOrderTestsBase.ExpectedStepNames</code> asserts
           <code>SoftDeletedUserFilter</code> after <code>RateLimiting</code> and ahead of <code>ViewAsGuard</code> and <code>Authorization</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:51-54</code>).
-          <code>MiddlewarePipelineBuilder.Build()</code> (<code>MiddlewarePipelineBuilder.cs:256-289</code>) also validates at
-          startup that <code>Authentication</code> precedes <code>SoftDeletedUserFilter</code> (<code>:273-276</code>, documented at
-          <code>:244-247</code>), so a host that moves this step ahead of authentication through the configure overload
+          <code>MiddlewarePipelineBuilder.Build()</code> (<code>MiddlewarePipelineBuilder.cs:257-290</code>) also validates at
+          startup that <code>Authentication</code> precedes <code>SoftDeletedUserFilter</code> (<code>:274-277</code>, documented at
+          <code>:245-248</code>), so a host that moves this step ahead of authentication through the configure overload
           fails at startup. Its place relative to <code>RateLimiting</code>, <code>ViewAsGuard</code> and <code>Authorization</code> is held
           only by the fitness function.</li>
           <li><strong>Anonymous requests pass straight through.</strong> When <code>ICurrentUserService.UserId</code> is null the
@@ -1112,6 +1113,22 @@
           <code>SoftDeletedUserCache.cs:6-12</code>, <code>:111</code>, <code>SoftDeletedUserMarkerWriter.cs:7-9</code>, <code>:16-21</code>, <code>:20</code>,
           <code>DeleteUserHandlerBase.cs:22-25</code>, <code>:29-37</code>, <code>:40-43</code>, <code>:67-70</code>, tests <code>:25</code> through <code>:211</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the pipeline position, the step order, the startup
+          invariant and every other anchor are unchanged. What moved is the line numbering of
+          <code>MiddlewarePipelineBuilder.cs</code>: everything from <code>CreateDefault()</code> on sits one line lower, so the
+          Decision&#39;s pipeline anchors are re-pointed.</p>
+          <ol>
+          <li><strong>Anchors re-verified against current source:</strong> <code>MiddlewarePipelineBuilder.cs</code> <code>CreateDefault()</code>
+          <code>:32-152</code> (from <code>:31-151</code>; <code>:31</code> is now its <code>&lt;returns&gt;</code> comment and <code>:152</code> its closing <code>]);</code>),
+          Authentication <code>:95-97</code> (from <code>:94-96</code>), TenantResolution <code>:99-105</code> (from <code>:98-104</code>),
+          RateLimiting <code>:107-113</code> (from <code>:106-112</code>), SoftDeletedUserFilter <code>:115-117</code> (from <code>:114-116</code>),
+          ViewAsGuard <code>:119-126</code> (from <code>:118-125</code>), Authorization <code>:128-130</code> (from <code>:127-129</code>), <code>Build()</code>
+          <code>:257-290</code> (from <code>:256-289</code>), <code>RequirePrecedes(Authentication, SoftDeletedUserFilter)</code> <code>:274-277</code>
+          (from <code>:273-276</code>), its documentation item <code>:245-248</code> (from <code>:244-247</code>). <code>Build()</code> still holds no
+          invariant between this step and <code>RateLimiting</code>, <code>ViewAsGuard</code> or <code>Authorization</code>, so those stay
+          held only by the fitness function.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1139,6 +1156,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

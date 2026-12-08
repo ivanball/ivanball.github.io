@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-10-23). Supersedes [ADR-102](102-pbkdf2-only-password-hashing.md).
 The change is the MMCA.Common v1.252.0 entry of the framework changelog
-(`MMCA.Common/CHANGELOG.md:214`, `:224-226`, `:230`). ADR-102's single-path decision (one interface, one
+(`MMCA.Common/CHANGELOG.md:1832`, `:1842-1844`, `:1848`). ADR-102's single-path decision (one interface, one
 implementation, PBKDF2 only, constant-time compare, canonical-material guard) carries forward
 unchanged; what this record replaces is its fixed, unstored work factor and its header-less format.
 Revised 2026-10-26: anchors refreshed after the v1.252.0 changelog moved below later releases and
@@ -18,7 +18,10 @@ unknown-account burn runs at the current work factor again (210,000, MMCA.Common
 unknown address costs what a current-format account costs and only still-legacy records answer
 slower; the strength rule is applied by the framework's own register, change-password, reset and
 email-confirmation validators rather than per consumer; ADC's conference-mode auth limit is 1200
-per minute; and anchors refreshed after later releases moved them.
+per minute; and anchors refreshed after later releases moved them. Revised 2026-12-08: Store's
+`ChangePassword` no longer raises a password-changed event, so neither consumer does and the
+rehash-is-not-a-change rationale now rests on the interface contract; anchors refreshed after
+`AuthenticationServiceBase` was split into partial files.
 
 ## Context
 ADR-102 recorded PBKDF2-HMAC-SHA512 with a 32-byte salt, a 64-byte digest and a compile-time
@@ -38,13 +41,13 @@ recommendation, so every hash cost roughly 2.9 times what the guidance asks for 
 Second, the cost landed on availability. Password hashing was the measured CPU bottleneck at the
 ADC 2026 venue, at about 0.3 to 0.5 core-seconds per hash. Anonymous callers pay that cost too: an
 unknown address, or one with no stored credential, still burns one full derivation
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:198-207`,
-`:963-971`), and a known address with a wrong password runs the real verification (`:209`). Behind
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:70-79`,
+`:197-205`), and a known address with a wrong password runs the real verification (`:81`). Behind
 the venue NAT many attendees share one address, so ADC's per-IP auth limit is raised from its
 default of 30 per minute to 1200 per minute in conference mode, one distributed window per IP shared
 by every Identity replica (`RateLimiting__Distributed` is `true` in the Identity app's environment,
-`MMCA.ADC/infra/main.bicep:2692`, explained at `:2684-2691`; the conference-mode block is
-`:2825-2829`, `:2834-2836`), which raises in step how much hashing one anonymous source can demand.
+`MMCA.ADC/infra/main.bicep:2711`, explained at `:2703-2710`; the conference-mode block is
+`:2844-2858`, with `RateLimiting__AuthIpPermitLimit` set to 1200 at `:2855`), which raises in step how much hashing one anonymous source can demand.
 
 Under ADR-102's format the constant could not move at all without breaking every stored password,
 so the fix needed the hash to carry its own work factor first.
@@ -96,19 +99,20 @@ sign-in.
   triggers, such as revoking sessions or notifying the owner (`:10-14`). A `User` that does not
   implement it keeps its stored hash as it is (`:8-9`).
 - **The upgrade runs after a successful sign-in, best effort, on its own save.** `LoginAsync` calls
-  `RehashPasswordIfNeededAsync` (`AuthenticationServiceBase.cs:293`) after the tokens are issued
-  (`:279`); a wrong password returns at `:209-217` and never reaches it. The method (`:1009`) returns
-  unless issuance succeeded and the user implements `IPasswordRehashableUser` (`:1011-1014`), then runs
-  inside `BestEffort.ExecuteAsync` (`:1016`) under the operation name `password-rehash`
-  (`PasswordRehashOperation`, `:89`; passed at `:1017`) with `CancellationToken.None` (`:1039`). It
-  checks `NeedsRehash` (`:1021`), hashes the verified plaintext (`:1026`), applies it through
-  `RehashPassword` (`:1027`), logs and skips the save when the aggregate refuses it (`:1028-1035`),
-  and otherwise saves through the unit of work on its own (`:1037`). A failure there cannot fail a
+  `RehashPasswordIfNeededAsync` (`AuthenticationServiceBase.Login.cs:165`) after the tokens are
+  issued (`:151`); a wrong password returns at `:81-89` and never reaches it. The method (`:243`)
+  returns unless issuance succeeded and the user implements `IPasswordRehashableUser` (`:245-248`),
+  then runs inside `BestEffort.ExecuteAsync` (`:250`) under the operation name `password-rehash`
+  (`PasswordRehashOperation`, `AuthenticationServiceBase.cs:81`; passed at
+  `AuthenticationServiceBase.Login.cs:251`) with `CancellationToken.None` (`:273`). It checks
+  `NeedsRehash` (`:255`), hashes the verified plaintext (`:260`), applies it through
+  `RehashPassword` (`:261`), logs and skips the save when the aggregate refuses it (`:262-269`), and
+  otherwise saves through the unit of work on its own (`:271`). A failure there cannot fail a
   sign-in that already succeeded; it is logged and counted through `BestEffort`, and the record is
-  upgraded on a later sign-in (`:997-1004`). It logs through `AuthenticationValidators.Logger`
-  (`:1018`; `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:74-78`).
+  upgraded on a later sign-in (`:231-239`). It logs through `AuthenticationValidators.Logger`
+  (`:252`; `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:74-78`).
 - **The unknown-account burn costs a current-record verification.** `BurnPasswordVerificationCost`
-  (`AuthenticationServiceBase.cs:963`) calls the hasher's `BurnVerificationCost` (`:970`), a second
+  (`AuthenticationServiceBase.Login.cs:197`) calls the hasher's `BurnVerificationCost` (`:204`), a second
   default interface member that discards one `HashPassword` (`IPasswordHasher.cs:40`) and is
   documented as costing what verifying a record at the current parameters costs, since burning at an
   older, higher work factor would make the unknown address the slow one (`:30-38`). `PasswordHasher`
@@ -116,26 +120,26 @@ sign-in.
   (`PasswordHasher.cs:112-122`, derivation at `:121`), which is `Iterations`, so 210,000 (`:67`);
   its comment states that burning at the legacy factor would make an unknown address about three
   times slower than every current account (`:60-66`). An unknown address, an account with no stored
-  credential and a service account all take that branch (`AuthenticationServiceBase.cs:198-207`,
-  `CanSignInWithPassword` at `:946-947`), so each costs the same as a wrong password against a
+  credential and a service account all take that branch (`AuthenticationServiceBase.Login.cs:70-79`,
+  `CanSignInWithPassword` at `:180-181`), so each costs the same as a wrong password against a
   current-format record. The burn method's own remarks still describe the earlier burn at the
-  larger of the current and legacy work factors (`AuthenticationServiceBase.cs:954-961`); the
+  larger of the current and legacy work factors (`AuthenticationServiceBase.Login.cs:188-196`); the
   hasher's constant and interface documentation above are what runs.
 - **Both consuming apps opt in, without a domain event.** ADC's `User` implements
   `IPasswordRehashableUser`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38`); its `RehashPassword`
-  (`:583`) validates the new hash and salt with the same `UserInvariants` checks (`:586-587`) and
-  raises no event; ADC's `ChangePassword` raises none either, since MMCA.ADC no longer declares a
-  `UserPasswordChanged` event.
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40`); its `RehashPassword`
+  (`:592`) validates the new hash and salt with the same `UserInvariants` checks (`:595-596`) and
+  raises no event; ADC's `ChangePassword` (`:567`) raises none either (`:561`), and MMCA.ADC
+  declares no `UserPasswordChanged` event.
   Store's `User` does the same
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:30`, `RehashPassword`
-  at `:231`, invariants at `:234-235`; `ChangePassword` at `:207` raising `UserPasswordChanged` at
-  `:221`). MMCA.Helpdesk holds no password material: no `.cs` file under its `Source/` references
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:31`, `RehashPassword`
+  at `:234`, invariants at `:237-238`); its `ChangePassword` (`:209`) raises no domain event either
+  (`:203`), and MMCA.Store declares no `UserPasswordChanged` event. MMCA.Helpdesk holds no password material: no `.cs` file under its `Source/` references
   `PasswordHash` or `IPasswordHasher`.
 - **No schema migration.** Both consumers map `PasswordHash` without a maximum length, as
   `varbinary(max)`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:36-39`,
-  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:29-32`),
+  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:40-43`),
   so a 69-byte value lands in the same column as a 64-byte one.
 - **One shared password strength definition, applied by the framework's validators.** `PasswordComplexity`
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:18`) defines the bounds as 8
@@ -163,7 +167,7 @@ sign-in.
   which checks `Evaluate`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ChangePasswordCard.razor.cs:120`). The
   rule is still not a gate every hash passes: the sign-in rehash hashes the already-verified
-  plaintext with no strength check (`AuthenticationServiceBase.cs:1026`), and the seeder hashes seed
+  plaintext with no strength check (`AuthenticationServiceBase.Login.cs:260`), and the seeder hashes seed
   passwords unvalidated
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeederBase.cs:121`).
 - **The format, the counts and the upgrade are pinned by tests.**
@@ -179,16 +183,16 @@ sign-in.
   times the burn against a current-format verification to prove it runs a real derivation (`:246`,
   `:260`).
   `PasswordHasherTests` asserts the 69-byte hash and 32-byte salt
-  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/PasswordHasherTests.cs:21-25`) and the
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/PasswordHasherTests.cs:21-26`) and the
   `NeedsRehash` cases (`:31`, `:39`, `:43`, `:50`). `AuthenticationServicePasswordRehashTests` covers
   the sign-in path: a legacy hash on an opted-in user is rehashed and saved
-  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServicePasswordRehashTests.cs:39`),
-  not rehashed a second time (`:58`), left untouched for a user that does not opt in (`:73`), and the
-  sign-in still succeeds when the save throws (`:89`), when the hasher throws (`:112`) and when the
-  aggregate refuses (`:128`); a wrong password never rehashes (`:156`). The IL-shape rules from
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServicePasswordRehashTests.cs:42`),
+  not rehashed a second time (`:61`), left untouched for a user that does not opt in (`:76`), and the
+  sign-in still succeeds when the save throws (`:92`), when the hasher throws (`:115`) and when the
+  aggregate refuses (`:131`); a wrong password never rehashes (`:159`). The IL-shape rules from
   ADR-102 still hold the type to `Rfc2898DeriveBytes` and `CryptographicOperations`
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PasswordHashingFitnessTests.cs:30`,
-  `:43`, non-vacuity at `:24`).
+  `:42`, non-vacuity at `:24`).
 
 ## Rationale
 - **The hash is the right place for its own parameters.** The count travels with the digest it
@@ -204,27 +208,29 @@ sign-in.
 - **Sign-in is the only moment the upgrade is possible.** The plaintext exists only transiently at
   login, so the rehash runs there, after verification has proven it. Making it best effort keeps a
   failed write from turning a successful sign-in into an error.
-- **A rehash is not a password change.** Store's `ChangePassword` raises `UserPasswordChanged`, which drives
-  consequences a re-derivation of the same password must not trigger; a separate opt-in method keeps
-  the two from being confused.
+- **A rehash is not a password change.** The interface contract keeps a re-derivation of the same
+  password apart from a real change, so it raises no password-changed event and triggers nothing a
+  change would, such as revoking sessions or notifying the owner (`IPasswordRehashableUser.cs:10-14`).
+  Neither consuming app's `ChangePassword` raises such an event today, so the separate opt-in method
+  is what keeps a future handler on a real change from firing on a rehash.
 
 ## Trade-offs
 - **Legacy accounts are distinguishable by timing.** An unknown address burns a derivation at
   210,000 iterations (`PasswordHasher.cs:67`, `:121`), the same as a wrong password against a
-  current-format account (`AuthenticationServiceBase.cs:209`, `PasswordHasher.cs:34`), while a wrong
+  current-format account (`AuthenticationServiceBase.Login.cs:81`, `PasswordHasher.cs:34`), while a wrong
   password against a legacy account verifies at 600,000 (`PasswordHasher.cs:147`, `:105`). A caller
   timing failed logins can therefore tell a still-legacy account from a missing or current one until
   its first sign-in rehashes it (`:63-65`). That slow set only shrinks: `HashPassword` always writes
   the versioned format at `Iterations` (`PasswordHasher.cs:75-79`) and registration hashes through it
-  (`AuthenticationServiceBase.cs:333`). Registration already reveals whether an address exists:
-  `RegisterAsync` returns `AuthErrorCodes.EmailAlreadyExists` for a taken address
-  (`AuthenticationServiceBase.cs:330`, `:372`, `:1047-1049`).
+  (`AuthenticationServiceBase.Registration.cs:54`). Registration already reveals whether an address
+  exists: `RegisterAsync` returns `AuthErrorCodes.EmailAlreadyExists` for a taken address
+  (`AuthenticationServiceBase.Registration.cs:51`, `:93`, `:160-162`).
 - **The upgrade is opt-in.** An app whose `User` does not implement `IPasswordRehashableUser` keeps
   its legacy hashes indefinitely (`IPasswordRehashableUser.cs:8-9`), as does any custom hasher that
   does not override `NeedsRehash` (`IPasswordHasher.cs:28`).
 - **The first sign-in after the change costs two derivations.** A legacy account verifies at 600,000
-  (`AuthenticationServiceBase.cs:209`) and is then hashed at 210,000 (`:1026`), plus one extra save
-  (`:1037`). Every later sign-in costs one derivation at 210,000.
+  (`AuthenticationServiceBase.Login.cs:81`) and is then hashed at 210,000 (`:260`), plus one extra
+  save (`:271`). Every later sign-in costs one derivation at 210,000.
 - **New hashes resist offline guessing less than the old ones did.** A leaked table of current-format
   hashes costs an attacker 210,000 iterations per guess instead of 600,000. Accepted because that is
   the published figure for this primitive.
@@ -408,6 +414,41 @@ conference-mode limit is restated, and anchors moved.
    with bounds `:21` and `:24` unchanged; the v1.252.0 entry `MMCA.Common/CHANGELOG.md:1763`
    (heading), `:1773` (`NeedsRehash`) and `:1779` (the versioned 69-byte format, 210,000 iterations,
    "Supersedes ADR-102"); and the `PasswordHasherSecurityTests` pins `:25-30` unchanged.
+
+## Revision (2026-12-08)
+Re-verified against current source. The format, the counts, the bounds, the sign-in upgrade, the
+current-factor burn and ADC's conference-mode limit are unchanged; Store's `ChangePassword` no longer
+raises a password-changed event, and anchors moved after `AuthenticationServiceBase` was split into
+partial files (`.Login.cs`, `.Registration.cs`, `.Sessions.cs`, `.SignInGates.cs` and
+`.AlternateSignIn.cs`; the anchors below sit in the first two).
+
+1. Decision's consumer bullet: Store's `ChangePassword`
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:209`) raises no
+   domain event (`:203`) and no `.cs` file under `MMCA.Store/Source` declares `UserPasswordChanged`,
+   so the bullet no longer says it does; ADC's `ChangePassword` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:567`)
+   likewise raises none (`:561`), as the bullet already recorded.
+2. Rationale's "A rehash is not a password change" bullet no longer cites Store's event: it rests on
+   the interface contract (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IPasswordRehashableUser.cs:10-14`),
+   which keeps a future handler on a real change from firing on a rehash.
+3. Anchors re-verified against current source: in
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs`, the
+   no-credential branch `:70-79` (burn call `:72`), the real verification and wrong-password return
+   `:81-89`, issuance `:151`, the rehash call `:165`, `CanSignInWithPassword` `:180-181`, the burn
+   `:197-205` (remarks `:188-196`, call `:204`), the rehash method `:243` (remarks `:231-239`, guard
+   `:245-248`, `BestEffort.ExecuteAsync` `:250`, operation passed `:251`, logger `:252`,
+   `NeedsRehash` `:255`, `HashPassword` `:260`, `RehashPassword` `:261`, refusal `:262-269`, save
+   `:271`, `CancellationToken.None` `:273`); `PasswordRehashOperation` at
+   `AuthenticationServiceBase.cs:81`; in `AuthenticationServiceBase.Registration.cs`, the registration
+   hash `:54` and `EmailAlreadyExistsFailure` returns `:51`, `:93` with the helper at `:160-162`; ADC
+   `User.cs:40` (`RehashPassword` `:592`, invariants `:595-596`); Store `User.cs:31` (`RehashPassword`
+   `:234`, invariants `:237-238`); Store `UserConfiguration.cs:40-43` (ADC `:36-39` unchanged);
+   `MMCA.ADC/infra/main.bicep:2711` (`RateLimiting__Distributed`, explained `:2703-2710`) and the
+   conference-mode block `:2844-2858` (1200 at `:2855`); the v1.252.0 entry
+   `MMCA.Common/CHANGELOG.md:1832` (heading), `:1842-1844` (`NeedsRehash`, `IPasswordRehashableUser`,
+   the sign-in rehash) and `:1848` (the versioned 69-byte format, "Supersedes ADR-102"); the v1.330.0
+   current-factor burn `:286` (heading `:270`) and the v1.313.0 `BurnVerificationCost` entry `:759`
+   (heading `:727`); `AuthenticationServicePasswordRehashTests.cs` methods `:42`, `:61`, `:76`, `:92`,
+   `:115`, `:131`, `:159`; `PasswordHasherTests.cs:21-26`; and `PasswordHashingFitnessTests.cs:42`.
 
 ## Related
 [ADR-102](102-pbkdf2-only-password-hashing.md) (the superseded record: the single PBKDF2 path, the

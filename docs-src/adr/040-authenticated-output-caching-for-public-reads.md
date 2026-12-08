@@ -49,7 +49,10 @@ host's `UseRedisOutputCaching` flag, whose registration a test now pins (see the
 by the resolved API version, and an unreadable version is neither served nor stored), the
 permission bypass is restated as the shared `HoldsPermission` extension, the non-existent twelfth
 ADC policy `ConferenceCache` is dropped, the Redis output-cache store now rides the host's
-`IConnectionMultiplexer`, and anchors are refreshed (see the Revision (2026-12-06)).
+`IConnectionMultiplexer`, and anchors are refreshed (see the Revision (2026-12-06)). Revised
+2026-12-08: the Trade-offs now say that no test asserts which `IOutputCacheStore` a provider
+resolves over the `TryAdd` memory store (several tests do resolve one, none asserting which wins),
+and anchors are refreshed (see the Revision (2026-12-08)).
 
 ## Context
 
@@ -138,8 +141,8 @@ Tag-based eviction from mutating requests is unchanged; controllers declare it w
 `[EvictOutputCache]` result filter
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:36`). Both
 apps use both. ADC Conference marks 14 controllers with `[PublicCachedReads]` (for example
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:48`,
-`Sessions/SessionsController.cs:44`, `Speakers/SpeakersController.cs:47`,
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:47`,
+`Sessions/SessionsController.cs:42`, `Speakers/SpeakersController.cs:48`,
 `Sponsors/SponsorsController.cs:39`) and declares `[EvictOutputCache]` in 17 Conference API
 controller files, with no hand-written `EvictByTagAsync` left in that project. Store Catalog uses
 both on its categories and products controllers
@@ -221,7 +224,7 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   ADC's Conference service and Store's Catalog service both run `minReplicas: 1` with an HTTP scale
   rule at 50 concurrent requests and a ceiling of at least two replicas (Store `maxReplicas: 2`,
   `MMCA.Store/infra/main.bicep:2668`; ADC `conferenceScaledMaxReplicas`,
-  `MMCA.ADC/infra/main.bicep:3045`, which is 2 normally and 4 with `conferenceMode` on, `:234`), so
+  `MMCA.ADC/infra/main.bicep:3064`, which is 2 normally and 4 with `conferenceMode` on, `:241`), so
   every `EvictByTagAsync` reached only the replica that handled the mutation and the others kept
   serving the pre-edit payload for the full 5-minute TTL.
 
@@ -271,11 +274,31 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   `MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs:30`,
   `:48` and `:59`, of which only the first builds a provider, resolving
   `IOptions<RedisOutputCacheOptions>` to assert the shared multiplexer, `:32`, while the other two
-  count unkeyed `IConnectionMultiplexer` descriptors, `:64-65`) do not resolve the store either. No test resolves
-  `IOutputCacheStore` from a provider, so which store wins over the `TryAdd` memory store is still
-  unasserted; the other test references to it are doubles, Moq mocks such as
-  `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:110`
-  or the hand-rolled recording store at `EvictOutputCacheAttributeTests.cs:500`.
+  count unkeyed `IConnectionMultiplexer` descriptors, `:64-65`) do not resolve the store either. No
+  test asserts which `IOutputCacheStore` a provider resolves, so which store wins over the `TryAdd`
+  memory store is still unasserted. Several tests do resolve one from a real provider, and none of
+  them asserts which store wins over that memory store. Three pipeline tests share one test host
+  (`EvictOutputCacheAttributeTests.cs:448-487`, called at `:355`, `:370` and `:385`) that
+  registers a recording double (`:454`) and never calls `AddOutputCache`, so no memory store
+  competes there; the filter reads the store
+  through `RequestServices`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:107`),
+  and `:363` asserts the eviction landed on that double.
+  `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:107-118`
+  registers a Moq store (`:110`) and resolves the eviction handler from a built provider
+  (`:116-117`), whose constructor takes the store
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:33`).
+  Store's wiring test resolves the same handler from the booted Catalog host
+  (`MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Infrastructure/OutputCacheEvictionWiringTests.cs:35-36`),
+  asserting only that one handler is registered, and Store's Catalog integration tests send
+  successful writes through `[EvictOutputCache]` controllers in that host (for example
+  `MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Catalog/CategoriesTests.cs:44`,
+  `:86`, `:105` and `:117`, against the class-level attribute at
+  `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/CategoriesController.cs:33`),
+  each resolving the host's store at `EvictOutputCacheAttribute.cs:107` past the 2xx-write gate
+  (`:89-96`) without checking which store it got. The other test references to it are doubles
+  used directly, Moq mocks such as `OutputCacheEvictionHandlerTests.cs:25` or the hand-rolled
+  recording store at `EvictOutputCacheAttributeTests.cs:500`.
 
   A single-replica service may still use the in-memory store: with one replica there is no
   propagation problem to solve. The rule is about replica count, not about environment.
@@ -708,3 +731,33 @@ dropped, the Redis output-cache store's connection path changed, and anchors shi
    scale rule `:3045` inside `conferenceApp` `:2890`); `MMCA.Store/infra/main.bicep` (Catalog scale
    rule `:2668` inside `catalogApp` `:2542`). The earlier Revision sections keep the anchors they
    were written with.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The decision, the four departures, the eleven/ten ADC bypass
+count, the 14 `[PublicCachedReads]` controllers, both replica ceilings (2 normally, 4 with
+`conferenceMode` on, for ADC Conference) and the unasserted store precedence are unchanged. What
+moved: the Trade-offs sentence about which tests resolve the store is corrected, and anchors
+shifted.
+
+1. **Some tests resolve an `IOutputCacheStore`; none asserts which one.** The Trade-offs said no
+   test resolves the store from a provider. Several do: three pipeline tests share a test host
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/EvictOutputCacheAttributeTests.cs:448-487`)
+   that registers a recording double (`:454`) the filter reads through `RequestServices`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:107`),
+   with no `AddOutputCache` call and so no competing memory store;
+   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:107-118`
+   resolves the eviction handler, whose constructor takes the store
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:33`),
+   from a provider holding a Moq store;
+   `MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Infrastructure/OutputCacheEvictionWiringTests.cs:35-36`
+   resolves that handler from the booted Catalog host and asserts only a single registered handler
+   (`:42-43`); and Store's Catalog integration tests drive successful writes through
+   `[EvictOutputCache]` controllers in that host (for example
+   `MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Catalog/CategoriesTests.cs:44`).
+   None checks which store wins over the `TryAdd` memory store. Trade-offs updated.
+2. Anchors re-verified against current source: the `[PublicCachedReads]` examples
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:47`,
+   `Sessions/SessionsController.cs:42`, `Speakers/SpeakersController.cs:48`,
+   `Sponsors/SponsorsController.cs:39`); `MMCA.ADC/infra/main.bicep` (`conferenceScaledMaxReplicas`
+   `:241`, the Conference `http-scale` rule `:3064` inside `conferenceApp` `:2909`).

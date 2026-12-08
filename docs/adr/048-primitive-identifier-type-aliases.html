@@ -308,7 +308,9 @@
           <code>IEmailIdentifiedUser</code>, the <code>Speaker</code> <code>Guid</code> reason now reads client-assigned (the Sessionize id for an
           imported speaker, a new GUID otherwise), the Decision now records that Sessionize-imported <code>int</code> ids
           sit beside a reserved manual range for organizer-created ones, and anchors were re-pointed. See the
-          Revision (2026-12-06) at the end.</p>
+          Revision (2026-12-06) at the end.
+          Revised 2026-12-08: anchors refreshed after the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint moved
+          without its text changing. See the Revision (2026-12-08) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Every entity needs an identity type. The framework&#39;s base entity is generic over that type:
           <code>BaseEntity&lt;TIdentifierType&gt;</code> constrains it to <code>notnull</code> and exposes a single <code>required init Id</code>
@@ -355,7 +357,7 @@
           (<code>Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:27,31</code>), and constrains the user
           type parameter of <code>AuthenticationServiceBase&lt;TUser&gt;</code>
           (<code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code>,
-          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86</code>), with each consuming
+          <code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78</code>), with each consuming
           app supplying the concrete <code>User</code> entity that satisfies it.
           Consumers follow the same pattern: ADC Identity
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/MMCA.ADC.Identity.GlobalUsings.IdentifierType.cs:2</code>),
@@ -729,6 +731,17 @@
           <code>TicketComment.cs:17</code> and <code>TicketCommentId.cs:19</code> hold. The anchors recorded in earlier revisions
           stay as recorded on their dates.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, its rationale, the alias census in the Revision
+          (2026-11-23) and the constraint text quoted in the Revision (2026-12-06) are unchanged. Only the
+          constraint&#39;s anchor moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the <code>AuthenticationServiceBase&lt;TUser&gt;</code> constraint
+          <code>where TUser : AuditableAggregateRootEntity&lt;UserIdentifierType&gt;, IAuthUser, IEmailIdentifiedUser</code> is
+          at <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78</code>, below the
+          class declaration at line 70; the Decision now cites line 78. The anchors recorded in earlier
+          revisions stay as recorded on their dates.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -755,6 +768,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

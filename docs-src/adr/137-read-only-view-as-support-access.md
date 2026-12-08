@@ -7,7 +7,8 @@ a consumer opts in per host. Revised 2026-11-23: the refusal list now names the 
 locked-account refusals, the table gate names its `ViewAs:DataSourceName` condition, and anchors are
 refreshed after v1.315.0. Revised 2026-12-06: the erasure handler now requires the grant store
 rather than taking it optionally, the table gate is named as the `ViewAsGrantModelContributor`
-rather than `ApplicationDbContext`, and anchors are refreshed against v1.338.0.
+rather than `ApplicationDbContext`, and anchors are refreshed against v1.338.0. Revised 2026-12-08:
+anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial files.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -141,7 +142,7 @@ their sign-in history; off by default.**
      (default `auth/view-as/end`, `SameOriginApiProxySettings.cs:108`).
 10. **Banner and button.** `ViewAsBanner` ("Viewing as {name}, read-only, ends in mm:ss" with End,
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:13-21`;
-    `SharedResource.resx:967-971`) renders nothing for an ordinary principal and sits in `MainLayout`
+    `SharedResource.resx:970-972`) renders nothing for an ordinary principal and sits in `MainLayout`
     above every page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:86`).
     End posts through the proxy and reloads the app on the staff user's own session, as does the
     countdown reaching zero. `ViewAsButton` asks for the reason and posts the grant from the browser; it
@@ -155,10 +156,10 @@ their sign-in history; off by default.**
     either `ViewAsEnded` (`SignInEndReasons.cs:27`) or `Expired`.
     `SignInHistoryTable` labels it "Viewed by support"
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/SignInHistoryTable.razor.cs:72`;
-    `SharedResource.resx:988-989`). See the sign-in history amendment of
+    `SharedResource.resx:991-993`). See the sign-in history amendment of
     [ADR-097](097-multi-device-refresh-sessions.md).
 12. **Off by default.** `ViewAsSettings` binds the `ViewAs` section with `ValidateOnStart`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:217-220`). While
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:223-226`). While
     `Enabled` is false the grant and end actions answer 404 (`UsersAdminControllerBase.cs:178-181`;
     `AuthControllerBase.cs:421-424`), the `ViewAsGrants` table is in no model, the store answers as if
     no grant existed (`EFViewAsGrantStore.cs:21-23`, `:39`, `:56-59`), and the guard refuses every
@@ -167,10 +168,10 @@ their sign-in history; off by default.**
     `Default`, `[Required]`, `ViewAsSettings.cs:62-63`). That gate is
     `ViewAsGrantModelContributor.AppliesTo`, an `IModelContributor` the Infrastructure registration adds
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:73`,
-    `:79-82`; `DependencyInjection.cs:223-224`); `ApplicationDbContext` only runs the registered
+    `:79-82`; `DependencyInjection.cs:229-230`); `ApplicationDbContext` only runs the registered
     contributors and names no view-as type
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:83`,
-    `:554`).
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68`;
+    `ApplicationDbContext.Model.cs:57-61`, `:182-187`).
 
 ## Rationale
 - **Two layers because the writes live in two places.** The HTTP method check covers every endpoint,
@@ -212,12 +213,12 @@ their sign-in history; off by default.**
   `IX_ViewAsGrants_TargetUserId_GrantedAt` and `IX_ViewAsGrants_GrantedAt`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:20`,
   `:23`, `:26`, `:36-59`), scaffolded with `DesignTimeDbContextOptions.EnableViewAsGrants = true`
-  (`MMCA.Common/UPGRADING.md:1108-1113`). A consumer that leaves it off adds nothing.
+  (`MMCA.Common/UPGRADING.md:1187-1192`). A consumer that leaves it off adds nothing.
 - **A privacy disclosure for any consumer that enables it**, stating that staff can view an account
   read-only and that the account holder sees each view (`ViewAsSettings.cs:16-20`).
 - **Consumer wiring.** Register an `IViewAsSubjectResolver` over the app's users, grant `users:view-as`
   to the staff role that also holds `users:manage`, and place `ViewAsButton` on the admin user page
-  (`MMCA.Common/UPGRADING.md:1114-1121`).
+  (`MMCA.Common/UPGRADING.md:1193-1200`).
 - **Binary-breaking constructors.** `AuthSessionIssuer` and `UserSessionsAdministrationService` gain an
   optional trailing `IViewAsGrantStore` (`AuthSessionIssuer.cs:60`;
   `UserSessionsAdministrationService.cs:22`). Source that constructs them by hand still compiles, but
@@ -226,7 +227,7 @@ their sign-in history; off by default.**
   compiled against them must be rebuilt.
 - **App-specific claims are not reproduced** in the view-as token (see Trade-offs).
 - **MAUI is excluded.** The overlay lives in the web proxy; MAUI heads do not offer view-as
-  (`MMCA.Common/UPGRADING.md:1122`).
+  (`MMCA.Common/UPGRADING.md:1201`).
 
 ## Revision (2026-11-07): multi-service hosts
 
@@ -447,6 +448,35 @@ releases through v1.338.0.
    `UserSessionsAdministrationService.cs:22`; `AuthSessionIssuer.cs:60`; `PublicAPI.Shipped.txt:29`,
    `:326`; `ViewAsService.cs:42-49`; `MMCA.Common/UPGRADING.md:1108-1113`, `:1114-1121`, `:1122`,
    `:997-1003`, `:1004-1020`.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The decision is unchanged: the permission and reason gate, the
+refusals, the 15-minute unrenewed token, the fail-closed guard, the outermost command decorator, the
+overlay cookie, the user-visible grant row and the model-contributor table gate all hold as written.
+Only anchors moved: v1.340.0 split `ApplicationDbContext` into partial files
+(`MMCA.Common/CHANGELOG.md:23`), the Infrastructure registration gained its ADR-137 comment block, and
+`SharedResource.resx` and `UPGRADING.md` grew. The anchors inside the dated revisions above stay as
+written; their current locations are listed here.
+
+1. Anchors re-verified against current source (live sections re-pointed in place):
+   `SharedResource.resx:970-972` (banner; the view-as keys run `:970-990`), `:991-993` ("Viewed by
+   support", read at `SignInHistoryTable.razor.cs:72-73`); `DependencyInjection.cs:223-226`
+   (Infrastructure, `ViewAsSettings` with `ValidateOnStart`), `:227-228` (store and service), `:229-230`
+   (`ViewAsGrantModelContributor`); `ApplicationDbContext.cs:68` (the contributor field);
+   `ApplicationDbContext.Model.cs:57-61` (the `AppliesTo` filter and phase order), `:182-187`
+   (`ApplyModelContributors`); `ViewAsGrantModelBuilderExtensions.cs:73`, `:79-82`;
+   `MMCA.Common/UPGRADING.md:1187-1192` (view-as migration), `:1193-1200` (wiring), `:1201` (MAUI),
+   `:1203-1205` (the optional `IViewAsGrantStore` on `AuthSessionIssuer` and
+   `UserSessionsAdministrationService`). For the dated revisions: `ViewAsService.cs:42-49`
+   (constructor), `:99` (the snapshot grant), `:101` (retention sweep), `:102` (the add), `:153-162`
+   (`StaffEmail`); `MMCA.Common.UI/DependencyInjection.cs:418`, `:420` (`AddSupportAccessLogUI`);
+   `ViewAsGrantModelBuilderExtensions.cs:49-50` (the two snapshot columns);
+   `MMCA.Common/CHANGELOG.md:1414` (`ListAsync` and `ForgetUserAsync`);
+   `DeleteUserHandlerBase.cs:100-101` (the required store and scheduler), `:184` (`ForgetUserAsync`);
+   `MMCA.Common/UPGRADING.md:175` (the Breaking erasure note), `:1076-1082` (snapshot migration),
+   `:1083-1093` (controller), `:1094-1097` (the older erasure step, which still shows the optional
+   argument and is superseded by `:175`), `:1098-1099` (UI).
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),

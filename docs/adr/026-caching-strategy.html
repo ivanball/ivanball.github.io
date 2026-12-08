@@ -335,7 +335,8 @@
           prefixes by generation tokens, <code>AddCommonHybridCache</code> throws at registration without a shared
           distributed cache, the public output-cache policy also gates on and keys by the API version, ADC
           Conference&#39;s <code>ConferenceCache</code> policy is gone, and anchors are refreshed. See the Revision
-          (2026-12-06) at the end.</p>
+          (2026-12-06) at the end.
+          Revised 2026-12-08: anchors refreshed after the v1.341.0 release.</p>
           <h2 id="context">Context</h2>
           <p>The framework needs caching in two distinct places. Inside the application pipeline, query results
           are memoized and invalidated on mutation (the Caching decorators of ADR-014, keyed by
@@ -537,7 +538,7 @@
           up to 60 seconds old, which failed four end-to-end workflows and skipped the deploy. No consumer
           opted in afterwards.</li>
           <li><strong>What replaced it is a plain read.</strong> <code>EntityServiceBase.SendGetAsync&lt;T&gt;(url, cancellationToken)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:226</code>) is the GET
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:248</code>) is the GET
           through the retry pipeline that the cache path wrapped; the former <code>GetCachedAsync</code> callers call it.
           The <code>UiReadCache</code> configuration section is ignored, and sign-out no longer has a client cache to clear.</li>
           <li><strong>Client-side staleness stays an application decision.</strong> A UI that needs to avoid re-reading hot
@@ -624,7 +625,7 @@
           Redis strings under their own <code>ctr:</code> segment, disjoint from the hash-shaped cache entries under
           <code>hc:</code> (<code>RedisCounterStore.cs:16-21</code>). This reverses the earlier accepted position (a non-atomic
           read-modify-write through the cache, chosen for readability) as of MMCA.Common v1.325.0
-          (<code>MMCA.Common/CHANGELOG.md:401</code>); see the Revision (2026-12-06).</li>
+          (<code>MMCA.Common/CHANGELOG.md:470</code>); see the Revision (2026-12-06).</li>
           <li><strong>Output caching is opt-in per service.</strong> The composed host registers <code>AddOutputCache</code> with the
           <code>NoCache</code> base for every service
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:112-116</code>), so a
@@ -1628,6 +1629,17 @@
           <code>NowNextCache</code> <code>:200</code>; Catalog policies <code>:60-61</code>, <code>:65-66</code>, <code>:69-70</code>; <code>HybridCacheService.cs:410</code>
           from the Revision (2026-12-03) is now <code>:413</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The two tiers, the substrate swap, the counter store and the
+          output-cache edge are unchanged; only two anchors in the live sections moved. The dated revisions
+          keep their anchors as written on their date.</p>
+          <ol>
+          <li><strong>Anchors re-verified against current source:</strong> <code>EntityServiceBase.SendGetAsync&lt;T&gt;</code> is now
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:248</code> (was <code>:226</code>
+          in the Decision); the v1.325.0 entry removing <code>ICacheService.IncrementAsync</code> is now
+          <code>MMCA.Common/CHANGELOG.md:470</code> under the <code>[1.325.0]</code> header at <code>:464</code> (was <code>:401</code> in the
+          Trade-offs counter bullet).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1670,6 +1682,7 @@
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

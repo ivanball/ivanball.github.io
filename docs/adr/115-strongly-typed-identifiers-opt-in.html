@@ -274,7 +274,9 @@
           framework files and the ADC Conference alias file they cite moved; behavior, counts and adoption
           are unchanged. Revised 2026-12-06: <code>NullableStronglyTypedIdValueConverter</code> was removed in v1.330.0
           (the one converter serves an optional identifier), so the shipped public API surface is 53
-          declarations and the Infrastructure persistence tests 12 methods; anchors refreshed.
+          declarations and the Infrastructure persistence tests 12 methods; anchors refreshed. Revised
+          2026-12-08: anchors refreshed after <code>ApplicationDbContext</code> was split into partial files by concern
+          and the Infrastructure <code>DependencyInjection.cs</code> and <code>CHANGELOG.md</code> lines moved; behavior unchanged.
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a> and
           <a href="085-identifier-type-aliases-revisited.html">ADR-085</a></strong> by adding the capability those records deferred,
           without a workspace-wide migration. ADR-048&#39;s decision (every entity identity is a primitive named through a
@@ -384,7 +386,7 @@
           </li>
           <li><p><strong>One call is the whole opt-in.</strong>
           <code>services.AddStronglyTypedIds(typeof(OrderId).Assembly)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:477</code>) scans the named
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483</code>) scans the named
           assemblies for wrappers, registers the <code>TypeConverter</code> for each, and registers a
           <code>StronglyTypedIdRegistry</code> singleton through <code>TryAddSingleton</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/StronglyTypedIdRegistry.cs:22</code>). A host
@@ -393,7 +395,7 @@
           <li><p><strong>EF Core maps a wrapper as a PRE-CONVENTION type mapping, registered once on the base
           context.</strong> <code>ApplicationDbContext.ConfigureConventions</code> resolves the registry with <code>GetService</code> and
           applies it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:637-639</code>);
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:141-143</code>);
           <code>StronglyTypedIdModelConfiguration.Apply</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:29</code>)
           declares <code>configurationBuilder.Properties(identifierType).HaveConversion(converterType, comparerType)</code>
@@ -546,13 +548,14 @@
           (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>).
           Because the declared set changes the model, it also joins EF&#39;s model cache key:
           <code>ApplicationDbContext</code> resolves the registry while configuring and records its identifier types
-          as one string of assembly-qualified names (<code>ApplicationDbContext.cs:559-564</code>, property at <code>:125</code>,
-          computed once per registry through a weak table at <code>:97</code>), and <code>DataSourceModelCacheKeyFactory</code>
+          as one string of assembly-qualified names (<code>ApplicationDbContext.Model.cs:64-68</code>, property at
+          <code>ApplicationDbContext.cs:110</code>, computed once per registry through a weak table at
+          <code>ApplicationDbContext.cs:82</code>), and <code>DataSourceModelCacheKeyFactory</code>
           puts that string in the key
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/DataSourceModelCacheKeyFactory.cs:31</code>).
           Two contexts that declare different wrappers never share a cached model, and two registries
           over the same types do, because the key is the content rather than the registry instance
-          (<code>ApplicationDbContext.cs:122-123</code>). Both design-time members are shipped public API
+          (<code>ApplicationDbContext.cs:107-108</code>). Both design-time members are shipped public API
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).</p>
           </li>
           </ol>
@@ -642,7 +645,7 @@
           members of Decision point 15 shipped with v1.289.0
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).
           Removing any of it later is a breaking change to the package surface, recorded as one in
-          <code>MMCA.Common/CHANGELOG.md</code>, as v1.330.0 did for the nullable converter (<code>:201</code>, <code>:207</code>).</li>
+          <code>MMCA.Common/CHANGELOG.md</code>, as v1.330.0 did for the nullable converter (<code>:270</code>, <code>:276</code>).</li>
           <li><strong>EF discovery needs the type list up front.</strong> The mapping has to be declared pre-convention, and
           at <code>ConfigureConventions</code> time no entity type exists yet, so the framework cannot discover wrappers
           from the model. <code>AddStronglyTypedIds</code> therefore takes assemblies: a host that declares a wrapper in
@@ -920,6 +923,34 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the framework still ships the
+          capability, the aliases are still the default, and adoption is still one identifier in the
+          reference app. The registration, the pre-convention mapping and the model-cache key behave as
+          before; only their anchors moved, because <code>ApplicationDbContext</code> is now an abstract partial class
+          split by concern (<code>ApplicationDbContext.cs:29</code>, <code>ApplicationDbContext.Model.cs:16</code>). The dated
+          anchors in the earlier revisions stay as recorded.</p>
+          <ol>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Decision point 6: <code>AddStronglyTypedIds</code> is
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483</code>; it builds the
+          registry (<code>:487</code>), calls <code>StronglyTypedIdTypeConverters.Register</code> (<code>:490</code>) and registers the
+          singleton through <code>TryAddSingleton</code> (<code>:492</code>). <code>StronglyTypedIdRegistry.cs:22</code> still holds.</li>
+          <li>Decision point 7: <code>ConfigureConventions</code> is
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112</code>;
+          it resolves and applies the registry at <code>:141-143</code> (comment <code>:136-140</code>), below the
+          restrict-by-default delete convention registered at <code>:134</code>.
+          <code>StronglyTypedIdModelConfiguration.cs:29</code> still holds.</li>
+          <li>Decision point 15: the model-cache key is recorded in <code>OnConfiguring</code> at
+          <code>ApplicationDbContext.Model.cs:64-68</code> (comment <code>:63</code>); in <code>ApplicationDbContext.cs</code> the
+          property is <code>:110</code>, the weak table <code>:82</code> and the content-not-instance note <code>:107-108</code>;
+          <code>DataSourceModelCacheKeyFactory.cs:31</code> still puts the key in the tuple.</li>
+          <li>Trade-offs: the v1.330.0 removal of <code>NullableStronglyTypedIdValueConverter</code> is recorded at
+          <code>MMCA.Common/CHANGELOG.md:270</code> (release heading) and <code>:276</code> (the removed-surface entry); the
+          class no longer exists in MMCA.Common source or tests.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -944,6 +975,7 @@
             <li><a href="#revision-2026-11-12">Revision (2026-11-12)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

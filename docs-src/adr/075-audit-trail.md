@@ -20,6 +20,7 @@ Revised 2026-10-28: anchors refreshed after later ADC and Store `infra/main.bice
 Revised 2026-11-12: the framework ships an opt-in viewer (the `AuditHistoryControllerBase` endpoint, the `audit:view` permission and the `AuditHistoryPanel`), the read DTO moved to Shared as `AuditHistoryEntryDTO`, and the earlier "no controller and no UI" position is recorded under Alternatives rejected as revisited.
 Revised 2026-11-23: redaction also covers every column of an owned value object behind a `[Pii]` navigation and the `ITwoFactorUserState` credentials (with `IsTwoFactorEnabled` kept readable), ADC's audited `Ticket` also takes the store-generated-key `UPDATE`, and anchors are refreshed after the later Common, Store and ADC releases.
 Revised 2026-12-06: the key fix-up is batched (one `CASE`-valued `UPDATE` per up to 256 rows) and commits with the insert in a transaction the context opens when the caller has none (unless automatic transactions are switched off), the tracked key sync runs once after the last batch, the table is mapped by `AuditTrailModelContributor` (ADR-148) instead of a `ConfigureAuditTrail` method, `AuditTrailWriter` also writes app-defined event rows, and anchors are refreshed.
+Revised 2026-12-08: the Decision now also names the existing ambient `System.Transactions` case in which the context opens no fix-up transaction of its own, and anchors are refreshed after `ApplicationDbContext` was split into partial files by concern.
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
 `CreatedOn/By` and `LastModifiedOn/By`, stamped by `AuditSaveChangesInterceptor` on the way into
@@ -50,11 +51,11 @@ Several questions had no recorded answer:
 ### A fourth `SaveChangesInterceptor`, resolved optionally, running last
 `AuditTrailSaveChangesInterceptor` (Infrastructure `Persistence/AuditTrail/`) joins the interceptors
 `ApplicationDbContext.OnConfiguring` already passes to `optionsBuilder.AddInterceptors`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:515`,
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:19`,
 where `AuditSaveChangesInterceptor` and `DomainEventSaveChangesInterceptor` are resolved with
-`GetRequiredService` (`:522-523`) and the tenant and audit-trail interceptors with `GetService` (`:530`,
-`:544`)). The new one is resolved with `GetService`, not `GetRequiredService` (`:544`, added on its own at
-`:546`, which also records that the trail is registered, `:547`): a host that never calls `AddAuditTrail`
+`GetRequiredService` (`:26-27`) and the tenant and audit-trail interceptors with `GetService` (`:34`,
+`:48`)). The new one is resolved with `GetService`, not `GetRequiredService` (`:48`, added on its own at
+`:50`, which also records that the trail is registered, `:51`): a host that never calls `AddAuditTrail`
 resolves null, nothing is added to the pipeline, and the feature costs nothing.
 
 **Registration order is execution order and it is load-bearing.** After the wave the sequence is
@@ -65,8 +66,8 @@ final stamped values rather than a half-populated entity. The audit-trail rows i
 never audited. `DesignTimeDbContextHelper` registers all four
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:166-167`,
 `:173`, `:180`). Only the two `GetRequiredService` interceptors are hard requirements for `dotnet ef`; the
-context resolves the tenant and audit-trail ones with `GetService` (`.../ApplicationDbContext.cs:530`,
-`:544`), so omitting either would still work (the helper's own comment says so for the audit-trail one,
+context resolves the tenant and audit-trail ones with `GetService` (`.../ApplicationDbContext.Model.cs:34`,
+`:48`), so omitting either would still work (the helper's own comment says so for the audit-trail one,
 `DesignTimeDbContextHelper.cs:175-177`).
 
 ### `AuditTrailEntry` is deliberately not an auditable entity
@@ -77,7 +78,7 @@ soft-delete query filter. Its columns are `Id` (Guid), `EntityType`, `EntityKey`
 `ChangedOn`, `CorrelationId`, and a nullable `TenantId` populated when tenancy is active. The
 interceptor writes the three change operations; `AuditTrailWriter` (`IAuditTrailWriter`, always
 registered by `AddInfrastructure` and inert until the trail is enabled and mapped,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:134-137`) writes explicit
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:143`, comment `:140-142`) writes explicit
 app-defined event rows shaped like a summary row, whose `Operation` is any name of up to 16 characters
 (`.../AuditTrail/AuditTrailWriter.cs:36`, `:43`, `:60-65`, `:86`; documented on the entity at
 `.../AuditTrail/AuditTrailEntry.cs:4-7`).
@@ -103,11 +104,12 @@ every row gets its own key, with the chunk padded to a power of two to bound the
 shapes (`BuildKeyFixUp`, `:657-679`, padding `:659-664`). A row whose resolved key already equals the
 captured one is dropped before batching (`TakeKeyFixes`, `:640-642`), so an audited save inserting N
 such entities adds at most N / 256 statements, rounded up. The fix-up runs inside the save's
-transaction (doc `:544-553`): the caller's when one is open, otherwise one `ApplicationDbContext` opens
-for exactly this case before the save (`NeedsKeyFixUpTransaction`,
-`.../DbContexts/ApplicationDbContext.cs:286-292`, used at `:235-236` and `:271-272`), so the trail row
-and its key commit together. That context-opened transaction is skipped when the engine is not
-relational or the caller set `AutoTransactionBehavior.Never` (`:288`, `:291`); in the second case the
+transaction (doc `:544-553`): the caller's when one is open (a transaction on the context or an ambient
+`System.Transactions` one), otherwise one `ApplicationDbContext` opens for exactly this case before the
+save (`NeedsKeyFixUpTransaction`, `.../DbContexts/ApplicationDbContext.SaveChanges.cs:99-105`, open and
+ambient checks `:102-103`, pending-key check `:105`, used at `:48` async and `:84` sync), so the trail
+row and its key commit together. That context-opened transaction is skipped when the engine is not
+relational or the caller set `AutoTransactionBehavior.Never` (`:101`, `:104`); in the second case the
 fix-up commits after the data save, so a crash in that window leaves the row holding the temporary key.
 After the last batch the interceptor writes each resolved key to the tracked `AuditTrailEntry`, so the
 in-memory instance matches the stored row (`CompleteKeyFixUp`, `:689-702`, call `:693`; `SyncTrackedKey`
@@ -149,12 +151,12 @@ bounded `[Range(1, 3650)]`, and `DataSource` default `SQLServer`, the engine who
 the reader queries;
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:26`,
 `:37-38`, `:46`; captured at `AuditTrailReader.cs:45` and consumed at `:67`) through the ADR-070 fail-fast chain, which runs
-`ValidateDataAnnotations` plus `ValidateOnStart` (`DependencyInjection.Jobs.cs:114-117`). Cosmos is
+`ValidateDataAnnotations` plus `ValidateOnStart` (`DependencyInjection.Jobs.cs:115-118`). Cosmos is
 documented as unsupported for `DataSource` (`AuditTrailSettings.cs:44`) but not validated: the property
 carries no validation attribute (`:46`). `AddAuditTrail(configuration)`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:112`) registers the
-interceptor (`:121`) and the settings together, plus the table's `AuditTrailModelContributor` (`:125`),
-`IAuditTrailReader` (`:127`) and `AuditTrailCleanupJob` (`:132`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:113`) registers the
+interceptor (`:122`) and the settings together, plus the table's `AuditTrailModelContributor` (`:126`),
+`IAuditTrailReader` (`:128`) and `AuditTrailCleanupJob` (`:133`).
 
 ### The table lives in every relational source that adopts it
 The table is an optional table contributed through the model-contributor extension point (ADR-148):
@@ -164,8 +166,9 @@ runs in the `AfterEntityPasses` phase (`:20`), applies only when `AuditTrail:Ena
 and maps a `dbo.AuditTrailEntries` table (`:29`) with two indexes: `IX_AuditTrailEntries_Entity` on
 `(EntityType, EntityKey, ChangedOn)` for the read path (`:40-41`) and `IX_AuditTrailEntries_ChangedOn`
 for the retention sweep (`:46-47`). `ApplicationDbContext` resolves the contributors when it is
-configured, for relational engines only (`.../DbContexts/ApplicationDbContext.cs:553-556`), and
-`OnModelCreating` (`:647`) applies them by phase (`:652`, `:669`, `ApplyModelContributors` `:678`).
+configured, for relational engines only and ordered by phase
+(`.../DbContexts/ApplicationDbContext.Model.cs:57-61`), and `OnModelCreating` (`:151`) applies them by
+phase (`:156`, `:173`, `ApplyModelContributors` `:182`).
 A same-transaction write requires the table in the same database as
 the data, which is the outbox precedent (ADR-006) and the reason the trail is not one central store.
 Cosmos skips it: the `CosmosDbContext` `OnModelCreating` override
@@ -179,7 +182,7 @@ capture a no-op there too (`AuditTrailSaveChangesInterceptor.cs:223-226`).
 mechanism. There is no fallback: the job runs only when the host also calls `AddScheduledJobs` and sets
 `Scheduler:Enabled`, and without that the trail still records but nothing is purged, `RetentionDays` is
 inert and pruning is the operator's job
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:101-105`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:102-106`).
 
 ### The read surface is one interface, exposed by an opt-in endpoint and panel
 `IAuditTrailReader` (Application) with an Infrastructure implementation querying by
@@ -189,9 +192,9 @@ newest first, with `page` 1-based and `pageSize` clamped to 1..500
 The DTO lives in Shared (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:1`,
 `:13`), the same type the UI panel renders
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auditing/AuditHistoryPanel.razor.cs:5`, `:24`),
-and carries the trail row's columns except `TenantId` (`AuditHistoryEntryDTO.cs:15-48`). It replaces
-`MMCA.Common.Application.Auditing.AuditTrailEntryDTO`, a Breaking entry (`MMCA.Common/CHANGELOG.md:1127`, under 1.289.0 at `:1123`)
-with its mechanical fix in `MMCA.Common/UPGRADING.md:661-671`.
+and carries the trail row's columns except `TenantId` (`AuditHistoryEntryDTO.cs:15-54`). It replaces
+`MMCA.Common.Application.Auditing.AuditTrailEntryDTO`, a Breaking entry (`MMCA.Common/CHANGELOG.md:1196`, under 1.289.0 at `:1192`)
+with its mechanical fix in `MMCA.Common/UPGRADING.md:740-750`.
 
 Exposure is opt-in in three further pieces, each of which a host can leave out:
 
@@ -217,9 +220,9 @@ Exposure is opt-in in three further pieces, each of which a host can leave out:
   required `FetchPage` delegate, 20 rows a page with "Load more" (`:11-20`, `:40-45`). It checks no
   permission itself: its contract is that the page places it inside an authorization check on the audit
   permission (`:12-13`). `AddAuditHistoryUI()` registers its client, `IAuditHistoryUIService`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:408-410`;
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:437-439`;
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/IAuditHistoryUIService.cs:11`, `:24`),
-  and nothing else in the framework calls it (`DependencyInjection.cs:403-404`).
+  and nothing else in the framework calls it (`DependencyInjection.cs:432-433`).
 
 A host that adopts none of the three exposes no audit endpoint and renders no history; the reader stays
 an injectable read a consumer may wrap in its own query instead (`IAuditTrailReader.cs:11-14`).
@@ -671,6 +674,38 @@ the table mapping, one omitted writer, and the anchors.
    `auditTrailDiagnostics` `:1615`, `auditTrailDmlAuditing` `:1633`, `UPDATE` and `DELETE` actions
    `:1641-1642`; ADC `[IdValueGenerated]` on `User.cs:38` and `PointsEntry.cs:28`. The anchors in the
    dated revisions above are left as recorded.
+
+## Revision (2026-12-08): the split context, the ambient-transaction case, and current anchors
+Re-verified against current source. The interceptor ordering, the same-transaction capture, the row
+shape, the batched key fix-up, the redaction rule, the opt-in gates, the Cosmos skip, the opt-in viewer
+and both apps' SQL-auditing content are unchanged. What moved is the home of the context code (now a
+partial class split by concern) and the anchors. The ADR also catches up with one existing detail of
+when the context opens its own fix-up transaction (the ambient-transaction check below predates the
+2026-12-06 revision, which did not name it).
+
+1. **The context opens no fix-up transaction under an ambient one either.** `NeedsKeyFixUpTransaction`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs:99-105`)
+   requires that the trail is registered (`:100`), the engine is relational (`:101`), the context has no
+   current transaction (`:102`), there is no ambient `System.Transactions` transaction (`:103`), automatic
+   transactions are not switched off (`:104`) and a store-generated key is pending (`:105`). The Decision
+   previously said only "the caller's when one is open"; it now names the ambient case as well.
+2. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` `OnConfiguring` `:19`
+   (`GetRequiredService` `:26-27`, tenant `GetService` `:34` with `AddInterceptors` `:36` and `:40`,
+   audit-trail `GetService` `:48`, `AddInterceptors` `:50`, registered flag `:51`), contributor
+   resolution `:57-61`, `OnModelCreating` `:151` (phases `:156`, `:173`), `ApplyModelContributors`
+   `:182`; `ApplicationDbContext.SaveChanges.cs` `NeedsKeyFixUpTransaction` `:99-105`, called at `:48`
+   (async) and `:84` (sync); `DependencyInjection.Jobs.cs` `AddAuditTrail` `:113`, validation chain
+   `:115-118`, interceptor `:122`, contributor `:126`, reader `:128`, cleanup job `:133`, retention note
+   `:102-106`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs` `AuditTrailWriter`
+   `:143` (comment `:140-142`); `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`
+   `AddAuditHistoryUI` `:437-439` (registration `:439`), nothing-else note `:432-433`;
+   `AuditHistoryEntryDTO.cs` namespace `:1`, record `:13`, members `:15-54` (`ChangedOn` `:51`,
+   `CorrelationId` `:54`, no `TenantId`); `MMCA.Common/CHANGELOG.md:1196` (1.289.0 at `:1192`) and
+   `MMCA.Common/UPGRADING.md:740-750`; ADC `MMCA.ADC/infra/main.bicep`: `sqlServerAuditing` `:1460`,
+   the trail-DML note `:1607` (it still says "one UPDATE per row", stale against the batched fix-up),
+   `auditTrailDatabaseNames` `:1616`, `auditTrailDiagnostics` `:1622`, `auditTrailDmlAuditing` `:1640`,
+   `UPDATE` and `DELETE` actions `:1648-1649`. The anchors in the dated revisions above are left as
+   recorded.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the

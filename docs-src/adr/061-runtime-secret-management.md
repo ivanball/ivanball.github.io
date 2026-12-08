@@ -22,6 +22,7 @@ Revised 2026-10-28: anchors refreshed after the ADC and Store `main.bicep` shift
 Revised 2026-11-23: ADC now provisions the HS256 gRPC service-token key (twenty ADC secrets, one `--` name in each repo), both templates gain opt-in per-app identities that switch the host-side vault read off and an opt-in Entra-only SQL stage (not reversible by parameter in ADC), the Key Vault extension now lives in MMCA.Common.Azure.Startup, and the verified anchors are re-pointed. See Revision (2026-11-23) at the end.
 Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): MMCA.Common.Azure no longer type-forwards `AzureKeyVaultConfigurationExtensions`; the class lives only in MMCA.Common.Azure.Startup, which MMCA.Common.Azure references, so the call and its keys are unchanged and only a binary compiled against an older MMCA.Common.Azure is rebuilt (`MMCA.Common/UPGRADING.md:39`). The Decision's host-side path bullet is corrected in place; the Revision (2026-11-23) item 4 stays as recorded.
 Revised 2026-12-06: both templates now write the previous RSA public key for JWKS rotation as a vault secret (twenty-one ADC and sixteen Store secrets, eight and six `unused` placeholders), and the anchors are re-pointed after the ADC and Store `main.bicep` and `deploy.yml` growth. See Revision (2026-12-06) at the end.
+Revised 2026-12-08: ADR-045's avatar-storage grant is recorded as absent from the ADC template (the operator bootstrap script creates it) rather than behind a default-false flag, and the anchors are refreshed after the ADC `main.bicep` and `deploy.yml` growth and MMCA.Common's `ci.yml`, CHANGELOG, UPGRADING, cloud-provider and sample shifts. See Revision (2026-12-08) at the end.
 ## Context
 A Container App can hold a credential two ways: as a literal value in the app's own `secrets`
 collection, or as a reference to a Key Vault secret that the platform resolves at runtime through an
@@ -49,60 +50,60 @@ its way to the same model.
 
 - **The apps run as a user-assigned managed identity referenced as `existing`: one shared identity
   by default, one per app behind a flag.** The shared identities are `adc-prod-apps-identity`
-  (`MMCA.ADC/infra/main.bicep:2228-2230`) and `mmca-prod-apps-identity`
+  (`MMCA.ADC/infra/main.bicep:2247-2249`) and `mmca-prod-apps-identity`
   (`MMCA.Store/infra/main.bicep:1875-1877`). `usePerAppIdentities` (default `false`;
   `MMCA.ADC/infra/main.bicep:38-39`, `MMCA.Store/infra/main.bicep:29`) moves each container app onto
   its own `existing` identity: ADC names six per-app symbols that resolve to the shared identity under
-  the default (`MMCA.ADC/infra/main.bicep:2241-2259`), and Store declares five per-app identities and
+  the default (`MMCA.ADC/infra/main.bicep:2260-2278`), and Store declares five per-app identities and
   picks between them and the shared one through per-app id and client-id variables
   (`MMCA.Store/infra/main.bicep:1885-1899`, `:1904-1913`). The per-app identities and every grant
   they hold are created by the operator with `scripts/security/bootstrap-identities.ps1`, never by the
-  deploy (`MMCA.ADC/infra/main.bicep:2232-2240`, `MMCA.Store/infra/main.bicep:1879-1884`). Every
-  container app attaches its identity (`MMCA.ADC/infra/main.bicep:2596`, `:2896`, `:3059`, `:3221`,
-  `:3421`, `:3584`; `MMCA.Store/infra/main.bicep:2326`, `:2553`, `:2687`, `:2862`, `:2991`), and
+  deploy (`MMCA.ADC/infra/main.bicep:2251-2259`, `MMCA.Store/infra/main.bicep:1879-1884`). Every
+  container app attaches its identity (`MMCA.ADC/infra/main.bicep:2615`, `:2915`, `:3078`, `:3240`,
+  `:3440`, `:3603`; `MMCA.Store/infra/main.bicep:2326`, `:2553`, `:2687`, `:2862`, `:2991`), and
   the same identity is the ACR pull credential, so no registry admin password exists either
-  (`MMCA.ADC/infra/main.bicep:2223-2224`, `:2239-2240`; `MMCA.Store/infra/main.bicep:1870-1872`).
+  (`MMCA.ADC/infra/main.bicep:2242-2243`, `:2258-2259`; `MMCA.Store/infra/main.bicep:1870-1872`).
 - **The vault is referenced, not created; the deployment writes the values into it.** The template
-  declares the vault as `existing` (`MMCA.ADC/infra/main.bicep:2320-2322`,
+  declares the vault as `existing` (`MMCA.ADC/infra/main.bicep:2339-2341`,
   `MMCA.Store/infra/main.bicep:2029-2031`) and then writes secret child resources: twenty-one in ADC
-  (`MMCA.ADC/infra/main.bicep:2462-2585`, the notification-hub string conditional at `:2505`) and
+  (`MMCA.ADC/infra/main.bicep:2481-2604`, the notification-hub string conditional at `:2524`) and
   sixteen in Store (`MMCA.Store/infra/main.bicep:2059-2155`).
 - **Every Container App secret entry is a `keyVaultUrl` reference bound to the app's identity.** ADC
-  Identity (`MMCA.ADC/infra/main.bicep:2613`), Conference (`:2913`), Engagement (`:3076`),
-  Notification (`:3248`); Store Identity (`MMCA.Store/infra/main.bicep:2343`), Catalog (`:2570`),
+  Identity (`MMCA.ADC/infra/main.bicep:2632`), Conference (`:2932`), Engagement (`:3095`),
+  Notification (`:3267`); Store Identity (`MMCA.Store/infra/main.bicep:2343`), Catalog (`:2570`),
   Sales (`:2716`). Not one entry carries an inline `value`. Each Gateway carries at most two, both
   conditional: the synthetic-traffic bypass key its edge rate limiter checks (ADR-088) and the
   trusted-caller key, written as the same `keyVaultUrl` reference and gated on
   `hasSyntheticTrafficSecret` and `hasTrustedCallerSecret`, so the list is empty when both parameters
-  are unset (`MMCA.ADC/infra/main.bicep:3441`, trusted caller at `:3446`;
+  are unset (`MMCA.ADC/infra/main.bicep:3460`, trusted caller at `:3465`;
   `MMCA.Store/infra/main.bicep:2883`, `:2886`). The UI apps carry one conditional entry each, the same
-  trusted-caller key the Gateway checks (`MMCA.ADC/infra/main.bicep:3606`,
+  trusted-caller key the Gateway checks (`MMCA.ADC/infra/main.bicep:3625`,
   `MMCA.Store/infra/main.bicep:3010`), so no deployable is credential-free today.
 - **Containers consume secrets only through `secretRef`.** The SQL connection string
-  (Identity's entry at `MMCA.ADC/infra/main.bicep:2656`, `MMCA.Store/infra/main.bicep:2382`), the broker connection string
-  (`MMCA.ADC/infra/main.bicep:2725`, `MMCA.Store/infra/main.bicep:2420`), the RSA signing pair (the
+  (Identity's entry at `MMCA.ADC/infra/main.bicep:2675`, `MMCA.Store/infra/main.bicep:2382`), the broker connection string
+  (`MMCA.ADC/infra/main.bicep:2744`, `MMCA.Store/infra/main.bicep:2420`), the RSA signing pair (the
   private key the issuer signs with, the public key its in-process validation and its JWKS endpoint
-  publish: `MMCA.ADC/infra/main.bicep:2769-2770`, `:2773`; `MMCA.Store/infra/main.bicep:2473-2474`,
+  publish: `MMCA.ADC/infra/main.bicep:2788-2789`, `:2792`; `MMCA.Store/infra/main.bicep:2473-2474`,
   `:2477`), the previous signing key's public half during a JWKS rotation, written as
-  `rsa-previous-public-key-pem` (`MMCA.ADC/infra/main.bicep:2529-2533`,
+  `rsa-previous-public-key-pem` (`MMCA.ADC/infra/main.bicep:2548-2552`,
   `MMCA.Store/infra/main.bicep:2110-2114`), referenced by Identity only while
-  `rsaPreviousPublicKeyPem` is set (`hasPreviousRsaKey` at `MMCA.ADC/infra/main.bicep:201` and
-  `MMCA.Store/infra/main.bicep:164`; references `MMCA.ADC/infra/main.bicep:2627`,
+  `rsaPreviousPublicKeyPem` is set (`hasPreviousRsaKey` at `MMCA.ADC/infra/main.bicep:207` and
+  `MMCA.Store/infra/main.bicep:164`; references `MMCA.ADC/infra/main.bicep:2646`,
   `MMCA.Store/infra/main.bicep:2353`) and bound as `Jwks__AdditionalKeys__0__RsaPublicKeyPem`
-  (`MMCA.ADC/infra/main.bicep:2798`, `MMCA.Store/infra/main.bicep:2492`), SMTP (`MMCA.ADC/infra/main.bicep:2787`, `:3349`; `MMCA.Store/infra/main.bicep:2481`,
-  `:2815`), the OAuth client secrets (`MMCA.ADC/infra/main.bicep:2803`, `:2807`, `:2813`), the
-  Anthropic key (`:3011`), the native-push hub connection string (`:2785`, `:3347`), the gateway
-  synthetic-traffic bypass key (`:3499`, `MMCA.Store/infra/main.bicep:2937`), the trusted-caller key
-  (`MMCA.ADC/infra/main.bicep:3506`, `:3665`; `MMCA.Store/infra/main.bicep:2943`, `:3066`), and the
+  (`MMCA.ADC/infra/main.bicep:2817`, `MMCA.Store/infra/main.bicep:2492`), SMTP (`MMCA.ADC/infra/main.bicep:2806`, `:3368`; `MMCA.Store/infra/main.bicep:2481`,
+  `:2815`), the OAuth client secrets (`MMCA.ADC/infra/main.bicep:2822`, `:2826`, `:2832`), the
+  Anthropic key (`:3030`), the native-push hub connection string (`:2804`, `:3366`), the gateway
+  synthetic-traffic bypass key (`:3518`, `MMCA.Store/infra/main.bicep:2937`), the trusted-caller key
+  (`MMCA.ADC/infra/main.bicep:3525`, `:3684`; `MMCA.Store/infra/main.bicep:2943`, `:3066`), and the
   two Stripe keys (`MMCA.Store/infra/main.bicep:2811-2812`). RSA is the only user-token signing key material
   either template provisions: production signs user tokens with RS256 (ADR-004). The one HS256 key is
   the east-west gRPC service-token key, provisioned in both repos as `Grpc--ServiceToken--SigningKey`
-  (`MMCA.ADC/infra/main.bicep:2539-2543`, rationale `:2534-2538`;
+  (`MMCA.ADC/infra/main.bicep:2558-2562`, rationale `:2553-2557`;
   `MMCA.Store/infra/main.bicep:2119-2123`, rationale `:2115-2118`; HS256 by design in
   `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs:13`).
   ADC delivers it to Identity, Engagement and Notification through the same `keyVaultUrl` reference
-  (`MMCA.ADC/infra/main.bicep:2620`, `:3080`, `:3253`) and binds it as
-  `Grpc__ServiceToken__SigningKey` (`:2777`, `:3149`, `:3329`); Store delivers it to Identity and
+  (`MMCA.ADC/infra/main.bicep:2639`, `:3099`, `:3272`) and binds it as
+  `Grpc__ServiceToken__SigningKey` (`:2796`, `:3168`, `:3348`); Store delivers it to Identity and
   Sales (`MMCA.Store/infra/main.bicep:2350`, `:2721`; bound at `:2479`, `:2795`).
 - **A second, host-side path reads the same vault as a configuration source, under the shared
   identity.** Alongside the platform-resolved references, both templates set `KeyVault__Uri` and
@@ -113,8 +114,8 @@ its way to the same model.
   over `IConfiguration` at startup. Store wires all five deployables through two shared env entries
   (`keyVaultUriEnv` at `MMCA.Store/infra/main.bicep:2297-2300`, `azureClientIdEnv` at `:2307-2310`,
   given each app's client id through `union` at `:2377`, `:2603`, `:2750`, `:2920`, `:3051`); ADC
-  writes `KeyVault__Uri` inline on each of its six apps (`MMCA.ADC/infra/main.bicep:2749`, `:3000`,
-  `:3166`, `:3339`, `:3493`, `:3642`). Under `usePerAppIdentities` both templates set that value to
+  writes `KeyVault__Uri` inline on each of its six apps (`MMCA.ADC/infra/main.bicep:2768`, `:3019`,
+  `:3185`, `:3358`, `:3512`, `:3661`). Under `usePerAppIdentities` both templates set that value to
   empty, which the call treats as absent, because the source lists the whole vault and a per-app
   identity holds Key Vault Secrets User on its own secrets only; every value an app binds still
   arrives through its `keyVaultUrl` references (`MMCA.Store/infra/main.bicep:2291-2296`,
@@ -129,12 +130,12 @@ its way to the same model.
   `DefaultAzureCredential` against the same Key Vault Secrets User grant the references already use,
   which is what makes `AZURE_CLIENT_ID` load-bearing: these apps carry only a user-assigned identity,
   so an unpinned client id fails the startup read (`MMCA.Store/infra/main.bicep:2302-2306`; ADC pins
-  it on each app, for example `MMCA.ADC/infra/main.bicep:2741`). Secret names map `--` onto the configuration separator
+  it on each app, for example `MMCA.ADC/infra/main.bicep:2760`). Secret names map `--` onto the configuration separator
   (`AzureKeyVaultConfigurationExtensions.cs:45-48`, `:117`). Exactly one secret in each repo carries
-  `--`, and on purpose: `Grpc--ServiceToken--SigningKey` (`MMCA.ADC/infra/main.bicep:2541`,
+  `--`, and on purpose: `Grpc--ServiceToken--SigningKey` (`MMCA.ADC/infra/main.bicep:2560`,
   `MMCA.Store/infra/main.bicep:2121`) is named so that it maps onto `Grpc:ServiceToken:SigningKey`,
   the same key its `keyVaultUrl` reference binds, so both paths agree on one value
-  (`MMCA.ADC/infra/main.bicep:2534-2538`, `MMCA.Store/infra/main.bicep:2115-2118`). Every other name
+  (`MMCA.ADC/infra/main.bicep:2553-2557`, `MMCA.Store/infra/main.bicep:2115-2118`). Every other name
   carries no `--`, so the source adds values without re-pointing any setting the apps already bind.
 - **The same host-side source exists for AWS and Google Cloud, with the Key Vault naming rule.** Each
   is an opt-in adapter call that does nothing without its gate and leaves a startup-tripwire marker
@@ -144,20 +145,20 @@ its way to the same model.
   with optional `Region`, `ServiceUrl`, `AccessKeyId` + `SecretAccessKey` and `ReloadIntervalMinutes`
   (`:41`-`:49`). Its provider lists the secrets under the prefix and reads them with
   `BatchGetSecretValue` in chunks of 20
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Secrets/AwsSecretsManagerConfigurationProvider.cs:30`,
-  `:137`-`:140`), and a secret it cannot read fails startup, naming it (`:183`-`:189`). It carries one
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Secrets/AwsSecretsManagerConfigurationProvider.cs:33`,
+  `:148`, `:190`), and a secret it cannot read fails startup, naming it (`:196`). It carries one
   VSTHRD002 pragma: `ConfigurationProvider.Load` is synchronous and the AWS SDK v4 client is async
-  only, so the first read blocks once during host construction (`:74`-`:80`). Google is
+  only, so the first read blocks once during host construction (`:88`-`:90`). Google is
   `AddGoogleSecretManagerConfiguration()`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleSecretManagerConfigurationExtensions.cs:83`), gated
   on both `GoogleSecretManager:ProjectId` and `GoogleSecretManager:NamePrefix` (`:86`-`:87`, a no-op
   when either is blank at `:93`, marker at `:117`), with an optional `ReloadIntervalMinutes`
-  (`:42`-`:44`). It reads the latest enabled version of each secret
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Secrets/GoogleSecretManagerConfigurationProvider.cs:195`,
-  `:203`-`:206`, `:210`) through the client's synchronous methods, so it needs no blocking wait on a
-  task (`:24`-`:25`, the list call at `:162`). Both map names the Key Vault way, stripping the prefix
-  and mapping `--` to `:` (`AwsSecretsManagerConfigurationProvider.cs:61`-`:69`,
-  `GoogleSecretManagerConfigurationProvider.cs:74`-`:82`), so one secret set moves between clouds by
+  (`:42`-`:44`). It reads the latest version of each secret, only if that version is enabled
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Secrets/GoogleSecretManagerConfigurationProvider.cs:206`, `:214`,
+  `:221`) through the client's synchronous methods, so it needs no blocking wait on a
+  task (`:26`-`:27`, the list call at `:173`). Both map names the Key Vault way, stripping the prefix
+  and mapping `--` to `:` (`AwsSecretsManagerConfigurationProvider.cs:35`, `:78`,
+  `GoogleSecretManagerConfigurationProvider.cs:38`, `:91`), so one secret set moves between clouds by
   renaming its prefix. The tripwire checks both prefixes: `SecretsManager:NamePrefix` or
   `GoogleSecretManager:NamePrefix` set without its call fails `ValidateOnStart`, naming it
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:29`, `:40`,
@@ -166,59 +167,64 @@ its way to the same model.
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Rds/RdsIamAuthenticationConfigurator.cs:12`,
   `MMCA.Common/Source/Hosting/MMCA.Common.Gcp/CloudSql/CloudSqlIamAuthenticationConfigurator.cs:9`),
   so a SQL Server host on RDS carries a password connection string held in Secrets Manager
-  (`MMCA.Common/CHANGELOG.md:1669`), and on Cloud SQL either a password connection string from Secret
+  (`MMCA.Common/CHANGELOG.md:1738`), and on Cloud SQL either a password connection string from Secret
   Manager or, on SQL Server 2022 and later, Microsoft Entra ID through the SqlClient extension in
-  MMCA.Common.Azure (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:81-84`).
+  MMCA.Common.Azure (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:89-92`).
 - **Composite connection strings are assembled at deploy time and land only in the vault.** Under the
   default parameters the Redis string embeds a key read with `listKeys()`; with the opt-in
   `useEntraRedis` the services sign in with their identity and the string carries no key
-  (`MMCA.ADC/infra/main.bicep:44-45`, `:1838-1840`; `MMCA.Store/infra/main.bicep:35`, `:1419`). Each
+  (`MMCA.ADC/infra/main.bicep:44-45`, `:2201-2203`; `MMCA.Store/infra/main.bicep:35`, `:1805`). Each
   broker string comes from that service's own SAS rule rather than the namespace root
-  (`MMCA.ADC/infra/main.bicep:280-283`, `MMCA.Store/infra/main.bicep:220-222`); in ADC the opt-in
+  (`MMCA.ADC/infra/main.bicep:287-290`, `MMCA.Store/infra/main.bicep:220-222`); in ADC the opt-in
   `useEntraServiceBus` with SAS local auth switched off leaves those strings `unused`
-  (`MMCA.ADC/infra/main.bicep:50-54`, gate `:279`, strings `:280-283`), while Store's stay unconditional. The
-  per-database SQL strings are composed from shared segments (`MMCA.ADC/infra/main.bicep:264-271`,
+  (`MMCA.ADC/infra/main.bicep:50-54`, gate `:286`, strings `:287-290`), while Store's stay unconditional. The
+  per-database SQL strings are composed from shared segments (`MMCA.ADC/infra/main.bicep:271-278`,
   `MMCA.Store/infra/main.bicep:194-197`, `perAppSql` at `:202`, per-database strings `:205-213`, which bypass Store's shared
   base when per-app identities and managed-identity SQL are both on). All of them are written straight into vault secrets, so the
   assembled value never appears in app configuration.
 - **An unconfigured optional secret gets a placeholder, not a missing entry.** Eight ADC values and
   six Store values (the previous RSA public key among them) are written as the literal `unused` when
-  their parameter is empty (`MMCA.ADC/infra/main.bicep:2532`, `:2547`, `:2554`, `:2564`, `:2569`,
-  `:2574`, `:2579`, `:2584`; `MMCA.Store/infra/main.bicep:2113`, `:2127`, `:2132`, `:2137`, `:2145`,
+  their parameter is empty (`MMCA.ADC/infra/main.bicep:2551`, `:2566`, `:2573`, `:2583`, `:2588`,
+  `:2593`, `:2598`, `:2603`; `MMCA.Store/infra/main.bicep:2113`, `:2127`, `:2132`, `:2137`, `:2145`,
   `:2154`), while the app-side
-  reference is conditional (for example `hasSmtpPassword` at `MMCA.ADC/infra/main.bicep:205` and
+  reference is conditional (for example `hasSmtpPassword` at `MMCA.ADC/infra/main.bicep:211` and
   `MMCA.Store/infra/main.bicep:169`), so the vault entry always exists but an unconfigured
   feature is simply absent from the app.
 - **The two role assignments are bootstrapped out of band, deliberately.** The deploy identity holds
   Key Vault Secrets Officer to write the values; the apps hold Key Vault Secrets User to read them;
   the vault and both grants are created outside the template because the deploy principal has
-  Contributor without role-assignment-write (out-of-band notes at `MMCA.ADC/infra/main.bicep:1693-1696`
-  and `MMCA.Store/infra/main.bicep:1341-1344`; the Contributor reason at
-  `MMCA.ADC/infra/main.bicep:1677-1678` and `MMCA.Store/infra/main.bicep:1221-1222`). It is the same least-privilege posture that keeps ADR-045's
-  avatar-storage grant behind a default-false flag (`MMCA.ADC/infra/main.bicep:155`, `:1722`).
+  Contributor without role-assignment-write (out-of-band notes at `MMCA.ADC/infra/main.bicep:2331-2334`
+  and `MMCA.Store/infra/main.bicep:2025-2028`; the Contributor reason at
+  `MMCA.ADC/infra/main.bicep:2244-2245` and `MMCA.Store/infra/main.bicep:1872-1873`). It is the same
+  least-privilege posture that leaves ADR-045's avatar-storage data-plane grant (Storage Blob Data
+  Contributor) out of the ADC template entirely: `scripts/security/bootstrap-identities.ps1` creates
+  it per identity and per container (`MMCA.ADC/infra/main.bicep:2085-2090`,
+  `MMCA.ADC/scripts/security/bootstrap-identities.ps1:259`). The Conference app's session-material
+  comment still calls the grant account-scoped (`MMCA.ADC/infra/main.bicep:3022-3023`); the script
+  scopes it to the container.
   The bootstrap commands are written out in the framework's reference runbook
   (`MMCA.Common/samples/deployment/DEPLOYMENT.md:14-36`).
 - **SQL authentication is staged behind `useManagedIdentitySql`, and the stage is additive.** The
   parameter defaults to `false` (`MMCA.ADC/infra/main.bicep:36`, `MMCA.Store/infra/main.bicep:26`)
   and selects one of two auth segments for the connection-string base:
   `Authentication=Active Directory Managed Identity` with the identity's client id, or the SQL login
-  plus password (`MMCA.ADC/infra/main.bicep:264-265`, `MMCA.Store/infra/main.bicep:194-196`). The
+  plus password (`MMCA.ADC/infra/main.bicep:271-272`, `MMCA.Store/infra/main.bicep:194-196`). The
   Entra admin the flip depends on is provisioned only when its object id is supplied and does not
   itself set `azureADOnlyAuthentication`, so password login keeps working during the transition
-  (`MMCA.ADC/infra/main.bicep:1397-1412`, `MMCA.Store/infra/main.bicep:1329-1344`). A further opt-in
+  (`MMCA.ADC/infra/main.bicep:1404-1419`, `MMCA.Store/infra/main.bicep:1329-1344`). A further opt-in
   stage, `sqlEntraOnlyAuthentication` (default `false`; `MMCA.ADC/infra/main.bicep:41-42`,
   `MMCA.Store/infra/main.bicep:32`), turns Entra-only sign-in on. In ADC it takes effect only with
-  managed-identity SQL and an Entra admin (`MMCA.ADC/infra/main.bicep:1371`), then stops re-sending
-  the administrator password (`MMCA.ADC/infra/main.bicep:1384`) and is declared only while effective
-  (`MMCA.ADC/infra/main.bicep:1414-1428`); setting it back to `false` does not turn Entra-only off,
-  and recovery is a runbook CLI step (`MMCA.ADC/infra/main.bicep:41`, `:1418`). Store declares the
+  managed-identity SQL and an Entra admin (`MMCA.ADC/infra/main.bicep:1378`), then stops re-sending
+  the administrator password (`MMCA.ADC/infra/main.bicep:1391`) and is declared only while effective
+  (`MMCA.ADC/infra/main.bicep:1421-1435`); setting it back to `false` does not turn Entra-only off,
+  and recovery is a runbook CLI step (`MMCA.ADC/infra/main.bicep:41`, `:1425`). Store declares the
   setting whenever an Entra admin is supplied and writes the flag's value, so `false` writes `false`
   (`MMCA.Store/infra/main.bicep:1346-1361`, value at `:1358`). The pipeline exposes the three SQL
   stages (supply the Entra admin, run the per-database external-provider grants by hand, then set the
-  flag) plus the per-app-identity and Entra-only switches (`MMCA.ADC/.github/workflows/deploy.yml:2034-2070`;
+  flag) plus the per-app-identity and Entra-only switches (`MMCA.ADC/.github/workflows/deploy.yml:2055-2091`;
   `MMCA.Store/.github/workflows/deploy.yml:1746-1796`, where a guard refuses Entra-only before
   managed-identity SQL and an Entra admin at `:1789-1792`), driven by repository variables that are
-  absent by default (`MMCA.ADC/.github/workflows/deploy.yml:1818-1824`,
+  absent by default (`MMCA.ADC/.github/workflows/deploy.yml:1835-1841`,
   `MMCA.Store/.github/workflows/deploy.yml:1587-1597`).
 
 **Adoption boundary.** The secret-reference half is shipped and identical in both deployed apps, and
@@ -227,18 +233,18 @@ the Gateway difference recorded here is closed) and active under the default sha
 The per-app-identity and Entra-only stages are opt-in and off by default in both templates. The SQL half
 is staged in both and not flipped in either template default, so with the default parameters every
 app-to-database connection string still carries `User ID` and `Password`
-(`MMCA.ADC/infra/main.bicep:264`, `MMCA.Store/infra/main.bicep:196`). That password is itself a vault
+(`MMCA.ADC/infra/main.bicep:271`, `MMCA.Store/infra/main.bicep:196`). That password is itself a vault
 secret and never app configuration, so what remains is a shared SQL login, not an exposed one.
 Whether a given deployment has already set the `USE_MANAGED_IDENTITY_SQL` repository variable is not
 determinable from source. MMCA.Common carries the posture as a reference sample rather than a
-deployment: `MMCA.Common/samples/deployment/main.bicep:98` creates an RBAC-authorized vault
-(`:105`), `:170` composes the SQL connection string (managed-identity authentication, no password)
-and `:172` writes it into the vault, `:256-258` and `:265` attach the identity (declared `existing`
-at `:64`) for both secret reads and ACR pull, `:270` declares the matching `keyVaultUrl` secret
-entry, and `:282` reads it through a `secretRef`. The sample now closes the loop it used to leave
+deployment: `MMCA.Common/samples/deployment/main.bicep:100` creates an RBAC-authorized vault
+(`:107`), `:172` composes the SQL connection string (managed-identity authentication, no password)
+and `:174` writes it into the vault, `:258-260` and `:267` attach the identity (declared `existing`
+at `:66`) for both secret reads and ACR pull, `:272` declares the matching `keyVaultUrl` secret
+entry, and `:284` reads it through a `secretRef`. The sample now closes the loop it used to leave
 open, and CI type-checks it on every pull request that changes code; a docs-only PR skips both
-compile steps (`sample-deployment-validate` at `MMCA.Common/.github/workflows/ci.yml:1040`, bicep
-builds at `:1052` and `:1056`, gated at `:1051` and `:1055`).
+compile steps (`sample-deployment-validate` at `MMCA.Common/.github/workflows/ci.yml:1052`, bicep
+builds at `:1064` and `:1068`, gated at `:1063` and `:1067`).
 MMCA.Helpdesk has no `infra/` directory and no deploy workflow at all: its four workflows are
 `ci.yml`, the two Claude ones (`claude.yml`, `claude-code-review.yml`), and `release-templates.yml`,
 which packages and publishes the `MMCA.Templates` dotnet-new pack rather than any infrastructure. So
@@ -248,23 +254,23 @@ consumer-by-consumer state is named.
 ## Rationale
 - **A reference has one home; a literal has as many homes as it has consumers.** Five vault secrets
   in ADC and four in Store are referenced by more than one app: Redis by all four ADC services
-  (`MMCA.ADC/infra/main.bicep:2157`, `:2428`, `:2581`, `:2740`) and all three Store services
-  (`MMCA.Store/infra/main.bicep:1855`, `:2053`, `:2190`), the SMTP password by two apps in each
-  (`MMCA.ADC/infra/main.bicep:2164`, `:2745`; Store Identity and Sales, lists at
-  `MMCA.Store/infra/main.bicep:1852`, `:2187`), the trusted-caller key by the Gateway that checks it
-  and the UI that presents it (`MMCA.ADC/infra/main.bicep:2930`, `:3090`;
-  `MMCA.Store/infra/main.bicep:2348`, `:2476`), the gRPC service-token key by three ADC apps and two
-  Store apps (`MMCA.ADC/infra/main.bicep:2161`, `:2583`, `:2742`; `MMCA.Store/infra/main.bicep:1859`,
-  `:2192`), and in ADC the conditional notification-hub string by Identity and Notification
-  (`MMCA.ADC/infra/main.bicep:2163`, list at `:2737`). As references they are one vault entry pointed
+  (`MMCA.ADC/infra/main.bicep:2635`, `:2935`, `:3097`, `:3270`) and all three Store services
+  (`MMCA.Store/infra/main.bicep:2346`, `:2572`, `:2719`), the SMTP password by two apps in each
+  (`MMCA.ADC/infra/main.bicep:2642`, `:3275`; Store Identity and Sales,
+  `MMCA.Store/infra/main.bicep:2352`, `:2727`), the trusted-caller key by the Gateway that checks it
+  and the UI that presents it (`MMCA.ADC/infra/main.bicep:3465`, `:3625`;
+  `MMCA.Store/infra/main.bicep:2886`, `:3010`), the gRPC service-token key by three ADC apps and two
+  Store apps (`MMCA.ADC/infra/main.bicep:2639`, `:3099`, `:3272`; `MMCA.Store/infra/main.bicep:2350`,
+  `:2721`), and in ADC the conditional notification-hub string by Identity and Notification
+  (`MMCA.ADC/infra/main.bicep:2641`, `:3274`; Notification list at `:3267`). As references they are one vault entry pointed
   at from several apps; as literals they would be several copies to keep in step. The broker string is
   deliberately not on that list: since the 2026-09-07 revision each service reads its own.
 - **Reuse the identity that already existed.** The user-assigned identity was introduced to pull
   images from ACR without the registry admin password
-  (`MMCA.ADC/infra/main.bicep:2223-2227`, `MMCA.Store/infra/main.bicep:1870-1874`). Granting it Key Vault
+  (`MMCA.ADC/infra/main.bicep:2242-2246`, `MMCA.Store/infra/main.bicep:1870-1874`). Granting it Key Vault
   Secrets User extends one principal rather than introducing a second credential-holding model, and
   leaves one thing to audit. The opt-in per-app identities follow the same model: `existing`
-  references whose grants are bootstrapped out of band (`MMCA.ADC/infra/main.bicep:2232-2240`).
+  references whose grants are bootstrapped out of band (`MMCA.ADC/infra/main.bicep:2251-2259`).
 - **Keeping the grants out of the template is what keeps the deploy identity least-privileged.** A
   template that created its own role assignments would need role-assignment-write on the deploy
   principal, which is exactly the permission the deployment deliberately does not have.
@@ -274,7 +280,7 @@ consumer-by-consumer state is named.
   have no way back if the per-database grants were wrong, which is why Entra-only is its own last,
   guarded stage. In ADC that stage is not reversed by its parameter: setting
   `sqlEntraOnlyAuthentication` back to `false` leaves Entra-only on, and recovery is a runbook CLI
-  step (`MMCA.ADC/infra/main.bicep:41`, `:1418`). Store writes the flag's value, so `false` reverts it
+  step (`MMCA.ADC/infra/main.bicep:41`, `:1425`). Store writes the flag's value, so `false` reverts it
   (`MMCA.Store/infra/main.bicep:1346-1349`, `:1358`).
 
 ## Trade-offs
@@ -288,26 +294,27 @@ consumer-by-consumer state is named.
   off under that flag.
 - **The template alone does not stand up an environment.** The vault, the identity, its AcrPull grant
   and both Key Vault roles must already exist; `main.bicep` references them
-  (`MMCA.ADC/infra/main.bicep:2228-2230`, `:2320-2322`) and cannot report that a grant is missing. The
+  (`MMCA.ADC/infra/main.bicep:2247-2249`, `:2339-2341`) and cannot report that a grant is missing. The
   prerequisites live in each repo's private `infra/DISASTER-RECOVERY.md` and, in distilled form, in
   `MMCA.Common/samples/deployment/DEPLOYMENT.md:14-36`.
 - **The pipeline is still a plaintext path.** Values arrive as `@secure()` bicep parameters written
   from GitHub secrets into a parameters file at deploy time
-  (`MMCA.ADC/.github/workflows/deploy.yml:1787-1842` maps them into the step environment, secrets at
-  `:1788-1815`, RSA key at `:1790`, and `:1897-1926` writes the file, RSA keys appended at `:1930-1941`). The vault removes the app-configuration copy, not
+  (`MMCA.ADC/.github/workflows/deploy.yml:1804-1863` maps them into the step environment, secrets at
+  `:1805-1832`, RSA key at `:1807`, and `:1918-1947` writes the file, RSA keys appended at `:1949-1954`,
+  the previous public key at `:1956-1962`). The vault removes the app-configuration copy, not
   the CI copy; rotating a secret still means rotating a GitHub secret and redeploying.
 - **The `unused` placeholder makes the vault a poor inventory.** A secret written as `unused` is
   indistinguishable in the vault from a configured one; only the app's `secrets` list says which
   credentials are actually live.
 - **Two literal values remain in the template.** The Application Insights connection string is an
-  ordinary env var (`MMCA.ADC/infra/main.bicep:271-274`, `MMCA.Store/infra/main.bicep:202-205`) and the
+  ordinary env var (`MMCA.ADC/infra/main.bicep:327-330`, `MMCA.Store/infra/main.bicep:259-262`) and the
   Log Analytics shared key is passed inline to the managed environment
-  (`MMCA.ADC/infra/main.bicep:1660-1673`, `MMCA.Store/infra/main.bicep:1204-1217`). Both are telemetry
+  (`MMCA.ADC/infra/main.bicep:2215-2226`, `MMCA.Store/infra/main.bicep:1855-1867`). Both are telemetry
   ingestion keys resolved at deploy time, not application credentials, and neither is covered by this
   decision: the connection string is read from the Application Insights resource's
-  `properties.ConnectionString` (`MMCA.ADC/infra/main.bicep:273`, `MMCA.Store/infra/main.bicep:204`),
-  and only the shared key comes from `listKeys()` (`MMCA.ADC/infra/main.bicep:1861`,
-  `MMCA.Store/infra/main.bicep:1478`).
+  `properties.ConnectionString` (`MMCA.ADC/infra/main.bicep:329`, `MMCA.Store/infra/main.bicep:261`),
+  and only the shared key comes from `listKeys()` (`MMCA.ADC/infra/main.bicep:2224`,
+  `MMCA.Store/infra/main.bicep:1864`).
 - **The host-side vault read is a hard startup dependency.** The configuration source is added
   synchronously in the host builder, so a vault read that cannot authenticate (an unpinned
   `AZURE_CLIENT_ID` is the documented case) crash-loops the app rather than degrading one feature
@@ -837,6 +844,76 @@ anchors in the live sections moved with them.
    Not re-verified in this revision, so left as written: the Rationale section's shared-reference
    anchors, the Redis, App Insights, Log Analytics, out-of-band and Contributor notes, and the
    avatar-grant lines. The anchors inside earlier revisions are left as recorded.
+
+## Revision (2026-12-08)
+Re-verified against current source. Unchanged: the shared `existing` identity with opt-in per-app
+identities, the `existing` vault, the twenty-one ADC and sixteen Store vault secrets, the
+`keyVaultUrl`-only secret lists, the `unused` placeholders, the host-side vault read emptied under
+`usePerAppIdentities`, the three cloud configuration sources, the composite strings, the two
+telemetry literals and the staged SQL migration. What moved: the ADC avatar-grant sentence no longer
+matches the template, and the ADC `main.bicep` and `deploy.yml`, MMCA.Common's `ci.yml`, CHANGELOG,
+UPGRADING and cloud providers, and the reference sample shifted, so the live anchors moved with them.
+
+1. **ADR-045's avatar-storage grant is not in the ADC template at all.** The Decision used to say it
+   sat behind a default-false flag; the template has no such parameter and no role-assignment
+   resource. It states that the Storage Blob Data Contributor grant is not declared there, because
+   the deploy identity lacks role-assignment-write, and that `scripts/security/bootstrap-identities.ps1`
+   creates it per identity and per container (`MMCA.ADC/infra/main.bicep:2085-2090`; the script scopes
+   the grant to the container at `MMCA.ADC/scripts/security/bootstrap-identities.ps1:259`). The
+   Conference app's comment at `MMCA.ADC/infra/main.bicep:3022-3023` still calls it account-scoped and
+   is out of step with the script. The Decision's out-of-band bullet is corrected in place.
+2. **The Rationale's shared-reference anchors are re-verified.** The counts hold (five shared ADC
+   secrets, four Store). Redis is referenced at `MMCA.ADC/infra/main.bicep:2635`, `:2935`, `:3097`,
+   `:3270` and `MMCA.Store/infra/main.bicep:2346`, `:2572`, `:2719`; SMTP at
+   `MMCA.ADC/infra/main.bicep:2642`, `:3275`; the trusted-caller key at `:3465` and `:3625`
+   (`MMCA.Store/infra/main.bicep:2886`, `:3010`); the gRPC key at `MMCA.ADC/infra/main.bicep:2639`,
+   `:3099`, `:3272` (`MMCA.Store/infra/main.bicep:2350`, `:2721`); the notification-hub string at
+   `MMCA.ADC/infra/main.bicep:2641`, `:3274`. The Store SMTP
+   citations now point at the `smtp-password` entries themselves (`MMCA.Store/infra/main.bicep:2352`,
+   `:2727`), not the list openers.
+3. **Where the 2026-12-02 Status sentence's citations now sit.** The v1.329.0 type-forward removal
+   is `MMCA.Common/CHANGELOG.md:324` (section `:320`) and `MMCA.Common/UPGRADING.md:209` (section
+   `:207`, table row `:213`). The Status sentence and the Revision (2026-12-06) item 3 are left as
+   written.
+4. Anchors re-verified against current source:
+   - ADC `main.bicep`: `hasPreviousRsaKey` `:207`, `hasSmtpPassword` `:211`; SQL password segment
+     `:271`, managed-identity prefix `:272`, per-service strings `:275-278`; Service Bus gate
+     `serviceBusLocalAuthOff` `:286`, broker strings `:287-290`; `appInsightsConnectionStringEnv`
+     `:327-330` (`properties.ConnectionString` `:329`); `sqlEntraOnlyEffective` `:1378`, password
+     omitted `:1391`, Entra admin `:1404-1419`, Entra-only `:1421-1435` (CLI note `:1425`); avatar
+     grant note `:2085-2090`; Redis string `:2201-2203`; managed environment `:2215-2226`
+     (`sharedKey` `:2224`); ACR comment `:2242-2246` (Contributor reason `:2244-2245`), shared
+     identity `:2247-2249`, per-app note `:2251-2259`, per-app symbols `:2260-2278`; vault notes
+     `:2331-2334`, vault `:2339-2341`; secret resources `:2481-2604`, notification-hub conditional
+     `:2524`, previous RSA key `:2548-2552`, gRPC key `:2558-2562` (name `:2560`, rationale
+     `:2553-2557`); `unused` values `:2551`, `:2566`, `:2573`, `:2583`, `:2588`, `:2593`, `:2598`,
+     `:2603`; identity attach `:2615`, `:2915`, `:3078`, `:3240`, `:3440`, `:3603`; secret lists
+     Identity `:2632`, Conference `:2932`, Engagement `:3095`, Notification `:3267`, Gateway entries
+     `:3460`, `:3465`, UI entry `:3625`; previous-key reference `:2646`; gRPC `keyVaultUrl` entries
+     `:2639`, `:3099`, `:3272`, bound `:2796`, `:3168`, `:3348`; `secretRef` SQL `:2675`, broker
+     `:2744`, RSA `:2788-2789`, JWKS `:2792`, `Jwks__AdditionalKeys__0__RsaPublicKeyPem` `:2817`,
+     native push `:2804`, `:3366`, SMTP `:2806`, `:3368`, OAuth `:2822`, `:2826`, `:2832`, Anthropic
+     `:3030`, synthetic traffic `:3518`, trusted caller `:3525`, `:3684`; `AZURE_CLIENT_ID` example
+     `:2760`; `KeyVault__Uri` `:2768`, `:3019`, `:3185`, `:3358`, `:3512`, `:3661`.
+   - Store `main.bicep`: `appInsightsConnectionStringEnv` `:259-262` (`:261`); Redis string
+     `:1805`; managed environment `:1855-1867` (`sharedKey` `:1864`); Contributor reason
+     `:1872-1873`; vault notes `:2025-2028`.
+   - `MMCA.ADC/.github/workflows/deploy.yml`: parameters step `:1803`, env map `:1804-1863`
+     (secrets `:1805-1832`, RSA key `:1807`), repository variables `:1835-1841`, parameters file
+     `:1918-1947`, RSA keys appended `:1949-1954`, previous public key `:1956-1962`, SQL, per-app and
+     Entra-only stages `:2055-2091`.
+   - AWS `AwsSecretsManagerConfigurationProvider.cs`: `BatchSize` `:33`, chunking `:148`,
+     `BatchGetSecretValueAsync` `:190`, failing-secret throw `:196`, VSTHRD002 pragma `:88-90`, `--`
+     mapping `:35`, `:78`; Google `GoogleSecretManagerConfigurationProvider.cs`: synchronous-methods
+     comment `:26-27`, list call `:173`, enabled-version check `:214`, `AccessSecretVersion` `:221`,
+     `--` mapping `:38`, `:91`; `GcpServiceCollectionExtensions.cs` SQL Server note `:89-92`; the
+     RDS SQL Server password note `MMCA.Common/CHANGELOG.md:1738`.
+   - `MMCA.Common/samples/deployment/main.bicep`: identity `:66`, vault `:100` (RBAC `:107`),
+     connection string `:172`, vault write `:174`, attach `:258-260`, ACR `:267`, secret entry
+     `:272`, `secretRef` `:284`. `MMCA.Common/.github/workflows/ci.yml`: job `:1052`, bicep builds
+     `:1064` and `:1068` gated at `:1063` and `:1067`, still `pull_request` only (`:15`).
+   The anchors inside earlier revisions, including the 2026-10-07 `DISASTER-RECOVERY.md`
+   purge-protection lines and the Revision (2026-12-06) item 4 list, are left as recorded.
 
 ## Related
 ADR-037 (`037-field-level-encryption-at-rest.md:108-110` directs a consumer to keep the

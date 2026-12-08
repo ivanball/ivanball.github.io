@@ -32,7 +32,8 @@ half-published; the MAUI pack job now restores `--locked-mode` and runs the vuln
 Revised 2026-12-06: the analyzers-off note is scoped to the ubuntu pack job (the MAUI build runs
 analyzers on the tag), the Trade-offs add the tag-format, CHANGELOG, MAUI workload-pin and two-SBOM
 gates and drop the stale audit remark, the Helpdesk exchange is recorded as SHA-pinned and
-owner-guarded, and every `release.yml` anchor is re-pinned.
+owner-guarded, and every `release.yml` anchor is re-pinned. Revised 2026-12-08: anchors refreshed
+after the `ci.yml` canaries moved to `:717` and `:958`.
 
 ## Context
 The `MMCA.Common.*` packages have shipped to GitHub Packages since the first release (the package
@@ -164,8 +165,8 @@ pack jobs that gate, then two publish jobs that push, see Trade-offs).
   the analyzers and the remaining gates run on the merged pull request rather than on the tag; the
   MAUI build does not pass that switch (`release.yml:414`), so its analyzers do run on the tag. The
   ancestry assertion is what makes the PR-only checks cover the tagged tree: its comment names the
-  FACTS drift gate, the Helpdesk consumer canary (`ci.yml:705`, `consumer-source-build`), the
-  package-consumption canary (`ci.yml:946`, `package-consumption`), ui-e2e and the perf gate
+  FACTS drift gate, the Helpdesk consumer canary (`ci.yml:717`, `consumer-source-build`), the
+  package-consumption canary (`ci.yml:958`, `package-consumption`), ui-e2e and the perf gate
   (`release.yml:54-61`, `:355-362`), and lists the vulnerability audit among the checks the tag
   re-runs. The `github-release` job repeats the tag-format and CHANGELOG checks
   (`release.yml:295-298`, `:304-314`) and refuses to create a release without exactly two SBOMs
@@ -377,6 +378,17 @@ workload pin) plus three statements of detail.
    `ci.yml:946`, `package-consumption`), and the packable projects (`MMCA.Common.slnx:12-52`, from
    the metapackage at `:12` to `MMCA.Common.Testing.UI` at `:52`). Unchanged: the published set
    (`MMCA.Common/FACTS.md:20-52`).
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged, and the `release.yml` ancestry
+comment still names both CI canaries (`release.yml:57-58`, `:358-359`). What moved is the two
+canary jobs in `ci.yml`, each 12 lines further down than the 2026-12-06 revision records; the
+anchors in that revision are left as written. The trusted-publishing policy details and the prefix
+reservation live on nuget.org and are not re-verified from source.
+
+1. Anchors re-verified against current source: the Helpdesk consumer canary (`ci.yml:717`,
+   `consumer-source-build`) and the package-consumption canary (`ci.yml:958`,
+   `package-consumption`), re-pointed in the Trade-offs.
 
 ## Related
 ADR-016 (lockstep versioning: every package ships at one version, so both registries receive the

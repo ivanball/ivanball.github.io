@@ -23,7 +23,10 @@ Revised 2026-11-23: the PostgreSQL readiness check is the framework's own `Postg
 per target framework (10.x on net10.0, 11.x on net11.0), and anchors refreshed after the v1.315.0
 release. Revised 2026-12-06: the engine-registry containment is narrowed to routing (a fifth engine
 also needs an enum value, a context, configuration types, connection-string settings, a validator
-case and a design-time method), and anchors refreshed after the v1.337.0 release.
+case and a design-time method), and anchors refreshed after the v1.337.0 release. Revised
+2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
+internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
+scheduler's model contributor, and anchors refreshed after the v1.341.0 release.
 
 ## Context
 The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
@@ -90,7 +93,7 @@ and differing from it only where the server forces a difference.**
    `PhysicalDbContextFactory` delegates to its `CreateDbContext`
    (`.../DbContexts/Factory/PhysicalDbContextFactory.cs:32`, `PostgreSQLDataSourceEngine.cs:85`) and
    `ApplyConfigurationsForEntitiesInContext` reads its `EntityConfigurationInterface`
-   (`.../DbContexts/ApplicationDbContext.cs:1078`, `PostgreSQLDataSourceEngine.cs:30`). When an
+   (`.../DbContexts/ApplicationDbContext.Model.cs:200`, `PostgreSQLDataSourceEngine.cs:30`). When an
    `INpgsqlDataSourceConfigurator` is registered, `UseNpgsql` receives the shared `NpgsqlDataSource`
    for the physical source's connection string instead of the string itself; with none registered the
    connection-string call is unchanged
@@ -116,13 +119,13 @@ and differing from it only where the server forces a difference.**
    `PostgreSQLDataSourceEngine.cs:116`),
    so the automatic convention and the opt-in `HasSoftDeleteFilter` extension can never disagree.
    The outbox filters are built through one `QuoteColumn` helper
-   (`.../DbContexts/ApplicationDbContext.cs:864-865`, delegating to
+   (`.../DbContexts/ApplicationDbContext.FrameworkTables.cs:22-23`, delegating to
    `SoftDeleteFilterSql.QuoteColumn` at `SoftDeleteFilterSql.cs:70-71` and on to the engine) that
    returns brackets for SQL Server (`.../DataSources/Engines/SQLServerDataSourceEngine.cs:114`) and
    SQL-standard double quotes for PostgreSQL (`PostgreSQLDataSourceEngine.cs:113`) and SQLite
    (`SqliteDataSourceEngine.cs:112`, whose soft-delete filter is `"IsDeleted" = 0` at `:115`).
    Cosmos answers brackets too (`CosmosDataSourceEngine.cs:126`) but builds no soft-delete filter
-   (`null` at `:129`). `IncludeColumns` (`.../DbContexts/ApplicationDbContext.cs:888-892`) asks the
+   (`null` at `:129`). `IncludeColumns` (`ApplicationDbContext.FrameworkTables.cs:46-50`) asks the
    engine for the provider's own `IncludeProperties` overload (`PostgreSQLDataSourceEngine.cs:109-110`),
    so each provider gets its own form.
 
@@ -182,16 +185,20 @@ and differing from it only where the server forces a difference.**
    `Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests` is a Testcontainers project outside
    `MMCA.Common.slnx` (the posture `Tests/Core/MMCA.Common.Infrastructure.Redis.Tests` established:
    Docker-gated, own CI job, kept out of the fast solution-wide unit loop), run by the
-   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml:1125`, run step `:1173`), which
-   is not a required check. It creates the whole
-   schema, round-trips an auditable entity's UTC audit stamps (`PostgreSQLPersistenceTests.cs:120-121`),
+   `postgresql-integration` CI job (`MMCA.Common/.github/workflows/ci.yml:1137`, run step `:1167`,
+   `--minimum-expected-tests 20` at `:1185`), which is not a required check. It creates the whole
+   schema and its three outbox partial indexes (`PostgreSQLPersistenceTests.cs:103-104`), round-trips an auditable entity's UTC audit stamps (`PostgreSQLPersistenceTests.cs:120-121`),
    proves a soft-deleted row is hidden (`:146-147`) AND frees its unique slot (`:180-181`), writes and
    drains the outbox row of a local domain event, and writes the outbox row of an integration event
    and asserts it stays pending for `OutboxProcessor`
    (`Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSQLPersistenceTests.cs:205-249`).
    The three failures listed in the Context section are each caught by one of those, and by nothing
    in the unit tier. A further test authenticates through a periodic password provider on the
-   configured data source (`PostgreSQLPersistenceTests.cs:255-256`, decision 10).
+   configured data source (`PostgreSQLPersistenceTests.cs:255-256`, decision 10), and another
+   translates and runs a batched delete (`:283-285`). The same project also holds
+   `InternalCommandLanePostgreSqlTests.cs` (2 tests), `PostgreSqlBrokerTransportTests.cs` (7: the
+   shared broker conformance scenarios plus the schema migration) and `PostgreSqlLeaseRenewalTests.cs`
+   (2), which the job's test floor counts (`ci.yml:1174-1177`).
 
 10. **Connection customization is one extension point, and cloud token authentication is its three users.**
     `INpgsqlDataSourceConfigurator`
@@ -246,12 +253,12 @@ and differing from it only where the server forces a difference.**
     60, while Npgsql reuses whatever it was handed for the whole interval (`:16-21`). Both send the token
     as the password, so both reject a connection string below `SSL Mode=Require`
     (`RdsIamAuthenticationConfigurator.cs:110-117`, `CloudSqlIamAuthenticationConfigurator.cs:100-107`)
-    and expect no password in it (`MMCA.Common/CHANGELOG.md:1669`, `:1675`). Neither reaches SQL Server:
+    and expect no password in it (`MMCA.Common/CHANGELOG.md:1738`, `:1744`). Neither reaches SQL Server:
     RDS and Cloud SQL offer no IAM database authentication for it
     (`AwsServiceCollectionExtensions.cs:99-100`, `GcpServiceCollectionExtensions.cs:89-90`), so an RDS
-    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1669`).
+    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1738`).
     The PostgreSQL tier covers a periodic password provider and the PostgreSql broker transport
-    (`MMCA.Common/CHANGELOG.md:1682`).
+    (`MMCA.Common/CHANGELOG.md:1751`).
 
 ### Rollout: the Helpdesk canary and the template axis
 Both live in MMCA.Helpdesk, outside the framework: a framework capability lands in a release, and a
@@ -314,15 +321,15 @@ The shape follows from the alternatives that were weighed and declined:
   providers are: a host that configures no PostgreSQL connection string never builds the context, so
   the cost is one entry in a lock file (`MMCA.Common.Infrastructure.csproj:67`). A direct `Npgsql`
   reference lands on `MMCA.Common.Aspire` for its own readiness check
-  (`MMCA.Common.Aspire.csproj:32`, pinned at `MMCA.Common/Directory.Packages.props:427`; it takes
-  no third-party health-check package directly, `:420-426`), and `Aspire.Hosting.PostgreSQL` on
+  (`MMCA.Common.Aspire.csproj:32`, pinned at `MMCA.Common/Directory.Packages.props:429`; it takes
+  no third-party health-check package directly, `:422-428`), and `Aspire.Hosting.PostgreSQL` on
   `MMCA.Common.Aspire.Hosting` for the resource type (`MMCA.Common.Aspire.Hosting.csproj:25`).
   That integration still brings `AspNetCore.HealthChecks.NpgSql` 9.0.0 in transitively
   (`MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1471`), so an AppHost's package graph
   carries it even though no framework code calls it.
 - **Npgsql versions on its own cadence.** One `MmcaNpgsqlVersion` property versions both `Npgsql`
   and the EF provider and follows the EF Core MAJOR per target framework: 10.0.4 on net10.0 and
-  11.0.0 on net11.0 (`MMCA.Common/Directory.Packages.props:18-21`, `:46`, `:57`), rather than the
+  11.0.0 on net11.0 (`MMCA.Common/Directory.Packages.props:18-21`, `:48`, `:59`), rather than the
   exact patch the Microsoft-owned providers share, so the dependency sweep must not expect one
   version across all four providers.
 - **Engine routing is enumerated in one place; the engine set is not.** Engine-specific behavior lives in one
@@ -335,13 +342,16 @@ The shape follows from the alternatives that were weighed and declined:
   `DataSourceEntrySettings` and `TenantDataSourceOverrideSettings`, a
   `ConnectionStringSettingsValidator` case and a `DesignTimeDbContextHelper` `Create` method
   (`DataSourceEngines.cs:15-20`). An unregistered value throws at `For` (`DataSourceEngines.cs:44-47`).
-- **A namespace-cycle constraint surfaced.** Passing the engine into `ConfigureScheduler`'s model
-  lambda by reading it off the context made that lambda capture `this`, which the compiler emits as
-  a method ON `ApplicationDbContext` whose `EntityTypeBuilder<ScheduledJobEntry>` parameter reflects
-  as a `Persistence -> Scheduling` reference and widens the one accepted namespace cycle. The engine
-  is read into a local before the lambda instead. The fitness rule
-  ([ADR-015](015-architecture-fitness-functions.md)) caught it; the note is recorded so the next
-  engine does not rediscover it.
+- **A namespace-cycle constraint surfaced.** When the scheduler table was mapped inside the context,
+  reading the engine off the context in that model lambda made the lambda capture `this`, which the
+  compiler emits as a method ON `ApplicationDbContext` whose `EntityTypeBuilder<ScheduledJobEntry>`
+  parameter reflects as a `Persistence -> Scheduling` reference; the fitness rule
+  ([ADR-015](015-architecture-fitness-functions.md)) caught it. That mapping is now
+  `ScheduledJobModelContributor.Configure(ModelBuilder, DataSource engine)` in the Scheduling
+  namespace (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51`),
+  which receives the engine as a value from the context's contributor loop
+  (`.../DbContexts/ApplicationDbContext.Model.cs:182-189`, the call at `:187`), so no lambda on the
+  context captures it. The note is kept so the next engine passes the engine as a value too.
 - **No shipped application runs on PostgreSQL.** The framework's own tier proves the provider and
   the advisory Helpdesk canary above proves a generated `--database postgresql` app builds and
   migrates against a real server, but the Helpdesk seed, ADC and Store all stay on SQL Server
@@ -532,6 +542,34 @@ is and is corrected; the remaining anchors moved, and the PostgreSql broker tran
    `MMCA.Common.Aspire.Hosting.csproj:25`; `MMCA.Common/Directory.Packages.props:46`, `:57`
    (`MmcaNpgsqlVersion`), `:427` (`Npgsql`), `:420-426` (readiness-check drivers note);
    `MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1471`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The engine decision, its mapping, its timestamp handling, its
+readiness check and its rationale are unchanged. `ApplicationDbContext` is now split into partial
+files, so its anchors moved; decision 9 lists the whole PostgreSQL tier, and the namespace-cycle
+note describes the current scheduler mapping.
+
+1. **Decision 9 extended.** The tier also asserts the three outbox partial indexes
+   (`EnsureCreated_CreatesTheOutboxPartialIndexes`, `PostgreSQLPersistenceTests.cs:103-104`) and a
+   batched delete (`BatchedDelete_TranslatesAndDeletesInBatches`, `:283-285`), and the project holds
+   `InternalCommandLanePostgreSqlTests.cs` (2), `PostgreSqlBrokerTransportTests.cs` (7) and
+   `PostgreSqlLeaseRenewalTests.cs` (2), all counted by the job's floor of 20
+   (`MMCA.Common/.github/workflows/ci.yml:1174-1177`, `:1185`).
+2. **Trade-offs: the namespace-cycle note re-pointed.** `ConfigureScheduler` no longer exists. The
+   `ScheduledJobs` table is mapped by `ScheduledJobModelContributor.Configure(ModelBuilder, DataSource
+   engine)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51`),
+   which takes the engine as a parameter from the contributor loop
+   (`.../DbContexts/ApplicationDbContext.Model.cs:182-189`, call at `:187`), so no lambda on the
+   context captures it.
+3. Anchors re-verified against current source: `ApplicationDbContext.Model.cs:198`
+   (`ApplyConfigurationsForEntitiesInContext`, `EntityConfigurationInterface` read at `:200`);
+   `ApplicationDbContext.FrameworkTables.cs:22-23` (`QuoteColumn`) and `:46-50` (`IncludeColumns`);
+   `SoftDeleteFilterSql.cs:35` (`Build`) and `:70-71` (`QuoteColumn`) unchanged; the
+   `postgresql-integration` job at `MMCA.Common/.github/workflows/ci.yml:1137` (run step `:1167`,
+   `dotnet test` at `:1185`); the v1.257.0 entries (section at `MMCA.Common/CHANGELOG.md:1730`) at
+   `:1738` (`AddAwsRdsIamAuthentication`), `:1744` (`AddCloudSqlIamAuthentication`) and `:1751`
+   (PostgreSQL tier); `MMCA.Common/Directory.Packages.props:48`, `:59` (`MmcaNpgsqlVersion`), `:429`
+   (`Npgsql`), `:422-428` (readiness-check drivers note), `:18-21` unchanged.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine, one instance per database),

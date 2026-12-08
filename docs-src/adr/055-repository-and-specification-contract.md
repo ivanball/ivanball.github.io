@@ -80,6 +80,8 @@ abstract members every implementation must supply, not defaults returning a fail
 calls `.Not()`, so the consumers compose at eleven call lines (twelve operations, all `.And()`);
 ADC's narrowing is seventy-three sites across forty-one files; anchors refreshed; see the Revision
 (2026-12-06) at the end.
+Revised 2026-12-08: anchors refreshed after the persistence detector registrations moved the
+`IRepository<,>` registration in `DependencyInjection.cs`; see the Revision (2026-12-08) at the end.
 
 ## Context
 Every read an application handler performs has to come from somewhere, and the shape of that contract
@@ -304,7 +306,7 @@ What has not changed is the wiring, and that is deliberate. `IUnitOfWork` hands 
 composites (`IRepository` at
 `Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:21`, `IReadRepository`
 at `:31`), and the container registers only the open generic `IRepository<,>`
-(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:130`). Every narrowed holder is
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:136`). Every narrowed holder is
 assigned from `IUnitOfWork.GetReadRepository<,>()` (or `GetRepository<,>()` where the same handler
 also writes) and narrows by an implicit reference conversion at the assignment, because
 `IReadRepository` derives from both narrow interfaces (`IRepository.cs:332-333`). Nothing
@@ -981,3 +983,15 @@ had drifted from source and are corrected in place; the rest is re-anchoring.
    `PublicConferenceVisibility.cs:42`, `:76`, `:127`, `:150`, `:152`; the ADC
    `UserRegisteredHandler.cs:157`, `:194`; MMCA.Store `AuthenticationService.cs:50`, `:51` and
    `ReviewsController.cs:104`. The dated Revisions keep their wording.
+
+## Revision (2026-12-08)
+Re-verified against current source. The ISP split, the raw-queryable rule, the specification types,
+`QueryFor` and the single registration surface are unchanged: the container still registers only the
+open generic `IRepository<,>`, and `IUnitOfWork` still hands out only the composites. Only the
+registration's line moved, because the `IUniqueConstraintViolationDetector` and
+`IConcurrencyConflictDetector` registrations now sit above it
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:129`, `:134`).
+
+1. Anchors re-verified against current source: `MMCA.Common.Infrastructure/DependencyInjection.cs:136`
+   (the `IRepository<,>` registration, re-pointed in the Decision's wiring paragraph);
+   `IUnitOfWork.cs:21`, `:31`. The dated Revisions keep their wording.

@@ -26,6 +26,7 @@ Decision 3 is corrected in place.
 Revised 2026-12-06: Decision 4 and Related no longer call the metapackage a `net10.0` package (it
 builds for both framework lines, ADR-141); metapackage, package-consumption CI and consumer pin
 anchors refreshed.
+Revised 2026-12-08: anchors refreshed after the package-consumption CI job moved in `ci.yml`.
 
 ## Context
 ADR-053 made the install path credential-free: `dotnet add package MMCA.Common.API` works for anyone,
@@ -129,7 +130,7 @@ Publish a metapackage named `MMCA.Common` that carries dependencies and no code.
   justified in place, but it is a warning switched off, and a future genuine packaging problem in
   this project would have to be caught by the pack output rather than by the build.
 - **No consumer exercises it.** The package-consumption CI job
-  (`MMCA.Common/.github/workflows/ci.yml:946`, stage steps `:983-1008`) runs its stages through
+  (`MMCA.Common/.github/workflows/ci.yml:958`, stage steps `:995-1020`) runs its stages through
   `MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1`, whose pack stage packs every package
   in `MMCA.Common.slnx` (`:143-147`), the metapackage included, so a pack break is caught, but it
   never restores the metapackage: its throwaway consumer references only `MMCA.Common.API`,
@@ -333,6 +334,20 @@ One Decision 4 statement about the target framework is corrected in place, and a
    core `PackageVersion` pins are `MMCA.Helpdesk/Directory.Packages.props:84-89`,
    `MMCA.ADC/Directory.Packages.props:146-149` and `:159-160`, and
    `MMCA.Store/Directory.Packages.props:28-33`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the Rationale, the Trade-offs and the "No
+consumer exercises it" statement are unchanged: the package-consumption check still packs every
+`MMCA.Common.slnx` package and its throwaway consumer still references only API, Infrastructure and
+Testing.Architecture, never the bare `MMCA.Common` id. Only the CI job anchors moved.
+
+1. Anchors re-verified against current source: the package-consumption job key is
+   `MMCA.Common/.github/workflows/ci.yml:958` (its name line,
+   `Package-mode consumer (pack + local feed)`, is `:959`) and its four stage steps, each calling
+   `Invoke-ConsumerCheck.ps1` with one `-Stage`, run `:995-1020` (Pack `:998`, Scaffold `:1005`,
+   Build `:1010`, Probes `:1020`); the Trade-offs bullet is re-anchored in place. The script stages
+   are unchanged at `MMCA.Common/build/consumer-check/Invoke-ConsumerCheck.ps1:143-147`, `:168`,
+   `:171`, `:185-187` and `:262-278`.
 
 ## Related
 [ADR-053](053-dual-registry-package-publishing.md) (dual-registry publishing, which the metapackage

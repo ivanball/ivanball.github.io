@@ -21,7 +21,9 @@ anchors refreshed after the Common `ci.yml`, `release.yml`, the consumer deploy 
 ADR-015 shifted. Revised 2026-12-06: the suite is ten benchmarks in three classes, the two
 `JwtTokenInfoBenchmarks` run ungated (no ceiling, outside the vacuity check) and the benchmark
 project also references `MMCA.Common.UI`; the job is one of nine required contexts; the consumers
-pin the shared action at `v1.335.0`; anchors refreshed.
+pin the shared action at `v1.335.0`; anchors refreshed. Revised 2026-12-08: the job is one of
+twelve required contexts in `CONTRIBUTING.md` (the ruleset payload still lists eight); the consumers
+pin the shared action at `v1.340.0`; anchors refreshed.
 
 ## Context
 Rubric section 12 asks for hot-path efficiency that is **measured, not assumed**
@@ -39,7 +41,7 @@ problem this record answers.
 
 No existing ADR covers it. ADR-015's fitness functions assert **structure and registration**, and
 say so explicitly: they are "not runtime behavior"
-(`Website/docs-src/adr/015-architecture-fitness-functions.md:160`). ADR-038 gates the supply chain
+(`Website/docs-src/adr/015-architecture-fitness-functions.md:170`). ADR-038 gates the supply chain
 (SBOM, lock files, vulnerability audit), which is provenance, not cost. ADR-041 instruments
 production, so it observes a regression **after** it deploys rather than failing the PR that
 introduced it. Nothing owned the statement "a performance regression must fail the merge."
@@ -51,12 +53,12 @@ benchmark-to-benchmark ratio floors where it is not.
 
 - **A dedicated CI job measures, then verifies.** The `performance-smoke` job, named
   `Performance gate (BenchmarkDotNet Short + baseline verify)`
-  (`MMCA.Common/.github/workflows/ci.yml:537-538`), runs the suite with `--filter "*" --job Short
-  --exporters json` (`ci.yml:573`) and then runs the verifier over the exported artifacts
-  (`ci.yml:582`). `--job Short` (3 warmup plus 3 iterations) is chosen to produce real
-  measurements inside the job's 15-minute budget (`ci.yml:541,571`); `--filter "*"` is required
+  (`MMCA.Common/.github/workflows/ci.yml:549-550`), runs the suite with `--filter "*" --job Short
+  --exporters json` (`ci.yml:585`) and then runs the verifier over the exported artifacts
+  (`ci.yml:594`). `--job Short` (3 warmup plus 3 iterations) is chosen to produce real
+  measurements inside the job's 15-minute budget (`ci.yml:553,583-584`); `--filter "*"` is required
   because BenchmarkDotNet otherwise prompts for a selection and would hang the runner
-  (`ci.yml:570-571`).
+  (`ci.yml:582-583`).
 
 - **The baseline is a committed JSON file, not a stored previous run.**
   `MMCA.Common/Tests/Performance/perf-baseline.json:1-20` holds an `allocationCeilingsBytes` object
@@ -92,13 +94,15 @@ benchmark-to-benchmark ratio floors where it is not.
   (`MMCA.Common/build/perfgate/perfgate.csproj:2-21`), so the gate itself cannot become a restore or
   supply-chain problem. It reads BenchmarkDotNet's `*-report-full-compressed.json` exports from the
   results directory it is handed (`Program.cs:26-33`), which CI points at
-  `BenchmarkDotNet.Artifacts/results` (`ci.yml:582`).
+  `BenchmarkDotNet.Artifacts/results` (`ci.yml:594`).
 
-- **The job is a required merge gate, not advisory.** It is listed among the nine required merge
+- **The job is a required merge gate, not advisory.** It is listed among the twelve required merge
   gates in `MMCA.Common/CONTRIBUTING.md:60,68-71` and in the reproducible ruleset payload there
-  (`CONTRIBUTING.md:210`; that payload lists only eight contexts, without
-  `Redis integration (Testcontainers)`, so it lags the nine-gate list at `CONTRIBUTING.md:60-74`
-  and running it as written would require eight checks, `CONTRIBUTING.md:202-211`), and the live
+  (`CONTRIBUTING.md:215`; that payload lists only eight contexts, without
+  `Redis integration (Testcontainers)`, `RabbitMQ integration (Testcontainers)`,
+  `Package-mode consumer (pack + local feed)` and `AppHost integration (Aspire.Hosting.Testing)`,
+  so it lags the twelve-gate list at `CONTRIBUTING.md:60-79` by four, and running it as written
+  would require eight checks, `CONTRIBUTING.md:202-225`, checks array at `:207-216`), and the live
   branch protection on `ivanball/MMCA.Common` returns the same context (read 2026-07-28 via
   `gh api repos/ivanball/MMCA.Common/branches/main/protection --jq '.required_status_checks.contexts[]'`).
   Moving a number therefore requires editing the baseline in the same PR, and raising a ceiling to
@@ -127,21 +131,21 @@ artifact for backend hot paths is a k6 load test against deployed read endpoints
 on a schedule and on demand, not on a pull request (`MMCA.ADC/.github/workflows/load-test.yml:13-23`,
 `MMCA.Store/.github/workflows/load-test.yml:11-21`). Both consumers gate every production deploy on
 that run's recency: a `load-freshness` step fails the deploy when the latest successful `load-test.yml`
-run is older than 35 days (ADC `MMCA.ADC/.github/workflows/deploy.yml:1353-1354`, window at
-`:1362`; Store `MMCA.Store/.github/workflows/deploy.yml:1139-1140`, window at `:1148`). The step is
-one of four inside a single `freshness` job (ADC `deploy.yml:1317`, Store `deploy.yml:1102`) and runs
-unless the job is cancelled (ADC `deploy.yml:1355`, Store `deploy.yml:1141`), so it reports even
+run is older than 35 days (ADC `MMCA.ADC/.github/workflows/deploy.yml:1370-1371`, window at
+`:1379`; Store `MMCA.Store/.github/workflows/deploy.yml:1139-1140`, window at `:1148`). The step is
+one of four inside a single `freshness` job (ADC `deploy.yml:1334`, Store `deploy.yml:1102`) and runs
+unless the job is cancelled (ADC `deploy.yml:1372`, Store `deploy.yml:1141`), so it reports even
 when an earlier freshness step fails. Both steps call the shared composite action
-`ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned by commit SHA to the `v1.335.0`
-release rather than tracking a branch (ADC `deploy.yml:1358`, Store `deploy.yml:1144`), in its
+`ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned by commit SHA to the `v1.340.0`
+release rather than tracking a branch (ADC `deploy.yml:1375`, Store `deploy.yml:1144`), in its
 default success mode (no `required-jobs` input), which lists the workflow's
 runs with no server-side status filter, keeps the completed ones whose conclusion is success on the
 client, and takes the newest
 (`MMCA.Common/.github/actions/freshness-gate/action.yml:170-202,284-293`), then fails when its age in
 whole days exceeds the window (`action.yml:158-168`). The `deploy` job lists `freshness` in `needs`
-(ADC `deploy.yml:1712`, Store `deploy.yml:1483`). A break-glass skip exists and refuses to fire
+(ADC `deploy.yml:1729`, Store `deploy.yml:1483`). A break-glass skip exists and refuses to fire
 without a written justification (`action.yml:118-123`; the deploy workflows pass `skip` and
-`skip-justification` at ADC `deploy.yml:1364-1365`, Store `deploy.yml:1150-1151`).
+`skip-justification` at ADC `deploy.yml:1381-1382`, Store `deploy.yml:1150-1151`).
 That makes the k6 run a standing precondition of shipping, not a per-PR measurement: it proves
 capacity was checked within the window, not that the change being deployed kept it. MMCA.Helpdesk
 has neither. The client-side
@@ -187,9 +191,9 @@ counterpart, a Core Web Vitals budget asserted per deploy inside the chromium e2
 
 ## Trade-offs
 - **The Short job cannot see small latency regressions.** Three warmup and three iterations
-  (`ci.yml:571`) give wide confidence intervals: enough for a 1000x floor and for counting bytes,
+  (`ci.yml:583-584`) give wide confidence intervals: enough for a 1000x floor and for counting bytes,
   useless for detecting a 5% slowdown. Detecting that would need a longer job and a dedicated runner,
-  which the 15-minute budget (`ci.yml:541`) deliberately does not buy.
+  which the 15-minute budget (`ci.yml:553`) deliberately does not buy.
 - **Only one ratio floor exists today** (`perf-baseline.json:13-19`), so the machine-independent
   latency half of the gate protects exactly one invariant. That floor names two of the ten
   benchmarks (`perf-baseline.json:14-18`), so six more are gated on allocations alone, which
@@ -213,7 +217,7 @@ counterpart, a Core Web Vitals budget asserted per deploy inside the chromium e2
   the baseline.
 - **A green context does not always mean the benchmarks ran.** On a documentation-only PR the heavy
   steps are skipped by the `changes` classifier while all required contexts still post green, which
-  is what keeps branch protection satisfiable (`ci.yml:45-48,562,568,576`).
+  is what keeps branch protection satisfiable (`ci.yml:45-48,574,580,588`).
 - **Consumers inherit the numbers, not the gate.** MMCA.ADC, MMCA.Store and MMCA.Helpdesk get the
   framework's bounded hot paths through the released packages, but none of them gates their own
   application code this way.
@@ -375,6 +379,41 @@ suite, the required-context count and the consumers' pin of the shared action, p
    `:170-202` (client-side listing, up to 5 pages), `:284-293` (success mode takes the newest run);
    and ADR-015's "not runtime behavior" sentence at `015-architecture-fitness-functions.md:160`. The
    anchors in the earlier revisions are kept as recorded.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision or rationale changed: the `performance-smoke` job
+name and 15-minute budget, the benchmark command (`--filter "*" --job Short --exporters json`), the
+perfgate arguments, the three code-flag guards, the absence of a `push` trigger, the ten-benchmark
+suite with its eight ceilings and single 1000x floor, and the consumer `freshness` job (four steps,
+`load-freshness` second, success mode with no `required-jobs` input, 35-day window, break-glass skip
+with a mandatory justification) are as recorded. What moved is the required-context count and the
+consumers' pin of the shared action, plus line anchors.
+
+1. The job is one of twelve required merge gates, not nine: `RabbitMQ integration (Testcontainers)`,
+   `Package-mode consumer (pack + local feed)` and `AppHost integration (Aspire.Hosting.Testing)`
+   joined the list (`MMCA.Common/CONTRIBUTING.md:60-79`; the Performance gate entry and its "defeats
+   it" wording are unchanged at `:68-71`). The reproducible ruleset payload still lists eight
+   contexts (`CONTRIBUTING.md:207-216`, Performance gate at `:215`), so it now lags the list by four.
+   The `changes` classifier comment still says all 9 required contexts must post green
+   (`MMCA.Common/.github/workflows/ci.yml:47`); that is a stale source comment, not a change to this
+   gate. The Decision bullet is reworded; the 2026-07-28 live-protection read it cites is kept as
+   recorded.
+2. The consumers pin the shared `freshness-gate` action by commit SHA annotated `v1.340.0`, no
+   longer `v1.335.0`, on all four freshness steps (ADC
+   `MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438`, Store
+   `MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197`). The Decision paragraph is
+   reworded to match.
+3. Anchors re-verified against current source: `MMCA.Common/.github/workflows/ci.yml:549-550` (job
+   and name), `:553` (15-minute budget), `:582-583` (`--filter "*"` rationale), `:583-584` (Short-job
+   rationale), `:585` (run), `:594` (perfgate), `:574,580,588` (code-flag guards), `:45-48` (the
+   classifier comment), `:14-16` (pull_request only); `CONTRIBUTING.md:60,68-71,215` and the payload
+   at `:202-225`; ADC `deploy.yml:1334` (job), `:1370-1371` (step name and id), `:1372`
+   (`!cancelled()`), `:1375` (action), `:1379` (window), `:1381-1382` (skip inputs), `:1729`
+   (`deploy.needs`); Store `deploy.yml:1102`, `:1139-1140`, `:1141`, `:1144`, `:1148`,
+   `:1150-1151`, `:1483` (unchanged); `release.yml:103,382` and `action.yml:118-123`, `:158-168`,
+   `:170-202`, `:284-293` (unchanged); and ADR-015's "not runtime behavior" sentence at
+   `015-architecture-fitness-functions.md:170`. The anchors in the earlier revisions are kept as
+   recorded.
 
 ## Related
 ADR-015 (structural fitness functions, which explicitly stop at structure and registration; this is

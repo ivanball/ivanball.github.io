@@ -51,6 +51,10 @@ Revised 2026-12-06: the ephemeral RS256 key is 3072 bits, the Aspire CLI install
 and its consumers, ADC's PR-only `integration-tests` job compiles the outage project, and anchors are refreshed (see
 Revision (2026-12-06)).
 
+Revised 2026-12-08: the `apphost-testing` job is a required merge check on MMCA.Common `main`, not
+only a blocking job, and every Aspire package entry reads 17.0.1 while the shared `aspire-cli`
+action still installs CLI 17.0.0; anchors are refreshed (see Revision (2026-12-08)).
+
 ## Context
 The AppHost is the only file that states how a whole stack fits together: which project resources
 exist, which database each one owns, which broker they share, where JWKS discovery points, and the
@@ -144,7 +148,7 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
    `dotnet dev-certs https --trust` as an explicit step. The framework's own `apphost-testing` job
    needs none, because neither of its sample scenarios needs a development certificate, and its
    header says a consumer stack with an https launch profile adds that step
-   (`MMCA.Common/.github/workflows/ci.yml:1482`, `:1499-1502`). ADC's outage workflow is such a
+   (`MMCA.Common/.github/workflows/ci.yml:1494`, `:1512-1514`). ADC's outage workflow is such a
    stack and runs the step (`MMCA.ADC/.github/workflows/apphost-tests.yml:66-67`).
 
 5. **The RS256 keypair is minted when the environment has none.** `EphemeralRsaKeyPair.Create()`
@@ -216,15 +220,16 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
    consumer's graph.
 
 10. **The tier runs in CI, blocking, against an in-repo sample.** The `apphost-testing` job carries
-    no `continue-on-error`, so a red fails the run, but it is not a required merge check
-    (`MMCA.Common/.github/workflows/ci.yml:1482`, `:1487-1488`). Its install and test steps are
-    guarded on a code change (`:1527`, `:1540`), so a docs-only pull request runs no tier while the
-    job itself still reports.
+    no `continue-on-error`, so a red fails the run (`MMCA.Common/.github/workflows/ci.yml:1494`,
+    the BLOCKING comment at `:1499`), and branch protection makes it a required merge check on
+    MMCA.Common `main` (`MMCA.Common/AGENTS.md:37`, `:39`). Its install and test steps are guarded on a code change
+    (`ci.yml:1539`, `:1552`), so a docs-only pull request runs no tier while the job itself still
+    runs and posts its context (`:1543-1544`).
     `Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests` boots, in its default scenario, a sample
     AppHost with a SQLite file and ONE sample service project declared as TWO resources, each through
     `AddDotnetProject` by the service's csproj path
     (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs:72`,
-    `:87`), so that scenario needs no container runtime (`ci.yml:1495-1496`), and asserts every helper
+    `:87`), so that scenario needs no container runtime (`ci.yml:1507-1508`), and asserts every helper
     against it.
     The two resources are the two cleartext protocol profiles,
     because a cleartext Kestrel endpoint serves one or the other: `sample` runs `HttpProtocols.Http1`
@@ -242,7 +247,7 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     (`.../SampleOutageAppHostFixture.cs:15`, `:21`), and runs a database outage, a broker outage
     that parks one outbox row and asserts it drains, and a raw stop-and-start
     (`SampleOutageTests.cs:30`, `:46`, `:66`). It stops and starts real containers, so the job needs
-    Docker and its budget is 40 minutes (`ci.yml:1486`, `:1496-1499`). Because a SQL Server container
+    Docker and its budget is 40 minutes (`ci.yml:1498`, `:1509-1511`). Because a SQL Server container
     with no data volume comes back from a stop and start with no tables, the sample service keeps its
     own schema: `SampleSchemaKeeper`, a background service, calls `EnsureCreatedAsync` once a second
     (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleService/SampleSchemaKeeper.cs:8-15`,
@@ -261,11 +266,12 @@ skip rather than a timeout, and wait for readiness per resource rather than for 
     same comment records the RID-specific lock entry as a property of earlier Aspire versions,
     `:11-13`). The sample AppHost's committed lock file holds a single `net11.0` section and no
     `Aspire.Dashboard.Sdk` entry (`.../SampleAppHost/packages.lock.json:4`). Building the sample
-    AppHost needs the matching Aspire CLI bundle (ASPIRE013), so the job installs Aspire CLI 17.0.0
-    before the test run through the shared `aspire-cli` composite action (`ci.yml:1526-1528`, the
-    reason at `:1521-1525`), which holds the version default
+    AppHost needs the matching Aspire CLI bundle (ASPIRE013), so the job installs the Aspire CLI
+    before the test run through the shared `aspire-cli` composite action (`ci.yml:1538-1540`, the
+    reason at `:1533-1537`), which holds the version default
     (`MMCA.Common/.github/actions/aspire-cli/action.yml:22`) and its SHA-512 (`:28`) and refuses the
-    archive unless `sha512sum -c` passes (`:72`).
+    archive unless `sha512sum -c` passes (`:72`). That default reads 17.0.0 (`:22`, the pinned
+    pair at `:47-48`) while the Aspire packages read 17.0.1 (see Trade-offs).
 
 11. **A dependency outage is a scenario the base runs, not a script each consumer writes.**
     `DependencyOutageTestBase<TFixture>`
@@ -401,9 +407,11 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   `:69`, `:76`, `:86`) and a test class over
   `DependencyOutageTestBase<AdcOutageAppHostFixture>` (`AdcDependencyOutageTests.cs:22-23`); see the
   Revision (2026-11-12).
-- **Cost: this is the slowest tier per assertion, and it blocks the CI run without being a required
-  merge check.** The `apphost-testing` job has no `continue-on-error`, so a red fails the MMCA.Common
-  CI run, but it is not a required merge check (`MMCA.Common/.github/workflows/ci.yml:1487-1488`).
+- **Cost: this is the slowest tier per assertion, and it is a required merge check.** The
+  `apphost-testing` job has no `continue-on-error`, so a red fails the MMCA.Common CI run
+  (`MMCA.Common/.github/workflows/ci.yml:1494`, the BLOCKING comment at `:1499`), and branch
+  protection makes it a required check on MMCA.Common `main` (`MMCA.Common/AGENTS.md:37`, `:39`),
+  so a red AppHost tier blocks the merge.
   ADC's outage tier runs from its own workflow, which is neither a required check nor a deploy gate
   (`MMCA.ADC/.github/workflows/apphost-tests.yml:10`); it runs weekly, on dispatch, and on a pull
   request touching the AppHost, `Source/Services/**`, the outage project or
@@ -412,31 +420,34 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   dispatched deploy never compiles it) and posts a required status; it restores and builds the
   project by path without running a test, so a breaking change to what it consumes fails a required
   check rather than only the non-required outage workflow
-  (`MMCA.ADC/.github/workflows/deploy.yml:993`, the PR-only guard at `:1000`, the required-status
-  comment at `:997-998`, the step at `:1080-1107`, the project at `:1103-1106`).
+  (`MMCA.ADC/.github/workflows/deploy.yml:1010`, the PR-only guard at `:1017`, the required-status
+  comment at `:1015`, the step at `:1097-1124`, the project at `:1120-1123`). That job installs the
+  Aspire CLI through the same shared action first (`deploy.yml:1093-1095`).
 - **A real stack, and the framework's outage scenario, need Docker on the runner.** The default
   sample scenario avoids containers on purpose, and its fixture opts OUT of the inherited
   `AppHostEnvironmentRequirement.Docker`
   (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleAppHostFixture.cs:42-43`)
   rather than the other way round. The outage fixture keeps the inherited opt-in plus Docker,
   because it stops real containers (`.../SampleOutageAppHostFixture.cs:9`), so the framework's own job
-  now pays for SQL Server and RabbitMQ image pulls (`ci.yml:1496-1499`). ADC's AppHost starts SQL
+  now pays for SQL Server and RabbitMQ image pulls (`ci.yml:1509-1511`). ADC's AppHost starts SQL
   Server, Redis, RabbitMQ and MailDev (`AdcOutageAppHostFixture.cs:11-12`).
 - **The framework carries one more package** (`MMCA.Common.Testing.Aspire`, listed with the current
   count in `MMCA.Common/FACTS.md:48`), and every `MMCA.Common.*` pin
   in each consumer's `Directory.Packages.props` moves together at the next release
   ([ADR-016](016-lockstep-versioning-masstransit-pin.md)).
 - **Aspire versions are now coupled in one more place.** `Aspire.Hosting.Testing` is pinned at the
-  same 17.0.0 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:473`, against
-  `Aspire.Hosting` at `:464`, with the same-version comment at `:469-472`), because the
+  same 17.0.1 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:484`, against
+  `Aspire.Hosting` at `:475`, with the same-version comment at `:480-483`), because the
   testing host builds the application model the AppHost package produces; a version split between
   them is a model mismatch rather than an upgrade. The C# AppHost packages
-  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:478-479`, the
-  comment at `:474-477`), and the Aspire CLI the `apphost-testing` job installs to build the sample
-  AppHost is one more copy of that version, bumped with the packages: the shared `aspire-cli`
-  action holds it with its SHA-512 (`MMCA.Common/.github/actions/aspire-cli/action.yml:22`, `:28`,
-  the pinned pair at `:47-48`), and ADC's outage workflow takes the same action pinned to the
-  v1.335.0 commit (`MMCA.ADC/.github/workflows/apphost-tests.yml:76`).
+  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:489-490`, the
+  comment at `:485-488`), and the Aspire CLI the `apphost-testing` job installs to build the sample
+  AppHost is meant to be one more copy of that version: the shared `aspire-cli` action holds it
+  with its SHA-512 and instructs bumping both together with the Aspire packages
+  (`MMCA.Common/.github/actions/aspire-cli/action.yml:12-13`). Today that rule is not met: the
+  action's default and pinned pair still read 17.0.0 (`:22`, `:28`, `:47-48`) against the 17.0.1
+  packages. ADC's outage workflow takes the same action pinned to the v1.340.0 commit
+  (`MMCA.ADC/.github/workflows/apphost-tests.yml:75-76`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Decision 9 is corrected: it showed
@@ -750,6 +761,41 @@ ADC's pin, and the anchors.
    ADC's `apphost-tests.yml` dev-certs step at `:66-67`, `--minimum-expected-tests 1` at `:83` and
    `MMCA_APPHOST_TESTS` at `:85`; the Store AppHost launch at
    `MMCA.Store/.github/workflows/e2e.yml:321`. The anchors inside earlier revisions stay as written.
+
+## Revision (2026-12-08)
+Re-verified against current source. The AppHost decisions stand: the `apphost-testing` job still
+carries no `continue-on-error`, the default sample scenario still needs no container runtime, the
+outage scenario still needs Docker within a 40-minute budget, and ADC still compiles its outage
+project in the PR-only `integration-tests` job without running it. What moved is the job's
+merge-check status, the Aspire version, the ADC action pin, and the anchors.
+
+1. **The `apphost-testing` job is a required merge check.** MMCA.Common's contributor guide lists
+   it as required (`MMCA.Common/AGENTS.md:37`), so a red AppHost tier blocks a merge to `main`, not
+   only the CI run. The earlier revisions' "not a required merge check" no longer holds. Decision 10
+   and the Trade-offs cost bullet now say so.
+2. **The Aspire pin reads 17.0.1 on every Aspire entry.** `Aspire.Hosting` at
+   `MMCA.Common/Directory.Packages.props:475`, `Aspire.Hosting.Testing` at `:484` with the
+   same-version comment at `:480-483`, and `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` at
+   `:489-490` with their comment at `:485-488`. The shared `aspire-cli` action instructs bumping its
+   version and SHA-512 together with the Aspire packages
+   (`MMCA.Common/.github/actions/aspire-cli/action.yml:12-13`), but it was not bumped: its default
+   and pinned pair still read 17.0.0 (`:22`, `:47-48`), so the CLI the job installs and the packages
+   it builds against are out of step by one patch. Decision 10 and Trade-offs now say so.
+3. **ADC's outage workflow takes the `aspire-cli` action at the v1.340.0 commit**
+   (`MMCA.ADC/.github/workflows/apphost-tests.yml:75-76`), and ADC's `deploy.yml`
+   `integration-tests` job installs the CLI through the same action before compiling the outage
+   project (`MMCA.ADC/.github/workflows/deploy.yml:1093-1095`). Trade-offs now says so.
+4. Anchors re-verified against current source: `apphost-testing` job at
+   `MMCA.Common/.github/workflows/ci.yml:1494`, `timeout-minutes: 40` at `:1498`, the BLOCKING
+   comment at `:1499`, the default-scenario header at `:1507-1508`, the Docker and 40-minute
+   reason at `:1509-1511`, the consumer `dotnet dev-certs https --trust` note at `:1512-1514`, the
+   CLI reason at `:1533-1537`, the CLI step at `:1538-1540`, the code guards at `:1539` and
+   `:1552`, the docs-only guard comment at `:1543-1544`, `MMCA_APPHOST_TESTS` at `:1554` and
+   `--minimum-expected-tests 1` at `:1557`; ADC's `deploy.yml` `integration-tests` job at `:1010`,
+   the PR-only guard at `:1017`, the required-status comment at `:1015`, the compile step at
+   `:1097-1124` and the outage project at `:1120-1123`; ADC's `MMCA.Common.Testing.Aspire` pin
+   (`MMCA.ADC/Directory.Packages.props:192`), which moves with every `MMCA.Common.*` release and
+   still ships the outage base.
 
 ## Related
 [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md) (the orchestration posture this tier

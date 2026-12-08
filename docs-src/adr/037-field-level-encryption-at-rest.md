@@ -13,6 +13,9 @@ Revised 2026-11-23: anchors refreshed after the audit-trail interceptor, `Public
 the changelog moved in later releases.
 Revised 2026-12-06: anchors refreshed after the audit-trail interceptor, its test harness and tests,
 and ADR-005 moved in later revisions.
+Revised 2026-12-08: Decision item 10 now lists the in-repo references to the converter that construct
+nothing (the audit-trail interceptor's type check, XML-doc mentions, and the cryptography-usage fitness
+test's allowlist entry), and the ADR-005 citations point at its Decision item 2 again.
 
 ## Context
 Transparent database encryption (TDE) protects the data files as a whole, but it decrypts
@@ -28,7 +31,7 @@ never recovered. Erasure (ADR-005) **removes or anonymizes** personal data on a 
 Neither covers the case of a field that must stay **retrievable in plaintext to the application** yet
 be **unreadable in the database itself**: an at-rest, reversible, column-level confidentiality control.
 ADR-005 already names this converter as the mechanism for erasure fields "that must remain retrievable"
-(`Website/docs-src/adr/005-soft-delete-vs-erasure.md:32`), and `SECURITY.md:40` lists it in the security model, so the
+(`Website/docs-src/adr/005-soft-delete-vs-erasure.md:33`), and `SECURITY.md:40` lists it in the security model, so the
 capability is referenced across the docs but was never recorded as a decision.
 
 The framework ships the plumbing for this, an EF Core value converter that encrypts and decrypts string
@@ -160,7 +163,14 @@ rest with authenticated encryption, applied per property in an entity configurat
     asserting the redaction token at `:427`, `:428`).
     Production adoption, however, is still zero: across all four repositories (`MMCA.Common`, `MMCA.Store`,
     `MMCA.ADC`, `MMCA.Helpdesk`), `new EncryptedStringConverter(` appears only in the converter's own XML-doc
-    example (`EncryptedStringConverter.cs:17`) and in those three test files. No `*Configuration.cs` in any
+    example (`EncryptedStringConverter.cs:17`) and in those three test files. The other in-repo references
+    construct nothing: the audit-trail interceptor's type check that Decision item 8 describes
+    (`AuditTrailSaveChangesInterceptor.cs:779`), XML-doc mentions
+    (`Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:18`,
+    `Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:65`, `:76`), and the
+    cryptography-usage fitness test, which lists the converter by full name, as a string, in its reviewed
+    set of key-holding types (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32`).
+    No `*Configuration.cs` in any
     repo calls `.HasConversion(new EncryptedStringConverter(...))`, and Store, ADC, and Helpdesk contain no
     reference to the type at all. The encrypt/decrypt path is exercised by tests, not by any live column.
 
@@ -209,7 +219,7 @@ rest with authenticated encryption, applied per property in an entity configurat
   `EncryptedStringConverterReEncryptionTests.cs:14` and the audit-trail harness at
   `AuditTrailTestHarness.cs:291`) and not by any deployed column.
   ADR-005 names this converter as the mechanism for erasure fields that must remain retrievable
-  (`Website/docs-src/adr/005-soft-delete-vs-erasure.md:32`), but that pairing is available, not yet applied. This is the same
+  (`Website/docs-src/adr/005-soft-delete-vs-erasure.md:33`), but that pairing is available, not yet applied. This is the same
   shipped-but-unadopted posture ADR-018 records for polyglot persistence.
 - **Encrypted columns are not queryable.** The random nonce (`EncryptedStringConverter.cs:223`) makes
   ciphertext non-deterministic, so there is no equality filter, index seek, sort, or join on an encrypted
@@ -252,7 +262,7 @@ rest with authenticated encryption, applied per property in an entity configurat
 
 ## Related
 ADR-005 (soft-delete vs erasure: the other sensitive-data control, which names this converter as the
-mechanism for erasure fields that must stay retrievable, `Website/docs-src/adr/005-soft-delete-vs-erasure.md:32`), ADR-032
+mechanism for erasure fields that must stay retrievable, `Website/docs-src/adr/005-soft-delete-vs-erasure.md:33`), ADR-032
 (password hashing: the one-way credential counterpart in the same Infrastructure layer, which already calls
 this converter "the at-rest counterpart to hashing credentials"), ADR-018 (polyglot persistence: the
 shipped, tested, but unadopted precedent this record mirrors). This ADR backs the one-line "Field encryption"
@@ -464,3 +474,25 @@ revisions) is a point-in-time record and is left as recorded.
    live ADR-005 citations (Context, Trade-offs, Related) now point at
    `Website/docs-src/adr/005-soft-delete-vs-erasure.md:32`, where Decision item 2 still names
    `EncryptedStringConverter`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The algorithm, envelope, key ring, rotation procedure, audit-trail
+redaction and zero production adoption are unchanged: Store, ADC and Helpdesk still contain no
+reference to the type, and `new EncryptedStringConverter(` still appears only in the XML-doc example and
+the three test files Decision item 10 names. What moved is the inventory of in-repo references and the
+ADR-005 anchor. Every anchor inside a dated revision above (including the ADR-005 `:32` in the
+2026-12-06 revision and the `AuditTrailTestHarness.cs:264` in the 2026-10-21 revision) is a
+point-in-time record and is left as recorded.
+1. Decision item 10 now lists the in-repo references outside the constructor call sites: the
+   audit-trail interceptor's type check (`AuditTrailSaveChangesInterceptor.cs:779`, already covered by
+   Decision item 8), XML-doc mentions (`IAnonymizable.cs:18`, `AuditTrailEntry.cs:65`, `:76`), and the
+   cryptography-usage fitness test, which lists the converter by full name, as a string rather than a
+   constructor call, in its reviewed set of key-holding types
+   (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32`).
+2. Anchors re-verified against current source: the three live ADR-005 citations (Context, Trade-offs,
+   Related) now point at `Website/docs-src/adr/005-soft-delete-vs-erasure.md:33`, where Decision item 2
+   still names `EncryptedStringConverter` for fields that must remain retrievable (`:32` is now the
+   hard-delete fitness-rule bullet); the audit-trail harness still maps the encrypted property at
+   `Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291`, and
+   the re-encryption suite's converters still sit at `EncryptedStringConverterReEncryptionTests.cs:90`
+   and `:96`.

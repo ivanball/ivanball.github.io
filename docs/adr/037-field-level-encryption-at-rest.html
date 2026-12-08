@@ -268,7 +268,10 @@
           Revised 2026-11-23: anchors refreshed after the audit-trail interceptor, <code>PublicAPI.Shipped.txt</code> and
           the changelog moved in later releases.
           Revised 2026-12-06: anchors refreshed after the audit-trail interceptor, its test harness and tests,
-          and ADR-005 moved in later revisions.</p>
+          and ADR-005 moved in later revisions.
+          Revised 2026-12-08: Decision item 10 now lists the in-repo references to the converter that construct
+          nothing (the audit-trail interceptor&#39;s type check, XML-doc mentions, and the cryptography-usage fitness
+          test&#39;s allowlist entry), and the ADR-005 citations point at its Decision item 2 again.</p>
           <h2 id="context">Context</h2>
           <p>Transparent database encryption (TDE) protects the data files as a whole, but it decrypts
           transparently for anyone who can query the database, so a leaked backup restored on a compromised
@@ -282,7 +285,7 @@
           Neither covers the case of a field that must stay <strong>retrievable in plaintext to the application</strong> yet
           be <strong>unreadable in the database itself</strong>: an at-rest, reversible, column-level confidentiality control.
           ADR-005 already names this converter as the mechanism for erasure fields &quot;that must remain retrievable&quot;
-          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), and <code>SECURITY.md:40</code> lists it in the security model, so the
+          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:33</code>), and <code>SECURITY.md:40</code> lists it in the security model, so the
           capability is referenced across the docs but was never recorded as a decision.</p>
           <p>The framework ships the plumbing for this, an EF Core value converter that encrypts and decrypts string
           columns transparently, and it is covered by unit tests. It is <strong>not yet adopted</strong>: no production entity
@@ -412,7 +415,14 @@
           asserting the redaction token at <code>:427</code>, <code>:428</code>).
           Production adoption, however, is still zero: across all four repositories (<code>MMCA.Common</code>, <code>MMCA.Store</code>,
           <code>MMCA.ADC</code>, <code>MMCA.Helpdesk</code>), <code>new EncryptedStringConverter(</code> appears only in the converter&#39;s own XML-doc
-          example (<code>EncryptedStringConverter.cs:17</code>) and in those three test files. No <code>*Configuration.cs</code> in any
+          example (<code>EncryptedStringConverter.cs:17</code>) and in those three test files. The other in-repo references
+          construct nothing: the audit-trail interceptor&#39;s type check that Decision item 8 describes
+          (<code>AuditTrailSaveChangesInterceptor.cs:779</code>), XML-doc mentions
+          (<code>Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:18</code>,
+          <code>Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:65</code>, <code>:76</code>), and the
+          cryptography-usage fitness test, which lists the converter by full name, as a string, in its reviewed
+          set of key-holding types (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32</code>).
+          No <code>*Configuration.cs</code> in any
           repo calls <code>.HasConversion(new EncryptedStringConverter(...))</code>, and Store, ADC, and Helpdesk contain no
           reference to the type at all. The encrypt/decrypt path is exercised by tests, not by any live column.</p>
           </li>
@@ -464,7 +474,7 @@
           <code>EncryptedStringConverterReEncryptionTests.cs:14</code> and the audit-trail harness at
           <code>AuditTrailTestHarness.cs:291</code>) and not by any deployed column.
           ADR-005 names this converter as the mechanism for erasure fields that must remain retrievable
-          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), but that pairing is available, not yet applied. This is the same
+          (<code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:33</code>), but that pairing is available, not yet applied. This is the same
           shipped-but-unadopted posture ADR-018 records for polyglot persistence.</li>
           <li><strong>Encrypted columns are not queryable.</strong> The random nonce (<code>EncryptedStringConverter.cs:223</code>) makes
           ciphertext non-deterministic, so there is no equality filter, index seek, sort, or join on an encrypted
@@ -507,7 +517,7 @@
           </ul>
           <h2 id="related">Related</h2>
           <p>ADR-005 (soft-delete vs erasure: the other sensitive-data control, which names this converter as the
-          mechanism for erasure fields that must stay retrievable, <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>), ADR-032
+          mechanism for erasure fields that must stay retrievable, <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:33</code>), ADR-032
           (password hashing: the one-way credential counterpart in the same Infrastructure layer, which already calls
           this converter &quot;the at-rest counterpart to hashing credentials&quot;), ADR-018 (polyglot persistence: the
           shipped, tested, but unadopted precedent this record mirrors). This ADR backs the one-line &quot;Field encryption&quot;
@@ -715,6 +725,29 @@
           <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:32</code>, where Decision item 2 still names
           <code>EncryptedStringConverter</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The algorithm, envelope, key ring, rotation procedure, audit-trail
+          redaction and zero production adoption are unchanged: Store, ADC and Helpdesk still contain no
+          reference to the type, and <code>new EncryptedStringConverter(</code> still appears only in the XML-doc example and
+          the three test files Decision item 10 names. What moved is the inventory of in-repo references and the
+          ADR-005 anchor. Every anchor inside a dated revision above (including the ADR-005 <code>:32</code> in the
+          2026-12-06 revision and the <code>AuditTrailTestHarness.cs:264</code> in the 2026-10-21 revision) is a
+          point-in-time record and is left as recorded.</p>
+          <ol>
+          <li>Decision item 10 now lists the in-repo references outside the constructor call sites: the
+          audit-trail interceptor&#39;s type check (<code>AuditTrailSaveChangesInterceptor.cs:779</code>, already covered by
+          Decision item 8), XML-doc mentions (<code>IAnonymizable.cs:18</code>, <code>AuditTrailEntry.cs:65</code>, <code>:76</code>), and the
+          cryptography-usage fitness test, which lists the converter by full name, as a string rather than a
+          constructor call, in its reviewed set of key-holding types
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32</code>).</li>
+          <li>Anchors re-verified against current source: the three live ADR-005 citations (Context, Trade-offs,
+          Related) now point at <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:33</code>, where Decision item 2
+          still names <code>EncryptedStringConverter</code> for fields that must remain retrievable (<code>:32</code> is now the
+          hard-delete fitness-rule bullet); the audit-trail harness still maps the encrypted property at
+          <code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291</code>, and
+          the re-encryption suite&#39;s converters still sit at <code>EncryptedStringConverterReEncryptionTests.cs:90</code>
+          and <code>:96</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -742,6 +775,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

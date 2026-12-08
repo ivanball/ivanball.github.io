@@ -1,7 +1,7 @@
 # ADR-001: Manual DTO Mapping over AutoMapper
 
 ## Status
-Accepted. _Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged._ _Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC._ _Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store)._ _Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added `PartnerDTOMapper` and `SessionAssetDTOMapper`._ _Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written `UserListDTOMapper`, the one mapper that is not Mapperly-generated._ _Revised 2026-10-28: anchors refreshed after the `SpeakerDTOMapper` wrapper lines moved._ _Revised 2026-12-06: recount to 34 DTO mappers across Store + ADC (21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store), and the Decision now names the framework's own `AddAssignableTypes` scan as the registration mechanism instead of Scrutor._
+Accepted. _Mechanism clarified 2026-06-26: the per-entity mappers are Riok.Mapperly source-generated (compile-time), not hand-written line by line. The decision to avoid runtime convention/reflection mapping (AutoMapper, Mapster) is unchanged._ _Mapper count refreshed 2026-08-23: 31 DTO mappers across Store + ADC._ _Revised 2026-09-11 (recount): 33 DTO mappers across Store + ADC (20 in ADC, 13 in Store)._ _Revised 2026-09-19 (recount): 35 DTO mappers across Store + ADC (22 in ADC, 13 in Store); ADC added `PartnerDTOMapper` and `SessionAssetDTOMapper`._ _Revised 2026-10-21: recount to 36 DTO mappers across Store + ADC (23 in ADC, 13 in Store); ADC added the hand-written `UserListDTOMapper`, the one mapper that is not Mapperly-generated._ _Revised 2026-10-28: anchors refreshed after the `SpeakerDTOMapper` wrapper lines moved._ _Revised 2026-12-06: recount to 34 DTO mappers across Store + ADC (21 in ADC, of which 20 are Mapperly and 1 hand-written, and 13 in Store), and the Decision now names the framework's own `AddAssignableTypes` scan as the registration mechanism instead of Scrutor._ _Revised 2026-12-08: anchors refreshed after the Scrutor version pin moved in `MMCA.Common/Directory.Packages.props`._
 
 ## Context
 Domain entities must be mapped to DTOs for API responses. The two common approaches are:
@@ -64,3 +64,16 @@ Scrutor.
 3. Anchors re-verified against current source: `UserListDTOMapper.cs:14` (class), `:17`
    (`MapToDTO`) and `:34` (`MapToDTOs`); the wrapper mappers' class declarations at
    `EventDTOMapper.cs:15` and `SpeakerDTOMapper.cs:17`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the mapper count (34: 21 ADC, 13 Store), the
+registration through `AddAssignableTypes` and the test-only Scrutor reference are unchanged; only
+the Scrutor version pin cited in the 2026-12-06 revision moved.
+
+1. Anchors re-verified against current source: the Scrutor `PackageVersion` (7.0.0) now sits at
+   `MMCA.Common/Directory.Packages.props:96` (the 2026-12-06 revision's `:94` stays as recorded
+   then). The mapper registrations stay at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:60`
+   (`IEntityDTOMapper<,,>`) and `:67` (`IEntityRequestMapper<,,>`), and the only Scrutor
+   `PackageReference` stays at
+   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/MMCA.Common.Application.Tests.csproj:14`.

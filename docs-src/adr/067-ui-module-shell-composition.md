@@ -31,7 +31,10 @@ that replaced the per-host assembly wiring, declared nav ordering in the Trade-o
 module's device settings page, and anchors that moved. Revised 2026-12-06: records that the delete
 confirmation now goes through `IAppDialogService` (a third `ConfirmAsync` overload carries its test
 id), that `AddUIModule` runs the framework's own assembly scan rather than Scrutor, the fifth ADC and
-fourth Store MAUI layout components, and anchors that moved.
+fourth Store MAUI layout components, and anchors that moved. Revised 2026-12-08: names the omitted
+component contributions of ADC Identity and Engagement and the notification module, Store Catalog's
+`NotFoundContentType`, words the inline-dialog example by its explicit `Visible` binding, and
+refreshes anchors that moved.
 
 Amended 2026-11-17 (MMCA.Common v1.301.0): the notification-page gate is unconditional (a host that
 registers no `NotificationUIModule` answers the notification routes with the not-found page, and the
@@ -136,7 +139,7 @@ Ship the application shell in the framework package and let each module plug int
   (`services.AddAssignableTypes(...)`, linked into MMCA.Common.UI from
   `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`) for the module's
   entity services and then registers the descriptor as a singleton `IUIModule`
-  (`MMCA.Common.UI/DependencyInjection.cs:496-506`, the scan at `:499-503`, the descriptor at `:505`);
+  (`MMCA.Common.UI/DependencyInjection.cs:525-535`, the scan at `:528-532`, the descriptor at `:534`);
   modules with extra services register the descriptor directly with `AddSingleton<IUIModule, TModule>()`
   after their own registrations (`MMCA.Common.UI/Notifications/DependencyInjection.cs:39`,
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs:94`).
@@ -149,7 +152,7 @@ Ship the application shell in the framework package and let each module plug int
   component library. For toasts and yes/no confirmation a framework contract stands in front of the
   vendor (other vendor types, such as the `MudDataGrid<TDto>` a list page exposes through
   `DataGridListPageBase.GridRef`, are referenced directly:
-  `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:204`): `IToastService` and `IAppDialogService`
+  `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:201`): `IToastService` and `IAppDialogService`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IToastService.cs`,
   `IAppDialogService.cs`, namespace `MMCA.Common.UI.Common.Interfaces`). `IToastService` carries the
   five severities every component library exposes and is fire-and-forget by design (during SSR
@@ -165,13 +168,13 @@ Ship the application shell in the framework package and let each module plug int
   Cancel (`MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:6`, `:14-15`, `:24-27`, `:92`).
   Both facades are registered by one extracted call, `AddCommonUiFacades()`, which
   TryAdd-registers `MudToastService` and `MudAppDialogService` over MudBlazor's `ISnackbar` and
-  `IDialogService` (`MMCA.Common.UI/DependencyInjection.cs:295-301`, the two at `:297`, `:298`). The
-  same call also TryAdd-registers `IPendingToastService` (`:299`), a toast parked in `sessionStorage`
+  `IDialogService` (`MMCA.Common.UI/DependencyInjection.cs:306-312`, the two at `:308`, `:309`). The
+  same call also TryAdd-registers `IPendingToastService` (`:310`), a toast parked in `sessionStorage`
   that survives a `forceLoad` navigation; its implementation names no vendor type (it wraps
   `IJSRuntime`, `MMCA.Common.UI/Services/PendingToastService.cs:14`), and the layout's
   `PendingToastHost` (`MainLayout.razor:19`) shows it through `IToastService`
   (`MMCA.Common.UI/Components/Notifications/PendingToastHost.razor:3`). `AddUIShared` calls it
-  (`DependencyInjection.cs:194`), the Helpdesk Web head calls it directly
+  (`DependencyInjection.cs:205`), the Helpdesk Web head calls it directly
   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:42`), and so does the shipped bUnit base
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:56`),
   so a component test resolves the contracts without pulling in the rest of the shared-UI surface.
@@ -186,9 +189,12 @@ Ship the application shell in the framework package and let each module plug int
   destructive and with its own `confirm-delete` test id (`:9`, `:27-33`), so a delete prompt and any
   other confirmation have one shape and one service
   (`MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:6-7`). Richer,
-  entity-specific dialogs are inline, visibility-bound `<MudDialog @bind-Visible>` components rather
-  than either service (for example
-  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/ShipOrderDialog.razor:4-9`).
+  entity-specific dialogs are inline, visibility-bound `MudDialog` components whose containing panel
+  owns the open state, rather than either service: for example the panel binds `ShipOrderDialog`
+  with `@bind-Visible`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderSummaryPanel.razor:217`)
+  and the dialog forwards it to the `MudDialog`'s `Visible` / `VisibleChanged`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/ShipOrderDialog.razor:4-9`).
 
 - **Blazor Web heads feed the same enumeration to the endpoint side.** Both hosts pass
   `app.GetMmcaRazorComponentAssemblies(clientAssembly)` to `MapRazorComponents<App>()`'s
@@ -204,16 +210,22 @@ Adoption today is every module UI in both apps plus the framework's own and its 
 Conference, Identity and Engagement
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceUIModule.cs:31`,
 `Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs:19`,
-`Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs:22`); Store Catalog, Sales and Identity
+`Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs:22`), where Identity contributes the
+`TermsAcceptanceGate` layout component and the `EmailConfirmationReminder` content header
+(`IdentityUIModule.cs:49`, `:53`) and Engagement the `LiveEventListener` layout component
+(`EngagementUIModule.cs:45`); Store Catalog, Sales and Identity
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/CatalogUIModule.cs:16`,
 `Sales/MMCA.Store.Sales.UI/SalesUIModule.cs:18`, `Identity/MMCA.Store.Identity.UI/IdentityUIModule.cs:15`),
 where the Catalog shop search and the Sales cart button are the public app bar components, because a
 signed-out shopper searches and fills a browser cart too (`CatalogUIModule.cs:32`, `SalesUIModule.cs:37`),
 and Sales also contributes its `CartDrawer` as a layout component (`SalesUIModule.cs:39`) and
 `OrphanOrderRecovery` as a content header (`SalesUIModule.cs:44`), while Catalog contributes
-`StoreFooterLinks` as footer content (`CatalogUIModule.cs:35`);
+`StoreFooterLinks` as footer content (`CatalogUIModule.cs:35`) and `StoreNotFound` as its
+`NotFoundContentType`, the only adopter of that member (`CatalogUIModule.cs:38`);
 the framework's own two modules, the notification module
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs:15`) and the
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs:15`), which
+contributes the signed-in `NotificationBell` app bar component and the `NotificationListener`
+layout component (`:23`, `:25`), and the
 two-factor module, which contributes a My Account nav item and the `MultiFactorRequiredListener`
 layout component (`MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/TwoFactorUIModule.cs:16`,
 `:24`, `:28`) and which Store registers through `AddTwoFactorUI()` in all three of its heads
@@ -590,6 +602,35 @@ scan is no longer Scrutor, both MAUI host modules grew a layout component, and m
    `:48`, `MauiProgram.cs:102`; `GalleryHost.cs` (gates `:110`, `:126`, registrations `:113`, `:129`,
    `:139`); the Helpdesk Web head (`AddCommonUiFacades()` `:42`, reason `:39-41`, no-`AddUIShared`
    note `:51-53`). The earlier revisions' anchors are left as written there.
+
+## Revision (2026-12-08)
+Re-verified against current source. The contract, the router and its page gates, the nav trimming
+and ordering, the layout's error containment, the vendor choice, the facades and their registration,
+and the Helpdesk non-adoption are unchanged; the adopter list omitted several contributions, one
+dialog example named syntax the file does not use, and anchors moved.
+
+1. **The adopter list names every module's component contributions.** ADC Identity contributes the
+   `TermsAcceptanceGate` layout component and the `EmailConfirmationReminder` content header
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs:49`, `:53`), ADC
+   Engagement the `LiveEventListener` layout component
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs:45`), and the
+   framework's `NotificationUIModule` the `NotificationBell` app bar component and the
+   `NotificationListener` layout component
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationUIModule.cs:23`, `:25`).
+   Store Catalog's `StoreNotFound` is the only `NotFoundContentType` adopter
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/CatalogUIModule.cs:38`).
+2. **The inline-dialog example names both sides of the binding.** `ShipOrderDialog` is inline and
+   visibility-bound
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/ShipOrderDialog.razor:4`): the
+   containing panel binds it with `@bind-Visible`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderSummaryPanel.razor:217`),
+   and the dialog forwards that to the inner `MudDialog` explicitly through `Visible` and
+   `VisibleChanged` (`ShipOrderDialog.razor:9`).
+3. Anchors re-verified against current source: `MMCA.Common.UI/DependencyInjection.cs`
+   (`AddUIShared` call `:205`, `AddCommonUiFacades` `:306-312` with the three registrations at
+   `:308`, `:309`, `:310`, `AddUIModule` `:525-535` with the scan at `:528-532` and the descriptor at
+   `:534`); `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:201` (`GridRef`). The earlier
+   revisions' anchors are left as written there.
 
 ## Related
 ADR-059 (the server-side `IModule` contract this mirrors in the presentation layer), ADR-056 (the

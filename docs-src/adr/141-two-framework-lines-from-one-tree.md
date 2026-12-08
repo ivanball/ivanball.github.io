@@ -13,6 +13,8 @@ corrected in place.
 Revised 2026-12-06: the conditional count moves to twelve, the `net10.0` check's suite scope and the
 model-drift omission's reason are corrected, the missing integration and E2E tiers join the open
 items, MMCA.ADC's audit suppression is recorded as absent, and anchors are refreshed.
+Revised 2026-12-08: the open item cites the release-blocking device check and the store state,
+decision 6 records the ten required checks, and anchors are refreshed.
 
 ## Context
 .NET 11 shipped on 2026-11-10. The workspace had one target framework, `net10.0`, named once per
@@ -77,26 +79,27 @@ PublicAPI file; none exists.
 `MmcaMauiVersion` (10.0.130 / 11.0.10), `MmcaMauiToolkitVersion` (16.0.0 / 17.0.0) and
 `MmcaAndroidBiometricVersion` (1.1.0.30 / 1.1.0.33) cover the MAUI train. `MmcaEfCoreVersion` and
 `MmcaNpgsqlVersion` (decision 5), `MmcaExtensionsVersion`, `MmcaAspNetOAuthVersion` and
-`MmcaSerilogAspNetCoreVersion` follow the same pattern (`MMCA.Common/Directory.Packages.props:43-53`
-for `net10.0`, `:54-64` for `net11.0`).
+`MmcaSerilogAspNetCoreVersion` follow the same pattern (`MMCA.Common/Directory.Packages.props:45-55`
+for `net10.0`, `:56-66` for `net11.0`).
 Never a second `PackageVersion` item. A consumer that pins the same packages mirrors the properties
 (`MMCA.ADC/Directory.Packages.props:38-53`).
 
 **5. EF Core and Npgsql follow the framework (reversed 2026-11-23).**
 `MmcaEfCoreVersion` is 10.0.15 on `net10.0` and 11.0.0 on `net11.0`, and `MmcaNpgsqlVersion` is
-10.0.4 and 11.0.0 (`MMCA.Common/Directory.Packages.props:45-46`, `:56-57`). A `net11.0` host runs
+10.0.4 and 11.0.0 (`MMCA.Common/Directory.Packages.props:47-48`, `:58-59`). A `net11.0` host runs
 EF Core 11; a `net10.0` host runs EF Core 10. This shipped as a breaking change for `net11.0`
-consumers in v1.315.0 (`MMCA.Common/CHANGELOG.md:619-621`). MMCA.ADC mirrors the EF Core property
+consumers in v1.315.0 (`MMCA.Common/CHANGELOG.md:688-690`). MMCA.ADC mirrors the EF Core property
 (`MMCA.ADC/Directory.Packages.props:40`, `:48`) and pins no Npgsql package.
 
 **6. Both lines are gated.**
 MMCA.Common's test projects run on both frameworks, one CI leg per framework
 (`build-and-test-tfm`, `MMCA.Common/.github/workflows/ci.yml:104`, matrix `:114`). MMCA.ADC adds a
-required check (`MMCA.ADC/CONTRIBUTING.md:103`), `build-and-test-net10`
+required check (`MMCA.ADC/CONTRIBUTING.md:84-86`, `:105`), `build-and-test-net10`
 (`MMCA.ADC/.github/workflows/deploy.yml:629`), which restores from a second lock file set
-(`packages.net10.0.lock.json`, `MMCA.ADC/Directory.Build.props:90`; `deploy.yml:651`), builds with
-analyzers at error severity (`:657`, stated in the job comment at `:622`), fails if the build did not target `net10.0` (`:659-668`), and
-runs the `CI.slnf` unit, architecture and bUnit suites (`:686`, described at `:620-628`). `CI.slnf`
+(`packages.net10.0.lock.json`, `MMCA.ADC/Directory.Build.props:90`; `deploy.yml:653-655`), builds
+with analyzers at error severity (`:659-661`, stated in the job comment at `:622`), fails if the
+build did not target `net10.0` (`:663-672`), and runs the `CI.slnf` unit, architecture and bUnit
+suites (`:687-690`, described at `:619-628`). `CI.slnf`
 holds no integration or E2E project, so the `net10.0` line runs neither tier.
 
 **7. The second line is deployable.**
@@ -131,8 +134,8 @@ and one in MMCA.ADC (decision 2).
   both lines, checked once on the default line (`MMCA.ADC/.github/workflows/deploy.yml:625-628`; the
   gate itself at `:602`); no gate covers the cross-major rollback combination.
 - The Blazor WebAssembly payload grew with the .NET 11 runtime: MMCA.ADC's compressed budget went
-  from 5900 KB to 6510 KB (`MMCA.ADC/.github/workflows/deploy.yml:731`, the earlier budget noted at
-  `:696`).
+  from 5900 KB to 6510 KB (`MMCA.ADC/.github/workflows/deploy.yml:735`, the earlier budget noted at
+  `:700`).
 - The MAUI package builds eight targets instead of four, and its Android bindings need a version
   per framework (decision 4). `Xamarin.Firebase.Messaging` is held at 124.1.2 on both: the newer
   release fails restore on either MAUI line.
@@ -193,7 +196,11 @@ and one in MMCA.ADC (decision 2).
 - A build compiler server left running across MAUI or second-line builds can report a wall of
   Razor errors on a clean tree; `dotnet build-server shutdown` clears it.
 - Open: the first `net11.0` mobile build has not run on a device and has not been uploaded to a
-  store. The `runtime=net10.0` deploy path has not been exercised against production, and with
+  store; the stores still carry 1.10.0 (build 100), and the device checklist is release-blocking,
+  for iOS explicitly (`MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205`). The head's R8 note calls
+  the Android store build device-verified (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115`),
+  but the change that wrote it records an emulator run (API 35), not a device.
+  The `runtime=net10.0` deploy path has not been exercised against production, and with
   decision 5 that path would now run EF Core 10 against databases migrated by EF Core 11, a
   cross-major combination no gate covers (`MMCA.ADC/.github/workflows/deploy.yml:21`, `:625-628`).
   The `net10.0` line also runs no integration tier and no E2E (decision 6), so a rollback deploys a
@@ -266,3 +273,25 @@ are corrected, and most anchors moved.
    `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:127-129`;
    `MMCA.ADC/.github/workflows/deploy.yml:21`, `:602`, `:629`, `:651`, `:657`, `:659-668`, `:696`,
    `:731`; `MMCA.ADC/CONTRIBUTING.md:103`; `MMCA.ADC/Directory.Build.props:90`, `:92-96`, `:246`.
+
+## Revision (2026-12-08)
+Re-verified against current source. Decisions 1 to 5, 7 and 8 hold as written and decision 6 holds
+in substance; the open item gains its evidence, and several anchors moved.
+
+1. Consequences: the open item (no device run, no store upload) stays open. The manual suite's
+   release case says the stores still carry 1.10.0 (build 100), built before the .NET 11 head,
+   and that the device checklist must run on a build from `main` before any store upload, the iOS
+   launch being release-blocking (`MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205`). The head's R8
+   note calls the Android store build device-verified
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115`), but the change that wrote it
+   (ADC PR #380) records an API 35 emulator run, so the note does not close the device half.
+2. Decision 6: MMCA.ADC's required-check list now names ten checks, `build-and-test-net10` among
+   them (`MMCA.ADC/CONTRIBUTING.md:84-86`, the applied configuration at `:105`). The `net10.0`
+   test step carries the same solution-wide floor as the default leg
+   (`--minimum-expected-tests 6800`, `MMCA.ADC/.github/workflows/deploy.yml:690`).
+3. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:45-55`,
+   `:56-66`, `:47-48`, `:58-59`; `MMCA.Common/CHANGELOG.md:688-690`;
+   `MMCA.ADC/.github/workflows/deploy.yml:21`, `:23`, `:38`, `:602`, `:619-628`, `:622`, `:629`,
+   `:653-655`, `:659-661`, `:663-672`, `:687-690`, `:700`, `:735`; `MMCA.ADC/CONTRIBUTING.md:84-86`,
+   `:105`; `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:115`;
+   `MMCA.ADC/Docs/ManualTestSuite/07-cross.md:205`.

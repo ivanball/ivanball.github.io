@@ -269,7 +269,8 @@
           Amended 2026-11-12: the test tier gains <code>ServiceHostTestFactory</code> and <code>ReplaceWithFake</code>, and the structural package gains the cache-invalidation and process-timeout convention bases; see the Revision (2026-11-12) below.
           Revised 2026-11-23: four consumer-host bases outside the seven (<code>AuthPreferencesTestsBase</code>, <code>FallbackAuthorizationTestsBase</code>, <code>UiHostHardeningTestsBase</code>, <code>AppHostBicepParityTestsBase</code>) are recorded with their ADC and Store subclasses, Store Catalog&#39;s own 412 test and Helpdesk&#39;s webhook-delivery registration are added, the lockstep pin is 1.315.0, and anchors are refreshed; see the Revision (2026-11-23) below.
           Revised 2026-12-05: MMCA.Helpdesk&#39;s UI host gains a booted-host test project that subclasses <code>SecurityHeadersTestsBase</code> and <code>UiHostHardeningTestsBase&lt;Program, BoundedCircuitHandler&gt;</code>, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
-          Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a <code>UsesQueryCaching</code> switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, <code>ServiceHostTestFactory</code> exposes the OpenAPI document, the lockstep pin is 1.338.0, and anchors are refreshed; see the Revision (2026-12-06) below.</p>
+          Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a <code>UsesQueryCaching</code> switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, <code>ServiceHostTestFactory</code> exposes the OpenAPI document, the lockstep pin is 1.338.0, and anchors are refreshed; see the Revision (2026-12-06) below.
+          Revised 2026-12-08: the consumers&#39; <code>MMCA.Common.Shared</code> pin is split, with MMCA.ADC and MMCA.Store on 1.341.0 and MMCA.Helpdesk on 1.340.0 until its bump PR merges; see the Revision (2026-12-08) below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
           explicitly: the fitness suite asserts &quot;<strong>structure / registration</strong>, not runtime behavior&quot;
@@ -1036,6 +1037,19 @@
           Catalog baseline <code>:31</code>; and the Context cross-references <code>015-architecture-fitness-functions.md:160</code>
           and <code>046-http-api-versioning.md:112</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision stands: the seven contract bases, the subclass
+          inventory and the <code>ServiceHostTestFactory</code> order recorded above are unchanged. Only the consumer pin
+          moved.</p>
+          <ol>
+          <li><strong>The consumer pin is split across two releases.</strong> On merged <code>main</code>, MMCA.ADC and MMCA.Store pin
+          <code>MMCA.Common.Shared</code> 1.341.0 (<code>MMCA.ADC/Directory.Packages.props:146</code>,
+          <code>MMCA.Store/Directory.Packages.props:28</code>), while MMCA.Helpdesk still pins 1.340.0
+          (<code>MMCA.Helpdesk/Directory.Packages.props:84</code>) because its 1.341.0 bump PR is not yet merged. None of
+          the three is on the 1.338.0 the 2026-12-06 Revision and Status sentence record.</li>
+          <li>Anchors re-verified against current source: the three pin anchors above are unchanged in position
+          (<code>Directory.Packages.props:146</code>, <code>:28</code>, <code>:84</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, &quot;not
           runtime behavior&quot;, is exactly this ADR&#39;s scope, and the two tiers ship as two separate packages),
@@ -1080,6 +1094,7 @@
             <li><a href="#revision-2026-11-12-a-service-host-test-factory-a-fake-swap-helper-and-two-convention-bases">Revision (2026-11-12): a service-host test factory, a fake-swap helper, and two convention bases</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

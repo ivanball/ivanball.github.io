@@ -2,13 +2,15 @@
 
 ## Status
 Accepted (2026-11-12). Released in MMCA.Common v1.289.0
-(`MMCA.Common/CHANGELOG.md:1123`, `:1141`). Off for every controller unless it carries
+(`MMCA.Common/CHANGELOG.md:1192`, `:1210`). Off for every controller unless it carries
 `[SupportsCursorPaging]`
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Pagination/SupportsCursorPagingAttribute.cs:3-14`).
 Revised 2026-11-23: anchors refreshed after later MMCA.Common releases (through v1.315.0) moved them.
 Revised 2026-12-06: `IEntityQueryService.GetPageByCursorAsync` is an abstract interface member since
 v1.330.0 (`MMCA.Common/CHANGELOG.md:201`, `:209`), so a custom query service must implement it to
 compile instead of answering 500; anchors refreshed.
+Revised 2026-12-08: anchors refreshed after the `ApplicationDbContext` split into partial files and
+later MMCA.Common releases moved them.
 
 ## Context
 The generic list surface of [ADR-034](034-generic-entity-query-layer.md) pages by offset:
@@ -77,8 +79,8 @@ that carries its marker; on every other controller it does not exist.**
    passes it down (`EntityControllerBase.cs:436-441`), the hook the other generic reads use
    (`EntityControllerBase.cs:116`, `:171`). Only the specification's criteria apply
    (`applyShape: false`, `EFReadRepository.cs:669-671`). The context's global query filters stay in
-   force: the tenant filter is a named query filter (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:718`,
-   `:818`), and the one filter a specification can lift is the soft-delete filter
+   force: the tenant filter is a named query filter (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:191`;
+   `ApplicationDbContext.QueryFilters.cs:126`), and the one filter a specification can lift is the soft-delete filter
    (`EFReadRepository.cs:36-42`, `:580-589`).
 9. **What the keyset read deliberately lacks.** Compared with `GET {controller}/paged` there is no total
    count, no `X-Pagination` header, no `fields` projection, no includes and no filter dictionary: the
@@ -88,7 +90,7 @@ that carries its marker; on every other controller it does not exist.**
 10. **The service method is an abstract interface member.** `IEntityQueryService.GetPageByCursorAsync`
     has no default body, so every implementation of the interface provides it or does not compile
     (`IEntityQueryService.cs:152-167`; the default body was removed in v1.330.0,
-    `MMCA.Common/CHANGELOG.md:209`). `EntityQueryService` implements it and maps the rows with
+    `MMCA.Common/CHANGELOG.md:278`). `EntityQueryService` implements it and maps the rows with
     `DTOMapper` in repository order (`EntityQueryService.cs:590-621`, `:620`).
 11. **The opt-in marker and the convention.** `[SupportsCursorPaging]` is a public, inherited class
     attribute, so declaring it on an abstract base opts in every derived controller
@@ -248,3 +250,23 @@ no longer a defaulted interface member, and several files moved to `Services/Que
    - `KeysetPagination.cs`: `MaxPageSize = 1000` at `:27`; the clamps at `:52`, `:63`; the
      `KeysetCollectionResult` doc and record at `:79-86`; the `KeysetCursor` doc at `:111-125` (format
      `:115-116`, versioning `:117-119`, not signed `:122-123`); `TryDecode` at `:170-191`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: the named tenant filter still applies to
+the keyset read, the soft-delete filter is still the one a specification can lift, and
+`IEntityQueryService.GetPageByCursorAsync` is still abstract. Only anchors moved: `ApplicationDbContext`
+is now a partial class, so the filter applications live in `ApplicationDbContext.QueryFilters.cs`, and
+later releases pushed the changelog entries down.
+
+1. Anchors re-verified against current source:
+   - The v1.289.0 release heading and its cursor-paging entry: `MMCA.Common/CHANGELOG.md:1192`, `:1210`
+     (the entry still describes the default body, which was accurate for that release).
+   - The v1.330.0 release heading: `MMCA.Common/CHANGELOG.md:270`; the removed-surface note naming
+     `IEntityQueryService.CursorPagingNotSupportedErrorCode` at `:276`; the abstract-members Breaking note
+     naming `IEntityQueryService.GetPageByCursorAsync` at `:278`.
+   - `SoftDeleteFilterName` and `TenantFilterName` constants:
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:188`,
+     `:191`.
+   - `HasQueryFilter(SoftDeleteFilterName, filter)` and `HasQueryFilter(TenantFilterName, filter)`:
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:30`,
+     `:126`.

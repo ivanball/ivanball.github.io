@@ -283,7 +283,9 @@
           Revised 2026-11-23: the ADC Decision bullet now says the two attendee hot-path databases run at S2
           Standard instead of Basic while <code>conferenceMode</code> is on; anchors refreshed.
           Revised 2026-12-06: the retired <code>AtlDevCon</code> downgrade runbook is no longer cited as evidence (ADC
-          #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its retirement), and anchors are refreshed.</p>
+          #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its retirement), and anchors are refreshed.
+          Revised 2026-12-08: anchors refreshed after <code>infra/main.bicep</code> grew above the database
+          declarations.</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -315,13 +317,13 @@
           <li><strong>ADC</strong> runs <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>: locally on
           the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
           <code>ADC_Conference</code> and <code>ADC_Engagement</code> move to S2 Standard while <code>conferenceMode</code> is on
-          (<code>MMCA.ADC/infra/main.bicep:235-238</code>, <code>:1552-1554</code>). Those four are the
+          (<code>MMCA.ADC/infra/main.bicep:242-245</code>, <code>:1559-1561</code>). Those four are the
           entire application data estate: the legacy <code>AtlDevCon</code> database was exported to a bacpac blob in the
           <code>sql-archive</code> container and dropped on 2026-09-02, and <code>infra/main.bicep</code> no
           longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
           versioning were off), so there is no restore path to the pre-cutover <code>AtlDevCon</code> data; its contents
           had already been copied into the per-service databases at cutover, and those four databases keep
-          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1515-1521</code>, <code>MMCA.ADC/infra/main.bicep:1567</code>,
+          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1522-1528</code>, <code>MMCA.ADC/infra/main.bicep:1574</code>,
           <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>). The downgrade, export and drop runbook that carried out
           the archive is retired, with git history keeping it (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>).</li>
           <li><strong>Per-source outbox.</strong> Each database has its own <code>OutboxMessages</code>; the <code>OutboxProcessor</code> drains
@@ -523,6 +525,23 @@
           monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1572-1574</code> (was <code>:1328-1330</code>, values unchanged);
           <code>MMCA.Helpdesk/AGENTS.md:64</code> is unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
+          PITR plus LTR as the only restore path (two of them at S2 Standard while <code>conferenceMode</code> is on).
+          Only the <code>infra/main.bicep</code> anchors cited in the Decision bullet moved. The earlier revisions keep
+          the anchors they recorded.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>conferenceScaledDatabaseNames</code> at
+          <code>MMCA.ADC/infra/main.bicep:242-245</code> (was <code>:235-238</code>), still listing only <code>ADC_Conference</code> and
+          <code>ADC_Engagement</code>, with the <code>S2</code> / <code>Standard</code> versus <code>Basic</code> (capacity 5) sku expression at
+          <code>:1559-1561</code> (was <code>:1552-1554</code>, behavior unchanged); the <code>AtlDevCon</code> archived-and-dropped note
+          at <code>MMCA.ADC/infra/main.bicep:1522-1528</code> (was <code>:1515-1521</code>), with the 2026-10-03 bacpac deletion
+          sentence at <code>:1527-1528</code> and the second mention in the LTR comment at <code>:1572-1573</code>; the
+          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1574</code> (was <code>:1567</code>), weekly <code>P4W</code>,
+          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1579-1581</code> (values unchanged);
+          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> and <code>:31-32</code> are unchanged.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -546,6 +565,7 @@
             <li><a href="#revision-2026-11-17">Revision (2026-11-17)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

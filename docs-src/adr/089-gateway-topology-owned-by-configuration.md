@@ -33,7 +33,8 @@ routes" and still agrees with its table, and both AppHost gateway blocks are des
 live counted-comment example is now ADC's `RouteMapTests` summary calling its three auth-tight
 routes "the only two" (the comment half stays ungated), and anchors are
 refreshed after the gateway, AppHost, bicep, `GatewaySettings` and `RouteMapTests` edits that moved
-them.
+them. Revised 2026-12-08: anchors refreshed after the ADC bicep edits that moved the gateway address
+book.
 
 ## Context
 Before this record, both gateways built their route table by hand, in code. ADC made 26
@@ -72,7 +73,7 @@ start-ordering, expressed as one `WithMmcaGateway(6001, ...)` call naming the se
 references and waits for (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367`,
 `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:311-320`), and the bicep templates hold
 `services__<name>__http__0` environment variables on the gateway container app
-(`MMCA.ADC/infra/main.bicep:3483-3486`, `MMCA.Store/infra/main.bicep:2927-2929`). Both are **address
+(`MMCA.ADC/infra/main.bicep:3502-3505`, `MMCA.Store/infra/main.bicep:2927-2929`). Both are **address
 books**: service name to URL, with no path prefix anywhere in them. They answer "where does
 `conference` resolve" and never "what reaches conference", so neither is a second route table and
 neither should become one.
@@ -484,6 +485,25 @@ data. One current-state statement moved.
    `:87-109` and `:116-143`, route completeness reasoning `:235-237`, cluster completeness
    `:305-306`, per-cluster timeout absence `:326-330`, timeout, h2c and Sales theories `:357-359`,
    `:377-379`, `:398-400`, `IHttpForwarder` replacement `:478`). The 2026-11-23 revision's anchors
+   are superseded by these.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision and no current-state statement changed: both
+gateways still call `AddReverseProxy().LoadFromConfig(...)` with
+`AddServiceDiscoveryDestinationResolver` and `MapReverseProxy`, both `ReverseProxy` tables and the
+shared `MmcaGateway` profiles sit where the 2026-12-06 revision cites them,
+`HttpResilienceDefaults.TotalRequestTimeout` is still 90 seconds under the shared 100-second
+`ActivityTimeout`, and both bicep gateway address books still carry bare `http://<app>` destinations
+with no path prefix. Only the ADC bicep anchors moved.
+
+1. Anchors re-verified against current source: the ADC bicep gateway address book
+   (`MMCA.ADC/infra/main.bicep:3502-3505`, inside `gatewayApp` at `:3434`), re-pointed in the
+   Context. The ADC and Store gateway wiring (`Program.cs:171-174`, `:236`; `Program.cs:158-161`,
+   `:193`), both AppHost `WithMmcaGateway` calls
+   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:367`,
+   `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:320`), the Store bicep address book
+   (`MMCA.Store/infra/main.bicep:2927-2929`), `GatewaySettings` (`:23`, `:30`, `:88`, `:94`, `:97`,
+   `:100`) and both `RouteMapTests` anchors still hold. The 2026-12-06 revision's ADC bicep anchors
    are superseded by these.
 
 ## Related

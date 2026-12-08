@@ -39,6 +39,10 @@ between routing and CORS), the composed service-host start-up adds a MiniProfile
 configure overload when `UseMiniProfiler` is true, OpenAPI is recorded as Development-only unless
 opted out, and the no-validator pass-through no longer cites a cached `false` entry that is never
 written; anchors refreshed. See Revision (2026-12-06).
+Revised 2026-12-08: the rate-limit bullet records that an anonymous request on a real-time hub path
+is metered per client IP rather than sent down the `NoLimiter` branch, the builder anchors are
+refreshed after a one-line shift, and the ADR-019 citation follows that record's forwarded-headers
+item to its current lines. See Revision (2026-12-08).
 
 ## Context
 In ASP.NET Core, middleware order is behavior, not style: a rate limiter placed before authentication
@@ -48,7 +52,7 @@ Each of those is a silent, correct-looking build.
 
 The framework already ships that pipeline as a single call. Three accepted records cite it as *where*
 their middleware sits: ADR-019 relies on forwarded headers running before the rate limiter
-(`019-rate-limiting.md:183-192`), ADR-047 pins `SoftDeletedUserMiddleware` between authentication and
+(`019-rate-limiting.md:204-213`), ADR-047 pins `SoftDeletedUserMiddleware` between authentication and
 authorization (`047-soft-deleted-user-session-revocation.md:72`), and ADR-073 places
 `TenantResolutionMiddleware` immediately after `UseAuthentication` because claim-first resolution needs
 a populated principal (`073-multi-tenancy-model.md:160-162`). All three take the pipeline as given
@@ -72,66 +76,70 @@ composing its own.
 - **The order is data, not prose.** Each step is a named `MiddlewarePipelineStep` (a name plus the
   configure delegate), the names are constants on `MiddlewarePipelineStepNames`
   (`Startup/Pipeline/MiddlewarePipelineStepNames.cs:17-81`, declared in application order), and
-  `MiddlewarePipelineBuilder.CreateDefault()` (`Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-151`) seeds
+  `MiddlewarePipelineBuilder.CreateDefault()` (`Startup/Pipeline/MiddlewarePipelineBuilder.cs:32-152`) seeds
   the nineteen defaults: exception handler, correlation id, request localization, forwarded headers, gRPC-exempt HTTPS redirect, response compression, routing,
   JSON request-body size limit (after routing because the ceiling applies only to an endpoint that
-  states no request size of its own, which is endpoint metadata, `:82-86`), CORS, authentication, tenant resolution, rate limiter, soft-deleted-user check, read-only view-as
+  states no request size of its own, which is endpoint metadata, `:83-87`), CORS, authentication, tenant resolution, rate limiter, soft-deleted-user check, read-only view-as
   guard (ADR-137), authorization,
   output cache, JWKS and OIDC discovery endpoints, controllers. Both overloads route through one
   private helper that builds the list and applies it in order (`WebApplicationExtensions.cs:164-175`).
 - **A scoped escape hatch, validated at startup.** The
   `UseCommonMiddlewarePipeline(Action<MiddlewarePipelineBuilder>)` overload
   (`WebApplicationExtensions.cs:40`) hands the host the seeded builder, which can `InsertBefore`,
-  `InsertAfter`, `Replace`, or `Remove` steps by name (`MiddlewarePipelineBuilder.cs:153-224`;
-  unknown anchors and duplicate names throw). `Build()` (`:256-289`) then re-checks the load-bearing
+  `InsertAfter`, `Replace`, or `Remove` steps by name (`MiddlewarePipelineBuilder.cs:154-225`;
+  unknown anchors and duplicate names throw). `Build()` (`:257-290`) then re-checks the load-bearing
   adjacencies below and throws naming the violated invariant: authentication immediately before
-  tenant resolution (`:258-261`), authentication before rate limiting (`:263-266`), forwarded
-  headers before the HTTPS redirect (`:268-271`), authentication before the soft-deleted-user check
-  (`:273-276`), authentication before the view-as guard (`:278-281`) and routing before the view-as
-  guard (`:283-286`), each with its reason in the message, so a customized pipeline fails while
+  tenant resolution (`:259-262`), authentication before rate limiting (`:264-267`), forwarded
+  headers before the HTTPS redirect (`:269-272`), authentication before the soft-deleted-user check
+  (`:274-277`), authentication before the view-as guard (`:279-282`) and routing before the view-as
+  guard (`:284-287`), each with its reason in the message, so a customized pipeline fails while
   the host is starting instead of misordering silently. An invariant binds only when both of its
   steps are still present, so dropping a whole capability (both members of a pair) stays legal.
 - **Authentication before tenant resolution, and the code says why.** The `TenantResolution` step
-  sits immediately after `Authentication` (`MiddlewarePipelineBuilder.cs:98-104`), because the claim
+  sits immediately after `Authentication` (`MiddlewarePipelineBuilder.cs:99-105`), because the claim
   strategy reads `HttpContext.User`, which carries token claims only once authentication has run
-  (comment at `:100-103`, ADR-073). `Build()` enforces the adjacency (`:258-261`).
+  (comment at `:101-104`, ADR-073). `Build()` enforces the adjacency (`:259-262`).
 - **Authentication before rate limiting, and the code says why.** The `RateLimiting` step runs
   after authentication on purpose: the global partition keys on the authenticated principal and routes
-  anonymous traffic down a `NoLimiter` branch, so an unpopulated `HttpContext.User` would make every
-  request look anonymous and the per-user cap would never engage (comment at
-  `MiddlewarePipelineBuilder.cs:108-111`, ADR-019). `Build()` enforces the precedence (`:263-266`).
+  anonymous traffic down a `NoLimiter` branch, except a request on a real-time hub path, which is
+  metered per client IP, so an unpopulated `HttpContext.User` would make every request look anonymous
+  and the per-user cap would never engage (comment at `MiddlewarePipelineBuilder.cs:109-112`,
+  ADR-019; the anonymous branch is
+  `Startup/WebApplicationBuilderExtensions.RateLimiting.cs:88-98`, the hub test
+  `IsAnonymousHubRequest` at `:108`, the per-IP hub partition at `:90-97` and `NoLimiter` at
+  `:98`). `Build()` enforces the precedence (`:264-267`).
 - **Forwarded headers before anything that reads the client IP, trusting any proxy.**
-  The `ForwardedHeaders` step (`MiddlewarePipelineBuilder.cs:49-54`) builds its options from the
-  framework's one posture, `CommonForwardedHeaders.Create()` (`:54`;
+  The `ForwardedHeaders` step (`MiddlewarePipelineBuilder.cs:50-55`) builds its options from the
+  framework's one posture, `CommonForwardedHeaders.Create()` (`:55`;
   `Startup/CommonForwardedHeaders.cs:42-53`): `XForwardedFor | XForwardedProto | XForwardedHost`
   (`CommonForwardedHeaders.cs:33-34`) with both `KnownProxies` and `KnownIPNetworks` cleared
   (`:49-50`), because cloud reverse proxies front the services from internal addresses that are not in
-  the default allow-lists (`:14-20`, and the step's own comment at `MiddlewarePipelineBuilder.cs:51-53`).
+  the default allow-lists (`:14-20`, and the step's own comment at `MiddlewarePipelineBuilder.cs:52-54`).
   The same factory is what the server-rendered UI hosts adopt through `UseCommonUiForwardedHeaders()`
   (`Startup/CommonForwardedHeadersExtensions.cs:24-25`), so a service and a UI host behind the same
   ingress read the scheme, host and client address identically. It sits ahead of the rate limiter,
   which is the ordering ADR-019 depends on, and `Build()` enforces that it precedes the HTTPS redirect
-  (`MiddlewarePipelineBuilder.cs:268-271`).
+  (`MiddlewarePipelineBuilder.cs:269-272`).
 - **HTTPS redirect is exempted for cleartext HTTP/2, which is the gRPC case.** The redirect is wrapped
   in `app.UseWhen` and skipped for any request that matches
-  `MiddlewarePipelineBuilder.IsCleartextHttp2` (`MiddlewarePipelineBuilder.cs:70-72`), a predicate
-  defined as `!Request.IsHttps && HttpProtocol.IsHttp2(Request.Protocol)` (`:364-370`), because
+  `MiddlewarePipelineBuilder.IsCleartextHttp2` (`MiddlewarePipelineBuilder.cs:71-73`), a predicate
+  defined as `!Request.IsHttps && HttpProtocol.IsHttp2(Request.Protocol)` (`:365-371`), because
   extracted services are reached over HTTP/2 cleartext (h2c) and a 307 on those requests breaks the
-  call (comment at `:58-62`, ADR-012). The exemption keys on the protocol Kestrel negotiated during
+  call (comment at `:59-63`, ADR-012). The exemption keys on the protocol Kestrel negotiated during
   connection setup, which no header can fake; it does not read `Content-Type` and it does not read
   routed-endpoint gRPC metadata, because the step runs before `UseRouting` and no endpoint metadata
-  exists yet (comment at `:64-69`). Matching on a `Content-Type` of `application/grpc` was the
+  exists yet (comment at `:65-70`). Matching on a `Content-Type` of `application/grpc` was the
   original shape and was replaced as forgeable: any caller could have set that header and been served
   plaintext (SEC-Common-44). The predicate is `public` so a host that rebuilds this step through the
-  configure overload reuses it rather than reinventing the weaker check (`:359-363`).
+  configure overload reuses it rather than reinventing the weaker check (`:360-364`).
 - **The soft-deleted-user check sits between the limiter and authorization.**
   `SoftDeletedUserMiddleware` (`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:41`)
-  is the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:114-116`), after `RateLimiting`
+  is the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:115-117`), after `RateLimiting`
   and before `Authorization`, so a revoked account is rejected before any endpoint authorizes it
   (ADR-047).
 - **JWKS and OIDC discovery are always mapped.** The `JwksEndpoint` and `OidcDiscoveryEndpoint` steps
-  (`MiddlewarePipelineBuilder.cs:135-146`) are unconditional; a non-Identity host answers with an
-  empty key set or a 404 rather than a different pipeline shape (comment at `:137-141`;
+  (`MiddlewarePipelineBuilder.cs:136-147`) are unconditional; a non-Identity host answers with an
+  empty key set or a 404 rather than a different pipeline shape (comment at `:138-142`;
   `OidcDiscoveryEndpointExtensions.cs:67-70` is the 404 path).
 - **The order is frozen by a fitness function.** `MiddlewarePipelineOrderTestsBase`
   (`Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:29`) is the edge
@@ -147,8 +155,8 @@ composing its own.
   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:19`
   and `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MiddlewarePipelineOrderTests.cs:15`.
 - **Conditional middleware is registered unconditionally and adapts at runtime.** Both
-  `TenantResolutionMiddleware` (the `TenantResolution` step, `MiddlewarePipelineBuilder.cs:98-104`) and
-  `SoftDeletedUserMiddleware` (the `SoftDeletedUserFilter` step, `:114-116`) are always in the chain:
+  `TenantResolutionMiddleware` (the `TenantResolution` step, `MiddlewarePipelineBuilder.cs:99-105`) and
+  `SoftDeletedUserMiddleware` (the `SoftDeletedUserFilter` step, `:115-117`) are always in the chain:
   the first passes the request straight through unless `Tenancy:Enabled` is set, and also when the
   request path is excluded (`Middleware/TenantResolutionMiddleware.cs:63`, settings read at `:61`).
   On an enabled host a request that resolves no tenant is rejected, unless the host has opted out
@@ -218,7 +226,7 @@ pipeline through public methods. The first is the forwarded-headers posture, ope
 `CommonForwardedHeaders.Create()` options the `ForwardedHeaders` step uses
 (`Startup/CommonForwardedHeadersExtensions.cs:24-25`). The second is the localization half via
 `UseCommonRequestLocalization()` (`BlazorWebHostExtensions.cs:201`), which is the public method the
-pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:47`,
+pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:48`,
 `WebApplicationExtensions.cs:53`).
 
 ## Rationale
@@ -269,7 +277,7 @@ pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:47`,
   so a rename or reorder already has one consumer inside the framework (off as configured). That
   makes this cheap today and easy to underestimate later.
 - **Controllers are mapped inside the call.** Because the `Controllers` step is last
-  (`MiddlewarePipelineBuilder.cs:148-150`), every endpoint a host maps after the call is registered
+  (`MiddlewarePipelineBuilder.cs:149-151`), every endpoint a host maps after the call is registered
   after controller routing. Hosts that need a hub or a gRPC service simply map it later; a host that
   calls the pipeline directly and genuinely needs something ahead of controllers can
   `InsertBefore(Controllers, ...)` through the configure overload instead of abandoning the method. A
@@ -536,13 +544,37 @@ pipeline call, the OpenAPI gate and the no-validator wording moved, and most anc
    cross-ADR citations in Context (`019-rate-limiting.md:183-192`,
    `047-soft-deleted-user-session-revocation.md:72`, `073-multi-tenancy-model.md:160`).
 
+## Revision (2026-12-08)
+Re-verified against current source. The nineteen-step order, the six `Build()` invariants, the
+fitness function and the eight call sites hold as written; the rate-limit bullet gains the hub
+exception, and every builder anchor from the `StepNames` property down moved one line (a
+suppression attribute was added to `StepNames`, which sits above `CreateDefault()`).
+
+1. **Anonymous traffic is not all unmetered.** The rate-limit bullet said the global partition routes
+   all anonymous traffic down a `NoLimiter` branch. An anonymous request on a real-time hub path is
+   instead metered per client IP: `IsAnonymousHubRequest`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:108`)
+   selects a limited partition keyed on the client address (`:88-97`, key at `:92`), and every other
+   anonymous request gets `NoLimiter` (`:98`). The step comment says the same
+   (`MiddlewarePipelineBuilder.cs:109-112`). The bullet now carries the exception.
+2. Anchors re-verified against current source: `CreateDefault()`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:32-152`),
+   the `RequestLocalization` call (`:48`), forwarded headers (`:50-55`, `Create()` at `:55`, comment
+   `:52-54`), the HTTPS redirect (`:71-73`, comments `:59-63` and `:65-70`), the JSON body-size limit
+   (`:83-87`), tenant resolution (`:99-105`, comment `:101-104`), the rate-limit comment
+   (`:109-112`), the soft-deleted-user step (`:115-117`), output cache (`:132-134`), JWKS and OIDC
+   discovery (`:136-147`, comment `:138-142`), controllers (`:149-151`), the edit methods
+   (`:154-225`), `Build()` (`:257-290`, invariants `:259-262`, `:264-267`, `:269-272`, `:274-277`,
+   `:279-282`, `:284-287`) and `IsCleartextHttp2` (`:365-371`, remarks `:360-364`); and the ADR-019
+   citation in Context, whose forwarded-headers item 5 now sits at `019-rate-limiting.md:204-213`.
+
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the in-process sibling: one fixed decorator order for commands
 and queries), [ADR-019](019-rate-limiting.md) (depends on forwarded headers before the limiter and on the
 limiter after authentication), [ADR-047](047-soft-deleted-user-session-revocation.md) (depends on the slot
 between authentication and authorization), [ADR-073](073-multi-tenancy-model.md) (depends on the slot
 immediately after authentication), [ADR-027](027-multi-locale-i18n.md) (the request localization this
-pipeline wires at `:47`), [ADR-012](012-grpc-host-transport.md) (the h2c transport the HTTPS-redirect
+pipeline wires at `:48`), [ADR-012](012-grpc-host-transport.md) (the h2c transport the HTTPS-redirect
 exemption exists for), [ADR-040](040-authenticated-output-caching-for-public-reads.md) (the output cache
-at `:131-133`), [ADR-023](023-security-response-headers.md) (the edge middleware deliberately NOT in this
+at `:132-134`), [ADR-023](023-security-response-headers.md) (the edge middleware deliberately NOT in this
 pipeline), [ADR-008](008-service-extraction-topology.md) (the extraction path this shared edge preserves).

@@ -22,6 +22,7 @@ that brought the vulnerable transitive now require patched versions themselves. 
 accept-list sentence is corrected in place.
 Revised 2026-12-02: two more first-party composite actions, `aspire-cli` and `gitleaks-install`, each install one exact tool release verified against a pinned digest; the `freshness-gate` input `failure-key-job-prefix` is recorded in ADR-064 (see the Revision below).
 Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a `github-release` job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and `lint-workflows` is recorded as the eighth first-party action (see the Revision below).
+Revised 2026-12-08: `license-scan` (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path `uses:` lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
 ## Context
 MMCA.Common is a published framework: on every `v*` tag (release.yml:3-5) it packs its NuGet packages
 and pushes them to both GitHub Packages (release.yml:232-235) and nuget.org through OIDC trusted
@@ -91,16 +92,16 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
    GHSA-2fmv-rv2c-59x7), added in 1.286.0, left in 1.318.0 together with the direct Pkcs pin, because
    Microsoft.Data.SqlClient 7.1.2, Aspire.Hosting.SqlServer 17.0.0 and Microsoft.AspNetCore.OpenApi now
    require patched versions themselves and the restore audit is clean on both framework lines
-   (CHANGELOG.md:556 under header :542). An empty list stays a handled case, not an error: the action reports `<none>`
+   (CHANGELOG.md:625 under header :611). An empty list stays a handled case, not an error: the action reports `<none>`
    as the accepted set (action.yml:85), skips the filter (action.yml:87-89), and so fails on every
    vulnerable row (action.yml:90-91). The five `SixLabors.ImageSharp` 3.1.12 entries that preceded
    the Pkcs pair were removed in 1.258.0 when image normalization stopped depending on ImageSharp
-   (CHANGELOG.md:1647 under header :1643); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
+   (CHANGELOG.md:1716 under header :1712); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
    (CVE-2025-6965) was suppressed from 2026-06-19 while SQLitePCLRaw shipped no patched build, then
    replaced on 2026-07-20 by a direct `SQLitePCLRaw.bundle_e_sqlite3` pin. That pin is retired too:
    1.307.0 removed it, together with the MessagePack, SSH.NET and System.Formats.Cbor security pins,
    because upstream now floors a patched build (EF Core Sqlite floors SQLitePCLRaw 2.1.13, past the
-   vulnerable range; CHANGELOG.md:831 under header :800), and no `.props`, `.csproj` or `.targets`
+   vulnerable range; CHANGELOG.md:900 under header :869), and no `.props`, `.csproj` or `.targets`
    file in MMCA.Common references SQLitePCLRaw today. This complements the build-time audit:
    `NuGetAudit` with `NuGetAuditMode=all` (Directory.Build.props:21-22)
    under repo-wide `TreatWarningsAsErrors` (Directory.Build.props:19) already promotes an advisory to a
@@ -153,9 +154,9 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
 - **Accept-list drift is possible.** A `NuGetAuditSuppress` entry silences the audit for that id until
   someone removes it, and its accompanying rationale comment is a review reminder, not an automated
   expiry. The list is empty today (Directory.Build.props:68-69), but the last two entries (the
-  `net11.0` Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:556), and the five
+  `net11.0` Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:625), and the five
   ImageSharp entries before them left only because the package itself left the graph
-  (CHANGELOG.md:1647), not because anything checked a removal condition.
+  (CHANGELOG.md:1716), not because anything checked a removal condition.
 - **Audit granularity is text-matched.** The audit action matches vulnerable rows and `GHSA-*` ids by
   parsing tool output (.github/actions/nuget-vulnerability-audit/action.yml:82-91). It is deliberately simple and depends on the `dotnet list`
   output shape rather than a structured feed.
@@ -564,6 +565,45 @@ release and CI anchors.
      entries `:261`, `:262`, `:263` (header `:251`); `aspire-cli` local uses `ci.yml:809`, `:1528`.
    - `Directory.Build.props`: `TreatWarningsAsErrors` `:19`, `RestorePackagesWithLockFile` `:20`,
      `NuGetAudit` `:21`, `NuGetAuditMode` `:22`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
+both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
+the single `NuGetAuditSuppress` accept-list (still empty, `MMCA.Common/Directory.Build.props:65-69`),
+and nuget.org-only source mapping. What moved is the first-party action roster, which gained a
+licence gate, the count of local-path `uses:` lines, and the CHANGELOG anchors in Decision 3 and
+Trade-offs.
+
+1. **Nine first-party actions: `license-scan` joins.** `.github/actions` now holds `aspire-cli`,
+   `coverage-ratchet`, `cyclonedx-sbom`, `freshness-gate`, `gitleaks-install`, `license-scan`,
+   `lint-workflows`, `nuget-vulnerability-audit` and `wasm-payload-budget`. `license-scan`, added in
+   1.339.0 (`MMCA.Common/CHANGELOG.md:50`, header `:25`), reads every package of the restored graph,
+   direct and transitive, takes each licence from the package's `.nuspec` in the global packages
+   folder (no network), and fails on any licence key not on the caller's allow-list unless the package id is listed there as a
+   `package:<id>` exception (`MMCA.Common/.github/actions/license-scan/scan-licenses.ps1:58-59`, `:169`), failing closed on
+   a missing list, a failed listing, a missing nuspec or an empty graph. CI runs it in
+   `build-and-test-checks` after the audit, on code changes only, over `MMCA.Common.slnx` with
+   `.github/license-allowlist.txt` (`MMCA.Common/.github/workflows/ci.yml:259-269`, `uses` `:264`).
+   ADC consumes it pinned by commit SHA
+   (`MMCA.ADC/.github/workflows/deploy.yml:920`). It is a licence control beside the four
+   provenance controls, not a fifth vulnerability gate. The 2026-12-06 Status sentence and item 4
+   count of eight predate it.
+2. **Ten local-path `uses:` lines.** The repository's own actions are referenced by local path at
+   `ci.yml:222` (`lint-workflows`), `:253` (audit), `:264` (`license-scan`), `:696`
+   (`coverage-ratchet`), `:821` and `:1540` (`aspire-cli`; `:821` is written
+   `./MMCA.Common/.github/actions/aspire-cli` because that job checks the repository out under
+   `MMCA.Common/`, checkout `ci.yml:743`, comment `:817-818`), and `release.yml:132`, `:404` (audit), `:162`, `:425` (SBOM).
+   This supersedes the nine recorded in the 2026-12-06 item 5.
+3. Anchors re-verified against current source:
+   - `MMCA.Common/CHANGELOG.md`: 1.318.0 Pkcs removal `:625` (header `:611`); 1.307.0 security-pin
+     retirement including the SQLitePCLRaw floor `:900` (header `:869`); 1.258.0 ImageSharp removal
+     `:1716` (header `:1712`). Decision 3 and Trade-offs now cite these.
+   - `ci.yml`: `dotnet-coverage --version 18.11.0` still installed eight times, at `:159` and
+     `:1122`, `:1182`, `:1234`, `:1293`, `:1353`, `:1419`, `:1479`; aggregate `build-and-test` `:274`
+     (`needs` `:275`, comment `:271-273`). `load-tests.yml` locked restore `:64`.
+   - Consumers pin `lint-workflows` at `@b9639e2b84c7da26625217fe5a14bc7411c6b5e4 # v1.340.0`:
+     `MMCA.ADC/.github/workflows/deploy.yml:864`, `MMCA.Store/.github/workflows/deploy.yml:696`,
+     `MMCA.Helpdesk/.github/workflows/ci.yml:93` and `:98`.
 
 ## Related
 ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency

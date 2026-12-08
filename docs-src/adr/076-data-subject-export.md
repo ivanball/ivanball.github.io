@@ -22,6 +22,8 @@ MMCA.Common, ADC and Store source moved.
 Revised 2026-12-06: the export base now records every completed export as one `Exported` audit-trail
 row (and fails the export when that write fails), both Identity hosts turn the trail on, so the
 "no export audit" trade-off is retired; anchors refreshed after MMCA.Common, ADC and Store source moved.
+Revised 2026-12-08: anchors refreshed after MMCA.Common added the refresh-session model contributor
+registration (ADR-148) beside the store, moving the `SignInSessions` section registration.
 The implementation shipped in the MMCA.Common "enterprise capability wave" release.
 It is opt-in: an app subclasses `ExportUserDataHandlerBase` and registers its own
 `IUserDataExportSection` implementations, and the shipped controller base is subclassed and routed by
@@ -29,7 +31,7 @@ the app. Nothing changes for a host that does not. One section ships with the fr
 `AddInfrastructure` registers `RefreshSessionUserDataExportSection` (section name `SignInSessions`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:29`,
 `:32`) beside the refresh-session store
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191-202`), so every app with
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:197-208`), so every app with
 an export handler includes every session row, revoked and expired included, with its IP address, user
 agent and device fields, and never the token hashes (`RefreshSessionUserDataExportSection.cs:14-22`).
 
@@ -413,6 +415,20 @@ anchors in the live sections had drifted; the dated revisions above keep their a
    `ExportUserDataHandler.cs` base type `:47`, `HasExportPrivilege` `:55`, `BuildSubjectSnapshotAsync`
    `:64`; ADC `DependencyInjection.cs` section registrations `:66-68`; Store `IdentityModule.cs` Sales
    `:31` and Catalog `:36`; ADC `IUserEngagementExportService.cs:15`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the framework `SignInSessions` section, its
+registration in `AddInfrastructure` beside the refresh-session store and its contents (every row,
+never a token hash) are unchanged. Only the registration lines moved: `AddInfrastructure` now
+registers the refresh-session table's model contributor (ADR-148) between the store and the section.
+The dated revisions above keep their anchors as written.
+1. Anchors re-verified against current source:
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs` refresh-session block
+   comment `:191`, the `IRefreshSessionStore` registration `:197`, the `RefreshSessionModelContributor`
+   registration `:202-203` and the `SignInSessions` section registration
+   (`AddUserDataExportSection<RefreshSessionUserDataExportSection>()`) `:208`, so the Status citation
+   now reads `:197-208`; `RefreshSessionUserDataExportSection.cs` class `:29`,
+   `Name = "SignInSessions"` `:32`, remarks `:14-22` (unchanged).
 
 ## Related
 [ADR-005](005-soft-delete-vs-erasure.md) (the erasure half of the same privacy obligation, whose

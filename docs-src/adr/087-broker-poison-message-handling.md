@@ -17,6 +17,7 @@ Revised 2026-10-28: anchors refreshed after the MMCA.ADC `infra/OPERATIONS.md` r
 Revised 2026-11-08: a `BrokenCircuitException` no longer consumes a retry. An open circuit does not increment `RetryCount` and cannot dead-letter the row, which is re-leased for about the break duration plus jitter, capped at the lease; real publish failures and failed half-open probes still count. The section "`BrokenCircuitException` follows the ordinary failure path" is rewritten and renamed, the one-retry-ladder rationale is restated, and the anchors in those paragraphs are refreshed.
 Revised 2026-11-23: anchors refreshed after `OutboxProcessor.cs`, the Azure Service Bus transport, the resilience defaults and both applications' alert and runbook files moved; `ComputeCircuitOpenBackoffSeconds` is cited at its `Persistence/Polling/` path.
 Revised 2026-12-06: amended in place for the native transports ([ADR-118](118-message-transport-library-policy.md)): second-level redelivery runs on every transport through the framework receive pipeline (RabbitMQ by per-interval delay queues with no plugin, so the default-off flag and its rationale are gone, and Amazon SQS clamps intervals to its 900-second cap rather than rejecting them), the fault consumer is replaced by the pipeline's dead-letter Error log and `broker.fault.count` (tagged `event_type` and `queue`), `MMCA.Common.Broker` now holds four instruments, the monolith breaker case applies only when the host enables the outbox, both applications alert on the Service Bus dead-letter sub-queue, and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after `OutboxProcessor` was split into partial files (`Dispatch`, `Retry`, `Log`) and the MMCA.Common `DependencyInjection.cs`, Aspire `Extensions.cs` and MMCA.ADC `infra/main.bicep` lines moved.
 
 ## Context
 Delivery in this workspace has always been at-least-once with retries on both legs: the outbox
@@ -137,61 +138,66 @@ service defaults can subscribe to it without a package reference.
 
 ### A circuit breaker around the outbox integration-event publish, and nothing else
 `OutboxProcessor` holds a per-instance Polly `ResiliencePipeline`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:133`,
-built at `:1255-1266`) and wraps **exactly one call** in it: `state.Bus.PublishAsync(state.Event, ct)`
-inside `DeliverAsync` (`:926-948`, the `ExecuteAsync` at `:937-941`, the publish at `:939`). The
-branch for a domain event that is not an integration event (`IDomainEventDispatcher`, `:943-947`) is
-outside it, no database call is inside the delegate, and the intent is stated at the field
-(`:118-132`, "never the database calls" at `:122`). The wrapped call is `IMessageBus.PublishAsync`, so
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:126`,
+built at `:261-272`) and wraps **exactly one call** in it: `state.Bus.PublishAsync(state.Event, ct)`
+inside `DeliverAsync` (in the `OutboxProcessor.Dispatch.cs` partial, `:185-207`, the `ExecuteAsync`
+at `:196-200`, the publish at `:198`). The branch for a domain event that is not an integration
+event (`IDomainEventDispatcher`, `:202-206`) is outside it, no database call is inside the delegate,
+and the intent is stated at the field (`OutboxProcessor.cs:111-125`, "never the database calls" at
+`:115`). The wrapped call is `IMessageBus.PublishAsync`, so
 what sits behind the breaker is whichever bus the host registers: the broker in a distributed host,
 and `InProcessMessageBus`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18`, the default
-`TryAddScoped` registration at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:418`)
+`TryAddScoped` registration at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:424`)
 in a monolith. That bus calls the same `IDomainEventDispatcher` (`InProcessMessageBus.cs:24`). A
 monolith reaches the breaker only when it runs the outbox, though: the outbox resolves to off for the
 `InProcess` provider unless the host sets `MessageBus:EnableOutbox=true`
 (`IsOutboxEnabled => EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)`, `MessageBusSettings.cs:187`), and
-`OutboxProcessor` is registered only when it is on (`DependencyInjection.cs:299-301`). In a monolith
-that enables the outbox, integration events pass through the breaker and only the non-integration
-domain-event branch is outside it. Both the field summary (`OutboxProcessor.cs:118-122`) and the
-inline comment at `:932-936` ("Only the IMessageBus publish is wrapped") describe that case: the
-broker hop with broker messaging, the in-process integration-event handlers on a monolith. The inline
-comment alone adds the consequence, that failing handlers can open the breaker too (`:934`); only the
+`OutboxProcessor` is registered only when it is on (`DependencyInjection.cs:305-309`, registration at
+`:307`). In a monolith that enables the outbox, integration events pass through the breaker and only
+the non-integration domain-event branch is outside it. Both the field summary
+(`OutboxProcessor.cs:111-115`) and the inline comment at `OutboxProcessor.Dispatch.cs:191-195` ("Only
+the IMessageBus publish is wrapped") describe that case: the broker hop with broker messaging, the
+in-process integration-event handlers on a monolith. The inline comment alone adds the consequence,
+that failing handlers can open the breaker too (`:193`); only the
 pure domain-event branch is described as having "no transport to be dead".
 
 Its parameters live in `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs`
 (`:25`) as static properties: `FailureRatio` 0.5 (`:33`), `MinimumThroughput` 10 (`:41`),
 `SamplingDuration` 30 seconds (`:48`), `BreakDuration` 15 seconds (`:57`). The pipeline is a breaker
 with **no retry strategy paired with it** (`BrokerResilienceDefaults.cs:18-23`,
-`OutboxProcessor.cs:124-125`), because the outbox already is the retry: adding a Polly retry inside a
+`OutboxProcessor.cs:117-118`), because the outbox already is the retry: adding a Polly retry inside a
 loop that re-leases and retries would multiply the attempt count without changing the outcome.
-`ShouldHandle` excludes `OperationCanceledException` (`:1263-1264`) so a host shutdown never counts
+`ShouldHandle` excludes `OperationCanceledException` (`:269-270`) so a host shutdown never counts
 toward opening the circuit.
 
 **An open circuit is a rejection, not an attempt.** `BrokenCircuitException` is caught by the same
-`catch (Exception ex)` as any publish failure (`OutboxProcessor.cs:711`, after the shutdown-cancellation
-rethrow at `:702-708`) and handed to `ApplyDeliveryFailure` (call `:714`, defined at `:743`), which
-does not increment `RetryCount` for it (`:755-759`) and so cannot dead-letter the row. It still
-records `LastError` (`:761-762`) and re-leases the row, but for about the break rather than a backoff
-keyed on a count it did not spend: `BrokerResilienceDefaults.BreakDuration` plus up to a quarter of it
-in jitter, capped at `Outbox:LeaseSeconds` (`:772-775`, `PollingLoop.ComputeCircuitOpenBackoffSeconds`
+`catch (Exception ex)` as any publish failure (`OutboxProcessor.Dispatch.cs:157`, after the
+shutdown-cancellation rethrow at `:148-155`) and handed to `ApplyDeliveryFailure` (call `:160`,
+defined at `OutboxProcessor.Retry.cs:22`), which does not increment `RetryCount` for it (`:34-38`)
+and so cannot dead-letter the row. It still records `LastError` (`:40-41`) and re-leases the row, but
+for about the break rather than a backoff keyed on a count it did not spend:
+`BrokerResilienceDefaults.BreakDuration` plus up to a quarter of it in jitter, capped at
+`Outbox:LeaseSeconds` (`:51-54`, `PollingLoop.ComputeCircuitOpenBackoffSeconds`
 at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:219-220`).
 The jitter keeps a whole rejected batch from becoming claimable at the instant the circuit
 half-opens, and the row cannot hot-spin because it is leased and the next fetch skips it. A publish
 that reaches the broker and fails keeps counting, and so does the single half-open probe when it
 fails, because that probe is a real attempt. Dead-lettering therefore still happens on
-`RetryCount >= MaxRetries` (`:795`, default 5 at
+`RetryCount >= MaxRetries` (`OutboxProcessor.Retry.cs:74`, default 5 at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:26`),
 but a very long outage spends one retry per failed probe instead of one per cycle, so it can still
 dead-letter about one row per five failed probes rather than every undelivered row.
 
-The observability is unchanged: the run increments `broker.circuit.open.count` (`:783-785`) and
-writes one `LogBrokerCircuitOpen` line naming the data source **per batch** rather than per message
-(latch at `:655`, passed through `:714`, logged at `:787-790`, defined at `:1340-1341`), and the
-per-message retry log is skipped for those rows because the circuit branch returns first (`:792`). A
-batch here is one `DispatchRowsAsync` pass (`:643`), which `DispatchMessagesAsync` makes once over the
+The observability is unchanged: the run increments `broker.circuit.open.count`
+(`OutboxProcessor.Retry.cs:62-64`) and writes one `LogBrokerCircuitOpen` line naming the data source
+**per batch** rather than per message (latch at `OutboxProcessor.Dispatch.cs:101`, passed through
+`:160`, logged at `OutboxProcessor.Retry.cs:66-69`, defined at `OutboxProcessor.Log.cs:43-44`), and
+the per-message retry log is skipped for those rows because the circuit branch returns first
+(`OutboxProcessor.Retry.cs:71`). A batch here is one `DispatchRowsAsync` pass
+(`OutboxProcessor.Dispatch.cs:89`), which `DispatchMessagesAsync` (`:56`) makes once (`:69`) over the
 rows claimed for one data-source target, and each row's outcome is persisted by `RecordOutcomeAsync`
-outside the `try` (`:724`). What the breaker buys in a distributed host is that it fails in
+outside the `try` (`:170`). What the breaker buys in a distributed host is that it fails in
 microseconds instead of a connection timeout, that the log volume during an outage is one line per
 batch instead of one per message, and that an outage does not drain the retry budget of rows that
 never reached the broker.
@@ -207,7 +213,7 @@ with a doc comment at `:111` and an inline comment at `:182`,
 named in a doc comment at `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:11`,
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:18,96,102,108`, with
 comments at `:65` and `:76`,
-`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72`), plus one doc comment that
+`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:86`), plus one doc comment that
 names `BrokenCircuitException` as a client-side transport fault the UI result executor classifies
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:124`), which is
 not a breaker. There is no breaker in any persistence path and none is added here.
@@ -276,9 +282,9 @@ provider default.
 - **The dead-letter step observes and stops there.** `broker.fault.count` incrementing means a message
   is in the dead-letter location and will stay there until someone acts. Both applications alert on
   the Service Bus dead-letter sub-queue with a metric alert rather than on the counter (MMCA.ADC
-  `infra/main.bicep:799`, MMCA.Store `infra/main.bicep:577`), their outbox dead-letter log queries
+  `infra/main.bicep:806`, MMCA.Store `infra/main.bicep:577`), their outbox dead-letter log queries
   exclude the receive pipeline's "Integration event ... was dead-lettered" line so one consumer
-  failure raises one alert (MMCA.ADC `infra/main.bicep:688-691`, MMCA.Store `infra/main.bicep:533-536`),
+  failure raises one alert (MMCA.ADC `infra/main.bicep:695-698`, MMCA.Store `infra/main.bicep:533-536`),
   and both document the manual inspect, replay or discard procedure (MMCA.ADC
   `infra/OPERATIONS.md:254`, MMCA.Store `infra/OPERATIONS.md:187`; see
   [ADR-062](062-slo-alerting-as-code.md)), but `broker.fault.count` itself drives no alert and no
@@ -288,7 +294,7 @@ provider default.
   (`Extensions.Telemetry.cs:67`) can drift from the Infrastructure declaration with no compiler error and
   no test: the symptom would be a meter that exports nothing.
 - **The breaker is per processor instance, so its state is not shared.** The pipeline is a per-instance
-  field (`OutboxProcessor.cs:133`, rationale `:126-131`), so with N replicas the broker sees up to N
+  field (`OutboxProcessor.cs:126`, rationale `:119-124`), so with N replicas the broker sees up to N
   independent circuits and the effective failure threshold is N times the configured one, the same
   per-replica caveat ADR-019 records for the rate limiter.
 - **In a monolith that enables the outbox, failing handlers can open a "broker" circuit in a host with
@@ -296,11 +302,12 @@ provider default.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:60`) has no
   catch, so an exception from an in-process integration-event handler surfaces through
   `InProcessMessageBus` into the breaker, and `ShouldHandle` counts every exception except
-  cancellation (`OutboxProcessor.cs:1263-1264`). Enough handler failures inside the sampling window
+  cancellation (`OutboxProcessor.cs:269-270`). Enough handler failures inside the sampling window
   open the circuit for 15 seconds, deferring every integration event from that processor (not only
-  the failing type), incrementing `broker.circuit.open.count` (`:783-785`) and writing the Warning
-  "Message bus circuit is open for data source ..." (`:789`, `:1340`) although no broker exists.
-  The source names this case (the field summary at `:118-122` and the comment at `:932-936`), so
+  the failing type), incrementing `broker.circuit.open.count` (`OutboxProcessor.Retry.cs:62-64`) and
+  writing the Warning "Message bus circuit is open for data source ..." (`OutboxProcessor.Log.cs:43`)
+  although no broker exists. The source names this case (the field summary at
+  `OutboxProcessor.cs:111-115` and the comment at `OutboxProcessor.Dispatch.cs:191-195`), so
   the behavior is documented rather than incidental. A monolith on the default (outbox off) never
   reaches the breaker.
 - **Fifteen seconds of break can be worse than none for a slow broker.** With a 0.5 failure ratio over
@@ -614,6 +621,39 @@ breaker and the applications' alerts.
    `:102`, `:108` (comments `:65`, `:76`), `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72`
    and `HttpResultExecutor.cs:124` (unchanged). `BrokerResilienceDefaults.cs` (`:25`, `:33`, `:41`,
    `:48`, `:57`) and `PollingLoop.cs:219-220` are unchanged.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision changed: the outbox still holds a per-instance,
+breaker-only Polly pipeline around the `IMessageBus` publish with the `BrokerResilienceDefaults`
+values 0.5, 10, 30 seconds and 15 seconds, an open circuit still costs no retry, a monolith reaches
+the breaker only when it enables the outbox, and there is still no breaker in any persistence path.
+What moved is the layout: `OutboxProcessor` is now split across partial files, so the publish, the
+per-batch loop, the failure path and the log declaration are cited in `OutboxProcessor.Dispatch.cs`,
+`OutboxProcessor.Retry.cs` and `OutboxProcessor.Log.cs` rather than `OutboxProcessor.cs`.
+
+1. Anchors re-verified against current source: in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs`
+   the pipeline field `:126` (summary `:111-125`, monolith text `:112-115`, "never the database
+   calls" `:115`, no-retry `:117-118`, per-instance rationale `:119-124`) and
+   `BuildBrokerPublishPipeline` `:261-272` with `ShouldHandle` `:269-270`; in
+   `OutboxProcessor.Dispatch.cs` `DispatchMessagesAsync` `:56` (calls `DispatchRowsAsync` at `:69`),
+   `DispatchRowsAsync` `:89` (latch `:101`, shutdown rethrow `:148-155`, `catch (Exception ex)`
+   `:157`, call `:160`, `RecordOutcomeAsync` `:170`) and `DeliverAsync` `:185-207` (comment
+   `:191-195`, failing handlers `:193`, `ExecuteAsync` `:196-200`, publish `:198`, domain-event branch
+   `:202-206`); in `OutboxProcessor.Retry.cs` `ApplyDeliveryFailure` `:22` (`RetryCount` skip
+   `:34-38`, `LastError` `:40-41`, re-lease `:51-54`, counter `:62-64`, log `:66-69`, circuit return
+   `:71`, `MaxRetries` `:74`); `LogBrokerCircuitOpen` at `OutboxProcessor.Log.cs:43-44` (Warning
+   template `:43`); the outbox gate at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-309` (registration
+   `:307`) and the default `InProcessMessageBus` registration at `:424`; the Aspire breaker-search hit
+   at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:86`; and the MMCA.ADC
+   `brokerDeadLetterAlert` at `infra/main.bicep:806` with the outbox dead-letter exclusion at
+   `:695-698`. The outbox breaker's own search hits are now `OutboxProcessor.cs:126`, `:261-263` and
+   `OutboxProcessor.Retry.cs:34`. `MessageBusSettings.cs:187`, `InProcessMessageBus.cs:18`, `:24`,
+   `DomainEventDispatcher.cs:60`, `OutboxSettings.cs:26`, `PollingLoop.cs:219-220`, the gRPC,
+   `HttpResilienceDefaults.cs` and `HttpResultExecutor.cs:124` hits, MMCA.Store
+   `infra/main.bicep:577`, `:533-536` and both `infra/OPERATIONS.md` runbook headings (MMCA.ADC
+   `:254`, MMCA.Store `:187`) are unchanged.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox publish leg this breaker wraps, and the retry,

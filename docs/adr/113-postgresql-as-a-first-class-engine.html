@@ -279,7 +279,10 @@
           per target framework (10.x on net10.0, 11.x on net11.0), and anchors refreshed after the v1.315.0
           release. Revised 2026-12-06: the engine-registry containment is narrowed to routing (a fifth engine
           also needs an enum value, a context, configuration types, connection-string settings, a validator
-          case and a design-time method), and anchors refreshed after the v1.337.0 release.</p>
+          case and a design-time method), and anchors refreshed after the v1.337.0 release. Revised
+          2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
+          internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
+          scheduler&#39;s model contributor, and anchors refreshed after the v1.341.0 release.</p>
           <h2 id="context">Context</h2>
           <p>The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
           and SQLite. Every one of them is reached the same way, because <a href="006-database-per-service.html">ADR-006</a>
@@ -341,7 +344,7 @@
           <code>PhysicalDbContextFactory</code> delegates to its <code>CreateDbContext</code>
           (<code>.../DbContexts/Factory/PhysicalDbContextFactory.cs:32</code>, <code>PostgreSQLDataSourceEngine.cs:85</code>) and
           <code>ApplyConfigurationsForEntitiesInContext</code> reads its <code>EntityConfigurationInterface</code>
-          (<code>.../DbContexts/ApplicationDbContext.cs:1078</code>, <code>PostgreSQLDataSourceEngine.cs:30</code>). When an
+          (<code>.../DbContexts/ApplicationDbContext.Model.cs:200</code>, <code>PostgreSQLDataSourceEngine.cs:30</code>). When an
           <code>INpgsqlDataSourceConfigurator</code> is registered, <code>UseNpgsql</code> receives the shared <code>NpgsqlDataSource</code>
           for the physical source&#39;s connection string instead of the string itself; with none registered the
           connection-string call is unchanged
@@ -367,13 +370,13 @@
           <code>PostgreSQLDataSourceEngine.cs:116</code>),
           so the automatic convention and the opt-in <code>HasSoftDeleteFilter</code> extension can never disagree.
           The outbox filters are built through one <code>QuoteColumn</code> helper
-          (<code>.../DbContexts/ApplicationDbContext.cs:864-865</code>, delegating to
+          (<code>.../DbContexts/ApplicationDbContext.FrameworkTables.cs:22-23</code>, delegating to
           <code>SoftDeleteFilterSql.QuoteColumn</code> at <code>SoftDeleteFilterSql.cs:70-71</code> and on to the engine) that
           returns brackets for SQL Server (<code>.../DataSources/Engines/SQLServerDataSourceEngine.cs:114</code>) and
           SQL-standard double quotes for PostgreSQL (<code>PostgreSQLDataSourceEngine.cs:113</code>) and SQLite
           (<code>SqliteDataSourceEngine.cs:112</code>, whose soft-delete filter is <code>&quot;IsDeleted&quot; = 0</code> at <code>:115</code>).
           Cosmos answers brackets too (<code>CosmosDataSourceEngine.cs:126</code>) but builds no soft-delete filter
-          (<code>null</code> at <code>:129</code>). <code>IncludeColumns</code> (<code>.../DbContexts/ApplicationDbContext.cs:888-892</code>) asks the
+          (<code>null</code> at <code>:129</code>). <code>IncludeColumns</code> (<code>ApplicationDbContext.FrameworkTables.cs:46-50</code>) asks the
           engine for the provider&#39;s own <code>IncludeProperties</code> overload (<code>PostgreSQLDataSourceEngine.cs:109-110</code>),
           so each provider gets its own form.</p>
           </li>
@@ -433,16 +436,20 @@
           <code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests</code> is a Testcontainers project outside
           <code>MMCA.Common.slnx</code> (the posture <code>Tests/Core/MMCA.Common.Infrastructure.Redis.Tests</code> established:
           Docker-gated, own CI job, kept out of the fast solution-wide unit loop), run by the
-          <code>postgresql-integration</code> CI job (<code>MMCA.Common/.github/workflows/ci.yml:1125</code>, run step <code>:1173</code>), which
-          is not a required check. It creates the whole
-          schema, round-trips an auditable entity&#39;s UTC audit stamps (<code>PostgreSQLPersistenceTests.cs:120-121</code>),
+          <code>postgresql-integration</code> CI job (<code>MMCA.Common/.github/workflows/ci.yml:1137</code>, run step <code>:1167</code>,
+          <code>--minimum-expected-tests 20</code> at <code>:1185</code>), which is not a required check. It creates the whole
+          schema and its three outbox partial indexes (<code>PostgreSQLPersistenceTests.cs:103-104</code>), round-trips an auditable entity&#39;s UTC audit stamps (<code>PostgreSQLPersistenceTests.cs:120-121</code>),
           proves a soft-deleted row is hidden (<code>:146-147</code>) AND frees its unique slot (<code>:180-181</code>), writes and
           drains the outbox row of a local domain event, and writes the outbox row of an integration event
           and asserts it stays pending for <code>OutboxProcessor</code>
           (<code>Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSQLPersistenceTests.cs:205-249</code>).
           The three failures listed in the Context section are each caught by one of those, and by nothing
           in the unit tier. A further test authenticates through a periodic password provider on the
-          configured data source (<code>PostgreSQLPersistenceTests.cs:255-256</code>, decision 10).</p>
+          configured data source (<code>PostgreSQLPersistenceTests.cs:255-256</code>, decision 10), and another
+          translates and runs a batched delete (<code>:283-285</code>). The same project also holds
+          <code>InternalCommandLanePostgreSqlTests.cs</code> (2 tests), <code>PostgreSqlBrokerTransportTests.cs</code> (7: the
+          shared broker conformance scenarios plus the schema migration) and <code>PostgreSqlLeaseRenewalTests.cs</code>
+          (2), which the job&#39;s test floor counts (<code>ci.yml:1174-1177</code>).</p>
           </li>
           <li><p><strong>Connection customization is one extension point, and cloud token authentication is its three users.</strong>
           <code>INpgsqlDataSourceConfigurator</code>
@@ -497,12 +504,12 @@
           60, while Npgsql reuses whatever it was handed for the whole interval (<code>:16-21</code>). Both send the token
           as the password, so both reject a connection string below <code>SSL Mode=Require</code>
           (<code>RdsIamAuthenticationConfigurator.cs:110-117</code>, <code>CloudSqlIamAuthenticationConfigurator.cs:100-107</code>)
-          and expect no password in it (<code>MMCA.Common/CHANGELOG.md:1669</code>, <code>:1675</code>). Neither reaches SQL Server:
+          and expect no password in it (<code>MMCA.Common/CHANGELOG.md:1738</code>, <code>:1744</code>). Neither reaches SQL Server:
           RDS and Cloud SQL offer no IAM database authentication for it
           (<code>AwsServiceCollectionExtensions.cs:99-100</code>, <code>GcpServiceCollectionExtensions.cs:89-90</code>), so an RDS
-          SQL Server password connection string stays in Secrets Manager (<code>MMCA.Common/CHANGELOG.md:1669</code>).
+          SQL Server password connection string stays in Secrets Manager (<code>MMCA.Common/CHANGELOG.md:1738</code>).
           The PostgreSQL tier covers a periodic password provider and the PostgreSql broker transport
-          (<code>MMCA.Common/CHANGELOG.md:1682</code>).</p>
+          (<code>MMCA.Common/CHANGELOG.md:1751</code>).</p>
           </li>
           </ol>
           <h3 id="rollout-the-helpdesk-canary-and-the-template-axis">Rollout: the Helpdesk canary and the template axis</h3>
@@ -567,15 +574,15 @@
           providers are: a host that configures no PostgreSQL connection string never builds the context, so
           the cost is one entry in a lock file (<code>MMCA.Common.Infrastructure.csproj:67</code>). A direct <code>Npgsql</code>
           reference lands on <code>MMCA.Common.Aspire</code> for its own readiness check
-          (<code>MMCA.Common.Aspire.csproj:32</code>, pinned at <code>MMCA.Common/Directory.Packages.props:427</code>; it takes
-          no third-party health-check package directly, <code>:420-426</code>), and <code>Aspire.Hosting.PostgreSQL</code> on
+          (<code>MMCA.Common.Aspire.csproj:32</code>, pinned at <code>MMCA.Common/Directory.Packages.props:429</code>; it takes
+          no third-party health-check package directly, <code>:422-428</code>), and <code>Aspire.Hosting.PostgreSQL</code> on
           <code>MMCA.Common.Aspire.Hosting</code> for the resource type (<code>MMCA.Common.Aspire.Hosting.csproj:25</code>).
           That integration still brings <code>AspNetCore.HealthChecks.NpgSql</code> 9.0.0 in transitively
           (<code>MMCA.Common.Aspire.Hosting/packages.lock.json:139</code>, <code>:1471</code>), so an AppHost&#39;s package graph
           carries it even though no framework code calls it.</li>
           <li><strong>Npgsql versions on its own cadence.</strong> One <code>MmcaNpgsqlVersion</code> property versions both <code>Npgsql</code>
           and the EF provider and follows the EF Core MAJOR per target framework: 10.0.4 on net10.0 and
-          11.0.0 on net11.0 (<code>MMCA.Common/Directory.Packages.props:18-21</code>, <code>:46</code>, <code>:57</code>), rather than the
+          11.0.0 on net11.0 (<code>MMCA.Common/Directory.Packages.props:18-21</code>, <code>:48</code>, <code>:59</code>), rather than the
           exact patch the Microsoft-owned providers share, so the dependency sweep must not expect one
           version across all four providers.</li>
           <li><strong>Engine routing is enumerated in one place; the engine set is not.</strong> Engine-specific behavior lives in one
@@ -588,13 +595,16 @@
           <code>DataSourceEntrySettings</code> and <code>TenantDataSourceOverrideSettings</code>, a
           <code>ConnectionStringSettingsValidator</code> case and a <code>DesignTimeDbContextHelper</code> <code>Create</code> method
           (<code>DataSourceEngines.cs:15-20</code>). An unregistered value throws at <code>For</code> (<code>DataSourceEngines.cs:44-47</code>).</li>
-          <li><strong>A namespace-cycle constraint surfaced.</strong> Passing the engine into <code>ConfigureScheduler</code>&#39;s model
-          lambda by reading it off the context made that lambda capture <code>this</code>, which the compiler emits as
-          a method ON <code>ApplicationDbContext</code> whose <code>EntityTypeBuilder&lt;ScheduledJobEntry&gt;</code> parameter reflects
-          as a <code>Persistence -&gt; Scheduling</code> reference and widens the one accepted namespace cycle. The engine
-          is read into a local before the lambda instead. The fitness rule
-          (<a href="015-architecture-fitness-functions.html">ADR-015</a>) caught it; the note is recorded so the next
-          engine does not rediscover it.</li>
+          <li><strong>A namespace-cycle constraint surfaced.</strong> When the scheduler table was mapped inside the context,
+          reading the engine off the context in that model lambda made the lambda capture <code>this</code>, which the
+          compiler emits as a method ON <code>ApplicationDbContext</code> whose <code>EntityTypeBuilder&lt;ScheduledJobEntry&gt;</code>
+          parameter reflects as a <code>Persistence -&gt; Scheduling</code> reference; the fitness rule
+          (<a href="015-architecture-fitness-functions.html">ADR-015</a>) caught it. That mapping is now
+          <code>ScheduledJobModelContributor.Configure(ModelBuilder, DataSource engine)</code> in the Scheduling
+          namespace (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51</code>),
+          which receives the engine as a value from the context&#39;s contributor loop
+          (<code>.../DbContexts/ApplicationDbContext.Model.cs:182-189</code>, the call at <code>:187</code>), so no lambda on the
+          context captures it. The note is kept so the next engine passes the engine as a value too.</li>
           <li><strong>No shipped application runs on PostgreSQL.</strong> The framework&#39;s own tier proves the provider and
           the advisory Helpdesk canary above proves a generated <code>--database postgresql</code> app builds and
           migrates against a real server, but the Helpdesk seed, ADC and Store all stay on SQL Server
@@ -786,6 +796,33 @@
           (<code>MmcaNpgsqlVersion</code>), <code>:427</code> (<code>Npgsql</code>), <code>:420-426</code> (readiness-check drivers note);
           <code>MMCA.Common.Aspire.Hosting/packages.lock.json:139</code>, <code>:1471</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The engine decision, its mapping, its timestamp handling, its
+          readiness check and its rationale are unchanged. <code>ApplicationDbContext</code> is now split into partial
+          files, so its anchors moved; decision 9 lists the whole PostgreSQL tier, and the namespace-cycle
+          note describes the current scheduler mapping.</p>
+          <ol>
+          <li><strong>Decision 9 extended.</strong> The tier also asserts the three outbox partial indexes
+          (<code>EnsureCreated_CreatesTheOutboxPartialIndexes</code>, <code>PostgreSQLPersistenceTests.cs:103-104</code>) and a
+          batched delete (<code>BatchedDelete_TranslatesAndDeletesInBatches</code>, <code>:283-285</code>), and the project holds
+          <code>InternalCommandLanePostgreSqlTests.cs</code> (2), <code>PostgreSqlBrokerTransportTests.cs</code> (7) and
+          <code>PostgreSqlLeaseRenewalTests.cs</code> (2), all counted by the job&#39;s floor of 20
+          (<code>MMCA.Common/.github/workflows/ci.yml:1174-1177</code>, <code>:1185</code>).</li>
+          <li><strong>Trade-offs: the namespace-cycle note re-pointed.</strong> <code>ConfigureScheduler</code> no longer exists. The
+          <code>ScheduledJobs</code> table is mapped by <code>ScheduledJobModelContributor.Configure(ModelBuilder, DataSource engine)</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51</code>),
+          which takes the engine as a parameter from the contributor loop
+          (<code>.../DbContexts/ApplicationDbContext.Model.cs:182-189</code>, call at <code>:187</code>), so no lambda on the
+          context captures it.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.Model.cs:198</code>
+          (<code>ApplyConfigurationsForEntitiesInContext</code>, <code>EntityConfigurationInterface</code> read at <code>:200</code>);
+          <code>ApplicationDbContext.FrameworkTables.cs:22-23</code> (<code>QuoteColumn</code>) and <code>:46-50</code> (<code>IncludeColumns</code>);
+          <code>SoftDeleteFilterSql.cs:35</code> (<code>Build</code>) and <code>:70-71</code> (<code>QuoteColumn</code>) unchanged; the
+          <code>postgresql-integration</code> job at <code>MMCA.Common/.github/workflows/ci.yml:1137</code> (run step <code>:1167</code>,
+          <code>dotnet test</code> at <code>:1185</code>); the v1.257.0 entries (section at <code>MMCA.Common/CHANGELOG.md:1730</code>) at
+          <code>:1738</code> (<code>AddAwsRdsIamAuthentication</code>), <code>:1744</code> (<code>AddCloudSqlIamAuthentication</code>) and <code>:1751</code>
+          (PostgreSQL tier); <code>MMCA.Common/Directory.Packages.props:48</code>, <code>:59</code> (<code>MmcaNpgsqlVersion</code>), <code>:429</code>
+          (<code>Npgsql</code>), <code>:422-428</code> (readiness-check drivers note), <code>:18-21</code> unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one sealed context per engine, one instance per database),
           <a href="018-polyglot-persistence.html">ADR-018</a> (the engine axis this record adds a member to),
@@ -823,6 +860,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -289,7 +289,9 @@
           trigger stand. This supersedes the MassTransit statements in the earlier Status sentences (the
           in-process registration, the v8 pin gate and its pinned packages, and &quot;the MassTransit saga state
           machine below&quot;): what stays deferred for workflow state that fits no aggregate is the framework-native
-          coordinator the Decision describes.</p>
+          coordinator the Decision describes. Revised 2026-12-08: anchors refreshed after MMCA.Store split
+          <code>Order</code> into partial files and the MMCA.Common changelog, upgrade guide and package pins grew; the
+          deferral and its trigger stand.</p>
           <h2 id="context">Context</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> decided how this workspace achieves
           cross-boundary consistency without two-phase commit: <strong>choreography</strong>. Each step of a workflow raises
@@ -391,10 +393,10 @@
           </ul>
           <h3 id="the-constraint-that-shapes-the-technology-choice">The constraint that shapes the technology choice</h3>
           <p>MassTransit is <strong>banned</strong>, not pinned. MMCA.Common removed it in v1.316.0
-          (<code>MMCA.Common/CHANGELOG.md:577</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
+          (<code>MMCA.Common/CHANGELOG.md:646-648</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
           build gate refuses any PackageVersion whose id starts with <code>MassTransit</code>, a prefix rule rather than a
           fixed list (<code>DependencyVersionTestsBase.cs:13-18</code>). No MassTransit version is declared in
-          MMCA.Common (<code>MMCA.Common/Directory.Packages.props:164-167</code> is a comment stating the ban) or in
+          MMCA.Common (<code>MMCA.Common/Directory.Packages.props:166-169</code> is a comment stating the ban) or in
           MMCA.Store (<code>MMCA.Store/Directory.Packages.props:113-115</code>). The record&#39;s original technology choice,
           a v8 saga state machine with an EF Core saga repository, is therefore closed by a build gate and
           not only by the v9 commercial license. The coordinator is framework code instead and adds no
@@ -788,6 +790,25 @@
           and MMCA.ADC <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code>,
           <code>InMemorySagaRepository</code> and <code>using MassTransit</code> returns no match.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
+          resolution of 2026-11-12 and the MassTransit ban are unchanged; only anchors moved, and the two in the
+          Decision&#39;s constraint section are re-pointed in place.</p>
+          <ol>
+          <li>Anchors re-verified against current source: MMCA.Common&#39;s v1.316.0 heading is at
+          <code>MMCA.Common/CHANGELOG.md:646</code> with the MassTransit exit at <code>:648</code> (was <code>:577</code>); the comment
+          stating the ban is at <code>MMCA.Common/Directory.Packages.props:166-169</code> (was <code>:164-167</code>), while
+          <code>MMCA.Store/Directory.Packages.props:113-115</code> holds. <code>Order</code> now spans partial files: it derives
+          <code>ProcessManagerAggregateRoot</code> at
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42</code> (was <code>:49</code>), the
+          saga-state sentence is at <code>:35-37</code> (was <code>:42-44</code>), <code>PaymentWindowStartedOn</code> at <code>:64</code> (was <code>:71</code>)
+          and <code>InventoryRestored</code> at <code>:233</code>; <code>StartPaymentWindow</code> is at <code>.../Orders/Order.Checkout.cs:100</code>
+          (was <code>Order.cs:580</code>), and <code>DecideTimeout</code> at <code>.../Orders/Order.Cancellation.cs:94</code> (was
+          <code>Order.cs:1128</code>) with its fallback re-derivation at <code>:104</code> (was <code>Order.cs:1138</code>).
+          <code>PlacedOrderFinalizer.cs:35</code>, <code>:96</code> (<code>FinalizeAsync</code>) and <code>:116</code> (<code>ArmAsync</code>) hold. The
+          process-manager upgrade steps are <code>MMCA.Common/UPGRADING.md:916-934</code> under the heading at <code>:912</code>
+          (was <code>:837-855</code> under <code>:833</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> (the accepted mechanism this record defers an
           alternative to: choreographed compensation, the persisted aggregate marker, and the reconciliation
@@ -832,6 +853,7 @@
             <li><a href="#revision-2026-11-12-the-deferral-is-revisited-and-resolved-for-single-aggregate-state">Revision (2026-11-12): the deferral is revisited, and resolved for single-aggregate state</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

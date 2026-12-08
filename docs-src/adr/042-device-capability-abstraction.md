@@ -23,6 +23,8 @@ reworded in place.
 Revised 2026-12-06: `ISensitiveFileSaver` joins the default set (27 contracts, 22 overridden by
 `AddMauiDeviceCapabilities`, which now requires a staging folder name), and `AttachMmcaAppLifecycle`
 applies app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op.
+Revised 2026-12-08: `AddMauiDeviceCapabilities` also registers the MAUI-only `IStagedFileViewer`
+(a further non-capability service, outside the 27 contracts), and anchors are refreshed.
 
 ## Context
 The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
@@ -53,7 +55,7 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   `IBiometricAuthenticator`, `ISpeechToTextService`, `IExternalAuthBroker`, `IDeepLinkDispatcher`,
   `IConnectivityStatusService`, `ILocalCacheStore`). Nine more have joined since, for 27 today, all
   TryAdd-registered by `AddDeviceCapabilityDefaults`
-  (`Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39-100`): the
+  (`Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:39-103`): the
   additions are `IGeocodingService` (Wave 3), `IMediaPickerService` (ADR-045), the push pair
   `IPushRegistrationService` and `IPushDeviceTokenProvider` (ADR-044), `IPasskeyCapability` for
   WebAuthn sign-in (ADR-139, `Capabilities/DependencyInjection.cs:61`), `IDeviceMetadataReporter`
@@ -63,19 +65,22 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   `IBarcodeScannerService` for camera barcode/QR scanning (`Capabilities/DependencyInjection.cs:80`),
   `ISensitiveFileSaver` for handing a sensitive file such as the personal-data export to the user
   (`Capabilities/DependencyInjection.cs:85`, contract in `Services/Capabilities/Files/`; the browser
-  heads override it with `BrowserSensitiveFileSaver` at `:123`), and `IAppLifecycleNotifier` for the
-  native window's background/foreground callbacks (`Capabilities/DependencyInjection.cs:97`).
+  heads override it with `BrowserSensitiveFileSaver` at `:126`), and `IAppLifecycleNotifier` for the
+  native window's background/foreground callbacks (`Capabilities/DependencyInjection.cs:100`).
   `AddMauiDeviceCapabilities(string sensitiveFileStagingFolderName)`
-  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:54-123`) natively overrides 22 of
-  the 27 (the new one is `MauiSensitiveFileSaver` at `:61`, beside the `SensitiveFileStagingFolder`
+  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:54-124`) natively overrides 22 of
+  the 27 (the new one is `MauiSensitiveFileSaver` at `:62`, beside the `SensitiveFileStagingFolder`
   singleton built from the required folder name at `:60`, a `SensitiveFileStagingPurgeInitializer`
-  at `:62` and an `IIdentityTransitionParticipant` at `:63-64` that purge the staged files at app
-  start and on every identity transition; it also registers the non-capability
-  `IInitialThemeModeSource` at `:96` and the capabilities JS module through
-  `AddMauiCapabilitiesJsModule()` at `:121`). Five stay
+  at `:63` and an `IIdentityTransitionParticipant` at `:64-65` that purge the staged files at app
+  start and on every identity transition; it also registers three further non-capability services: the
+  MAUI-only `IStagedFileViewer` at `:61` (contract at
+  `Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/IStagedFileViewer.cs:9`, which
+  `MauiSensitiveFileSaver` tries first for a calendar file before the share sheet),
+  `IInitialThemeModeSource` at `:97` and the capabilities JS module through
+  `AddMauiCapabilitiesJsModule()` at `:122`). Five stay
   outside it. `IPasskeyCapability` has no MAUI implementation: it keeps the unavailable default on a
   MAUI head, so the passkey affordances stay hidden there, and only `AddBrowserDeviceCapabilities`
-  overrides it (`Capabilities/DependencyInjection.cs:59-61`, `:126`). `IDeepLinkDispatcher` and
+  overrides it (`Capabilities/DependencyInjection.cs:59-61`, `:129`). `IDeepLinkDispatcher` and
   `IAppLifecycleNotifier` need no override
   because the shared default IS the real implementation: the MAUI package feeds the notifier from the
   native window instead of replacing it, through `AttachMmcaAppLifecycle`
@@ -87,10 +92,10 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/App.xaml.cs:40` (inside `CreateWindow`, `:22`, behind a
   null check on the service provider, `:37-41`). The last two are deliberately opt-in per head:
   `IPushDeviceTokenProvider` comes from the platform-conditional `AddMauiPushDeviceTokenProvider`
-  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:163-171`, FCM on Android, APNs on
-  iOS/MacCatalyst, nothing on windows, and both providers stay configuration-gated, `:156`), while
+  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:164-172`, FCM on Android, APNs on
+  iOS/MacCatalyst, nothing on windows, and both providers stay configuration-gated, `:156-157`), while
   `AddMauiDeviceCapabilities` registers only the `IPushRegistrationService` half of the push pair
-  (`:101`); and `IBarcodeScannerService` ships behind the opt-in `UseCommonBarcodeScanner`
+  (`:102`); and `IBarcodeScannerService` ships behind the opt-in `UseCommonBarcodeScanner`
   (`Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:114`, called by ADC at
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:162`), so a head that never scans ships
   neither the ZXing handler nor a camera permission declaration. Each capability has an independent
@@ -119,12 +124,12 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   maccatalyst and windows10.0.19041.0 once per .NET line, net10.0 and net11.0, for eight TFMs
   (`Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18`), references
   `MMCA.Common.UI` plus `Microsoft.Maui.Controls` (on the per-line `MmcaMauiVersion`,
-  `Directory.Packages.props:47`, `:58`; `PackageVersion` at `:282`) and `Plugin.LocalNotification`
-  (one fixed pin serving both lines, `Directory.Packages.props:285`, pin comment `:283-284`), and
+  `Directory.Packages.props:49`, `:60`; `PackageVersion` at `:284`) and `Plugin.LocalNotification`
+  (one fixed pin serving both lines, `Directory.Packages.props:287`, pin comment `:285-286`), and
   stays OUT of `MMCA.Common.slnx`, the same mechanism that keeps
   the UI gallery and E2E projects out of the ubuntu unit run. A dedicated windows job builds it
-  (`ci.yml` `build-maui`, `.github/workflows/ci.yml:286`, a required gate per the comment at
-  `:283`) and another packs it with its own SBOM gate (`release.yml` `pack-maui`,
+  (`ci.yml` `build-maui`, `.github/workflows/ci.yml:298`, a required gate per the comment at
+  `:295`) and another packs it with its own SBOM gate (`release.yml` `pack-maui`,
   `.github/workflows/release.yml:327`, SBOM gate `:421-436`, same tag); the ubuntu `publish-maui`
   job (`release.yml:448`) only attests and pushes, with no restore, build or test
   (`release.yml:451`, attestation step `:477`), after both pack jobs and behind the `release`
@@ -199,8 +204,8 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   per-head service contract here before a hybrid head can use it.
 - Biometrics, speech-to-text, and the external-auth broker now ship native MAUI implementations,
   all three registered by `AddMauiDeviceCapabilities(folderName)`
-  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:91`, `:92`, and the broker scoped
-  at `:116`). The residual trade-off is configuration, not code: `MauiExternalAuthBroker` registers
+  (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:92`, `:93`, and the broker scoped
+  at `:117`). The residual trade-off is configuration, not code: `MauiExternalAuthBroker` registers
   unconditionally but reports `IsAvailable == false`
   (`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:57`)
   until the head supplies `OAuth:MobileRedirectScheme`, so a misconfigured head quietly keeps the web
@@ -322,3 +327,30 @@ registration, the behavior of the window-lifecycle extension, and the plugin pin
    `publish-maui` `:448` (needs `:449`, no-restore comment `:451`, environment `:455`,
    `attestations: write` `:460`, attestation step `:477`). The 2026-10-06, 2026-10-19 and
    2026-11-23 sections keep the values verified on their dates.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: 27 default contracts, 22 overridden
+by `AddMauiDeviceCapabilities`, five outside it, and one MAUI-TFM package built and packed on
+windows. What moved is one omitted MAUI registration and the line anchors around it.
+1. `AddMauiDeviceCapabilities` registers a further non-capability service, `IStagedFileViewer` ->
+   `MauiStagedFileViewer` (`Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:61`).
+   The interface is MAUI-only
+   (`Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/IStagedFileViewer.cs:9`), not one
+   of the 27 `MMCA.Common.UI` contracts, so the override count stands; `MauiSensitiveFileSaver`
+   tries it first for a calendar file and falls back to the share sheet. The Decision bullet now
+   names it beside `IInitialThemeModeSource` and the JS module.
+2. `AddDeviceCapabilityDefaults` gains a `TryAddScoped<SameRouteDeepLinkNotifier>()`
+   (`Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:96`), a
+   concrete class rather than a contract, so the count of 27 holds.
+3. Anchors re-verified against current source: `AddDeviceCapabilityDefaults` 39-103 (passkey `:61`,
+   comment `:59-61`, device metadata `:72`, barcode `:80`, sensitive file saver `:85`, lifecycle
+   `:100`), `AddBrowserDeviceCapabilities` 113-132 (`BrowserSensitiveFileSaver` `:126`, browser
+   passkey override `:129`), `AddMauiDeviceCapabilities` 54-124 (staging folder `:60`,
+   `MauiSensitiveFileSaver` `:62`, purge initializer `:63`, identity participant `:64-65`,
+   biometrics `:92`, speech-to-text `:93`, theme source `:97`, push registration `:102`, metadata
+   reporter `:108`, media picker `:112`, broker `:117`, JS module `:122`),
+   `AddMauiPushDeviceTokenProvider` 164-172 (configuration gating in the doc comment `:156-157`,
+   FCM `:166-167`, APNs `:168-169`), `MMCA.Common/Directory.Packages.props` `MmcaMauiVersion` `:49`
+   and `:60`, `Microsoft.Maui.Controls` `:284`, `Plugin.LocalNotification` `14.2.0` `:287` (pin
+   comment `:285-286`), and `ci.yml` `build-maui` `:298` (windows-latest `:301`, required-gate
+   comment `:295`). The 2026-12-06 section keeps the values verified that day.

@@ -36,6 +36,8 @@ provider-verified email; see item 10 and the Revision (2026-12-04).
 Revised 2026-12-06: the stored-grant table is now mapped through a model contributor (ADR-148) rather
 than a marker the context resolves, a sign-in link send now queues an internal command and sends from
 the processor, and anchors are refreshed (see Revision below).
+Revised 2026-12-08: anchors refreshed after `AuthenticationServiceBase` was split into partial class
+files (see Revision below).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -43,7 +45,9 @@ workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collabora
 ## Context
 The framework already owns the hard, uniform parts of identity. `AuthenticationServiceBase<TUser>`
 carries login, registration, refresh-token rotation with reuse detection and revocation
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`), the apps
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70`, a partial
+class whose workflows sit in its `.Login.cs`, `.Registration.cs`, `.Sessions.cs`, `.SignInGates.cs`
+and `.AlternateSignIn.cs` files), the apps
 subclass it and supply hooks for the pieces that are genuinely theirs (their `User` factory, their
 claim set, their lookups). Password reset ships the same way: a cache-backed, hashed-at-rest,
 single-use token service
@@ -103,18 +107,18 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 2. **The sign-in hook is optional, and a host that registers no authenticator is unchanged.**
    `AuthenticationServiceBase` gained `ITwoFactorAuthenticator? twoFactor = null` and
    `IOptions<EmailConfirmationSettings>? emailConfirmationSettings = null`
-   (`.../Auth/AuthenticationServiceBase.cs:84-85`), the optional trailing-parameter shape
+   (`.../Auth/AuthenticationServiceBase.cs:76-77`), the optional trailing-parameter shape
    `ChangePasswordHandlerBase` uses for its `TimeProvider? timeProvider = null`
    (`.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61`). While that argument is null,
-   `ChallengeSecondFactorAsync` (`:863`) takes the authenticator from
-   `AuthenticationValidators.TwoFactor` (`:867`). MMCA.Common registers no `AuthenticationValidators`:
+   `ChallengeSecondFactorAsync` (`.../Auth/AuthenticationServiceBase.SignInGates.cs:50`) takes the
+   authenticator from `AuthenticationValidators.TwoFactor` (`:54`). MMCA.Common registers no `AuthenticationValidators`:
    the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
    `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:42`)
    the container fills `TwoFactor` only when an `ITwoFactorAuthenticator` is registered
    (`.../Auth/AuthenticationValidators.cs:33`, `:43-48`, `:56-63`, `:91`; constructor doc
-   `AuthenticationServiceBase.cs:66-72`). A host that builds the bundle itself leaves `TwoFactor`
+   `AuthenticationServiceBase.cs:58-64`). A host that builds the bundle itself leaves `TwoFactor`
    null unless it passes the authenticator. With neither it answers `NotEnrolled`
-   outright (`:868`), so an unadopted consumer pays not even a query, and every existing subclass
+   outright (`AuthenticationServiceBase.SignInGates.cs:55`), so an unadopted consumer pays not even a query, and every existing subclass
    keeps compiling because it simply passes fewer arguments.
 
 3. **The step-up assertion is a claim, and presence is the whole test.** A verified challenge stamps
@@ -122,7 +126,7 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    with the method that satisfied it (`:67`, `:70`; the passkey method `:77` belongs to
    [ADR-139](139-passkeys-webauthn-opt-in-sign-in.md)), through the same pass-through token wrapper
    that already stamps `sid`: `CreateAccessTokenForSession`
-   (`.../Auth/AuthenticationServiceBase.cs:826`, called at `:461` and `:754`) hands the app's token to
+   (`.../Auth/AuthenticationServiceBase.Sessions.cs:261`, called at `:81` and `:237`) hands the app's token to
    `AuthSessionIssuer.MintForSession` (`.../Auth/Sessions/AuthSessionIssuer.cs:164`, `:173`), which
    appends `sid` (`:828`) and `mfa` (`:833`), plus the `auth_time` claim of ADR-139 (`:836-841`), so the
    app's
@@ -417,9 +421,9 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     - **A link never bypasses a second factor.** `IAuthenticationService.SignInVerifiedEmailOwnerAsync`
       (`.../Auth/IAuthenticationService.cs:190`) is a default member that rejects (`:195-196`), so existing
       implementations keep compiling. `AuthenticationServiceBase` implements it
-      (`.../Auth/AuthenticationServiceBase.cs:570`): it refuses a service account (`:578`), runs the
-      app's sign-in gate and refuses any account whose challenge answers anything but `NotEnrolled`
-      (`:590-591`), because owning the
+      (`.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:42`): it refuses a service account
+      (`:50`), runs the app's sign-in gate (`:56`) and refuses any account whose challenge answers
+      anything but `NotEnrolled` (`:62-66`), because owning the
       mailbox does not prove the second factor.
 
     The same release (1.273.0, `MMCA.Common/CHANGELOG.md:1446`) also changed the shared credential pages. A
@@ -838,6 +842,26 @@ adopts Terms of Service acceptance. Two mechanisms moved (items 1 and 2 below), 
    `AuthorizationExtensions.cs:210-211`; `PasswordResetTokenService.cs:34`;
    `EmailConfirmationTokenService.cs:42`; `PermissionGrant.cs:26`. The Context, items 2 to 5, 7, 8 and
    10 to 14 and the Trade-offs now cite these. The dated Revisions and the Amendment keep their values.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision and every behaviour are unchanged: the two sign-in
+collaborators are still optional and default to null, a null authenticator still falls back to
+`AuthenticationValidators.TwoFactor` and, with neither, answers `NotEnrolled` without a query, and
+`SignInVerifiedEmailOwnerAsync` still refuses a service account and any account whose challenge
+answers anything but `NotEnrolled`. Only the file layout and the anchors moved:
+`AuthenticationServiceBase<TUser>` is now a partial class whose workflows sit in separate files.
+
+1. Anchors re-verified against current source: the class declaration is
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70`, its
+   optional arguments `:76-77` and the `twoFactor` parameter doc `:58-64`;
+   `ChallengeSecondFactorAsync` is `.../Auth/AuthenticationServiceBase.SignInGates.cs:50`, its
+   `validators.TwoFactor` fallback `:54` and its `NotEnrolled` answer `:55`;
+   `CreateAccessTokenForSession` is `.../Auth/AuthenticationServiceBase.Sessions.cs:261`, called from
+   `RefreshTokenAsync` at `:81` and from the token-issuing path at `:237`;
+   `SignInVerifiedEmailOwnerAsync` is `.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:42`, its
+   service-account refusal `:50`, the app sign-in gate `:56` and the second-factor refusal `:62-66`;
+   `ExternalLoginAsync` is declared abstract at `AuthenticationServiceBase.AlternateSignIn.cs:19`. The
+   Context and items 2, 3 and 14 now cite these. The dated Revisions keep their values.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

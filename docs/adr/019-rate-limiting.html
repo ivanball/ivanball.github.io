@@ -312,7 +312,10 @@
           Revised 2026-12-06: <code>auth-ip</code> joins the distributed windows (one Redis window per IP, counting
           locally on a Redis fault instead of failing open), a third named policy <code>wellknown</code> meters the
           JWKS and OIDC discovery documents per IP, the OAuth <code>exchange</code> POST carries <code>auth-ip</code> (thirteen framework
-          actions), and anchors are refreshed. See the Revision (2026-12-06).</p>
+          actions), and anchors are refreshed. See the Revision (2026-12-06).
+          Revised 2026-12-08: Store&#39;s <code>quote-ip</code> window is recorded as answering a refusal with the time left
+          in the current window as <code>Retry-After</code>, the same hint the framework&#39;s own in-memory fixed windows
+          give, and anchors are refreshed. See the Revision (2026-12-08).</p>
           <h2 id="context">Context</h2>
           <p>Every service exposes read and write endpoints to the public internet through the gateway (ADR-008).
           Abusive or runaway clients (scrapers, credential stuffing, retry storms, a buggy SPA stuck in a loop)
@@ -388,7 +391,7 @@
           carry none. An app may also
           name the policy on its own anonymous actions: Store&#39;s guest-order controller does
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs:58</code>,
-          <code>:208</code>). Store&#39;s and ADC&#39;s
+          <code>:210</code>). Store&#39;s and ADC&#39;s
           Identity <code>EmailConfirmationController</code> derive from that base and add no attribute of their own
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/EmailConfirmationController.cs:33</code>,
           <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/EmailConfirmationController.cs:32</code>).
@@ -436,14 +439,26 @@
           the global default needs a policy its host registers. The two opt-in policies that once filled
           that role were removed because no consumer named them (see the Revision
           (2026-11-17)). Store&#39;s Sales module is the one consumer that registers its own: <code>quote-ip</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:26</code>), a fixed
-          one-minute window per client IP at 120 permits (<code>:29</code>, <code>:32</code>) with <code>NoLimiter</code> for an unknown IP
-          (<code>:43-45</code>), added to the host&#39;s limiter options by <code>AddQuoteRateLimiting</code> (<code>:55-56</code>) and named
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:30</code>), a fixed
+          one-minute window per client IP at 120 permits (<code>:33</code>, <code>:36</code>) with <code>NoLimiter</code> for an unknown IP
+          (<code>:47-48</code>), built by <code>RateLimitPartitions.FixedWindowWithRemainingRetryAfter</code> (<code>:49</code>) so a refused
+          quote&#39;s <code>Retry-After</code> is the time left in the current window rather than the whole window
+          (<code>:24-25</code>;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs:26</code>, the
+          behavior documented at <code>:13-19</code>). That is the hint the framework&#39;s own policies already give: every
+          in-memory fixed window <code>AddCommonRateLimiting</code> builds uses <code>RemainingWindowFixedWindowRateLimiter</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:333-335</code>),
+          which rewrites the rejection&#39;s hint to the time remaining
+          (<code>MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs:121-130</code>) and is
+          linked into the gateway edge, UI.Web and Gateway route-policy limiters as well (<code>:15-19</code>); the
+          helper exists so a host policy answers a rejection the same way (<code>RateLimitPartitions.cs:7-9</code>).
+          <code>quote-ip</code> is added to the host&#39;s limiter options by <code>AddQuoteRateLimiting</code>
+          (<code>QuoteRateLimiting.cs:59-60</code>) and named
           by the bag-quote action and the best-sellers action
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:36</code>,
           <code>.../Controllers/BestSellersController.cs:35</code>). It is separate from <code>auth-ip</code> so a busy checkout&#39;s
           repeated re-pricing cannot spend the bucket that guest-order placement also draws on
-          (<code>QuoteRateLimiting.cs:13-21</code>).</li>
+          (<code>QuoteRateLimiting.cs:14-17</code>).</li>
           <li><strong>The client IP these partitions key on is whatever the edge forwards, and that is trusted from any
           proxy.</strong> Both IP-keyed decisions above (the <code>auth-ip</code> window, and the global limiter&#39;s third-choice
           fallback key) read <code>HttpContext.Connection.RemoteIpAddress</code>, which <code>UseForwardedHeaders</code> has
@@ -483,7 +498,7 @@
           The idempotency filter&#39;s anonymous subject is deliberately not this key: it keeps users&#39; cached
           replays apart and is not a limiter, so masking it to /64 would let neighbours share each other&#39;s
           replays (<code>ClientAddressKey.cs:21-22</code>; the raw <code>anon:{address}</code> subject at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600-601</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603</code>,
           ADR-017).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -526,9 +541,9 @@
           <code>KnownProxies</code> (the shared options only clear them,
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:49</code>). The first
           is declared in infrastructure instead: both Bicep templates give every service container app
-          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep:2605</code>, <code>:2905</code>, <code>:3068</code>,
-          <code>:3230</code>; <code>MMCA.Store/infra/main.bicep:2335</code>, <code>:2562</code>, <code>:2696</code>) and expose only the gateway and the
-          UI host (ADC <code>:3430</code>, <code>:3593</code>; Store <code>:2871</code>, <code>:3000</code>), so traffic from outside the environment
+          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep:2624</code>, <code>:2924</code>, <code>:3087</code>,
+          <code>:3249</code>; <code>MMCA.Store/infra/main.bicep:2335</code>, <code>:2562</code>, <code>:2696</code>) and expose only the gateway and the
+          UI host (ADC <code>:3449</code>, <code>:3612</code>; Store <code>:2871</code>, <code>:3000</code>), so traffic from outside the environment
           reaches a service only through the gateway. A caller already inside the container-apps
           environment can still reach a service directly.</li>
           <li><strong>Per-user partitioning depends on the authenticated principal being populated</strong> when the limiter
@@ -553,17 +568,17 @@
           <code>AcquireLocally</code> at <code>:259</code>). After a fault the connection&#39;s <code>RedisOutageCircuit</code> gives every
           request that same answer without contacting Redis until it probes again (<code>:77</code>, <code>:146</code>,
           <code>:205-210</code>). ADC production sets <code>RateLimiting__Distributed=true</code> on all four services
-          (<code>MMCA.ADC/infra/main.bicep:2692</code>, <code>:2971</code>, <code>:3125</code>, <code>:3300</code>). The AppHost does the same only in
+          (<code>MMCA.ADC/infra/main.bicep:2711</code>, <code>:2990</code>, <code>:3144</code>, <code>:3319</code>). The AppHost does the same only in
           its opt-in multi-replica run: it reads <code>MmcaReplicas.FromEnvironment(&quot;ADC_REPLICAS&quot;)</code> and passes
           <code>distributedRateLimiting: true</code> for the four services and <code>false</code> for the gateway
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457</code>), and the framework helper floors
           the count at 1, changes nothing at 1 or less, and sets <code>Distributed</code> only when that flag is true
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs:43</code>, <code>:67-76</code>). So there
           every service window shares one Redis budget across replicas, <code>auth-ip</code> included, and only the
-          gateway and UI host edge limiters scale with replica count (<code>MMCA.ADC/infra/main.bicep:2684-2691</code>;
-          the UI app scales to <code>conferenceScaledMaxReplicas</code>, <code>:3706-3707</code>); ADC raises its
+          gateway and UI host edge limiters scale with replica count (<code>MMCA.ADC/infra/main.bicep:2703-2710</code>;
+          the UI app scales to <code>conferenceScaledMaxReplicas</code>, <code>:3725-3726</code>); ADC raises its
           conference-day <code>RateLimiting__AuthIpPermitLimit</code> to <code>&#39;1200&#39;</code> so that one shared window keeps the
-          capacity four per-replica windows of 300 had (<code>:2836</code>, rationale <code>:2825-2833</code>). Store sets no
+          capacity four per-replica windows of 300 had (<code>:2855</code>, rationale <code>:2844-2852</code>). Store sets no
           <code>Distributed</code> value, so every Store limiter stays per-instance.</li>
           </ul>
           <h2 id="revision-2026-08-18">Revision (2026-08-18)</h2>
@@ -1155,6 +1170,38 @@
           external at <code>:2871</code> and <code>:3000</code>, the trusted-caller secret is injected at <code>:2943</code> and <code>:3066</code>, and
           no service-side <code>RateLimiting__</code> key is set. The Trade-offs anchors now cite these lines.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The layering, the authenticated-only global limiter, every
+          default, the three framework named policies, Store&#39;s <code>quote-ip</code> window (one minute, 120 permits per
+          client-address key, <code>NoLimiter</code> for an unknown IP), the idempotency filter&#39;s raw <code>anon:{address}</code>
+          subject, the middleware order and ADC&#39;s Bicep values (internal service ingress, <code>Distributed=true</code>
+          on all four services, conference-day <code>AuthIpPermitLimit</code> <code>&#39;1200&#39;</code>) are unchanged. What moved is one
+          recorded <code>quote-ip</code> detail and the anchors.</p>
+          <ol>
+          <li><strong>A refused quote&#39;s <code>Retry-After</code> is the time left in the window.</strong> <code>quote-ip</code> builds its
+          partition with <code>RateLimitPartitions.FixedWindowWithRemainingRetryAfter</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/QuoteRateLimiting.cs:49</code>, documented at
+          <code>:24-25</code>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitPartitions.cs:26</code>,
+          behavior at <code>:13-19</code>), so the header carries the remaining window rather than the full minute, the
+          same hint the framework&#39;s own in-memory fixed windows give through <code>RemainingWindowFixedWindowRateLimiter</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:333-335</code>).
+          Decision item 4 records both.</li>
+          <li>Anchors re-verified against current source. In <code>QuoteRateLimiting.cs</code>: <code>PolicyName</code> <code>:30</code>,
+          <code>PermitsPerWindow</code> <code>:33</code>, <code>WindowLength</code> <code>:36</code>, the <code>NoLimiter</code> branch <code>:47-48</code>,
+          <code>AddQuoteRateLimiting</code> <code>:59</code> with its <code>AddPolicy</code> <code>:60</code>, and the separate-from-<code>auth-ip</code>
+          rationale <code>:14-17</code>. <code>GuestOrdersController.cs</code> names <code>auth-ip</code> at <code>:58</code> and <code>:210</code>
+          (<code>OrderQuotesController.cs:36</code> and <code>BestSellersController.cs:35</code> unchanged). The idempotency
+          subject is at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603</code>. In
+          <code>MiddlewarePipelineBuilder.cs</code>: <code>UseForwardedHeaders</code> <code>:55</code>, <code>IsCleartextHttp2</code> used <code>:72</code> and
+          defined <code>:365</code>, <code>UseAuthentication</code> <code>:97</code>, <code>UseRateLimiter</code> <code>:113</code> (order unchanged). In
+          <code>MMCA.ADC/infra/main.bicep</code> <code>RateLimiting__Distributed</code> is set at <code>:2711</code>, <code>:2990</code>, <code>:3144</code> and
+          <code>:3319</code> (rationale <code>:2703-2710</code>), service ingress is internal at <code>:2624</code>, <code>:2924</code>, <code>:3087</code> and
+          <code>:3249</code> (<code>:3260</code> is Notification&#39;s gRPC port mapping), the gateway and UI host are external at
+          <code>:3449</code> and <code>:3612</code>, the trusted-caller secret is injected at <code>:3525</code> and <code>:3684</code>, the
+          conference-day <code>&#39;1200&#39;</code> is at <code>:2855</code> (rationale <code>:2844-2852</code>), and the UI host&#39;s replica bounds
+          are at <code>:3725-3726</code>. The Decision and Trade-offs anchors now cite these lines.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the JWKS/discovery traffic the limiter exempts, and the authenticated principal it keys on),
           ADR-008 (the gateway edge this protects), ADR-017 (request idempotency, the other inbound-edge
@@ -1196,6 +1243,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

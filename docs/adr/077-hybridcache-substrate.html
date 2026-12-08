@@ -260,7 +260,7 @@
           <p>Accepted (2026-08-13). <strong>Amends <a href="026-caching-strategy.html">ADR-026</a></strong>: Tier 1&#39;s substrate gains a third
           implementation beside <code>MemoryCacheService</code> and <code>DistributedCacheService</code>. It is opt-in through
           <code>AddCommonHybridCache(...)</code>; with no call the default path is byte-identical to today, so the release is
-          non-breaking. Revised 2026-10-01 (single-use records read through an L1-bypassing <code>GetFromSharedStoreAsync</code>, and consumers opt in through a Redis-guarded wrapper; see Revision below). Revised 2026-10-06: the ADR-029 registration counter also reads through <code>GetFromSharedStoreAsync</code>, so the member is no longer single-use-only. Revised 2026-10-07: the login-lockout flag and the soft-deleted-user marker also read through <code>GetFromSharedStoreAsync</code> (seven callers), and the source anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the <code>HybridCacheService</code> <code>TryGetAsync</code> override (presence probe flags and thrown miss sentinel) is now recorded, and the source anchors are refreshed against current source. Revised 2026-10-26: anchors refreshed after the Common releases since 2026-10-21 shifted <code>ICacheService</code>, <code>HybridCacheService</code>, three caller files and two consumer <code>Program.cs</code> files. Revised 2026-10-28: anchors refreshed after v1.262.0 shifted <code>DependencyInjection.Caching.cs</code>. Revised 2026-11-04 (Common v1.277.0): <code>HybridCacheService</code> is the only shared-store substrate (<code>DistributedCacheService</code> and <code>RedisPrefixScanner</code> are removed, so every <code>DistributedCacheService</code> named in this record is the removed type), prefix invalidation is a generation-token write instead of a SCAN, and <code>HybridCache.RemoveByTagAsync</code> is rejected on evidence; see Revision (2026-11-04). Revised 2026-11-23: <code>GetFromSharedStoreAsync</code> has eleven call sites (passkey challenge, sign-in link, lockout expiry and view-as-ended marker added), cross-service <code>xsvc:</code> keys carry no generation token and the constructor takes a sixth optional cross-service namespace, the soft-deleted-user marker now means &quot;deleted or locked&quot;, consumers opt in through <code>AddMmcaServiceHost</code> rather than calling the wrapper themselves, and the &quot;byte-identical&quot; claim above holds only for a memory-only host; see Revision (2026-11-23). Revised 2026-12-06: counters moved off <code>ICacheService</code> to the atomic <code>ICounterStore</code> in v1.325.0 (so <code>IncrementAsync</code> and its L1 bypass are gone from this record), <code>GetOrCreateAsync</code>, <code>TryGetAsync</code> and <code>GetFromSharedStoreAsync</code> are abstract members rather than default interface members, <code>AddCommonHybridCache</code> throws unless a shared distributed cache is registered before it, the registration-limit read leaves the <code>GetFromSharedStoreAsync</code> call sites (the soft-deleted marker read-back joins them), and every anchor is refreshed; see Revision (2026-12-06).</p>
+          non-breaking. Revised 2026-10-01 (single-use records read through an L1-bypassing <code>GetFromSharedStoreAsync</code>, and consumers opt in through a Redis-guarded wrapper; see Revision below). Revised 2026-10-06: the ADR-029 registration counter also reads through <code>GetFromSharedStoreAsync</code>, so the member is no longer single-use-only. Revised 2026-10-07: the login-lockout flag and the soft-deleted-user marker also read through <code>GetFromSharedStoreAsync</code> (seven callers), and the source anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the <code>HybridCacheService</code> <code>TryGetAsync</code> override (presence probe flags and thrown miss sentinel) is now recorded, and the source anchors are refreshed against current source. Revised 2026-10-26: anchors refreshed after the Common releases since 2026-10-21 shifted <code>ICacheService</code>, <code>HybridCacheService</code>, three caller files and two consumer <code>Program.cs</code> files. Revised 2026-10-28: anchors refreshed after v1.262.0 shifted <code>DependencyInjection.Caching.cs</code>. Revised 2026-11-04 (Common v1.277.0): <code>HybridCacheService</code> is the only shared-store substrate (<code>DistributedCacheService</code> and <code>RedisPrefixScanner</code> are removed, so every <code>DistributedCacheService</code> named in this record is the removed type), prefix invalidation is a generation-token write instead of a SCAN, and <code>HybridCache.RemoveByTagAsync</code> is rejected on evidence; see Revision (2026-11-04). Revised 2026-11-23: <code>GetFromSharedStoreAsync</code> has eleven call sites (passkey challenge, sign-in link, lockout expiry and view-as-ended marker added), cross-service <code>xsvc:</code> keys carry no generation token and the constructor takes a sixth optional cross-service namespace, the soft-deleted-user marker now means &quot;deleted or locked&quot;, consumers opt in through <code>AddMmcaServiceHost</code> rather than calling the wrapper themselves, and the &quot;byte-identical&quot; claim above holds only for a memory-only host; see Revision (2026-11-23). Revised 2026-12-06: counters moved off <code>ICacheService</code> to the atomic <code>ICounterStore</code> in v1.325.0 (so <code>IncrementAsync</code> and its L1 bypass are gone from this record), <code>GetOrCreateAsync</code>, <code>TryGetAsync</code> and <code>GetFromSharedStoreAsync</code> are abstract members rather than default interface members, <code>AddCommonHybridCache</code> throws unless a shared distributed cache is registered before it, the registration-limit read leaves the <code>GetFromSharedStoreAsync</code> call sites (the soft-deleted marker read-back joins them), and every anchor is refreshed; see Revision (2026-12-06). Revised 2026-12-08: anchors refreshed after later Common releases moved the v1.325.0 <code>CHANGELOG.md</code> breaking note.</p>
           <p><strong>Scope note (2026-08-18).</strong> This record is Tier 1 only: the Status and Context sections above scope it to
           ADR-026&#39;s Tier 1 substrate, and the Related entry for ADR-040 leaves the Tier 2 output-cache edge untouched.
           The cross-service output-cache eviction shipped on 2026-08-18
@@ -336,7 +336,7 @@
           <code>GetOrCreateAsync&lt;T&gt;(key, factory, expiration?, cancellationToken)</code> (<code>:130-134</code>) beside <code>TryGetAsync</code>
           (<code>:32</code>) and <code>GetFromSharedStoreAsync</code> (<code>:59</code>). All three are <strong>abstract</strong> members: they began as default
           interface members, and v1.325.0 removed the bodies, a breaking change for any hand-written
-          <code>ICacheService</code> such as a test double (<code>MMCA.Common/CHANGELOG.md:401</code>). Each shipped store implements
+          <code>ICacheService</code> such as a test double (<code>MMCA.Common/CHANGELOG.md:470</code>). Each shipped store implements
           them. <code>MemoryCacheService</code> does a presence check through <code>TryGetAsync</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/MemoryCacheService.cs:177</code>), so a cached
           <code>default(T)</code> counts as a hit, then takes the key&#39;s stripe (<code>:181</code>) from its own <code>KeyedSemaphoreStripe</code>
@@ -495,7 +495,7 @@
           <li><strong>Each store implements <code>GetOrCreateAsync</code> itself.</strong> The member entered as a default interface member
           so the first release broke no implementer; since v1.325.0 it is abstract, like <code>TryGetAsync</code> and
           <code>GetFromSharedStoreAsync</code>, so every store states its own presence and stampede behavior and a test
-          double has to implement all three (<code>MMCA.Common/CHANGELOG.md:401</code>).</li>
+          double has to implement all three (<code>MMCA.Common/CHANGELOG.md:470</code>).</li>
           <li><strong><code>DisableUnderlyingData</code> makes <code>GetAsync</code> honest.</strong> Without it, mapping <code>GetAsync</code> onto a get-or-create
           API would need a factory that fabricates a value, or would write on a read. The flag turns get-or-create
           into a pure read while keeping the L1 promotion that is the point of adopting HybridCache.</li>
@@ -512,7 +512,7 @@
           and a second cache layer to hosts that cannot benefit. The non-breaking property held for the first
           release only: since v1.277.0 a host with a distributed cache must make the call
           (<code>DependencyInjection.Caching.cs:91-98</code>), and v1.325.0 broke hand-written <code>ICacheService</code>
-          implementations (<code>MMCA.Common/CHANGELOG.md:401</code>).</li>
+          implementations (<code>MMCA.Common/CHANGELOG.md:470</code>).</li>
           <li><strong>A generation token makes invalidation constant-cost and convergent.</strong> The removed SCAN walked every
           Redis primary on each invalidation, and a caching command invalidates twice (immediately and once more
           after a delay). A token write costs the same whatever the keyspace, and a random token rather than an
@@ -833,6 +833,16 @@
           <code>CachePrefixContract.cs:17-27</code> and <code>SoftDeletedUserMiddleware.cs:13-18</code> are unchanged. The anchors
           inside Revision (2026-11-04) item 3 are left as written.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The design recorded above is unchanged; only the anchor for the
+          v1.325.0 breaking-change note moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the v1.325.0 counters-and-caching breaking note, which
+          removes <code>ICacheService.IncrementAsync</code> in favor of <code>ICounterStore</code> and makes <code>TryGetAsync</code>,
+          <code>GetFromSharedStoreAsync</code> and <code>GetOrCreateAsync</code> abstract, is <code>MMCA.Common/CHANGELOG.md:470</code> (section
+          heading <code>:464</code>). The Decision and Rationale citations now point there. The <code>CHANGELOG.md:401</code> anchors
+          inside Revision (2026-12-06) items 1 and 2 are left as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="026-caching-strategy.html">ADR-026</a> (amended by this record: its Tier 1 substrate gains a third
           implementation, since 2026-11-04 its only shared-store one, its 30-second default TTL becomes the
@@ -873,6 +883,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

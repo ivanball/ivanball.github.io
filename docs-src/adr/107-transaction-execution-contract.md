@@ -32,6 +32,8 @@ filter records only a 2xx) and the API now answers the exception with the coded 
 Common's clients never retry; the `ApplicationDbContext` key-fix-up save is recorded as a second commit-once path,
 the framework's second `ITransactional` command, its `PermissionRoleEditUnit` direct caller and Helpdesk's
 `TicketCreateRequest` are added, and anchors are refreshed after the v1.338.0 release.
+Revised 2026-12-08: anchors refreshed after the v1.340.0 release (the `ApplicationDbContext` key-fix-up save now
+lives in its `SaveChanges` partial file).
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -53,11 +55,11 @@ begin `:294`, commit `:303`), outside EF and any execution strategy, so none of 
 other follows the same rules. When the audit trail is registered, the engine is relational, no transaction is
 open, automatic transactions are not switched off (`AutoTransactionBehavior` is not `Never`) and an audited
 insert still has a temporary key, `ApplicationDbContext` saves inside a transaction it opens itself, inside its own execution strategy
-(`NeedsKeyFixUpTransaction`, `.../Persistence/DbContexts/ApplicationDbContext.cs:286-292`; async
-`SaveWithKeyFixUpTransactionAsync` `:315`, sync `:355`). Its commit is never retried either: `TryCommitAsync`
-(`:395`) and `TryCommit` (`:414`) turn a commit failure into a single-source `TransactionCommitAmbiguousException`
-(`:409`, `:427`), thrown past the strategy (`:344-345`, `:380-381`). Any open transaction, an
-`ExecuteInTransactionAsync` unit included, makes the save join it instead (`:289-290`).
+(`NeedsKeyFixUpTransaction`, `.../Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs:99-105`; async
+`SaveWithKeyFixUpTransactionAsync` `:128`, sync `:168`). Its commit is never retried either: `TryCommitAsync`
+(`:208`) and `TryCommit` (`:227`) turn a commit failure into a single-source `TransactionCommitAmbiguousException`
+(`:222`, `:240`), thrown past the strategy (`:157-158`, `:193-194`). Any open transaction, an
+`ExecuteInTransactionAsync` unit included, makes the save join it instead (`:102-103`).
 
 The name suggests "begin, do work, commit". The behavior is materially more specific, and every one of those
 specifics is a durability decision. The delegate runs under EF Core's execution strategy, which for SQL Server and
@@ -70,9 +72,9 @@ and a failure of the commit itself must not be retried at all because its outcom
 
 The neighbouring records decide around this without deciding it. ADR-014 decides that the Transactional decorator
 wraps a command and rolls back on failure, including on a returned failed `Result`. ADR-006 lists "no cross-database
-FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:87`). ADR-054 cites
+FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:92`). ADR-054 cites
 "transactions are per data source and best-effort sequential" as a given it builds compensation on top of
-(`054-saga-compensation-and-reconciliation.md:266-267`). Nothing in ADR-001 through ADR-106 records the execution,
+(`054-saga-compensation-and-reconciliation.md:292-293`). Nothing in ADR-001 through ADR-106 records the execution,
 retry and ambiguity contract itself, which is the layer all three depend on.
 
 ## Decision
@@ -81,7 +83,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
 `TransactionCommitAmbiguousException` naming what each physical source did rather than being retried or swallowed.**
 
 1. **One entry point, per-scope state.** `IDbContextFactory` and `IUnitOfWork` are both registered scoped
-   (`.../Infrastructure/DependencyInjection.cs:110`, `:132`), and the transaction flag is an instance field
+   (`.../Infrastructure/DependencyInjection.cs:116`, `:138`), and the transaction flag is an instance field
    (`DbContextFactory.cs:87`), so the whole contract below is per request scope. `BeginTransaction` enlists every
    transaction-capable context and skips one already carrying a transaction (`:486-496`, `:494`); a context
    materialized later in the same scope is enlisted on creation (`:119-120`).
@@ -148,7 +150,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    default ambiguity text plus a "Per-source outcome" clause that omits empty groups, so a single-source failure
    reads as one clause rather than three (`:105-124`). With one transactional source, the case every host runs today,
    the ambiguous source is the whole outcome (`:88-89`); the key-fix-up save in `ApplicationDbContext` always
-   reports that shape, its own source as the ambiguous one (`ApplicationDbContext.cs:409`, `:427`).
+   reports that shape, its own source as the ambiguous one (`ApplicationDbContext.SaveChanges.cs:222`, `:240`).
 
 7. **Rollback after a commit failure is best-effort in the literal sense.** `AbandonAfterCommitFailure` rolls back
    whatever is still open and swallows a rollback that itself throws, on the grounds that the transaction is already
@@ -198,7 +200,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     `:34`), and Common's own clients never retry it: `AuthenticatedServiceBase`
     (`.../MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:285`), the offline write queue
     (`.../MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:285`) and the Aspire service defaults' HTTP retry
-    condition (`.../MMCA.Common.Aspire/Extensions.cs:97`). Two test classes pin the contract:
+    condition (`.../MMCA.Common.Aspire/Extensions.cs:111`). Two test classes pin the contract:
     `.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs`, whose six
     cases pin the no-rerun wrapper, the dropped dispatch, the ordinary commit path, the still-retried pre-commit
     failure, the original failure surviving a rollback that throws, and the per-source report (`:73`, `:108`,
@@ -300,8 +302,8 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:18-19`,
   `:42-43`; section name `TaxSettings.cs:15`), so the network round trip the handler's comment names is opt-in. The write-phase remarks explain why the whole
   read-execute-write unit runs inside (`:126-133`) and why a commit failure is not retried (`:135-140`, citing this
-  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6117`, and that Store consumes at
-  v1.338.0, `MMCA.Store/Directory.Packages.props:28`). That is discipline, not enforcement: nothing checks that a
+  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6186`, and that Store consumes at
+  v1.340.0, `MMCA.Store/Directory.Packages.props:28`). That is discipline, not enforcement: nothing checks that a
   new handler keeps its commit dependencies inside the delegate.
 - **Cosmos participation is silent.** A Cosmos context in a transactional scope is skipped without a warning
   (`DbContextFactory.cs:899-900`), so a future host mixing engines gets partial atomicity with no signal at the call
@@ -547,6 +549,29 @@ is a revision rather than a supersede.
    heading is at `MMCA.Common/CHANGELOG.md:6117` (its `TransactionCommitAmbiguousException` entry at `:6159`);
    Store consumes MMCA.Common v1.338.0 (`MMCA.Store/Directory.Packages.props:28`). The anchors restated in the
    dated revisions above stay as written.
+
+## Revision (2026-12-08)
+Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
+rules, the second commit-once path, the `CommitOutcomeUnknown` handling and every adoption count are unchanged;
+`ApplicationDbContext` is now a partial class, so the key-fix-up save moved into its `SaveChanges` file, and a
+few other anchors and the Store package pin moved.
+
+1. Anchors re-verified against current source: the key-fix-up save is in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.SaveChanges.cs`
+   (`NeedsKeyFixUpTransaction` `:99-105`, the no-open-transaction join conditions `:102-103`, the
+   `AutoTransactionBehavior` check `:104`, `SaveWithKeyFixUpTransactionAsync` `:128`, the sync
+   `SaveWithKeyFixUpTransaction` `:168`, `TryCommitAsync` `:208`, `TryCommit` `:227`, the single-source
+   exception `:222` and `:240`, the throw past the strategy `:157-158` and `:193-194`), so the file the
+   2026-12-06 revision lists as `ApplicationDbContext.cs` among the six referencing the exception is this one
+   (still six files); the scoped registrations are at `DependencyInjection.cs:116` and `:138`; the Aspire
+   retry predicate that skips `CommitOutcomeUnknown` is at `.../MMCA.Common.Aspire/Extensions.cs:111`
+   (`AuthenticatedServiceBase.cs:285` and `OfflineWriteQueue.cs:285` hold); the v1.135.0 CHANGELOG heading is at
+   `MMCA.Common/CHANGELOG.md:6186` (its `TransactionCommitAmbiguousException` entry at `:6228`) and the
+   v1.330.0 heading and entry cited in the 2026-12-06 revision are at `:270` and `:282`; Store consumes
+   MMCA.Common v1.340.0 on merged `main` (`MMCA.Store/Directory.Packages.props:28`, every `MMCA.Common.*`
+   entry at the same version); the ADR-006 trade-off is at `006-database-per-service.md:92` and the ADR-054
+   premise at `054-saga-compensation-and-reconciliation.md:292-293`. The anchors restated in the dated
+   revisions above stay as written.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

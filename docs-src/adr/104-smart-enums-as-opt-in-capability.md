@@ -30,6 +30,8 @@ null (Context, Decision points 9, 10, 12 and 13, Trade-offs; see Revision (2026-
 Revised 2026-12-06: the nullable converter's removal is promoted out of the Infrastructure
 baseline, so the shipped surface is eighteen declarations now rather than once the next release
 lands (Decision points 12 and 13, Trade-offs), and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after the Shared public-API baseline grew; the eighteen
+shipped declarations are unchanged.
 
 ## Context
 A bounded set of named values shows up everywhere in this workspace: the state that triggered a
@@ -186,8 +188,8 @@ whose members need behavior or data, and nothing in the framework pushes a consu
 
 12. **The surface is frozen public API.** Every member of the base and the factory is in
     `MMCA.Common.Shared`'s shipped baseline
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985`, `:1338-1342`,
-    `:1652-1654`), and the two converters are in Infrastructure's
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985`, `:1339-1343`,
+    `:1656-1658`), and the two converters are in Infrastructure's
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:477-480`): the name
     converter shipped with v1.289.0 (`:477-478`). The removed `NullableEnumerationValueConverter`
     is gone from that baseline, and Infrastructure's `PublicAPI.Unshipped.txt` carries no
@@ -267,7 +269,7 @@ whose members need behavior or data, and nothing in the framework pushes a consu
   fails a build when a set that would benefit from behavior stays a `switch`, and nothing fails when
   a trivial set is declared as a smart enumeration.
 - **Public API surface with one consumer.** Eighteen declarations across two packages, fourteen in
-  Shared (`Shared/PublicAPI.Shipped.txt:980-985`, `:1338-1342`, `:1652-1654`) and four in
+  Shared (`Shared/PublicAPI.Shipped.txt:980-985`, `:1339-1343`, `:1656-1658`) and four in
   Infrastructure (`Infrastructure/PublicAPI.Shipped.txt:477-480`), are frozen under ADR-015 and can only be removed
   as a breaking change, the way the nullable converter was.
 - **The JSON attribute does not inherit.** A concrete enumeration serialized outside `AddAPI`'s
@@ -481,6 +483,22 @@ and the anchors that moved are re-pointed.
    `MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985`, `:1338-1342`,
    `:1652-1654`; `MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:53`
    (the line that names `Enumeration<T>`).
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision, rationale, count or adoption changed: the shipped
+surface is still eighteen declarations (fourteen in Shared, four in Infrastructure) and the one
+Helpdesk set is still the only adopter. Only the Shared public-API baseline anchors moved, and they
+are re-pointed in Decision point 12 and the Trade-offs.
+
+1. Anchors re-verified against current source: Shared
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985` (unchanged),
+   `:1339-1343` (the five overrides: `Equals`, `GetHashCode`, `ToString`, `CanConvert`,
+   `CreateConverter`), `:1656-1658` (the static `All`, `FromName`, `FromValue`);
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Identifiers/IStronglyTypedId.cs:53` (the line that
+   names `Enumeration<T>`, unchanged). The plain enums cited in the 2026-10-26 revision now sit at
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:24` and
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23`; that
+   revision's anchors stay as written.
 
 ## Related
 [ADR-037](037-field-level-encryption-at-rest.md) (the precedent for recording a shipped, tested and

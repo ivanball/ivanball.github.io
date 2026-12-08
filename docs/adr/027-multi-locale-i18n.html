@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-027-multi-locale-internationalization-supersedes-adr-011">ADR-027: Multi-Locale Internationalization (Supersedes ADR-011)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer&#39;s clock except a conference schedule, which follows the event&#39;s own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework&#39;s own <code>SharedResource</code> pair before the English fallback, and the stale &quot;only coverage collection is chromium-only&quot; note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of <code>SupportedCultures.ResolveClosest</code>, the <code>Http.{status}</code> key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer&#39;s zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the <code>ci.yml</code> and <code>Directory.Packages.props</code> line shifts. Revised 2026-11-23: Decision 8 states that the <code>ui-e2e</code> run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the <code>ui-e2e</code> floor of 145 expected tests per engine, and anchors are refreshed. <strong>Supersedes <a href="011-single-locale-i18n.html">ADR-011</a></strong> (single-locale by design).</p>
+          <p>Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer&#39;s clock except a conference schedule, which follows the event&#39;s own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework&#39;s own <code>SharedResource</code> pair before the English fallback, and the stale &quot;only coverage collection is chromium-only&quot; note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of <code>SupportedCultures.ResolveClosest</code>, the <code>Http.{status}</code> key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer&#39;s zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the <code>ci.yml</code> and <code>Directory.Packages.props</code> line shifts. Revised 2026-11-23: Decision 8 states that the <code>ui-e2e</code> run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the <code>ui-e2e</code> floor of 145 expected tests per engine, and anchors are refreshed. Revised 2026-12-08: Decisions 1 and 8 state that a host widens the supported cultures through <code>Localization:SupportedCultures</code>, that Common&#39;s coverage gate covers the framework&#39;s own cultures, and that a culture a host adds is gated only once the host subclasses <code>AddedCultureTranslationTestsBase</code> (no consumer does yet), Decision 10 names the <code>sensitiveFileStagingFolderName</code> argument of <code>UseMauiDeviceCapabilities</code>, and anchors are refreshed. <strong>Supersedes <a href="011-single-locale-i18n.html">ADR-011</a></strong> (single-locale by design).</p>
           <h2 id="context">Context</h2>
           <p>ADR-011 recorded single-locale (en-US) as a deliberate, <em>revisitable</em> non-goal and sketched what
           re-introducing i18n would entail. That revisit has now happened: the framework adds first-class
@@ -271,8 +271,12 @@
           machine <code>Code</code>, which makes server-side error localization a keyed lookup rather than a rewrite.</p>
           <h2 id="decision">Decision</h2>
           <ol>
-          <li><p><strong>Supported cultures are an explicit allowlist: <code>en-US</code> (default) + <code>es</code>.</strong> Adding a locale is adding a
-          <code>.es.resx</code> sibling set and one allowlist entry, not new infrastructure.</p>
+          <li><p><strong>Supported cultures are an explicit allowlist, <code>en-US</code> (default) + <code>es</code> unless the host widens
+          it.</strong> The framework translates <code>SupportedCultures.FrameworkCultures</code> (<code>en-US</code>, <code>es</code>); a host
+          lists its own cultures under the <code>Localization:SupportedCultures</code> configuration key, which
+          <code>SupportedCultures.Configure</code> applies at startup and validates (default required, no pseudo
+          locale, no duplicates). Adding a locale is a configuration entry plus its translations, not new
+          infrastructure.</p>
           </li>
           <li><p><strong>Strings are externalized to <code>.resx</code>, co-located with the type that uses them, looked up by
           <code>IStringLocalizer&lt;T&gt;</code>.</strong> <code>AddLocalization()</code> is registered with <strong>no <code>ResourcesPath</code></strong> so a type&#39;s
@@ -336,20 +340,34 @@
           UI display). This closes the prior &quot;advisory only&quot; follow-up.</p>
           </li>
           <li><p><strong>Translation completeness is a fitness gate (ADR-015).</strong> <code>ResourceTranslationsAreComplete</code>
-          (<code>MMCA.Common.Testing.Architecture</code>, run as <code>LocalizationResourceTests</code> against <code>SupportedCultures.All</code>)
-          fails the build if any base <code>.resx</code> under <code>Source/</code> lacks a complete, non-empty sibling for a required
-          culture, so a new English string cannot ship without its Spanish translation. Coverage is <strong>verified,
-          not assumed</strong>, closing the prior &quot;no missing-key/translation-coverage gate&quot; follow-up. The rule is opt-in
-          and repo-agnostic (it takes the required-culture list), so the consumer apps can adopt the same gate for
-          their module <code>.resx</code>.</p>
-          <p><strong>Locale-addition governance.</strong> Adding a locale is a bounded, gated process: (a) add the culture to
-          <code>SupportedCultures.All</code>; (b) add the <code>.&lt;culture&gt;.resx</code> sibling for every base <code>.resx</code>; (c) the coverage
-          fitness gate then refuses to build until every key is translated. No other infrastructure change is
-          needed: <code>UseRequestLocalization</code>, the culture switcher, and the Identity <code>User.PreferredCulture</code> guard
-          all read <code>SupportedCultures</code>, so they cannot drift from the allowlist.</p>
+          (<code>MMCA.Common.Testing.Architecture</code>) fails the build if any base <code>.resx</code> under <code>Source/</code> lacks a
+          complete, non-empty sibling for a required culture, so a new English string cannot ship without its
+          translation. Common runs it as <code>LocalizationResourceTests</code> against
+          <code>SupportedCultures.FrameworkCultures</code> minus the default, with a floor of three base resources so a
+          wrong scan root cannot pass having checked nothing. Coverage is <strong>verified, not assumed</strong>, closing the
+          prior &quot;no missing-key/translation-coverage gate&quot; follow-up. The rule is opt-in and repo-agnostic (it
+          takes the required-culture list), so the consumer apps can adopt the same gate for their module
+          <code>.resx</code>.</p>
+          <p><strong>Locale-addition governance.</strong> Adding a locale is a bounded, gated process, owned by the host:
+          (a) add the culture to the host&#39;s <code>Localization:SupportedCultures</code> list; (b) supply its translations,
+          the framework&#39;s error codes through <code>AddErrorResources&lt;TResource&gt;</code> and the framework UI strings
+          through <code>AddUiResourceTranslations&lt;TFrameworkResource, TTranslations&gt;</code>, plus a <code>.&lt;culture&gt;.resx</code>
+          sibling for every base <code>.resx</code> of the host&#39;s own; (c) subclass <code>AddedCultureTranslationTestsBase</code>
+          in the host&#39;s architecture tests, listing in <code>FrameworkResourceTranslations</code> each framework
+          resource anchor the host renders against the host types that translate it; that subclass then
+          fails the build until every listed framework resource and every host resource is translated for
+          each culture whose language the framework does not ship. The framework check covers only the
+          anchors the subclass lists: nothing discovers which framework resources a host renders. The base
+          is opt-in and no consumer subclasses it today; ADC&#39;s and Store&#39;s existing completeness gates
+          hard-code <code>RequiredCultures =&gt; [&quot;es&quot;]</code> and do not read <code>Localization:SupportedCultures</code>, so a host
+          that widens its list without writing the subclass gets no build gate for the added culture.
+          English is the runtime fallback. No other infrastructure change is needed: <code>UseRequestLocalization</code>, the culture
+          switcher, and the Identity <code>User.PreferredCulture</code> guard all read <code>SupportedCultures.All</code>, so they
+          cannot drift from the allowlist.</p>
           <p><strong>Development-only pseudo-localization.</strong> A Windows-standard pseudo-locale, <code>qps-Ploc</code>
           (<code>SupportedCultures.PseudoLocale</code>), is available as a developer diagnostic and is deliberately kept out of
-          <code>SupportedCultures.All</code> so the coverage gate never demands a <code>.qps-Ploc.resx</code> sibling. It is offered only
+          <code>SupportedCultures.All</code>: <code>Validate</code> rejects it in a configured culture list, so it never becomes a
+          supported culture that a translation gate could demand a <code>.qps-Ploc.resx</code> sibling for. It is offered only
           when the host runs in Development: <code>UseCommonRequestLocalization</code> adds it to the request-localization
           allowlist under <code>IsDevelopment()</code>, and <code>MapCultureEndpoint</code> honors it from the culture switcher only under
           the same guard. When it is the active UI culture, a <code>PseudoStringLocalizerFactory</code> decorator (registered
@@ -368,13 +386,13 @@
           then waits for network idle before reading the page (<code>:49-63</code>), because a reload-and-retry only
           repeats the race between the two renders (<code>:36-43</code>). The gate is <strong>required on
           all three browser engines</strong>, not just one: <code>ui-e2e</code> is a <code>chromium, firefox, webkit</code> matrix whose
-          legs are each a required merge check (<code>MMCA.Common/.github/workflows/ci.yml:356</code>, the matrix at
-          <code>:364-365</code>, the required-gate comment at <code>:366-368</code>), and the run step executes the whole E2E
-          project on every leg with no per-class or per-browser filter (<code>:511-519</code>, the <code>dotnet test</code>
-          command at <code>:519</code>). That command passes <code>--minimum-expected-tests 145</code>, a floor about 5 percent
+          legs are each a required merge check (<code>MMCA.Common/.github/workflows/ci.yml:368</code>, the matrix at
+          <code>:377</code>, the required-gate comment at <code>:378-380</code>), and the run step executes the whole E2E
+          project on every leg with no per-class or per-browser filter (<code>:523-531</code>, the <code>dotnet test</code>
+          command at <code>:531</code>). That command passes <code>--minimum-expected-tests 145</code>, a floor about 5 percent
           under the measured per-engine total, so a discovery fault that runs a fraction of the gallery
-          fails the leg instead of passing on one test (<code>:516-519</code>). The run step is gated on a
-          code change (<code>:512</code>), so a docs-only PR skips it while each leg&#39;s check still reports. A leak-guard
+          fails the leg instead of passing on one test (<code>:528-531</code>). The run step is gated on a
+          code change (<code>:524</code>), so a docs-only PR skips it while each leg&#39;s check still reports. A leak-guard
           test asserts the sentinel is absent under <code>en-US</code> (<code>PseudoLocalizationE2ETests.cs:71-72</code>).
           Production hosts are unchanged: they keep
           <code>qps-Ploc</code> Development-only.</p>
@@ -460,7 +478,7 @@
           (an <code>IMauiInitializeService</code>, so it runs inside <code>MauiAppBuilder.Build()</code> before any window exists)
           restores the persisted culture at startup through that same thread-defaults-only path, the hybrid
           counterpart to the WASM <code>MmcaCultureBootstrap</code>. Both are wired by
-          <code>UseMauiDeviceCapabilities()</code> so no head can be left half-configured, with <code>UseMauiCulture()</code>
+          <code>UseMauiDeviceCapabilities(sensitiveFileStagingFolderName)</code> so no head can be left half-configured, with <code>UseMauiCulture()</code>
           separately callable.</p>
           <p><strong>The thread-defaults-only rule binds the dependencies too (amended 2026-09-15).</strong> The rule
           above only holds if NO code on the render path assigns <code>CurrentCulture</code>/<code>CurrentUICulture</code>, and
@@ -491,7 +509,7 @@
           locale needs the same language fallback request localization does, so
           <code>SupportedCultures.ResolveClosest</code> supplies it for the hybrid head (<code>es-MX</code> resolves to <code>es</code>), and it
           never returns the pseudo locale
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:51</code>, called from
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:149</code>, called from
           <code>.../MMCA.Common.UI.Maui/Globalization/MauiCultureStore.cs:43</code>); web heads keep the parent-culture
           matching of ASP.NET request localization (<code>UseCommonRequestLocalization</code>,
           <code>.../MMCA.Common.API/Startup/WebApplicationExtensions.cs:53-73</code>). The other callers are
@@ -501,8 +519,8 @@
           restored at <code>:43</code>). Registration stores the request&#39;s UI culture, resolved through it, as a new
           account&#39;s preference when the user implements <code>IUserPreferences</code> and has none, skipping the
           pseudo-locale and storing nothing for the default
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:340</code>,
-          the seeding at <code>:776-784</code>, resolved at <code>:801</code>), so the confirmation email, composed later outside the request, speaks the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:61</code>,
+          the seeding at <code>:126-134</code>, resolved at <code>:151</code>), so the confirmation email, composed later outside the request, speaks the
           language the account registered in. The active culture still reaches the services as <code>Accept-Language</code>: the
           hybrid head already shares <code>CultureDelegatingHandler</code> through <code>AddUIShared</code>, so once
           <code>CurrentUICulture</code> is right, localized backend errors follow with no extra wiring.</p>
@@ -511,7 +529,7 @@
           zone (added 2026-10-06).</strong> Instants are stored and serialized in UTC. <code>MMCA.Common.UI</code> renders
           them on the viewer&#39;s clock through <code>ViewerTimeZone</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:23</code>, registered
-          by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs:245</code>): it reads the browser&#39;s IANA
+          by <code>AddUIShared</code> at <code>.../MMCA.Common.UI/DependencyInjection.cs:256</code>): it reads the browser&#39;s IANA
           zone once per scope through JS interop and resolves it with <code>TimeZoneInfo</code> (<code>:55-91</code>, <code>:122-125</code>).
           Until the zone resolves (SSR prerender, the first interactive render, a host without JS),
           <code>ToViewerTime</code> converts to UTC (<code>:37</code>, <code>:101</code>) but <code>Format</code> renders an empty placeholder rather
@@ -772,6 +790,64 @@
           ADC&#39;s <code>CurrentEventSelector.cs:67-87</code> (<code>GetLiveWindowUtc</code>) with the zone lookup at <code>:85</code> (were
           <code>:66-76</code> and <code>:74</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The cultures, the gates and the hybrid path are unchanged in
+          behavior; Decisions 1 and 8 now state that the supported list is host-configurable and how a host
+          can gate the cultures it adds, Decision 10 names the argument <code>UseMauiDeviceCapabilities</code> takes, and
+          the anchors moved.</p>
+          <ol>
+          <li>Decision 1: <code>SupportedCultures.All</code> is no longer a fixed list. The framework ships
+          <code>FrameworkCultures</code> = <code>en-US</code>, <code>es</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:42</code>), and a host
+          widens it through the <code>Localization:SupportedCultures</code> key (<code>:26</code>), applied by <code>Configure</code>
+          (<code>:64-92</code>, called from <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:64</code>
+          and <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:50</code>) and checked by
+          <code>Validate</code> (<code>SupportedCultures.cs:101-126</code>: well-formed names, the default required, the pseudo
+          locale and duplicates rejected). <code>All</code> returns the configured list, default first (<code>:52</code>).</li>
+          <li>Decision 8: Common&#39;s <code>LocalizationResourceTests</code> runs <code>ResourceTranslationsAreComplete</code> against
+          <code>FrameworkCultures</code> minus the default, not <code>All</code>, with <code>MinimumBaseResources</code> 3
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/LocalizationResourceTests.cs:14-21</code>;
+          the rule&#39;s <code>minimumBaseResources</code> parameter at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.Localization.cs:22</code>).
+          A culture a host adds is gated only by a host subclass of the opt-in
+          <code>AddedCultureTranslationTestsBase</code>
+          (<code>.../MMCA.Common.Testing.Architecture/Bases/Ui/AddedCultureTranslationTestsBase.cs:10</code>), which
+          reads the host settings files and requires the framework resource anchors the subclass lists in
+          <code>FrameworkResourceTranslations</code> (<code>:27</code>, checked at <code>:42-43</code>) and every host resource (<code>:46-47</code>) to
+          translate each configured culture whose language the framework does not ship (<code>:50-62</code>). No
+          consumer subclasses it today: ADC&#39;s and Store&#39;s completeness gates hard-code
+          <code>RequiredCultures =&gt; [&quot;es&quot;]</code>
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Ui/TranslationCompletenessTests.cs:15</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Ui/TranslationCompletenessTests.cs:15</code>),
+          so step (c) of the locale-addition process is writing that subclass. The pseudo locale stays out of
+          any configured list because <code>Validate</code> rejects it (<code>SupportedCultures.cs:111-113</code>). The host supplies those translations through
+          <code>AddErrorResources&lt;TResource&gt;</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:146</code>)
+          and <code>AddUiResourceTranslations&lt;TFrameworkResource, TTranslations&gt;</code>
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:386</code>). The locale-addition steps are rewritten to match.</li>
+          <li>Decision 10: <code>UseMauiDeviceCapabilities</code> takes a <code>sensitiveFileStagingFolderName</code> argument and has
+          no parameterless overload
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/HostingDependencyInjection.cs:40</code>); it calls
+          <code>UseMauiCulture()</code> at <code>:51</code>.</li>
+          <li>Anchors re-verified against current source: the <code>ui-e2e</code> job at <code>ci.yml:368</code>, its matrix at
+          <code>:377</code> (<code>fail-fast: false</code> at <code>:375</code>), the required-gate comment at <code>:378-380</code>, the run step at
+          <code>:523-531</code> with its <code>if</code> at <code>:524</code>, <code>E2E_BROWSER</code> at <code>:527</code>, the floor comment at <code>:528-530</code> and
+          <code>dotnet test</code> at <code>:531</code> (the 2026-12-06 <code>:356</code>, <code>:364-365</code>, <code>:366-368</code>, <code>:511-519</code>, <code>:512</code>,
+          <code>:515</code>, <code>:516-519</code> and <code>:519</code> are stale); <code>Http.Status</code> at <code>SharedResource.resx:859</code>, the eleven
+          <code>Http.{status}</code> keys at <code>:862-892</code>, <code>Http.TransportFailure</code> at <code>:895</code>, <code>Http.Timeout</code> at <code>:898</code>,
+          <code>Http.MalformedResponse</code> at <code>:901</code> and <code>Http.FileTooLarge</code> at <code>:904</code>, at the same lines in
+          <code>SharedResource.es.resx</code> (the 2026-12-06 <code>:856</code>, <code>:859-889</code>, <code>:892</code>, <code>:895</code>, <code>:898</code> and <code>:901</code>
+          are stale; <code>Common.Error.Load</code> at <code>:82</code> and <code>Common.Button.Cancel</code> at <code>:271</code> still hold); the
+          MudBlazor 9.14.0 pin at <code>MMCA.Common/Directory.Packages.props:269</code> (the 2026-12-06 <code>:267</code> is
+          stale; <code>MudTranslations.cs:7-8</code> still holds, so the gap between the v9.6.0 keys and the pin
+          remains); <code>SupportedCultures.ResolveClosest</code> at <code>SupportedCultures.cs:149</code> (was <code>:51</code>);
+          registration&#39;s culture seeding, now in the partial
+          <code>.../MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs</code>, called at <code>:61</code>,
+          <code>SeedRegistrationCulture</code> at <code>:126-134</code>, and <code>RequestCulture</code> at <code>:143-153</code> skipping the
+          pseudo-locale at <code>:146</code>, calling <code>ResolveClosest</code> at <code>:151</code> and storing nothing for the default at
+          <code>:152</code> (the 2026-12-06 <code>AuthenticationServiceBase.cs:340</code>, <code>:776-784</code>, <code>:793-803</code>, <code>:796</code>, <code>:801</code>
+          and <code>:802</code> are stale); <code>ViewerTimeZone</code> registered by <code>AddUIShared</code> at
+          <code>.../MMCA.Common.UI/DependencyInjection.cs:256</code> (the 2026-12-06 <code>:245</code> is stale).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="011-single-locale-i18n.html">ADR-011</a> (superseded), <a href="013-result-pattern.html">ADR-013</a> (the <code>Error.Code</code>
           this localizes on), <a href="015-architecture-fitness-functions.html">ADR-015</a> (the i18n gates now live here: the <code>MA0076</code> culture-less
@@ -806,6 +882,7 @@
             <li><a href="#revision-2026-10-31">Revision (2026-10-31)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -86,6 +86,8 @@ Revised 2026-12-06: the Status now records that MMCA.Store adopts the app-link h
 but serves no certificate fingerprint or Apple team id yet, the client flow and scheme-hijack trade-off name the proof key, the incoming-link bullet names the
 framework helper and the fragment, the link sets gain `/auth/sign-in-link`, and the hostname
 trade-off counts eight embedded values now guarded by an architecture test; see Revision below.
+Revised 2026-12-08: anchors refreshed after `OAuthComplete.razor` grew and later releases pushed the
+v1.332.0 `CHANGELOG.md` entry down; see Revision below.
 ## Context
 Three mobile flows all need a URL to leave the web world and land inside the MAUI app:
 
@@ -135,10 +137,10 @@ single-use code and the UI exchanges it out-of-band via POST.
   `result.Properties` at `:139`, the returned `state` at `:145`), then
   hands both to the shared `/auth/oauth-complete` page by navigating to it (`:152-153`). That page
   owns the rest, exactly as it does on web heads: it reads the verifier kept for the returned
-  `state` (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:77`), refuses the code
-  when `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt (`:79`), and
-  otherwise `:90` calls `IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)`, which returns
-  `Result<AuthenticationResponse>` so the page branches on `result.IsFailure` (`:91`) rather than on
+  `state` (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:91`), refuses the code
+  when `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt (`:93`), and
+  otherwise `:104` calls `IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)`, which returns
+  `Result<AuthenticationResponse>` so the page branches on `result.IsFailure` (`:105`) rather than on
   an exception. The service's `ExchangeOAuthCodeAsync`
   (`Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:86`) POSTs the existing
   anonymous `auth/oauth/exchange`, carrying the verifier as `CodeVerifier`, through the shared
@@ -212,7 +214,7 @@ Container Apps environment domain (the comment at
   registered for the same scheme (scheme hijack). Accepted: the redirect carries only a two-minute
   single-use code (`OAuthControllerBase.cs:104`) plus the client's own `state` value, the exchange is
   one-shot, the completion page refuses a code that no attempt on this device started
-  (`OAuthComplete.razor:79`), and platform app-link verification does not exist for custom schemes
+  (`OAuthComplete.razor:93`), and platform app-link verification does not exist for custom schemes
   anywhere. The main mitigation is the proof key: a native flow's token pair is stashed under a
   cache key bound to its S256 challenge (`OAuthControllerBase.cs:258-262`, the key built at
   `:380-383`), so a captured code redeems nothing without the verifier the app kept.
@@ -714,3 +716,17 @@ MMCA.ADC anchors moved after the v1.332.0 to v1.338.0 releases.
    `:190`; `MobileHostParityTests.cs` fact `:25`, asserts `:46-50`, reads `:34-35`;
    `MMCA.ADC.CI.slnf:62`. Every live citation above is updated; the dated entries keep the values
    they recorded.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the client flow, the proof key, the completion
+page's refusal of a code no local attempt started and the scheme-hijack trade-off are unchanged. Only
+anchors moved: `OAuthComplete.razor` grew above its completion logic, and the releases after
+v1.332.0 pushed that entry down in `MMCA.Common/CHANGELOG.md`.
+
+1. **Anchors re-verified against current source:** in Common,
+   `Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor`: `FindCodeVerifierAsync`
+   `:91`, `TryCompleteAsync(State)` `:93` (the refusal branch `:93-100`), `ExchangeOAuthCodeAsync(Code,
+   codeVerifier)` `:104`, `result.IsFailure` `:105`; the v1.332.0 entry in `MMCA.Common/CHANGELOG.md`
+   at `:189` (the breaking `codeVerifier` parameter at `:199`, the proof key at `:207`). The live
+   client-flow bullet and the scheme-hijack trade-off now cite these; the dated entries keep the
+   values they recorded.

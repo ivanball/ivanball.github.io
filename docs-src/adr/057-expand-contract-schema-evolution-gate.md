@@ -24,22 +24,23 @@ missing base ref before it diffs and takes the base from the checkout's all-bran
 than fetching it; the docs-only filter now leaves three ops-only repo files out of `code` and counts
 coverage baselines only on a pull request; the 2026-11-30 per-handler inbox migrations are recorded
 as an override case the INCLUDE-superset reasoning does not cover; MMCA.Helpdesk now runs the
-model-drift gate but still not the shape guard; and anchors refreshed.
+model-drift gate but still not the shape guard; and anchors refreshed. Revised 2026-12-08: anchors
+refreshed after the MMCA.ADC deploy workflow grew ahead of the migration and rollback steps.
 
 ## Context
 ADR-030 decides **who** applies a migration: every service host runs `DatabaseInitStrategy = Migrate`
 and self-applies its pending EF Core migrations at startup as the sole migrator, with no deploy-step
 `sqlcmd` backstop (`MMCA.Store/.github/workflows/deploy.yml:1948-1958`,
-`MMCA.ADC/.github/workflows/deploy.yml:2199-2212`). It says nothing about what **shape** a migration
+`MMCA.ADC/.github/workflows/deploy.yml:2233-2245`). It says nothing about what **shape** a migration
 may take.
 
 That gap is load-bearing because production rollback is **revision-only**. When the post-deploy smoke
 gate fails, the deploy rolls back each container app whose newest revision is not live, copying its
 newest healthy, active earlier revision with `az containerapp revision copy --from-revision`
-(`MMCA.Store/.github/workflows/deploy.yml:2180`, `MMCA.ADC/.github/workflows/deploy.yml:2394`). An
+(`MMCA.Store/.github/workflows/deploy.yml:2180`, `MMCA.ADC/.github/workflows/deploy.yml:2427`). An
 app whose newest revision is already serving all traffic is skipped, so a smoke failure on a fleet
 that activated fully rolls nothing back (`MMCA.Store/.github/workflows/deploy.yml:2149-2157`,
-`:2159-2170`; `MMCA.ADC/.github/workflows/deploy.yml:2365-2367`, `:2371-2378`). For an app that is
+`:2159-2170`; `MMCA.ADC/.github/workflows/deploy.yml:2395-2400`, `:2404-2412`). For an app that is
 rolled back, the copy reverts the **image** and nothing else:
 the new revision already migrated the database on boot, and no down-migration runs. The previous
 release therefore keeps serving traffic against the **new** schema, which is exactly the statement
@@ -483,6 +484,23 @@ repos.
    `postgresql-canary` `:251`, canary `dotnet-ef` install `:293-304`, canary run `:314-318`.
    `canary-postgresql.ps1:197` and `:222` and the CONTRIBUTING anchors still hold as cited in the
    live sections.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the five-operation regex, the marker grep, the
+`Up()`-only scan, the revision-only rollback with its live-app skip and the absence of a deploy-time
+`sqlcmd` backstop are unchanged in both repos. What moved is the MMCA.ADC deploy workflow, which grew
+ahead of its migration and rollback steps, and one MMCA.Store integration-test anchor.
+
+1. Anchors re-verified against current source: MMCA.ADC startup-migrate note
+   `MMCA.ADC/.github/workflows/deploy.yml:2233-2245` (Phase 4 header `:2232`), rollback comment
+   `:2395-2400` (after the `::error::` smoke-failure line `:2394`), live-app skip (Guard 1)
+   `:2404-2412` (skip echo `:2409`), `revision copy` `:2427`, integration-test `sqlcmd` install
+   `:1047` and wait `:1067`; MMCA.Store integration-test `sqlcmd` wait
+   `MMCA.Store/.github/workflows/deploy.yml:854`. Still holding as cited: MMCA.Store startup-migrate
+   note `:1948-1958`, rollback comment `:2149-2157`, live-app skip `:2159-2170`, `revision copy`
+   `:2180`, model-drift gate `:521-535`, guard step `:537` (regex `:587`, marker `:588`, `::error::`
+   `:589`); MMCA.ADC guard step `:360` (regex `:406`, marker `:407`, `::error::` `:408`) and
+   model-drift gate `:602`.
 
 ## Related
 ADR-030 (decides that each service self-applies its migrations at startup, which is precisely why a

@@ -1,12 +1,13 @@
 # ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)
 
 ## Status
-Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (`MMCA.Common/CHANGELOG.md:120`, the tokens-and-keys
-entry at `:126`, the algorithm entry at `:136`, the discovery entry at `:145`) and deployed to MMCA.ADC and
+Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (`MMCA.Common/CHANGELOG.md:189`, the tokens-and-keys
+entry at `:195`, the algorithm entry at `:205`, the discovery entry at `:214`) and deployed to MMCA.ADC and
 MMCA.Store production on 2026-12-04. Builds on [ADR-004](004-authentication-dual-fetch.md) (services
 validate Identity's tokens through JWKS and OIDC discovery) and [ADR-050](050-jwt-refresh-token-rotation.md)
 (the refresh-token lifetime that bounds a rotation's overlap). Revised 2026-12-06: anchors refreshed after
-the v1.335.0 to v1.338.0 releases and the infra and runbook edits that moved them.
+the v1.335.0 to v1.338.0 releases and the infra and runbook edits that moved them. Revised 2026-12-08:
+anchors refreshed after the v1.339.0 release and the ADC infra edits that moved them.
 
 ## Context
 The NSA advisory of 2026-12-02 set a 3072-bit interim floor for classical RSA. Both production Identity
@@ -45,18 +46,18 @@ hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three 
    (`.../Auth/RsaJwksProvider.cs:59-66`), so a validator that ignores `kid` still gets the signing key,
    and every local validator accepts the additional keys (`JwksSettings.cs:179-184`). Both apps wire this
    in Bicep: `jwksKeyId` names the current kid (`MMCA.ADC/infra/main.bicep:70`, `MMCA.Store/infra/main.bicep:78`),
-   `previousJwksKeyId` the outgoing one (`MMCA.ADC/infra/main.bicep:204`, `MMCA.Store/infra/main.bicep:167`),
-   and when a previous public key is supplied (`hasPreviousRsaKey`, `MMCA.ADC/infra/main.bicep:201`,
+   `previousJwksKeyId` the outgoing one (`MMCA.ADC/infra/main.bicep:210`, `MMCA.Store/infra/main.bicep:167`),
+   and when a previous public key is supplied (`hasPreviousRsaKey`, `MMCA.ADC/infra/main.bicep:207`,
    `MMCA.Store/infra/main.bicep:164`) the Identity app gets `Jwks__AdditionalKeys__0__KeyId`,
    `__Algorithm` (`RS256`), `__RsaPublicKeyPem` and `Jwt__MinimumRsaKeySizeBits` = `2048`
-   (`MMCA.ADC/infra/main.bicep:2795-2800`, `MMCA.Store/infra/main.bicep:2489-2494`).
+   (`MMCA.ADC/infra/main.bicep:2814-2819`, `MMCA.Store/infra/main.bicep:2489-2494`).
 3. **Discovery advertises what the JWKS publishes.** `id_token_signing_alg_values_supported` is the distinct
    `alg` values of the published keys, current key first, and RS256 only when no provider or no key is
    configured (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:33`,
    `:132`, `:142-150`). The JWKS carries `alg` per key (`RsaJwksProvider.cs:88`, passed for the current
    key at `:59` and each additional key at `:65`). A rotation to another algorithm therefore changes
    configuration only: the new key's algorithm appears in discovery the moment it is published. `Jwt:SigningAlgorithm` accepts RS256 (default), PS256, ES384 (P-384 only) and HS256
-   (`MMCA.Common/CHANGELOG.md:136`), and asymmetric validators accept exactly RS256, PS256 and ES384
+   (`MMCA.Common/CHANGELOG.md:205`), and asymmetric validators accept exactly RS256, PS256 and ES384
    (`MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:24-25`). Both well-known documents are served with
    `Cache-Control: public, max-age=300` (`.../Startup/Endpoints/JwksEndpointExtensions.cs:28`).
 4. **Post-quantum items are watched, not adopted.** ML-DSA token signing is deliberately not adopted. The
@@ -87,7 +88,7 @@ hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three 
 - **A manual removal step.** The overlap ends only when an operator deletes the previous key and redeploys;
   nothing expires it automatically.
 - **Breaking for consumers.** A non-Development host with a key below 3072 bits fails to start after the
-  upgrade until it rotates or sets the override (`MMCA.Common/UPGRADING.md:72`). The JWT validators' clock
+  upgrade until it rotates or sets the override (`MMCA.Common/UPGRADING.md:151`). The JWT validators' clock
   skew also drops to 30 seconds (`MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:22`).
 
 ## Alternatives rejected
@@ -114,7 +115,7 @@ hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three 
   "JWKS signing-key rotation" in `MMCA.ADC/infra/OPERATIONS.md:949` and "JWKS signing-key rotation
   (planned)" in `MMCA.Store/infra/OPERATIONS.md:663`.
 - **Consumer adoption**: generate 3072-bit pairs, and rotate with the previous public key as a
-  `Jwks:AdditionalKeys` entry and the 2048 override only while it is configured (`MMCA.Common/UPGRADING.md:83`).
+  `Jwks:AdditionalKeys` entry and the 2048 override only while it is configured (`MMCA.Common/UPGRADING.md:162`).
 - **Watch**: the Container Apps edge for hybrid post-quantum key exchange and a TLS 1.3 minimum; the token
   libraries for ML-DSA support.
 
@@ -136,6 +137,25 @@ state and is not re-measured here.
    `MMCA.Store/infra/OPERATIONS.md:663`; unknown-kid refresh `MMCA.Store/infra/OPERATIONS.md:697-699`
    (ADC `:977-979`); retire step `MMCA.Store/infra/OPERATIONS.md:700-704` (ADC `:980-984`); test key
    size `EphemeralRsaKeyPair.cs:39` and `JwtTokenGenerator.cs:46`, `:65`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision, the key-size floor, the `kid` rotation wiring and
+the derived discovery are unchanged; only anchors moved, after the v1.339.0 release grew
+`MMCA.Common/CHANGELOG.md` and `MMCA.Common/UPGRADING.md` and `MMCA.ADC/infra/main.bicep` gained text.
+The anchors listed in the 2026-12-06 revision for those three files are stale; the live sections above
+now carry the current ones. The Store Bicep anchors, the runbook anchors and the Common source anchors
+are unchanged. Production state (the 2026-12-04 deploy, the served 3072-bit key, the edge TLS
+measurements, the pending 2026-12-11 removal step) is live state and is not re-measured here; source
+confirms only the kid names.
+
+1. Anchors re-verified against current source: v1.332.0 release `MMCA.Common/CHANGELOG.md:189`,
+   tokens-and-keys `:195`, signing algorithms `:205`, JWKS and discovery `:214`; breaking start-up note
+   `MMCA.Common/UPGRADING.md:151` (under the v1.332.0 heading at `:147`), key and rotation guidance
+   `:162`; `hasPreviousRsaKey` and `previousJwksKeyId` at `MMCA.ADC/infra/main.bicep:207`, `:210`
+   (Store unchanged at `MMCA.Store/infra/main.bicep:164`, `:167`); the previous-key env block at
+   `MMCA.ADC/infra/main.bicep:2814-2819` (Store unchanged at `MMCA.Store/infra/main.bicep:2489-2494`);
+   current kid `MMCA.ADC/infra/main.bicep:70` and `MMCA.Store/infra/main.bicep:78`; additional-key
+   `Algorithm` default `JwksSettings.cs:219`; JWKS `alg` set in `RsaJwksProvider.cs:88`.
 
 ## Related
 [ADR-004](004-authentication-dual-fetch.md) (JWKS and discovery validation),

@@ -7,6 +7,8 @@ three consumers) is recorded as a companion gate, and the `IEventBus` anchors mo
 2026-12-06: `EventConventionTestsBase` now carries nine rules (event-name uniqueness and the
 no-entity rules for integration events and internal commands joined it), the broker hop is the
 framework's own System.Text.Json transport rather than MassTransit (ADR-118), and anchors moved.
+Revised 2026-12-08: re-verified with no decision change; the `SchemaVersion` release (1.69.0) and
+all three consumers resolving the current rule set are now confirmed from source.
 
 ## Context
 Integration events cross service boundaries (Identity → Conference, Conference ↔ Engagement, …) and
@@ -319,3 +321,23 @@ code rather than MassTransit, and several anchors moved.
      most-derived override kept at `:232` (was `:84-86`).
    - `IntegrationEvents(map)`: `ArchitectureRules.Events.cs:309-318` (was `:155-164`), with
      `includeFrameworkLayers = map.ModuleNames.Count == 0` at `:311`.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The versioning policy, the upcaster rule, the payload-purity
+amendment and every live-section anchor are unchanged; two statements about adoption are now
+confirmed from source rather than taken as recorded.
+
+1. Decision item 4's release half holds: `SchemaVersion` shipped in MMCA.Common 1.69.0, whose
+   changelog entry records the `virtual int SchemaVersion` with default `1`
+   (`MMCA.Common/CHANGELOG.md:7874`, `:7877-7878`). The one-pass consumer sweep is a historical
+   event that source cannot confirm; the item stays as the policy it states.
+2. The Trade-offs claim that all three consumer trees track the current rule set holds: ADC, Store
+   and Helpdesk each pin `MMCA.Common.Testing.Architecture` 1.341.0
+   (`MMCA.ADC/Directory.Packages.props:195`, `MMCA.Store/Directory.Packages.props:49`,
+   `MMCA.Helpdesk/Directory.Packages.props:96`).
+3. Anchors re-verified against current source:
+   - The Rationale's build-gated MassTransit ban still holds: `DependencyVersionTests` fails on any
+     `MassTransit*` PackageVersion
+     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:13-21`).
+     The 2026-12-06 Revision keeps its `Directory.Packages.props` anchor as recorded on that date.

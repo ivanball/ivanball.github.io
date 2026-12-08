@@ -257,7 +257,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-125-parameterized-sql-only-enforced-by-a-fitness-gate">ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0.</p>
+          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0.</p>
           <h2 id="context">Context</h2>
           <p>The supported way to read data is the repository plus specification contract
           (<a href="055-repository-and-specification-contract.html">ADR-055</a>), and LINQ answers almost everything. It does
@@ -278,9 +278,9 @@
           <p>The framework also runs on four engines (<a href="018-polyglot-persistence.html">ADR-018</a>), and one of them has
           no SQL command surface at all, so &quot;raw SQL&quot; cannot be offered as a capability every host has. Before
           v1.192.0 the landing shape for a raw scalar read was four keyless <code>ValReturn&lt;T&gt;</code> entities mapped to no
-          table and queried by nobody (<code>MMCA.Common/CHANGELOG.md:3645-3651</code>); the pair of additions this record
-          covers shipped in v1.192.0 (<code>MMCA.Common/CHANGELOG.md:3530</code>, the interface at <code>:3600-3609</code> and the
-          fitness base at <code>:3610-3613</code>).</p>
+          table and queried by nobody (<code>MMCA.Common/CHANGELOG.md:3714-3720</code>); the pair of additions this record
+          covers shipped in v1.192.0 (<code>MMCA.Common/CHANGELOG.md:3599</code>, the interface at <code>:3669-3678</code> and the
+          fitness base at <code>:3679-3682</code>).</p>
           <h2 id="decision">Decision</h2>
           <p>Give raw SQL exactly one door whose signature makes the unsafe call uncompilable, and ban the four raw
           EF members in module code with a fitness test rather than a guideline.</p>
@@ -297,14 +297,14 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/EFRawSqlQueryExecutor.cs:29</code>)
           resolves the host&#39;s default physical source (<code>:51</code>), and it is registered only when that default
           source is on a relational engine
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:511</code>, registration at
-          <code>:513</code>). A Cosmos-default host has no registration, so a service that injects the interface there
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:517</code>, registration at
+          <code>:519</code>). A Cosmos-default host has no registration, so a service that injects the interface there
           fails with an unresolved-service error rather than on its first statement. The interface
           (<code>IRawSqlQueryExecutor.cs:17-23</code>), the executor (<code>EFRawSqlQueryExecutor.cs:19-25</code>) and the
-          registration method (<code>DependencyInjection.cs:492-498</code>) all document the missing registration and
+          registration method (<code>DependencyInjection.cs:498-504</code>) all document the missing registration and
           its timing: at container build in Development, where the default host validates the container, and
           on first resolution elsewhere (<code>IRawSqlQueryExecutor.cs:21-22</code>, <code>EFRawSqlQueryExecutor.cs:23-24</code>,
-          <code>DependencyInjection.cs:496-497</code>). No host in the four repos sets <code>ValidateOnBuild</code> itself, and the
+          <code>DependencyInjection.cs:502-503</code>). No host in the four repos sets <code>ValidateOnBuild</code> itself, and the
           hosts that register the executor build through <code>WebApplication.CreateBuilder</code> (for example
           <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:13</code>), so the container is validated at
           startup only where the default builder turns validation on (the Development environment), and
@@ -313,8 +313,8 @@
           <code>IDbContextFactory</code> and calls EF&#39;s <code>Database.SqlQuery&lt;T&gt;</code> on it (<code>EFRawSqlQueryExecutor.cs:52</code>), so
           the read shares the caller&#39;s connection and any transaction an <code>ITransactional</code> command opened. It is
           registered scoped, by the call that follows the singleton <code>IQueryableExecutor</code> and deliberately not a
-          singleton itself (<code>DependencyInjection.cs:118</code>, the sibling at <code>:113</code> and the reason at <code>:115-117</code>;
-          the scoped registration itself at <code>:513</code>), and is <code>internal sealed</code> (<code>EFRawSqlQueryExecutor.cs:29</code>),
+          singleton itself (<code>DependencyInjection.cs:124</code>, the sibling at <code>:119</code> and the reason at <code>:121-123</code>;
+          the scoped registration itself at <code>:519</code>), and is <code>internal sealed</code> (<code>EFRawSqlQueryExecutor.cs:29</code>),
           so the abstraction is the only public surface.</li>
           <li><strong>The ban is a test, not a paragraph.</strong> <code>ModuleCode_UsesParameterizedSqlOnly</code>
           (<code>RawSqlConventionTestsBase.cs:67</code>) scans the <code>.cs</code> files of every mapped module and fails on member
@@ -626,6 +626,26 @@
           <code>AdcArchitectureMap.cs:51-54</code> still hold as cited. The earlier revisions and Status sentences keep
           their anchors as recorded on their dates.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the <code>FormattableString</code>-only contract, the
+          conditional relational registration and its timing, the fitness base, the one-entry <code>AllowedFiles</code>
+          ratchet and every consumer subclass are unchanged. Only anchors moved: <code>DependencyInjection.cs</code> grew
+          above the executor registration, and every CHANGELOG anchor shifted by 69 lines as the releases through
+          v1.341.0 (<code>MMCA.Common/CHANGELOG.md:7</code>) landed above v1.247.0.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.cs</code> call site <code>:124</code>, sibling
+          <code>:119</code>, reason <code>:121-123</code>, <code>AddRawSqlQueryExecutor</code> summary <code>:498-504</code> (timing wording
+          <code>:502-503</code>, method <code>:508</code>), relational check <code>:517</code>, scoped registration <code>:519</code>;
+          <code>MMCA.Common/CHANGELOG.md</code> v1.192.0 header <code>:3599</code>, <code>IRawSqlQueryExecutor</code> entry <code>:3669-3678</code>
+          (still ending on the original <code>NotSupportedException</code> sentence at <code>:3677-3678</code>),
+          <code>RawSqlConventionTestsBase</code> entry <code>:3679-3682</code>, <code>ValReturn&lt;T&gt;</code> removal <code>:3714-3720</code> (its
+          <code>IRawSqlQueryExecutor</code> mention at <code>:3717</code>); the v1.218.0 header <code>:2499</code>, its Breaking summary
+          <code>:2503</code> and the conditional registration bullet <code>:2506</code>; the v1.247.0 failure-path toggle-off
+          entry is <code>:1974</code> (header <code>:1921</code>, item M229), still without naming <code>TryToggleOffAsync</code>.
+          <code>DbContextFactory.cs</code> (<code>:271-272</code>, <code>:295-296</code>, <code>:365</code>, <code>:388</code>, <code>:422</code>, <code>:423-425</code>, <code>:427</code>,
+          <code>:438</code>, <code>:442</code>, <code>:461</code>) still holds as cited. The earlier revisions and Status sentences keep
+          their anchors as recorded on their dates.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="055-repository-and-specification-contract.html">ADR-055</a> (the repository plus specification path this
           escape hatch sits beside, and the reason the hatch stays narrow),
@@ -660,6 +680,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

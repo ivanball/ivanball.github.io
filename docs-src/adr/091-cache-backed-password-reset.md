@@ -18,6 +18,8 @@ Revised 2026-12-06: the forgot-password send runs as a retried internal command 
 path (closing the timing oracle; its retries are bounded by the per-address throttle), the request
 throttle is an atomic `ICounterStore` counter, cache keys carry an address digest, and the forgot
 base no longer declares an abstract account lookup.
+Revised 2026-12-08: anchors refreshed (`EmailIdentity.KeySegment` and MMCA.ADC's
+`PasswordReset__ResetUrl` bicep entry moved).
 
 ## Context
 Both consumer apps shipped authenticated password *change* (`PUT /Auth/password`) and nothing for a
@@ -56,7 +58,7 @@ address, and so does a 500 when the SMTP hop is down.
    `pwdreset:token:{key}` record through `ICacheService` (`:95`) and counts requests in one
    `pwdreset:req:{key}` counter through `ICounterStore` (`:69`), where `{key}` is
    `EmailIdentity.KeySegment(email)`, a 64-character hex SHA-256 digest of the normalized address
-   (`:55`, `:57`; `EmailIdentity.cs:24-25`), so no address appears in a key. It deliberately mirrors
+   (`:55`, `:57`; `EmailIdentity.cs:25-26`), so no address appears in a key. It deliberately mirrors
    `LoginProtectionService` down to the address normalization and the key-builder shape. The request
    throttle is an atomic fixed-window counter whose window opens on the first request and is never
    extended (`ICounterStore.cs:4-7`, `:11-13`); a throttled `IssueAsync` returns
@@ -145,7 +147,7 @@ address, and so does a 500 when the SMTP hop is down.
    key (`PasswordReset:ResetUrl`) in each Identity service's `appsettings.json` (MMCA.ADC
    `Source/Services/MMCA.ADC.Identity.Service/appsettings.json:165`, MMCA.Store
    `Source/Services/MMCA.Store.Identity.Service/appsettings.json:120`) and as `PasswordReset__ResetUrl`
-   in `infra/main.bicep` for production (MMCA.ADC `:2759`, MMCA.Store `:2462`). Both Aspire AppHosts
+   in `infra/main.bicep` for production (MMCA.ADC `:2778`, MMCA.Store `:2462`). Both Aspire AppHosts
    also set it for local runs through the shared `WithUiLinks` helper, which derives the link from the
    UI resource's https endpoint
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/IdentityLinkExtensions.cs:74`, `:84`;
@@ -423,3 +425,15 @@ request throttle counts, what a cache key contains, and what an app supplies to 
    under `[1.213.0]` (heading `:2574`). Holding: `ResetPasswordHandlerBase.cs:48`, `:106`, `:110`,
    `:112`, `:117`, `:120`; `UserEmailResources.cs:32-35`; `IdentityLinkExtensions.cs:74`, `:84`;
    MMCA.Store `Source/Hosting/MMCA.Store.AppHost/Program.cs:381`.
+
+## Revision (2026-12-08)
+Re-verified against current source. No behavior changed: the cache-backed token, the distributed
+lock on redemption, the session revocation ahead of the password write, the internal-command send,
+the atomic request throttle, the address digest in keys, the URL-fragment link and the localized
+email all hold as recorded; only line anchors moved.
+
+1. Anchors re-verified against current source: `EmailIdentity.KeySegment` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:25-26` (signature and
+   SHA-256 hex body, recorded as `:24-25`, where `:24` is now the `<returns>` doc line); MMCA.ADC
+   `infra/main.bicep:2778` (`PasswordReset__ResetUrl`, was `:2759`). Holding: MMCA.Store
+   `infra/main.bicep:2462`.

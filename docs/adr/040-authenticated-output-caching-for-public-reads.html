@@ -304,7 +304,10 @@
           by the resolved API version, and an unreadable version is neither served nor stored), the
           permission bypass is restated as the shared <code>HoldsPermission</code> extension, the non-existent twelfth
           ADC policy <code>ConferenceCache</code> is dropped, the Redis output-cache store now rides the host&#39;s
-          <code>IConnectionMultiplexer</code>, and anchors are refreshed (see the Revision (2026-12-06)).</p>
+          <code>IConnectionMultiplexer</code>, and anchors are refreshed (see the Revision (2026-12-06)). Revised
+          2026-12-08: the Trade-offs now say that no test asserts which <code>IOutputCacheStore</code> a provider
+          resolves over the <code>TryAdd</code> memory store (several tests do resolve one, none asserting which wins),
+          and anchors are refreshed (see the Revision (2026-12-08)).</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s read-scaling design leans on ASP.NET Core output caching: anonymous-readable
           endpoints (<code>[AllowAnonymous]</code> GETs like event/session/speaker catalogs) carry named policies with
@@ -385,8 +388,8 @@
           <code>[EvictOutputCache]</code> result filter
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:36</code>). Both
           apps use both. ADC Conference marks 14 controllers with <code>[PublicCachedReads]</code> (for example
-          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:48</code>,
-          <code>Sessions/SessionsController.cs:44</code>, <code>Speakers/SpeakersController.cs:47</code>,
+          <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:47</code>,
+          <code>Sessions/SessionsController.cs:42</code>, <code>Speakers/SpeakersController.cs:48</code>,
           <code>Sponsors/SponsorsController.cs:39</code>) and declares <code>[EvictOutputCache]</code> in 17 Conference API
           controller files, with no hand-written <code>EvictByTagAsync</code> left in that project. Store Catalog uses
           both on its categories and products controllers
@@ -462,7 +465,7 @@
           ADC&#39;s Conference service and Store&#39;s Catalog service both run <code>minReplicas: 1</code> with an HTTP scale
           rule at 50 concurrent requests and a ceiling of at least two replicas (Store <code>maxReplicas: 2</code>,
           <code>MMCA.Store/infra/main.bicep:2668</code>; ADC <code>conferenceScaledMaxReplicas</code>,
-          <code>MMCA.ADC/infra/main.bicep:3045</code>, which is 2 normally and 4 with <code>conferenceMode</code> on, <code>:234</code>), so
+          <code>MMCA.ADC/infra/main.bicep:3064</code>, which is 2 normally and 4 with <code>conferenceMode</code> on, <code>:241</code>), so
           every <code>EvictByTagAsync</code> reached only the replica that handled the mutation and the others kept
           serving the pre-edit payload for the full 5-minute TTL.</p>
           <p><strong>Be precise about when this bites: it is a LATENT defect, not a continuously active one.</strong> Both
@@ -509,11 +512,31 @@
           <code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Caching/RedisOutputCachingTests.cs:30</code>,
           <code>:48</code> and <code>:59</code>, of which only the first builds a provider, resolving
           <code>IOptions&lt;RedisOutputCacheOptions&gt;</code> to assert the shared multiplexer, <code>:32</code>, while the other two
-          count unkeyed <code>IConnectionMultiplexer</code> descriptors, <code>:64-65</code>) do not resolve the store either. No test resolves
-          <code>IOutputCacheStore</code> from a provider, so which store wins over the <code>TryAdd</code> memory store is still
-          unasserted; the other test references to it are doubles, Moq mocks such as
-          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:110</code>
-          or the hand-rolled recording store at <code>EvictOutputCacheAttributeTests.cs:500</code>.</p>
+          count unkeyed <code>IConnectionMultiplexer</code> descriptors, <code>:64-65</code>) do not resolve the store either. No
+          test asserts which <code>IOutputCacheStore</code> a provider resolves, so which store wins over the <code>TryAdd</code>
+          memory store is still unasserted. Several tests do resolve one from a real provider, and none of
+          them asserts which store wins over that memory store. Three pipeline tests share one test host
+          (<code>EvictOutputCacheAttributeTests.cs:448-487</code>, called at <code>:355</code>, <code>:370</code> and <code>:385</code>) that
+          registers a recording double (<code>:454</code>) and never calls <code>AddOutputCache</code>, so no memory store
+          competes there; the filter reads the store
+          through <code>RequestServices</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:107</code>),
+          and <code>:363</code> asserts the eviction landed on that double.
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:107-118</code>
+          registers a Moq store (<code>:110</code>) and resolves the eviction handler from a built provider
+          (<code>:116-117</code>), whose constructor takes the store
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:33</code>).
+          Store&#39;s wiring test resolves the same handler from the booted Catalog host
+          (<code>MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Infrastructure/OutputCacheEvictionWiringTests.cs:35-36</code>),
+          asserting only that one handler is registered, and Store&#39;s Catalog integration tests send
+          successful writes through <code>[EvictOutputCache]</code> controllers in that host (for example
+          <code>MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Catalog/CategoriesTests.cs:44</code>,
+          <code>:86</code>, <code>:105</code> and <code>:117</code>, against the class-level attribute at
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/CategoriesController.cs:33</code>),
+          each resolving the host&#39;s store at <code>EvictOutputCacheAttribute.cs:107</code> past the 2xx-write gate
+          (<code>:89-96</code>) without checking which store it got. The other test references to it are doubles
+          used directly, Moq mocks such as <code>OutputCacheEvictionHandlerTests.cs:25</code> or the hand-rolled
+          recording store at <code>EvictOutputCacheAttributeTests.cs:500</code>.</p>
           <p>A single-replica service may still use the in-memory store: with one replica there is no
           propagation problem to solve. The rule is about replica count, not about environment.</p>
           </li>
@@ -930,6 +953,35 @@
           rule <code>:2668</code> inside <code>catalogApp</code> <code>:2542</code>). The earlier Revision sections keep the anchors they
           were written with.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the four departures, the eleven/ten ADC bypass
+          count, the 14 <code>[PublicCachedReads]</code> controllers, both replica ceilings (2 normally, 4 with
+          <code>conferenceMode</code> on, for ADC Conference) and the unasserted store precedence are unchanged. What
+          moved: the Trade-offs sentence about which tests resolve the store is corrected, and anchors
+          shifted.</p>
+          <ol>
+          <li><strong>Some tests resolve an <code>IOutputCacheStore</code>; none asserts which one.</strong> The Trade-offs said no
+          test resolves the store from a provider. Several do: three pipeline tests share a test host
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/EvictOutputCacheAttributeTests.cs:448-487</code>)
+          that registers a recording double (<code>:454</code>) the filter reads through <code>RequestServices</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:107</code>),
+          with no <code>AddOutputCache</code> call and so no competing memory store;
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/OutputCacheEvictionHandlerTests.cs:107-118</code>
+          resolves the eviction handler, whose constructor takes the store
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:33</code>),
+          from a provider holding a Moq store;
+          <code>MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Infrastructure/OutputCacheEvictionWiringTests.cs:35-36</code>
+          resolves that handler from the booted Catalog host and asserts only a single registered handler
+          (<code>:42-43</code>); and Store&#39;s Catalog integration tests drive successful writes through
+          <code>[EvictOutputCache]</code> controllers in that host (for example
+          <code>MMCA.Store/Tests/Integration/MMCA.Store.Catalog.IntegrationTests/Catalog/CategoriesTests.cs:44</code>).
+          None checks which store wins over the <code>TryAdd</code> memory store. Trade-offs updated.</li>
+          <li>Anchors re-verified against current source: the <code>[PublicCachedReads]</code> examples
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:47</code>,
+          <code>Sessions/SessionsController.cs:42</code>, <code>Speakers/SpeakersController.cs:48</code>,
+          <code>Sponsors/SponsorsController.cs:39</code>); <code>MMCA.ADC/infra/main.bicep</code> (<code>conferenceScaledMaxReplicas</code>
+          <code>:241</code>, the Conference <code>http-scale</code> rule <code>:3064</code> inside <code>conferenceApp</code> <code>:2909</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -955,6 +1007,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

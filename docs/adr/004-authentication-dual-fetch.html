@@ -278,7 +278,8 @@
           Revised 2026-12-06: the asymmetric path is no longer RS256-only (RS256 stays the default; PS256 and
           ES384 arrived with ADR-149), so the pinned-algorithm bullet now names the shared asymmetric list,
           published and additional keys can be RSA or EC with a per-key algorithm, and the anchors are
-          refreshed.</p>
+          refreshed. Revised 2026-12-08: anchors refreshed after the ADC Bicep and Common
+          <code>AddServiceDefaults()</code> edits moved them; no decision or behavior changed.</p>
           <h2 id="context">Context</h2>
           <p>When the modular monolith is extracted into per-module service hosts behind a gateway (ADR-008),
           every service must authenticate the same end-user JWT, but only one service (Identity) issues tokens.
@@ -370,8 +371,8 @@
           document, because the <code>authority</code> need not be the token&#39;s <code>iss</code> origin. Locally the authority is
           the gateway&#39;s HTTPS endpoint (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396</code>);
           in ADC&#39;s production deployment it is Identity&#39;s internal-ingress URL <code>http://${identityApp.name}</code>
-          (<code>MMCA.ADC/infra/main.bicep:2973</code>) while Identity issues tokens with <code>iss</code> set to the public
-          gateway origin (<code>MMCA.ADC/infra/main.bicep:2695</code>; Store: <code>MMCA.Store/infra/main.bicep:2428</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep:2992</code>) while Identity issues tokens with <code>iss</code> set to the public
+          gateway origin (<code>MMCA.ADC/infra/main.bicep:2714</code>; Store: <code>MMCA.Store/infra/main.bicep:2428</code>).</li>
           <li>Both validators pin <code>TokenValidationParameters.ValidAlgorithms</code> so an attacker cannot force an
           algorithm swap (for example, signing an HS256 token using an RSA public key as the HMAC secret).
           The lists live once in <code>JwtAlgorithms</code>: <code>Asymmetric</code> is RS256, PS256 and ES384, <code>Symmetric</code> is
@@ -408,9 +409,9 @@
           for Catalog and Sales (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338</code>). In
           the Azure Container Apps deployments the validators set <code>Authentication__JwtBearer__Authority</code>
           to Identity&#39;s internal-ingress URL <code>http://${identityApp.name}</code> directly (ADC:
-          <code>MMCA.ADC/infra/main.bicep:2973</code>, <code>:3126</code>, <code>:3301</code>; Store: <code>MMCA.Store/infra/main.bicep:2637</code>,
+          <code>MMCA.ADC/infra/main.bicep:2992</code>, <code>:3145</code>, <code>:3320</code>; Store: <code>MMCA.Store/infra/main.bicep:2637</code>,
           <code>:2783</code>), where TLS terminates at the platform edge, and pair it with
-          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> (ADC: <code>:2977</code>, <code>:3130</code>, <code>:3305</code>; Store:
+          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> (ADC: <code>:2996</code>, <code>:3149</code>, <code>:3324</code>; Store:
           <code>:2642</code>, <code>:2788</code>), which is the shape the startup warning above exists for.</li>
           <li><code>OpenIdConnectMetadataWarmupTask</code> (MMCA.Common.Aspire) pre-fetches the discovery document at
           startup through an <code>IHttpClientFactory</code> client
@@ -456,7 +457,7 @@
           client&#39;s connection pool, and only issuer-side and process-wide state is shared. The middleware
           caches the key set after its first fetch. The Polly pipeline only partly covers this: <code>AddServiceDefaults()</code> attaches
           <code>AddStandardResilienceHandler</code> through <code>ConfigureHttpClientDefaults</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:58</code>, <code>:69</code>), which reaches only
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72</code>, <code>:83</code>), which reaches only
           <code>IHttpClientFactory</code> clients, so the warmup prefetch is covered
           (<code>.../Warmup/OpenIdConnectMetadataWarmupTask.cs:26</code>, <code>:49</code>). The JwtBearer middleware&#39;s own
           <code>ConfigurationManager</code> fetch is separate (<code>OpenIdConnectMetadataWarmupTask.cs:18-23</code>), and
@@ -799,6 +800,25 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the validator wiring, the production
+          internal-ingress authority (<code>http://${identityApp.name}</code> with <code>RequireHttpsMetadata=false</code>), the
+          public-gateway <code>Jwt__Issuer</code> and the Polly coverage (factory-registered <code>HttpClient</code>s only) are
+          unchanged; only anchors moved. The 2026-12-06 revision above keeps the anchors that were true on
+          its date.</p>
+          <ol>
+          <li>Anchors re-verified against current source:<ul>
+          <li>ADC Bicep: Identity&#39;s <code>Jwt__Issuer</code> at <code>MMCA.ADC/infra/main.bicep:2714</code>; the validators&#39;
+          <code>Authentication__JwtBearer__Authority</code> at <code>:2992</code>, <code>:3145</code>, <code>:3320</code> and
+          <code>RequireHttpsMetadata=false</code> at <code>:2996</code>, <code>:3149</code>, <code>:3324</code>. Store Bicep is unchanged:
+          <code>Jwt__Issuer</code> at <code>MMCA.Store/infra/main.bicep:2428</code>, Authority at <code>:2637</code>, <code>:2783</code> and
+          <code>RequireHttpsMetadata=false</code> at <code>:2642</code>, <code>:2788</code>.</li>
+          <li><code>AddServiceDefaults()</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45</code>)
+          calls <code>ConfigureHttpClientDefaults</code> at <code>:72</code> and attaches <code>AddStandardResilienceHandler</code> at
+          <code>:83</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-007 (gRPC calls forward the validated JWT downstream via <code>JwtForwardingClientInterceptor</code>),
           ADR-008 (the extraction that split issuer and validator into separate processes), ADR-012 (the
@@ -830,6 +850,7 @@
             <li><a href="#revision-2026-11-04">Revision (2026-11-04)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

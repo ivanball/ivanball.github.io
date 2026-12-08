@@ -36,6 +36,8 @@ path only (a projector-served list read selects DTO columns instead), `ApplyFilt
 `ValidateFilters` are single methods, int, long and decimal share one `NumericFilterStrategy<TNumber>`
 (six strategy classes implement `CanParseValue`; this supersedes the `LongFilterStrategy` of the
 2026-07-23 amendment and the eight-strategy count of the 2026-10-28 revision), and anchors are refreshed.
+Revised 2026-12-08: anchors refreshed after the System.Linq.Dynamic.Core package pin moved; the
+v1.324.0 changelog entries are now cited by section heading rather than by line.
 ## Context
 Every module exposes many entities, and most of them need the same read and write
 surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -590,3 +592,24 @@ strategies are one generic class, and the query sources sit under `Services/Quer
    and `:289`; `MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:26`
    (System.Linq.Dynamic.Core reference); the v1.324.0 section of `MMCA.Common/CHANGELOG.md` at `:427`
    (`DefaultOrdering` entry `:457`).
+
+## Revision (2026-12-08)
+Re-verified against current source. The two controller bases, the dynamic query contract, the
+filter strategy set (one `NumericFilterStrategy<TNumber>` plus five other classes implementing
+`CanParseValue`) and the System.Linq.Dynamic.Core decision are unchanged. Only anchors moved.
+
+1. Anchors re-verified against current source (earlier Revision sections keep theirs as recorded;
+   the current locations of anchors they cite are given here): the System.Linq.Dynamic.Core
+   `PackageVersion` (1.8.0) at `MMCA.Common/Directory.Packages.props:97` and its `PackageReference`
+   at `MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:26` (revision
+   2026-11-30 item 6 cites `:95` and `:29`); `Filter.TooMany` at
+   `Source/Presentation/MMCA.Common.API/Resources/ErrorResources.resx:211` and
+   `ErrorResources.es.resx:211` (revision 2026-11-30 item 2 cites `:202`); the release is recorded
+   under the `## [1.324.0] - 2026-11-30` heading of `MMCA.Common/CHANGELOG.md`, with the
+   `EntityQueryParameters<TEntity>.DefaultOrdering` entry in that section (cited by heading, since
+   the changelog grows at the top with every release and any line anchor into it drifts);
+   `.../Services/Filtering/NumericFilterStrategy.cs:23` (`CanParseValue` `:35`), registered for int,
+   long, decimal and their nullables at `QueryFilterService.cs:67-74`; the other `CanParseValue`
+   implementers at `StringFilterStrategy.cs:26`, `BoolFilterStrategy.cs:20`,
+   `DateTimeFilterStrategy.cs:25`, `GuidFilterStrategy.cs:21` and
+   `StronglyTypedIdFilterStrategy.cs:34`, with the default member at `IFilterStrategy.cs:49`.

@@ -272,13 +272,16 @@
           run on one replica per interval through an opt-in <code>CycleLock</code>; see the Decision subsection &quot;Interval
           sweeps run on one replica&quot; and the Revision (2026-12-03). Revised 2026-12-06: the job table is mapped
           by <code>ScheduledJobModelContributor</code> (an ADR-148 model contributor, at run time and design time) rather than
-          an <code>ApplicationDbContext.ConfigureScheduler</code> method, and anchors refreshed. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
+          an <code>ApplicationDbContext.ConfigureScheduler</code> method, and anchors refreshed. Revised 2026-12-08:
+          anchors refreshed after the outbox claim path and the <code>ApplicationDbContext</code> soft-delete filter and
+          model-contributor selection moved into partial-class files. The implementation lands in the MMCA.Common &quot;enterprise capability wave&quot; release
           and is opt-in: a host calls <code>AddScheduledJobs(configuration)</code> and sets <code>Scheduler:Enabled</code>. Until it does,
           the framework creates no table and starts no runner.</p>
           <h2 id="context">Context</h2>
           <p>The framework had two kinds of background work and neither of them is a schedule.</p>
-          <p><code>OutboxProcessor</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs</code>)
-          is durable, multi-replica safe and event-driven: it runs when there is a row to drain, and its cadence is a
+          <p><code>OutboxProcessor</code> (a partial class under
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/</code>, <code>OutboxProcessor.cs</code>
+          with its claim path in <code>OutboxProcessor.Claim.cs</code>) is durable, multi-replica safe and event-driven: it runs when there is a row to drain, and its cadence is a
           consequence of writes, not a calendar. <a href="052-background-job-execution.html">ADR-052</a> is the opposite end: an
           in-process bounded queue plus a hosted drain, started by a request, lost on restart, scoped to one replica
           by design. Between them sits work that is neither, and every repo in the workspace had started inventing it
@@ -295,11 +298,11 @@
           <h3 id="the-scheduler-is-the-outbox-claim-lease-pattern-applied-to-cron-not-hangfire-and-not-quartznet">The scheduler is the outbox claim-lease pattern applied to cron, not Hangfire and not Quartz.NET</h3>
           <p>A persistent job store plus a single-runner claim lease, reusing the exact idiom the outbox proved. The
           outbox claims a batch with an <code>ExecuteUpdateAsync</code> that sets <code>LockedUntil</code> and <code>LockToken</code> in one statement
-          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.cs:494-498</code>, inside <code>ClaimEligibleAsync</code>, <code>:467</code>) over a shared
-          <code>FilterClaimable</code> predicate that admits only eligible, unprocessed rows whose <code>LockedUntil</code> is null or already
-          in the past (<code>:546-553</code>; a batch carrying an ordering key claims through <code>FilterUnblocked</code>, which composes it,
-          <code>:490-492</code>, <code>:562</code>, <code>:566</code>), then re-reads the claimed
-          set by <code>LockToken</code> so a partial claim processes only its own rows (<code>:507-511</code>). A due job is claimed the same way, so two replicas can
+          (<code>.../Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:59-63</code>, inside <code>ClaimEligibleAsync</code>, <code>:32</code>) over a
+          shared <code>FilterClaimable</code> predicate that admits only eligible, unprocessed, not dead-lettered rows whose
+          <code>LockedUntil</code> is null or already in the past (<code>:111-118</code>; a batch carrying an ordering key claims through
+          <code>FilterUnblocked</code>, which composes it, <code>:55-57</code>, <code>:127</code>, <code>:131</code>), then re-reads the claimed
+          set by <code>LockToken</code> so a partial claim processes only its own rows (<code>:71-79</code>). A due job is claimed the same way, so two replicas can
           never run the same occurrence, and a replica that dies mid-run releases its job when the lease expires.</p>
           <p>Hangfire would have brought its own schema, its own storage abstraction, a dashboard surface to authorize
           and host, and a licensing posture that varies by storage provider. Quartz.NET would have brought a large
@@ -324,7 +327,7 @@
           <code>LastError</code>, <code>LastDurationMs</code>, <code>LockedUntil</code> and <code>LockToken</code> (<code>ScheduledJobEntry.cs:26-74</code>). It is deliberately <strong>not</strong> an <code>IAuditableEntity</code>: it
           self-stamps nothing, it is never soft-deleted, and no global query filter reaches it. That falls out of the
           mapping rather than being asserted: the soft-delete filter is applied only to entity types assignable to
-          <code>IAuditableEntity</code> (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:697</code>, <code>:706</code>), and
+          <code>IAuditableEntity</code> (<code>.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:21</code>, <code>:30</code>), and
           <code>ScheduledJobModelContributor</code>, the <code>IModelContributor</code> of <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>
           that <code>AddScheduledJobs</code> registers, maps the table with no <code>HasQueryFilter</code> call of its own
           (<code>.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51</code>, <code>LastError</code> capped at 2048
@@ -336,7 +339,7 @@
           one schedule and four claims for one occurrence. &quot;Default&quot; is per engine, though: the model contributor
           maps the table into a source named Default on every relational engine the host configures, without
           reading <code>DataSource</code> (<code>.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27</code>,
-          <code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>), while the runner claims only from the
+          <code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61</code>), while the runner claims only from the
           Default database of the <code>DataSource</code> engine (<code>.../Infrastructure/Scheduling/ScheduledJobRunner.cs:235</code>).
           A host with one relational engine gets one table; a host with two gets a second copy the runner never
           reads.</p>
@@ -688,6 +691,29 @@
           <code>EnsurePermissionRegistry</code> (<code>:194</code>, called at <code>:119</code>). The earlier revision entries above are left as
           written; their <code>ConfigureScheduler</code> references and most of their anchors are stale.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No decision, rationale, trade-off, default or adoption statement
+          changed; the claim lease, the keyed claim path, the partial-claim re-read, the soft-delete exclusion
+          and the Default-source mapping by <code>ScheduledJobModelContributor</code> behave as described. What moved is
+          where the code lives: <code>OutboxProcessor</code> and <code>ApplicationDbContext</code> are now split across partial-class
+          files, so the body anchors name those files.</p>
+          <ol>
+          <li><strong>The outbox claim path lives in <code>OutboxProcessor.Claim.cs</code>.</strong> <code>OutboxProcessor.cs</code> only calls
+          <code>ClaimEligibleAsync</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:221</code>);
+          the method, its filters and its re-read are in the <code>OutboxProcessor.Claim.cs</code> partial. The Context
+          paragraph now names both files.</li>
+          <li>Anchors re-verified against current source: the outbox claim <code>ExecuteUpdateAsync</code>
+          (<code>OutboxProcessor.Claim.cs:59-63</code>, setting <code>LockedUntil</code> and <code>LockToken</code> at <code>:61</code>) inside
+          <code>ClaimEligibleAsync</code> (<code>:32</code>), the plain or keyed branch (<code>:55-57</code>), <code>FilterClaimable</code> (<code>:111-118</code>),
+          <code>FilterUnblocked</code> (<code>:127</code>) composing <code>FilterClaimable</code> (<code>:131</code>), and the partial-claim re-read by
+          <code>LockToken</code> (<code>:71-79</code>); the soft-delete filter, applied to non-owned <code>IAuditableEntity</code> types
+          (<code>.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:21</code>, <code>HasQueryFilter</code> at <code>:30</code>);
+          the model-contributor selection, relational engines only, filtered by <code>AppliesTo</code> and ordered by
+          <code>Phase</code> (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61</code>); and
+          <code>ScheduledJobModelContributor.AppliesTo</code> (<code>ScheduledJobModelContributor.cs:25-27</code>), unchanged. The
+          2026-12-06 entry above is left as written; its <code>OutboxProcessor.cs</code> claim anchors and its
+          <code>ApplicationDbContext.cs</code> soft-delete and contributor anchors are stale.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox whose claim-lease idiom and smart wait this reuses
           verbatim, and whose at-least-once posture it inherits along with the idempotency obligation on job bodies),
@@ -728,6 +754,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

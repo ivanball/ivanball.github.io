@@ -15,13 +15,15 @@ that existed at that sweep (a later Store unique index relies on the convention 
 refreshed.
 Revised 2026-12-06: anchors refreshed after the `ApplicationDbContext`, Cosmos engine and Store SKU
 configuration lines moved and ADR-057's live-marker citation moved.
+Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files by
+concern (the convention registration and the soft-delete query filter moved files).
 
 ## Context
 ADR-005 makes deletion **soft**: an `IAuditableEntity` sets `IsDeleted = true`
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAuditableEntity.cs:11`) and a named global
 query filter hides the row from every query
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:694-708`,
-the filter name at `:715`). The application therefore behaves as though the row is gone.
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:18-32`,
+the filter name at `ApplicationDbContext.cs:188`). The application therefore behaves as though the row is gone.
 
 The database does not. A unique index still counts the hidden row, so the deleted record keeps
 occupying its unique slot forever: delete a speaker and the email unique index still refuses to
@@ -42,12 +44,12 @@ rows, automatically, in every context of every consumer.
 - **A model-finalizing convention, registered once in the base context.**
   `SoftDeleteUniqueIndexConvention` (`.../Conventions/SoftDeleteUniqueIndexConvention.cs:34`) is added
   by `ApplicationDbContext.ConfigureConventions`
-  (`.../DbContexts/ApplicationDbContext.cs:623`, rationale at `:619-622`). Because ADR-006 keeps one
+  (`.../DbContexts/ApplicationDbContext.Model.cs:127`, rationale at `:123-126`). Because ADR-006 keeps one
   context class per engine over that base, a single registration reaches every module, every database
   and every consumer repo. Nothing opts in per entity.
 - **Scope: unique, non-owned, soft-deletable.** The convention walks entity types assignable to
   `IAuditableEntity` and not owned (`:46-47`, the same predicate the query filter uses at
-  `ApplicationDbContext.cs:697`), then applies the filter to every index that is unique
+  `ApplicationDbContext.QueryFilters.cs:21`), then applies the filter to every index that is unique
   (`:49-50`, `:61-64`).
 - **A hand-authored filter is kept and extended, not replaced and not skipped.** An index that
   already declares a predicate keeps it and gains the soft-delete clause appended with `AND` (`:80`),
@@ -295,6 +297,18 @@ citation moved.
    `ProductVariantConfiguration.cs:124-129`; ADR-057's live-marker citation of the ADC Identity
    migration `057-expand-contract-schema-evolution-gate.md:135` (the Related section is re-pointed;
    the 2026-10-28 revision's `:115` stays as recorded).
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision, behavior or predicate changed: the convention
+registration, the soft-delete query filter and its `IAuditableEntity` and not-owned scope behave as
+the live sections describe. `ApplicationDbContext` is now a partial class split by concern (ADR-148),
+so the convention registration and the query filter moved out of `ApplicationDbContext.cs` into
+sibling files; the 2026-12-06 revision's anchors stay as recorded.
+1. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` convention
+   registration `:127` (inside `ConfigureConventions` at `:112`), its rationale comment `:123-126`;
+   `ApplicationDbContext.QueryFilters.cs` `ApplySoftDeleteFilters` `:18-32`, its `IAuditableEntity`
+   and not-owned predicate `:21`, the named `HasQueryFilter` call `:30`; the filter name constant
+   `SoftDeleteFilterName` at `ApplicationDbContext.cs:188`.
 
 ## Related
 ADR-005 (decides soft-delete over erasure and owns the query filter that hides the row, but says

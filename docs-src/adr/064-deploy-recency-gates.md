@@ -45,10 +45,11 @@ Revised 2026-10-28: anchors refreshed after both CONTRIBUTING files moved their 
 Revised 2026-11-23: both apps now pin the shared freshness-gate action (and every other MMCA.Common action) to a release-tag commit instead of `@main`, and every anchor is re-pointed.
 Revised 2026-12-02: the shared freshness-gate action takes an optional `failure-key-job-prefix`, and both apps' `dr-freshness` step sets it to `drill (` so a failed drill of one database blocks deploys until that database drills green (see the Revision below).
 Revised 2026-12-06: the shared freshness-gate action is now pinned to the MMCA.Common v1.335.0 release-tag commit, and every anchor is re-pointed.
+Revised 2026-12-08: the shared freshness-gate action is now pinned to the MMCA.Common v1.340.0 release-tag commit, and the ADC `deploy.yml`, ADC `cross-service-tests.yml`, ADC `CONTRIBUTING.md`, Helpdesk and MMCA.Common `load-tests.yml` anchors are re-pointed.
 
 ## Context
 A production rollout in both deployed apps waits on a list of jobs in `deploy.needs`
-(`MMCA.ADC/.github/workflows/deploy.yml:1712`, `MMCA.Store/.github/workflows/deploy.yml:1483`). Most of
+(`MMCA.ADC/.github/workflows/deploy.yml:1729`, `MMCA.Store/.github/workflows/deploy.yml:1483`). Most of
 those jobs have the change itself as their subject: a supply-chain audit (ADR-038), a FinOps
 cost check, a chromium end-to-end run against the booted stack. They answer "is this build good."
 
@@ -59,16 +60,16 @@ Azure database
 load run drives sustained traffic at production read endpoints
 (`MMCA.ADC/.github/workflows/load-test.yml:3-6`). The Testcontainers broker round-trip needs a Docker
 daemon that the gating jobs deliberately do not have
-(`MMCA.ADC/.github/workflows/deploy.yml:1369-1370`, `MMCA.Store/.github/workflows/deploy.yml:1155-1157`).
+(`MMCA.ADC/.github/workflows/deploy.yml:1386-1387`, `MMCA.Store/.github/workflows/deploy.yml:1155-1157`).
 The firefox and webkit end-to-end legs cost roughly
 twenty minutes per engine and were taken off the per-deploy gate in 2026-07 for exactly that reason,
 leaving the deploy-path `e2e-gate` chromium-only
-(`MMCA.ADC/.github/workflows/deploy.yml:1397-1400`,
+(`MMCA.ADC/.github/workflows/deploy.yml:1414-1417`,
 `MMCA.Store/.github/workflows/deploy.yml:1181-1183`). Each therefore lives on its own schedule: weekly
 Monday for the drill (`MMCA.ADC/.github/workflows/dr-drill.yml:39`,
 `MMCA.Store/.github/workflows/dr-drill.yml:33`), monthly for the load test
 (`load-test.yml:23`, Store `:21`), weeknights for the broker tier
-(`MMCA.ADC/.github/workflows/cross-service-tests.yml:32`,
+(`MMCA.ADC/.github/workflows/cross-service-tests.yml:41`,
 `MMCA.Store/.github/workflows/cross-service-tests.yml:35`), and alternating weekly crons for the two
 non-chromium engines, Monday firefox and Thursday webkit
 (`MMCA.ADC/.github/workflows/e2e.yml:54-55`, `MMCA.Store/.github/workflows/e2e.yml:51-52`).
@@ -88,39 +89,39 @@ real run on each non-chromium browser engine happened recently enough to still m
 - **Four recency gates run as the four steps of one `freshness` job in `deploy.needs`, beside the
   result-based gates.** The job is listed with `changes`, `supply-chain`, `cost-guard`, `e2e-gate`,
   `foundation` and `build-images`, plus `ai-eval-gate` in ADC only, which is why ADC's list carries 8
-  entries and Store's 7 (`MMCA.ADC/.github/workflows/deploy.yml:1712`,
+  entries and Store's 7 (`MMCA.ADC/.github/workflows/deploy.yml:1729`,
   `MMCA.Store/.github/workflows/deploy.yml:1483`). The job runs on `ubuntu-latest` holding
   `actions: read` and `contents: read` only, with a 5-minute timeout in ADC and 10 in Store
-  (`MMCA.ADC/.github/workflows/deploy.yml:1317-1324`, `MMCA.Store/.github/workflows/deploy.yml:1102-1109`).
+  (`MMCA.ADC/.github/workflows/deploy.yml:1334-1341`, `MMCA.Store/.github/workflows/deploy.yml:1102-1109`).
   Each step keeps its gate's name as both `name` and `id`: `dr-freshness`, `load-freshness`,
   `cross-service-freshness` and `cross-browser-freshness`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1330-1331,1353-1354,1374-1375,1413-1414`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1347-1348,1370-1371,1391-1392,1430-1431`,
   `MMCA.Store/.github/workflows/deploy.yml:1116-1117,1139-1140,1158-1159,1189-1190`). The last three
   carry `if: ${{ !cancelled() }}`, so they still run and report after an earlier step fails
-  (`MMCA.ADC/.github/workflows/deploy.yml:1355,1376,1415`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1372,1393,1432`,
   `MMCA.Store/.github/workflows/deploy.yml:1141,1160,1191`). Every step calls one shared composite
   action, `ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned in both apps to the commit of
-  an MMCA.Common release tag with a `# v1.335.0` trailer rather than a branch ref
-  (`MMCA.ADC/.github/workflows/deploy.yml:1338,1358,1381,1421`,
+  an MMCA.Common release tag with a `# v1.340.0` trailer rather than a branch ref
+  (`MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438`,
   `MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197`), so the gate logic has one
   implementation (`MMCA.Common/.github/actions/freshness-gate/action.yml`) and a change to it reaches
   a consumer only through a pin bump in that consumer (`MMCA.Store/.github/workflows/deploy.yml:9-12`).
 
 - **Each gate asks the Actions API for the newest proof of one workflow and fails on its age.** The
   window is the action's `window-days` input: `8` for the weekly DR drill
-  (`MMCA.ADC/.github/workflows/deploy.yml:1342`, `MMCA.Store/.github/workflows/deploy.yml:1128`), `35`
-  for the monthly k6 run (`:1362` / `:1148`), `5` for the weekday-nightly broker tier (ADC `:1387`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1359`, `MMCA.Store/.github/workflows/deploy.yml:1128`), `35`
+  for the monthly k6 run (`:1379` / `:1148`), `5` for the weekday-nightly broker tier (ADC `:1404`,
   Store `:1171`, widened from 3 on 2026-07-18 to tolerate a weekend or holiday, a note carried at
-  `:1385-1386` in ADC and `:1169-1170` in Store), and `10` for the two alternating weekly browser
-  crons (ADC `:1426`, Store `:1205`, a seven-day per-engine cadence plus slack for a skipped night or
-  a late re-run, reasoned inline at `:1405-1406` in ADC and `:1201-1204` in Store). The DR and load
+  `:1402-1403` in ADC and `:1169-1170` in Store), and `10` for the two alternating weekly browser
+  crons (ADC `:1443`, Store `:1205`, a seven-day per-engine cadence plus slack for a skipped night or
+  a late re-run, reasoned inline at `:1422-1423` in ADC and `:1201-1204` in Store). The DR and load
   gates pass no `required-jobs`, so the action pages an unfiltered run listing of `dr-drill.yml` and
   `load-test.yml` respectively, keeps the runs that completed with conclusion `success` (filtered
   client-side) and reads the newest one's `updated_at`
   (`MMCA.Common/.github/actions/freshness-gate/action.yml:177-202,285-293`), computes the age in whole
   days and fails when it exceeds the window
   (`MMCA.Common/.github/actions/freshness-gate/action.yml:159-168,312-314`). The DR gate alone also
-  passes `failure-key-job-prefix: 'drill ('` (`MMCA.ADC/.github/workflows/deploy.yml:1344`,
+  passes `failure-key-job-prefix: 'drill ('` (`MMCA.ADC/.github/workflows/deploy.yml:1361`,
   `MMCA.Store/.github/workflows/deploy.yml:1130`), so it has a second way to fail: a `drill (...)` job
   that concluded `failure` or `timed_out` in one of the newest completed `dr-drill.yml` runs, with no
   success of the same job in a newer run, fails the gate whatever the proof's age
@@ -137,7 +138,7 @@ real run on each non-chromium browser engine happened recently enough to still m
 
 - **The broker gate keys off the jobs, not the run conclusion.** It passes the two broker job names as
   `required-jobs` with `required-jobs-mode: same-run` and `max-runs: '25'`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1389-1393`, `MMCA.Store/.github/workflows/deploy.yml:1173-1177`),
+  (`MMCA.ADC/.github/workflows/deploy.yml:1406-1410`, `MMCA.Store/.github/workflows/deploy.yml:1173-1177`),
   so the action enumerates completed runs of `cross-service-tests.yml` (any conclusion) and, for each,
   asks the jobs API which jobs concluded `success`, stopping at the first run where all the named jobs
   did (`MMCA.Common/.github/actions/freshness-gate/action.yml:207-225`). The listing is requested
@@ -150,18 +151,18 @@ real run on each non-chromium browser engine happened recently enough to still m
   emulator topology plus AMQP round-trip, so the production transport is a deploy precondition too
   (ADR-066). The reasoning for reading jobs rather than the run is recorded inline in both repos: a
   skip-if-unchanged guard can make a run conclude `success` with the test jobs skipped and no
-  round-trip executed (`MMCA.ADC/.github/workflows/deploy.yml:1379-1380`,
+  round-trip executed (`MMCA.ADC/.github/workflows/deploy.yml:1396-1397`,
   `MMCA.Store/.github/workflows/deploy.yml:1162-1163`). Both comments also count a completed run of any
   conclusion, "so a cancelled-but-proven run still counts"
-  (`MMCA.ADC/.github/workflows/deploy.yml:1377-1378`, `MMCA.Store/.github/workflows/deploy.yml:1161`). Neither
+  (`MMCA.ADC/.github/workflows/deploy.yml:1394-1395`, `MMCA.Store/.github/workflows/deploy.yml:1161`). Neither
   mentions an advisory job, and neither repo's `cross-service-tests.yml` carries an advisory job today: its jobs are `should-run`,
   `cross-service` and `servicebus-emulator-smoke`
-  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:55,89,160`,
+  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:64,98,169`,
   `MMCA.Store/.github/workflows/cross-service-tests.yml:59,96,168`).
 
 - **The cross-browser gate resolves each engine separately, for the same reason.** It passes
   `E2E (firefox)` and `E2E (webkit)` as `required-jobs` with `required-jobs-mode: per-job`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1428-1432`, `MMCA.Store/.github/workflows/deploy.yml:1207-1211`),
+  (`MMCA.ADC/.github/workflows/deploy.yml:1445-1449`, `MMCA.Store/.github/workflows/deploy.yml:1207-1211`),
   so the action walks completed `e2e.yml` runs newest first once per engine, takes the first run in
   which that engine's job concluded `success`, and age-checks each engine's proof on its own; any
   engine that is stale or missing sets the `fail` flag, so both are reported before the step exits 1
@@ -171,7 +172,7 @@ real run on each non-chromium browser engine happened recently enough to still m
   and the scheduled non-chromium legs are `continue-on-error`, so a run can conclude `success` with an
   engine red (`MMCA.ADC/.github/workflows/e2e.yml:193`, `MMCA.Store/.github/workflows/e2e.yml:201`).
   ADC records both properties inline
-  (`MMCA.ADC/.github/workflows/deploy.yml:1403-1404,1408-1410,1416-1418`); Store's comments record
+  (`MMCA.ADC/.github/workflows/deploy.yml:1420-1421,1425-1427,1433-1435`); Store's comments record
   only the alternation (`MMCA.Store/.github/workflows/deploy.yml:1183-1184,1192-1193`).
 
 - **Break-glass exists as a dispatch input pair and refuses to fire without a written reason.**
@@ -179,7 +180,7 @@ real run on each non-chromium browser engine happened recently enough to still m
   `skip_justification` (string, default empty)
   (`MMCA.ADC/.github/workflows/deploy.yml:13-20`, `MMCA.Store/.github/workflows/deploy.yml:35-42`).
   Every step passes both to the action as `skip` and `skip-justification`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1345-1346,1364-1365,1394-1395,1433-1434`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1362-1363,1381-1382,1411-1412,1450-1451`,
   `MMCA.Store/.github/workflows/deploy.yml:1131-1132,1150-1151,1178-1179,1212-1213`), which maps them into its
   step environment (`MMCA.Common/.github/actions/freshness-gate/action.yml:112-113`) and, when the flag
   is true with an empty justification, emits `::error::` and exits 1
@@ -193,73 +194,73 @@ real run on each non-chromium browser engine happened recently enough to still m
   push.** `inputs` is empty outside a dispatch, so `${FG_SKIP:-false}` reads `false`
   (`MMCA.Common/.github/actions/freshness-gate/action.yml:119`), and the `freshness` job carries
   `if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1319`, `MMCA.Store/.github/workflows/deploy.yml:1106`): the
+  (`MMCA.ADC/.github/workflows/deploy.yml:1336`, `MMCA.Store/.github/workflows/deploy.yml:1106`): the
   gates run on a push or manual dispatch that changes code, and a docs-only push skips them along with
   the deploy, whose condition also requires `needs.changes.outputs.code == 'true'`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1744`, `MMCA.Store/.github/workflows/deploy.yml:1511`).
+  (`MMCA.ADC/.github/workflows/deploy.yml:1761`, `MMCA.Store/.github/workflows/deploy.yml:1511`).
 
 - **A break-glass skip still reports success, which is what the deploy condition demands.** The deploy
   runs under `always()` with explicit per-need results and requires `success` from the `freshness` job
   by name; only a conditional gate may be `skipped`
-  (`MMCA.ADC/.github/workflows/deploy.yml:1740-1751`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1757-1768`,
   `MMCA.Store/.github/workflows/deploy.yml:1507-1517`). Store allows it for `e2e-gate` alone, which runs
   only when the diff touches the UI (`MMCA.Store/.github/workflows/deploy.yml:1086`); ADC allows it for
-  `e2e-gate` (`MMCA.ADC/.github/workflows/deploy.yml:1300`) and for `ai-eval-gate`, which runs only when
-  the diff touches the scoring code (`MMCA.ADC/.github/workflows/deploy.yml:759`). A code deploy that
+  `e2e-gate` (`MMCA.ADC/.github/workflows/deploy.yml:1317`) and for `ai-eval-gate`, which runs only when
+  the diff touches the scoring code (`MMCA.ADC/.github/workflows/deploy.yml:763`). A code deploy that
   skips `e2e-gate` is still tested: the test gate is the pull request's `build-and-test`, because
   branch protection enforces admins and requires an up-to-date branch, so the merged tree is the
-  PR-tested tree (`MMCA.ADC/.github/workflows/deploy.yml:1295-1299,1713-1715`,
+  PR-tested tree (`MMCA.ADC/.github/workflows/deploy.yml:1312-1316,1730-1732`,
   `MMCA.Store/.github/workflows/deploy.yml:1082-1085,1484-1486`). Exiting 0 inside the step is what keeps
   break-glass compatible with that contract, and both repos say so in the comment above the condition
-  (`MMCA.ADC/.github/workflows/deploy.yml:1732-1735`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1749-1752`,
   `MMCA.Store/.github/workflows/deploy.yml:1499-1503`).
 
 - **Deploy-time only, and deliberately not a required merge check.** Both repos document the
   `freshness` job (the four gates) as push-only, run after merge and never added to branch protection,
   since a job that never runs on a pull request would block every merge
-  (`MMCA.ADC/CONTRIBUTING.md:43-46,121-122`, `MMCA.Store/CONTRIBUTING.md:42-45,122-123`). In both
+  (`MMCA.ADC/CONTRIBUTING.md:43-46,126-127`, `MMCA.Store/CONTRIBUTING.md:42-45,122-123`). In both
   files the push-only half is the earlier passage and the "do not require these jobs" sentence is the
   later one. Both match the workflow: the earlier passage names the single `freshness` job and all
   four of its steps (`dr-freshness`, `load-freshness`, `cross-service-freshness` and
   `cross-browser-freshness`), and the later sentence lists `freshness` among the push-only jobs
-  (`MMCA.ADC/CONTRIBUTING.md:121`, `MMCA.Store/CONTRIBUTING.md:122`), which is the one job that runs
-  (`MMCA.ADC/.github/workflows/deploy.yml:1317`, `MMCA.Store/.github/workflows/deploy.yml:1102`).
+  (`MMCA.ADC/CONTRIBUTING.md:126`, `MMCA.Store/CONTRIBUTING.md:122`), which is the one job that runs
+  (`MMCA.ADC/.github/workflows/deploy.yml:1334`, `MMCA.Store/.github/workflows/deploy.yml:1102`).
 
 **Adoption is the two deployed apps, and all four gates are the same shape in both.** The
 `deploy.needs` lists are not identical, because ADC carries `ai-eval-gate` and Store does not:
-8 entries in ADC against 7 in Store (`MMCA.ADC/.github/workflows/deploy.yml:1712`,
+8 entries in ADC against 7 in Store (`MMCA.ADC/.github/workflows/deploy.yml:1729`,
 `MMCA.Store/.github/workflows/deploy.yml:1483`). The `freshness` job and `e2e-gate` are common to the
 two lists. There is no per-repo gate body: both repos call
 the same MMCA.Common action, so every message is identical apart from that scan bound, and the only per-repo difference in the
 gate inputs is the cross-browser scan bound, 40 completed `e2e.yml` runs in ADC against 50 in Store
-(`MMCA.ADC/.github/workflows/deploy.yml:1432`, `MMCA.Store/.github/workflows/deploy.yml:1211`). The job
+(`MMCA.ADC/.github/workflows/deploy.yml:1449`, `MMCA.Store/.github/workflows/deploy.yml:1211`). The job
 timeout differs too, 5 minutes in ADC against 10 in Store
-(`MMCA.ADC/.github/workflows/deploy.yml:1321`, `MMCA.Store/.github/workflows/deploy.yml:1105`). The
+(`MMCA.ADC/.github/workflows/deploy.yml:1338`, `MMCA.Store/.github/workflows/deploy.yml:1105`). The
 broker-step comments explaining the job read differ in two places: ADC's opens with a "Shared
 composite action (ADR-038)." sentence and Store's closes with the clause "and a cancelled run can
-still hold a genuine proof" (`MMCA.ADC/.github/workflows/deploy.yml:1377-1380`,
+still hold a genuine proof" (`MMCA.ADC/.github/workflows/deploy.yml:1394-1397`,
 `MMCA.Store/.github/workflows/deploy.yml:1161-1164`);
 ADC's backlog items TD-02 and TD-17 survive only in comments, in ADC
-(`MMCA.ADC/.github/workflows/deploy.yml:1367,1718`) and in the Store step header that mirrors them
+(`MMCA.ADC/.github/workflows/deploy.yml:1384,1735`) and in the Store step header that mirrors them
 (`MMCA.Store/.github/workflows/deploy.yml:1153`); the header comments above each step still
 differ in wording.
 **MMCA.Helpdesk has no
 deploy pipeline at all**: its `.github/workflows/` holds four files, `ci.yml`, the two Claude
 workflows, and `release-templates.yml`, and the fourth publishes the MMCA.Templates `dotnet new` pack
 to nuget.org on a `templates-v*` tag rather than rolling anything out
-(`MMCA.Helpdesk/.github/workflows/release-templates.yml:3,17`). `ci.yml` runs four jobs and none has
+(`MMCA.Helpdesk/.github/workflows/release-templates.yml:3,25`). `ci.yml` runs four jobs and none has
 an Azure step: `changes` classifies the changed paths so the heavy advisory job below can skip a
-docs-only pull request (`MMCA.Helpdesk/.github/workflows/ci.yml:17`), `build-and-test` builds and
-tests against MMCA.Common source (`MMCA.Helpdesk/.github/workflows/ci.yml:58`), `template-smoke`
+docs-only pull request (`MMCA.Helpdesk/.github/workflows/ci.yml:32`), `build-and-test` builds and
+tests against MMCA.Common source (`MMCA.Helpdesk/.github/workflows/ci.yml:74`), `template-smoke`
 packs the template, generates an app and builds it through `build/templates/smoke.ps1`
-(`MMCA.Helpdesk/.github/workflows/ci.yml:138`), and `postgresql-canary` generates a
+(`MMCA.Helpdesk/.github/workflows/ci.yml:213`), and `postgresql-canary` generates a
 PostgreSQL-shaped app against a real `postgres:17` service container as the ADR-113 consumer canary,
 advisory by `continue-on-error` and gated on `needs.changes.outputs.code == 'true'`
-(`MMCA.Helpdesk/.github/workflows/ci.yml:180,186,189,192`). There is no rollout for a recency gate to
+(`MMCA.Helpdesk/.github/workflows/ci.yml:251,257,260,263`). There is no rollout for a recency gate to
 block.
 **MMCA.Common has no deploy workflow either**: its `.github/workflows/` holds three files, `ci.yml`,
 `release.yml` and `load-tests.yml` (a scheduled and manually dispatched load run,
-`MMCA.Common/.github/workflows/load-tests.yml:16-17`); it publishes
+`MMCA.Common/.github/workflows/load-tests.yml:16-20`); it publishes
 packages on a tag rather than deploying a service, and none of those files runs a freshness gate. It does own the gate implementation: the composite action
 `MMCA.Common/.github/actions/freshness-gate/action.yml`, which both deployed apps consume.
 
@@ -276,7 +277,7 @@ packages on a tag rather than deploying a service, and none of those files runs 
   key lists the runs a second time and reads the jobs of each completed run it scans, up to
   `max-runs`, so that gate reads at most ten listing pages,
   `MMCA.Common/.github/actions/freshness-gate/action.yml:249,253,307-310`) inside a job with a 5-minute
-  timeout in ADC and 10 in Store (`MMCA.ADC/.github/workflows/deploy.yml:1321`,
+  timeout in ADC and 10 in Store (`MMCA.ADC/.github/workflows/deploy.yml:1338`,
   `MMCA.Store/.github/workflows/deploy.yml:1105`) buys the same guarantee at effectively zero marginal
   cost, which is exactly why the gate is affordable enough to keep enabled.
 - **Fail on absence, because a vacuous gate is worse than none.** A gate that passes when it finds
@@ -291,7 +292,7 @@ packages on a tag rather than deploying a service, and none of those files runs 
   for weeks while deploys kept shipping green
   (`MMCA.Store/.github/workflows/deploy.yml:1184-1185`). A recency gate restores enforcement for two
   Actions API queries rather than by putting roughly forty minutes of browser time back on every UI
-  deploy (`MMCA.ADC/.github/workflows/deploy.yml:1399-1400`).
+  deploy (`MMCA.ADC/.github/workflows/deploy.yml:1416-1417`).
 - **A justified skip beats an undocumented one.** The alternative to break-glass is not "no skip," it
   is someone commenting the gate out or force-merging around it. Requiring a non-empty reason, then
   printing it in the step summary and as a run annotation, ties the decision to the exact deploy that
@@ -306,7 +307,7 @@ packages on a tag rather than deploying a service, and none of those files runs 
 - **An unrelated stale proof blocks an unrelated deploy.** A one-line hotfix does not ship when the
   monthly k6 cron did not fire, and the failure surfaces after merge: the `freshness` job goes red and
   `deploy` is left skipped by its explicit per-need condition
-  (`MMCA.ADC/.github/workflows/deploy.yml:1740-1751`,
+  (`MMCA.ADC/.github/workflows/deploy.yml:1757-1768`,
   `MMCA.Store/.github/workflows/deploy.yml:1507-1517`). The coupling is deliberate, and the cost is a
   blocked rollout at whatever moment the schedule happened to lapse.
 - **Break-glass is auditable but human-judged.** Only non-emptiness is checked: nothing rates the
@@ -325,9 +326,9 @@ packages on a tag rather than deploying a service, and none of those files runs 
   `-gt` (`MMCA.Common/.github/actions/freshness-gate/action.yml:162,164`), so a proof up to a day
   older than the stated number still passes.
 - **The job-reading gates scan a bounded history.** The broker gate walks at most the 25 most recent
-  completed runs (`MMCA.ADC/.github/workflows/deploy.yml:1393`,
+  completed runs (`MMCA.ADC/.github/workflows/deploy.yml:1410`,
   `MMCA.Store/.github/workflows/deploy.yml:1177`) and the cross-browser gate at most 40 in ADC and 50 in
-  Store (`MMCA.ADC/.github/workflows/deploy.yml:1432`,
+  Store (`MMCA.ADC/.github/workflows/deploy.yml:1449`,
   `MMCA.Store/.github/workflows/deploy.yml:1211`); the action rejects a `max-runs` outside 1 to 100
   (`MMCA.Common/.github/actions/freshness-gate/action.yml:138-139`). Past the bound they fail closed
   with a message that names it, "no completed <workflow> run among the newest <N> in which <jobs>
@@ -633,6 +634,45 @@ pinned to.
    `MMCA.ADC/CONTRIBUTING.md:121-122` (ADC push-only passage `43-46` and Store `42-45,122-123`
    unchanged). The ADC weekly dr-drill cron is `MMCA.ADC/.github/workflows/dr-drill.yml:39`; the
    Store dr-drill cron, the load-test crons and the broker crons are unchanged.
+
+## Revision (2026-12-08)
+Re-verified against current source. The four gates, their windows (`8`, `35`, `5`, `10`), scan
+bounds (25 for the broker gate; 40 in ADC and 50 in Store for the cross-browser gate), job timeouts
+(5 minutes in ADC, 10 in Store), the `freshness` job's `if` and permissions, the `deploy.needs`
+lists and counts (8 in ADC, 7 in Store), the deploy condition, the broker-step comment wording, the
+`cross-service-tests.yml` job set (still no advisory job), the `failure-key-job-prefix` wiring, the
+`CONTRIBUTING.md` wording, the Helpdesk and MMCA.Common workflow inventories and the break-glass
+contract are unchanged. One description moved: the release the shared action is pinned to.
+
+1. Both apps pin every freshness step to MMCA.Common commit
+   `b9639e2b84c7da26625217fe5a14bc7411c6b5e4` with a `# v1.340.0` trailer, the commit the `v1.340.0`
+   tag resolves to (`MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438`,
+   `MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197`), so the Decision now names the
+   `# v1.340.0` trailer in place of `# v1.335.0`. The pin is still a release-tag commit, not a
+   branch ref.
+2. Anchors re-verified against current source. Every ADC `deploy.yml` line from `ai-eval-gate` down
+   moved: `ai-eval-gate` ADC `761-763` (`if` `:763`, comment block `757-760`); `deploy.needs` ADC
+   `:1729`; deploy condition ADC `1757-1768` (code check `:1761`, `freshness` success `:1764`,
+   `ai-eval-gate` skip tolerance `:1768`); PR-tested-tree comments ADC `1730-1732`;
+   break-glass-exits-success comments ADC `1749-1752`; `freshness` job ADC `1334-1341` (`if`
+   `:1336`, timeout `:1338`, permissions `1340-1341`); step name/id ADC
+   `1347-1348,1370-1371,1391-1392,1430-1431`; `!cancelled()` ADC `1372,1393,1432`; `window-days` ADC
+   `1359,1379,1404,1443`; the 3 to 5 widening note ADC `1402-1403`; the 10-day window reasoning ADC
+   `1422-1423`; `failure-key-job-prefix` ADC `:1361`; broker `required-jobs` block ADC `1406-1410`;
+   cross-browser block ADC `1445-1449`; skip inputs ADC `1362-1363,1381-1382,1411-1412,1450-1451`;
+   e2e-gate `if` ADC `:1317`, with the untested-skip comments at ADC `1312-1316`; Docker note ADC
+   `1386-1387`; chromium-only note ADC `1414-1417` and "roughly 40 minutes" `1416-1417`;
+   TD-02/TD-17 comments ADC `:1384,1735`; broker-step comments ADC `1394-1397`; cross-browser
+   alternation ADC `1420-1421,1433-1435` and continue-on-error `1425-1427` (all in
+   `MMCA.ADC/.github/workflows/deploy.yml`). Store's `deploy.yml` anchors are unchanged apart from
+   the pin text. The ADC weeknight broker cron is `MMCA.ADC/.github/workflows/cross-service-tests.yml:41`
+   and its jobs are `64,98,169` (Store cron `:35` and jobs `59,96,168` unchanged). The ADC "do not
+   require" sentence is `MMCA.ADC/CONTRIBUTING.md:126-127` (ADC push-only passage `43-46`, Store
+   `42-45,122-123` unchanged). Helpdesk's `ci.yml` jobs are `changes` `:32`, `build-and-test` `:74`,
+   `template-smoke` `:213` and `postgresql-canary` `:251` (`if` `:257`, `continue-on-error` `:260`,
+   `postgres:17` `:263`), and the `templates-v*` tag trigger is
+   `MMCA.Helpdesk/.github/workflows/release-templates.yml:25`. The MMCA.Common load run's trigger
+   block, schedule and manual dispatch, is `MMCA.Common/.github/workflows/load-tests.yml:16-20`.
 
 ## Related
 ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this

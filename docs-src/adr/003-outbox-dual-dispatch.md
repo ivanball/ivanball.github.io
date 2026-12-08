@@ -76,6 +76,12 @@ Revised 2026-12-06: the in-process dispatch loop and the lease release are attri
 `InProcessDispatch` helper, `InProcessEventBus` is recorded as using the same leased, per-event path,
 two stale statements of the Revision (2026-10-01) are corrected, and anchors are refreshed (see the
 Revision (2026-12-06) at the end).
+Revised 2026-12-08: `MessageBus:EndpointPrefix` and `MessageBus:PreserveDefaultEndpointNames` no
+longer exist (only broker topics carry the application namespace, queues are named from
+`MessageBus:QueueName` or the host name, and a broker host must set `Application:Namespace`), three
+processors share the polling core, a dead letter's lease is cleared rather than stamped, and anchors
+are refreshed after `OutboxProcessor` was split into partial files (see the Revision (2026-12-08) at
+the end).
 
 ## Context
 Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:
@@ -86,7 +92,7 @@ Domain events must be reliably published after aggregate changes are persisted. 
 Use a dual-dispatch strategy:
 1. **Outbox persistence**: Domain events are serialized into `OutboxMessage` rows within the same database transaction as the aggregate changes. This guarantees at-least-once persistence.
 2. **In-process dispatch**: After `SaveChangesAsync`, events are dispatched immediately in-process via `DomainEventDispatcher` for low-latency handling.
-3. **Background processor**: `OutboxProcessor` (a `BackgroundService`) wakes on an in-memory signal when new entries are written, or after a fallback polling interval (`Outbox:PollingIntervalSeconds`, default 2s; ADC prod sets 300s). Entries become eligible `Outbox:ProcessingDelaySeconds` after creation (default 0, so a signalled entry goes out on the next cycle; it was 5s before MMCA.Common v1.306.0, see the Revision (2026-11-18)); when a cycle sees pending-but-not-yet-eligible entries it **smart-waits** only until just after the earliest becomes eligible instead of sleeping the full interval. Eligible entries that throw during dispatch are retried up to 5 times, then dropped from the eligible set (a message whose event type cannot be resolved is retried once before being dead-lettered; see the Revision (2026-08-26)), except that a publish the open broker circuit rejects consumes no retry and is re-leased for the break instead (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:755-759`, `:772-775`; see the Revision (2026-11-23)). A cycle claims its eligible rows under one lock token and every later write it makes is guarded on that token; there is no batch save (`OutboxProcessor.cs:239-242`). A failed row's retry or dead-letter state is written as soon as that row finishes (`RecordFailureOutcomeAsync` at `:873-894`, ending in `StampAsync` at `:1156-1177`, guard at `:1162-1163`). A delivered row only joins a buffer (`:856`), and the buffer is stamped processed by one set-based update per chunk of at most 500 ids (`FlushDeliveredAsync` at `:1011-1051`, the update at `:1026-1028`, `MaxIdsPerStatement` at `:93`) at the end of the batch (`:624`), before a lease renewal (`:832`) and on any early exit (`:628-633`). The lease is renewed only once less than half of `Outbox:LeaseSeconds` remains, and then for every row not yet dispatched (`RenewLeaseIfDueAsync` at `:823-837`, threshold at `:830`; `RenewRemainingLeasesAsync` at `:958`); a row the renewal finds under another token is skipped, not dispatched (`:661-665`).
+3. **Background processor**: `OutboxProcessor` (a `BackgroundService`) wakes on an in-memory signal when new entries are written, or after a fallback polling interval (`Outbox:PollingIntervalSeconds`, default 2s; ADC prod sets 300s). Entries become eligible `Outbox:ProcessingDelaySeconds` after creation (default 0, so a signalled entry goes out on the next cycle; it was 5s before MMCA.Common v1.306.0, see the Revision (2026-11-18)); when a cycle sees pending-but-not-yet-eligible entries it **smart-waits** only until just after the earliest becomes eligible instead of sleeping the full interval. Eligible entries that throw during dispatch are retried up to 5 times, then dead-lettered (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:74-80`; a message whose event type cannot be resolved is retried once before being dead-lettered; see the Revision (2026-08-26)), except that a publish the open broker circuit rejects consumes no retry and is re-leased for the break instead (`MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:34-38`, `:51-54`; see the Revision (2026-11-23)). A cycle claims its eligible rows under one lock token and every later write it makes is guarded on that token; there is no batch save (`OutboxProcessor.cs:232-235`). A failed row's retry or dead-letter state is written as soon as that row finishes (`RecordFailureOutcomeAsync` at `OutboxProcessor.Outcomes.cs:42-63`, ending in `StampAsync` at `:247-268`, guard at `:253-254`). A delivered row only joins a buffer (`:25`), and the buffer is stamped processed by one set-based update per chunk of at most 500 ids (`FlushDeliveredAsync` at `:102-142`, the update at `:117-119`, `MaxIdsPerStatement` at `OutboxProcessor.cs:86`) at the end of the batch (`OutboxProcessor.Dispatch.cs:70`), before a lease renewal (`OutboxProcessor.Claim.cs:149`) and on any early exit (`OutboxProcessor.Dispatch.cs:74-80`). The lease is renewed only once less than half of `Outbox:LeaseSeconds` remains, and then for every row not yet dispatched (`RenewLeaseIfDueAsync` at `OutboxProcessor.Claim.cs:140-154`, threshold at `:147`; `RenewRemainingLeasesAsync` at `:164`); a row the renewal finds under another token is skipped, not dispatched (`:153`; `OutboxProcessor.Dispatch.cs:107-111`).
 4. **Handlers do not save**: by default a domain event handler does not flush a unit of work itself. It mutates state and the owning save persists it; a write that must happen independently goes on the outbox. The transitive IL call-graph fitness rule `DomainEventHandlersDoNotSave` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.DomainEventHandlerSaves.cs:79`; it reads IL through `System.Reflection.Metadata`, `:39-42`) enforces it, run through `DomainEventHandlerSaveTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/DomainEventHandlerSaveTestsBase.cs:22`). The walk enters framework helpers too: only the framework's by-design writers, a fixed `FrameworkWalkExclusions` list (the two `IEventBus` implementations and `ProcessDomainEventHandlerBase`, `:37-42`), are never descended into, and a consumer names each accepted exception of its own in `AllowedSavingTypes`, empty by default (`:51`; see the Revision (2026-12-05)).
 
 ## Rationale
@@ -98,21 +104,22 @@ Use a dual-dispatch strategy:
 
 ## Trade-offs
 - Domain event handlers must be idempotent (this is a good practice regardless).
-- The outbox table grows until processed entries are cleaned up: `OutboxCleanupService` purges rows whose `ProcessedOn` is older than `Outbox:RetentionDays` (default 7; set `0` to disable). See ADR-005. Dead letters never get a `ProcessedOn` and are swept on their own window, `Outbox:DeadLetterRetentionDays` (falling back to `RetentionDays` when it is `0`), measured from the last failed attempt: the cutoff keys on `LockedUntil`, falling back to `OccurredOn` (`MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs:160-164`, the `LockedUntil ?? OccurredOn` cutoff at `:172-173`, rationale at `:139-153`). (**Superseded by the Revision (2026-11-30)**: the window now runs from `DeadLetteredOn`.)
+- The outbox table grows until processed entries are cleaned up: `OutboxCleanupService` purges rows whose `ProcessedOn` is older than `Outbox:RetentionDays` (default 7; set `0` to disable). See ADR-005. Dead letters never get a `ProcessedOn` and are swept on their own window, `Outbox:DeadLetterRetentionDays` (falling back to `RetentionDays` when it is `0`), measured from the moment the row was dead-lettered: the sweep keys on `DeadLetteredOn` (`MMCA.Common/.../Outbox/Administration/OutboxCleanupService.cs:69-71` for the fallback, `SweepDeadLettersAsync` at `:180`, predicate at `:189-191`, key at `:192`, rationale at `:162-179`; see the Revision (2026-11-30)).
 - Two distinct failure mechanisms exist. A message whose event **type cannot be resolved** is
   retried once (the first unresolvable attempt is treated as transient; see the Revision
   (2026-08-26)) and then dead-lettered, which requires manual investigation.
   A message that **throws during dispatch** is retried up to `Outbox:MaxRetries` (default 5) times,
-  then dropped from the eligible set (it stops being polled once `RetryCount >= MaxRetries`:
-  `MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:374-377`, the exhaustion check at `:795`).
-  (**Superseded by the Revision (2026-11-30)**: exhaustion now stamps `DeadLetteredOn`, and the poll
-  filters on that stamp rather than comparing `RetryCount` with the current `MaxRetries`.)
+  then dead-lettered: exhaustion stamps `DeadLetteredOn` (the exhaustion check at
+  `MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:74`, `DeadLetter` at `:148-153`), and
+  the poll filters on that stamp rather than comparing `RetryCount` with the current `MaxRetries`
+  (`PendingCandidates`, `OutboxProcessor.Fetch.cs:122-125`; see the Revision (2026-11-30)).
   A publish the open broker circuit rejects is the exception: it never reached the broker, so it
-  consumes no retry and cannot dead-letter the row (`:750-759`); see the Revision (2026-11-23).
-- Failed-message retries are paced by an explicit exponential backoff, not by the polling interval, and the backoff is randomized. A failure re-leases its own row for `Outbox:RetryBackoffBaseSeconds * 2^(n-1)` seconds multiplied by a random jitter factor in `[0.8, 1.2]`, capped at `Outbox:LeaseSeconds` (the re-lease at `MMCA.Common/.../Outbox/Processing/OutboxProcessor.cs:772-775`; `ComputeRetryBackoffSeconds` at `:1244-1245` delegates to the jitter-then-cap formula in `PollingLoop.ComputeRetryBackoffSeconds` at `MMCA.Common/.../Persistence/Polling/PollingLoop.cs:187-208`, jitter at `:206`, cap at `:208`). At the shipped defaults (base 10s, `MaxRetries` 5, lease 300s, batch 50: `MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:17,26,100,117`) the four waits between the five attempts are ranges rather than fixed values: about 8-12s, 16-24s, 32-48s and 64-96s. A persistently failing message therefore spends **about 150 seconds of backoff (2.5 minutes), 120s to 180s across the jitter range**, before the fifth failure dead-letters it, and the 300s cap never binds at those defaults (the longest jittered wait tops out near 96s; only a sixth attempt, nominally 320s, could reach the cap). That curve counts real failures only: a row the open broker circuit rejects is re-leased for the 15s break plus up to a quarter of it (15s to 18.75s) at no cost to its budget (`OutboxProcessor.cs:774`; `PollingLoop.cs:219-220`), so in a long outage the rows that dead-letter are the ones whose publishes keep failing for real (each failed half-open probe still spends a retry), not every pending row.
-- That backoff total is a floor, not a schedule. A backoff that expires between cycles is only noticed when the processor next wakes, and a failed-but-eligible row never shortens the wait (the next-cycle wait is computed only from the not-yet-eligible remainder: `OutboxProcessor.cs:211-219`), so the wall-clock horizon is the floor plus poll granularity at the 2s default interval, and up to one fallback interval per retry (about 20 minutes at the 300s prod interval) when no new write signals the loop sooner. A batch that dispatched nothing also does not re-poll immediately (`HasMoreEligibleWork` requires progress: `OutboxProcessor.cs:252-255`, reasoning at `:246-251`), so a batch of 50 that fails in full cannot hot-spin the processor. With progress, the loop re-polls at once both for a full eligible batch and for key-mates the cycle deferred behind their key's head row, so an ordering key is not serialized at one row per poll (`:252-255`).
+  consumes no retry and cannot dead-letter the row (`OutboxProcessor.Retry.cs:29-38`); see the
+  Revision (2026-11-23).
+- Failed-message retries are paced by an explicit exponential backoff, not by the polling interval, and the backoff is randomized. A failure re-leases its own row for `Outbox:RetryBackoffBaseSeconds * 2^(n-1)` seconds multiplied by a random jitter factor in `[0.8, 1.2]`, capped at `Outbox:LeaseSeconds` (the re-lease at `MMCA.Common/.../Outbox/Processing/OutboxProcessor.Retry.cs:51-54`; `ComputeRetryBackoffSeconds` at `:160-161` delegates to the jitter-then-cap formula in `PollingLoop.ComputeRetryBackoffSeconds` at `MMCA.Common/.../Persistence/Polling/PollingLoop.cs:187-208`, jitter at `:206`, cap at `:208`). At the shipped defaults (base 10s, `MaxRetries` 5, lease 300s, batch 50: `MMCA.Common/.../Outbox/Administration/OutboxSettings.cs:17,26,100,117`) the four waits between the five attempts are ranges rather than fixed values: about 8-12s, 16-24s, 32-48s and 64-96s. A persistently failing message therefore spends **about 150 seconds of backoff (2.5 minutes), 120s to 180s across the jitter range**, before the fifth failure dead-letters it, and the 300s cap never binds at those defaults (the longest jittered wait tops out near 96s; only a sixth attempt, nominally 320s, could reach the cap). That curve counts real failures only: a row the open broker circuit rejects is re-leased for the 15s break plus up to a quarter of it (15s to 18.75s) at no cost to its budget (`OutboxProcessor.Retry.cs:53`; `PollingLoop.cs:219-220`), so in a long outage the rows that dead-letter are the ones whose publishes keep failing for real (each failed half-open probe still spends a retry), not every pending row.
+- That backoff total is a floor, not a schedule. A backoff that expires between cycles is only noticed when the processor next wakes, and a failed-but-eligible row never shortens the wait (the next-cycle wait is computed only from the not-yet-eligible remainder: `OutboxProcessor.cs:204-212`), so the wall-clock horizon is the floor plus poll granularity at the 2s default interval, and up to one fallback interval per retry (about 20 minutes at the 300s prod interval) when no new write signals the loop sooner. A batch that dispatched nothing also does not re-poll immediately (`HasMoreEligibleWork` requires progress: `OutboxProcessor.cs:245-248`, reasoning at `:239-244`), so a batch of 50 that fails in full cannot hot-spin the processor. With progress, the loop re-polls at once both for a full eligible batch and for key-mates the cycle deferred behind their key's head row, so an ordering key is not serialized at one row per poll (`:245-248`).
 - Rows orphaned by a process crash (no signal exists) wait up to the polling interval before the safety-net pickup. A local domain-event row written on the async path first waits out the lease it was inserted under (`Outbox:LeaseSeconds`, default 300s: `OutboxSettings.cs:89-100`), because nothing released it (`DomainEventSaveChangesInterceptor.cs:20-24`).
-- Delivered stamps are batched, so a crash costs redelivery. The rows delivered since the last flush carry no `ProcessedOn` when the process dies (or when the exit flush itself fails), so they are redelivered once their lease expires after `Outbox:LeaseSeconds` (`OutboxProcessor.cs:46-48`): up to one batch of already-delivered rows. The consumer-side inbox absorbs that on a broker transport ([ADR-021](021-consumer-inbox-idempotency.md)); handlers stay idempotent regardless. `ProcessedOn`, and with it the `outbox.dispatch.lag` measurement, is the time of the flush rather than of each delivery (`:1024`, `:1028`, lag at `:1106-1108`). A graceful shutdown narrows the window: the buffered deliveries are flushed under the 5-second `ShutdownStampTimeout` (`FlushDeliveredOnExitAsync` at `:1060-1078`, budget at `:114`, `:1067`), and a row that fails while shutdown is signalled has its retry state written under the same budget before the cancellation is rethrown (`RecordFailureOnShutdownAsync` at `:900-919`, rethrow at `:918`). A row whose delivery itself throws `OperationCanceledException` under shutdown is rethrown before any outcome is recorded (`:702-708`), so it is not stamped and is redelivered once its lease expires.
+- Delivered stamps are batched, so a crash costs redelivery. The rows delivered since the last flush carry no `ProcessedOn` when the process dies (or when the exit flush itself fails), so they are redelivered once their lease expires after `Outbox:LeaseSeconds` (`OutboxProcessor.cs:39-41`): up to one batch of already-delivered rows. The consumer-side inbox absorbs that on a broker transport ([ADR-021](021-consumer-inbox-idempotency.md)); handlers stay idempotent regardless. `ProcessedOn`, and with it the `outbox.dispatch.lag` measurement, is the time of the flush rather than of each delivery (`OutboxProcessor.Outcomes.cs:115`, `:119`, lag at `:197`). A graceful shutdown narrows the window: the buffered deliveries are flushed under the 5-second `ShutdownStampTimeout` (`FlushDeliveredOnExitAsync` at `:151`, budget at `OutboxProcessor.cs:107`, `OutboxProcessor.Outcomes.cs:158`), and a row that fails while shutdown is signalled has its retry state written under the same budget before the cancellation is rethrown (`RecordFailureOnShutdownAsync` at `:69-88`, budget at `:75`, rethrow at `:87`). A row whose delivery itself throws `OperationCanceledException` under shutdown is rethrown before any outcome is recorded (`OutboxProcessor.Dispatch.cs:148-154`), so it is not stamped and is redelivered once its lease expires.
 
 ## Revision (2026-07-19)
 Four changes from the 2026-07-19 full review:
@@ -980,3 +987,71 @@ where the in-process loop lives, plus two statements of an earlier revision.
    `DomainEventSaveChangesInterceptor.cs` async lease `:99-106`, sync path `:112-119`,
    `ApplyLocalLease` call `:307` and definition `:345`, `NewLocalLease` `:355-356`;
    `ArchitectureRules.DomainEventHandlerSaves.cs` `DomainEventHandlersDoNotSave` `:79`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The dual-dispatch decision, every default (`BatchSize` 50,
+`MaxRetries` 5, poll 2s, delay 0, lease 300s, backoff base 10s, retention 7 days), the lease, the
+batched delivered stamps, the dead-letter state and the handler-save rule are unchanged. What moved
+is broker naming, which earlier revisions still describe through settings that are gone, the number
+of processors on the polling core, three Status summaries, and every `OutboxProcessor` anchor, because the
+processor is now split into partial files (`OutboxProcessor.cs` plus `.Claim`, `.Dispatch`, `.Fetch`,
+`.Log`, `.Outcomes` and `.Retry`).
+
+1. **No endpoint-prefix settings; only topics are namespaced.** `MessageBus:EndpointPrefix` and
+   `MessageBus:PreserveDefaultEndpointNames` do not exist in MMCA.Common, so the Status clause
+   "Revised 2026-09-07", the Revision (2026-09-07), the Revision (2026-10-01) item 5, the
+   Revision (2026-10-06) and the Revision (2026-10-28) item 1 text about them are no longer current
+   (the dated text keeps its wording).
+   A broker topic is `{applicationNamespace}-{eventName}`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-41`).
+   A queue name carries no namespace: it is `MessageBus:QueueName` in kebab case when set, otherwise
+   the host application name in kebab case with a trailing `-service` removed
+   (`BrokerNaming.cs:53-69`, kebab case at `:55-56`, used at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:96`). A host
+   that selects a broker transport must configure `Application:Namespace` explicitly or registration
+   throws, so there is no host-name fallback and no opt-out flag
+   (`DependencyInjection.Messaging.cs:86-90`, `EnsureApplicationNamespaceConfigured` at `:285-295`).
+   The namespace itself resolves through `ApplicationNamespace.Resolve`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:60`) and
+   is also consumed for the SignalR channel prefix
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80`),
+   the cache key prefix (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:126`)
+   and the rate limiter
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:225`).
+2. **Three processors share the polling core.** The ADR-114 extension in the Status and the
+   Revision (2026-10-01) item 2 name two; `PollingLoop` now serves `OutboxProcessor`,
+   `InternalCommandProcessor` and `InternalCommandLaneProcessor`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:6-7`).
+   `OutboxProcessor` calls `PollingLoop.RunAsync` and `DrainAllAsync`
+   (`.../Persistence/Outbox/Processing/OutboxProcessor.cs:131`, `:164`), as do
+   `InternalCommandProcessor`
+   (`.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:87`, `:121`) and
+   `InternalCommandLaneProcessor`
+   (`.../Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:189`, `:136`).
+3. **A dead letter's lease is cleared.** The Status clause "Revised 2026-10-26" and the Revision
+   (2026-10-26) items 1 and 2 say the retention window runs from `LockedUntil` and the terminal
+   unresolvable-type path stamps it; since the Revision (2026-11-30) both dead-letter paths
+   go through `DeadLetter`, which stamps `DeadLetteredOn` and `DeadLetterReason` and sets
+   `LockedUntil` to null (`.../Outbox/Processing/OutboxProcessor.Retry.cs:148-153`, called from the
+   unresolvable path at `:130` and on exhaustion at `:80`). The retention window runs from
+   `DeadLetteredOn` (`.../Outbox/Administration/OutboxCleanupService.cs:189-192`). The live
+   Trade-offs bullets now state this directly instead of carrying superseded-by notes.
+4. Anchors re-verified against current source: `OutboxProcessor.cs` `MaxIdsPerStatement` `:86`,
+   `ShutdownStampTimeout` `:107`, crash-redelivery note `:39-41`, next-cycle wait `:204-212`, no
+   batch save `:232-235`, re-poll predicate `:245-248` (reasoning `:239-244`);
+   `OutboxProcessor.Claim.cs` `RenewLeaseIfDueAsync` `:140-154` (threshold `:147`, pre-renewal flush
+   `:149`, lost row skipped `:153`), `RenewRemainingLeasesAsync` `:164`;
+   `OutboxProcessor.Dispatch.cs` end-of-batch flush `:70`, early-exit flush `:74-80`, lost row logged
+   and skipped `:107-111`, shutdown rethrow before an outcome `:148-154`;
+   `OutboxProcessor.Fetch.cs` `PendingCandidates` `:122-125`;
+   `OutboxProcessor.Outcomes.cs` buffer add `:25`, `RecordFailureOutcomeAsync` `:42-63`,
+   `RecordFailureOnShutdownAsync` `:69-88` (budget `:75`, rethrow `:87`), `FlushDeliveredAsync`
+   `:102-142` (update `:117-119`), `FlushDeliveredOnExitAsync` `:151` (budget `:158`), dispatch lag
+   `:197`, `StampAsync` `:247-268` (guard `:253-254`);
+   `OutboxProcessor.Retry.cs` circuit-open check `:34-38`, re-lease `:51-54`, exhaustion check `:74`,
+   `DeadLetter` `:148-153`, `ComputeRetryBackoffSeconds` `:160-161`;
+   `OutboxSettings.cs` `DeadLetterRetentionDays` `:130` (fallback `OutboxCleanupService.cs:69-71`);
+   `OutboxCleanupService.cs` `SweepDeadLettersAsync` `:180`, rationale `:162-179`;
+   `DomainEventSaveChangesInterceptor.cs` async lease `:99-106`, sync path `:112-119`, `ApplyLocalLease`
+   call `:307` and definition `:345`, `NewLocalLease` `:355-356`, lease release `:446`, `:463`, signal
+   `:447`.

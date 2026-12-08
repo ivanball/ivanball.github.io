@@ -25,6 +25,7 @@ Revised 2026-11-24: the framework carries no audit suppression again (MMCA.Commo
 Pkcs pin and its two net11.0 entries); the Consequences bullet is corrected in place.
 Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
 Revised 2026-12-06: Store's product-image check reaches `ImageContentSniffer` through `ProductImageContent`, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
+Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).
 
 ## Context
 The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
@@ -75,7 +76,7 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   (`AzureBlobFileStorageService.cs:95-98`;
   `MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25`), while GCS fails at start-up
   instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
-  `MMCA.Common/CHANGELOG.md:86`).
+  `MMCA.Common/CHANGELOG.md:155`).
 
   The container or bucket is provisioned by infrastructure, never created by the app (the GCS
   identity needs only object create and delete, `GcpServiceCollectionExtensions.cs:44-46`).
@@ -138,7 +139,7 @@ directly against the Azure SDK inside a module, unusable by the next consumer an
   (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.
 - Image decoding is an application dependency, not a framework one: `AddInfrastructure` registers
   no image processor and MMCA.Common.Infrastructure takes no image library
-  (`MMCA.Common/CHANGELOG.md:1641`), and the framework accepts no advisory risk: it carries no
+  (`MMCA.Common/CHANGELOG.md:1710`), and the framework accepts no advisory risk: it carries no
   `NuGetAuditSuppress` entry (`MMCA.Common/Directory.Build.props:65-69`). ADC confines SkiaSharp's native libraries to the
   projects that run it: `MMCA.ADC.Identity.Infrastructure` takes the managed assembly only
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10`),
@@ -577,3 +578,33 @@ anchors. The dated sections above keep their anchors.
      called at `:84`, `ScheduleAsync` at `:93`); a failed schedule fails the erasure (`:99`).
      The `SetUserAvatarHandler` anchors of 2026-11-23 (`:71-89`, `:148`, `:156-165`, `:180-200`)
      and the `RemoveUserAvatarHandler` anchors (`:74-76`, `:75`, `:78-81`, `:80`) still hold.
+
+## Revision (2026-12-08)
+Re-verified against current source. The storage abstraction, the three adapters and the keys they
+read, the credential-failure Results, the image processor's ownership and allowlist, the avatar
+contract and the durable blob deletion are unchanged; one client-side step of the native photo pick
+is recorded, and the CHANGELOG sections through MMCA.Common v1.341.0 moved the release cites. The
+dated sections above keep their anchors.
+
+1. **The Android photo pick re-encodes only when it must.** `MauiMediaPickerService`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Media/MauiMediaPickerService.cs:19`)
+   reads a photo picked on Android as its original bytes and re-encodes it on the device only when
+   it is larger than the 2 MB avatar cap (`DownscaleAboveBytes`, `:29`) or carries an EXIF rotation,
+   fitting it within 1024 px (`:21`) at JPEG quality 85 (`:22`) with the rotation applied and no
+   metadata; otherwise it uploads the file as picked, so a corrupt file reaches the server and is
+   refused as `Image.Undecodable` rather than being re-encoded into a valid image. Capture, and pick
+   on the other platforms, keep the platform resize (MMCA.Common v1.339.0,
+   `MMCA.Common/CHANGELOG.md:65`). The client step is a size and orientation convenience; the
+   server re-encode through `IImageProcessor` stays the security boundary.
+2. Anchors re-verified against current source:
+   - The v1.335.0 cloud-adapter entry (credential failures as Results, GCS validated at start-up)
+     is at `MMCA.Common/CHANGELOG.md:155` (heading `:132`), and the v1.259.0 Breaking entry
+     (`AddInfrastructure` registers no image processor, no SkiaSharp dependency) at `:1710`
+     (heading `:1706`); both re-pointed in place.
+   - `InternalCommands:MaxAttempts` (still default 5) is at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41`
+     (`[Range(1, 20)]` at `:40`), and the `attempts_exhausted` dead-letter is at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:502`
+     (the `MaxAttempts` check at `:500`).
+   - `SkiaSharp`, `SkiaSharp.NativeAssets.Linux.NoDependencies` and `SkiaSharp.NativeAssets.Win32`
+     are still pinned at `MMCA.ADC/Directory.Packages.props:85-87`, now all 4.159.0.

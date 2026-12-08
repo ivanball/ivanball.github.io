@@ -14,7 +14,9 @@ refreshed after MMCA.Common moved the outbox cleanup and permission-grant hard d
 soft-deletable entities, the Context list adds the view-as grant and passkey credential hard
 deletes, and the framework gate now also covers every optional table. Revised 2026-12-06: anchors
 refreshed after MMCA.Common moved the convention registration, the batched retention sweeps and the
-internal-command hard delete.
+internal-command hard delete. Revised 2026-12-08: the Context list adds the inbox revoke hard
+delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
+`ApplicationDbContext.Model.cs` partial.
 
 ## Context
 EF Core picks a delete behavior for you. A required relationship gets `Cascade`, an optional one gets
@@ -46,7 +48,9 @@ refuses a soft-deletable entity at `:87-91`), the framework's other leaf-table d
 grants at `.../Persistence/Auth/EFPermissionGrantStore.cs:145`, view-as grants at
 `.../Persistence/Auth/EFViewAsGrantStore.cs:109`, passkey credentials through the change tracker at
 `.../Persistence/Auth/EFPasskeyCredentialStore.cs:79`, internal commands at
-`.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229`), ADC's
+`.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229`, and a
+consumer's inbox row revoked after its handler fails at
+`.../Persistence/Inbox/EfInboxRecorder.cs:77-80`), ADC's
 session-score replacement
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:169`),
 and Store's product image blob removal
@@ -87,8 +91,8 @@ opt-in with a stated reason, and the finished model records which of the two eac
 
 5. **It is registered on the one base context, after the other two finalizing conventions.**
    `ApplicationDbContext.ConfigureConventions`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:608`)
-   adds it at `:630`, deliberately last of the three, so it never stamps a relationship the
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112`)
+   adds it at `:134`, deliberately last of the three, so it never stamps a relationship the
    cross-source degrade convention has already removed. Because there is one context class per engine
    over one abstract base ([ADR-006](006-database-per-service.md)), that single registration reaches
    every module, every database and every repo.
@@ -142,7 +146,7 @@ opt-in with a stated reason, and the finished model records which of the two eac
   because those models had no convention-sourced foreign key to flip. MMCA.Common's own
   tables (outbox, inbox, internal commands, scheduler, audit trail, refresh sessions, permission
   grants, notifications) declare no relationships between each other
-  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs:22-24`),
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs:26-27`),
   and neither do the nine tables a host maps only when it opts in (audit trail, scheduler, refresh
   sessions, stored permission grants, view-as grants, feature-flag overrides, passkey credentials,
   machine clients, webhook subscriptions; switched on at `:149-157`).
@@ -265,6 +269,32 @@ is still a delete against a leaf table. Only line anchors in the live sections m
    `InternalCommandAdministration.cs:229`, and `DeleteBehaviorConventionTests.cs:22-24` (SQL Server
    model `:35-51`). Every other anchor in the live sections was re-checked and is unchanged. The
    earlier dated revisions keep the anchors that were accurate on their own dates.
+
+## Revision (2026-12-08)
+Re-verified against current source. No decision, rationale or trade-off changed: the convention is
+still registered once, last of the three finalizing conventions, and every cited hard delete is
+still a delete against a leaf table. The Context list gains one omitted framework hard delete, and
+the convention registration moved to a partial file.
+1. The Context list now names the inbox revoke: when a consumer's handler fails, its own inbox row
+   is removed by one set-based `ExecuteDeleteAsync` issued outside the batched retention helper
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxRecorder.cs:68`,
+   delete at `:77-80`). `InboxMessage` is a plain leaf table and not an `IAuditableEntity`
+   (`.../Persistence/Inbox/InboxMessage.cs:14`), so no soft-deletable row is at risk.
+2. `ApplicationDbContext` is now a partial class, and `ConfigureConventions` lives in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112`,
+   registering the degrade convention at `:121`, the soft-delete unique index convention at `:127`
+   and `RestrictDeleteByDefaultConvention` at `:134`. `PostgreSQLDbContext` overrides the method
+   (`.../Persistence/DbContexts/PostgreSQLDbContext.cs:116`) but calls the base at `:120`, so the
+   registration still reaches every engine.
+3. The framework gate's "no relationships between framework tables" Trade-offs bullet now cites the
+   vacuous-gate remark at `DeleteBehaviorConventionTests.cs:26-27` rather than the rule summary at
+   `:22-24`. No `HasOne`, `HasMany`, `WithOne`, `WithMany` or `HasForeignKey` configuration exists in
+   `MMCA.Common.Infrastructure`.
+4. Anchors re-verified against current source: `ApplicationDbContext.Model.cs:112` with the
+   registration at `:134` (degrade `:121`, soft-delete unique index `:127`),
+   `EfInboxRecorder.cs:77-80`, and `DeleteBehaviorConventionTests.cs:26-27` (Sqlite model `:33`, SQL
+   Server model `:35-51`, every-optional-table facts `:57-76` and `:78-94`, opt-ins `:149-157`).
+   The earlier dated revisions keep the anchors that were accurate on their own dates.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine over one abstract base, which is

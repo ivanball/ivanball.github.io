@@ -1,13 +1,14 @@
 # ADR-142: Outbound Webhooks (Signed Delivery over Internal Commands, with a Dedicated Delivery Lane)
 
 ## Status
-Accepted (2026-11-12). Released in v1.289.0, `MMCA.Common/CHANGELOG.md:511` (entries at `:547`,
-`:580` and `:581`). Off unless the host calls `AddWebhooks(configuration)` and sets `Webhooks:Enabled`
+Accepted (2026-11-12). Released in v1.289.0, `MMCA.Common/CHANGELOG.md:1192` (entries at `:1228`,
+`:1261` and `:1262`). Off unless the host calls `AddWebhooks(configuration)` and sets `Webhooks:Enabled`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:16-17`, default false).
 Revised 2026-11-23: the delivery handler's disabled-host failure is now stated (a delivery row run
 where `Webhooks:Enabled` is false fails, retries and dead-letters without sending), and anchors are
 refreshed. Revised 2026-12-06: Decision 1 names the model contributor (ADR-148) that keeps the table
-unmapped unless webhooks are on, and anchors are refreshed.
+unmapped unless webhooks are on, and anchors are refreshed. Revised 2026-12-08: anchors refreshed
+after the changelog and the shared-loop tests grew.
 
 ## Context
 An integration event leaves its aggregate through the outbox ([ADR-003](003-outbox-dual-dispatch.md),
@@ -166,13 +167,13 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
    and its registry are registered only when `Webhooks:Enabled` and `InternalCommands:Enabled` are both
    true (`WebhookDeliveryLane.cs:51-80`). A host that drains the queue with webhooks disabled registers no
    lane, so its shared loop still picks up a delivery row
-   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:624`),
+   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:630`),
    and, when that host called `AddWebhookDelivery()` (a registration independent of `Webhooks:Enabled`,
    `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:94-97`), the real
    handler there fails it without sending (Decision 4,
    `DeliverWebhookInternalCommandHandler.cs:41-50`), spending an attempt and eventually dead-lettering it
    (a host without that call has no handler and dead-letters the row at once,
-   `InternalCommandProcessorTests.cs:370`):
+   `InternalCommandProcessorTests.cs:376`):
    every replica that drains a queue holding delivery rows needs the same `Webhooks:Enabled` value.
    - **One guarded predicate on the shared loop.** The registry `InternalCommandLanes` exists only together
      with the lane (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLanes.cs:3-13`).
@@ -214,8 +215,8 @@ connect time, and a dedicated delivery lane so deliveries never delay other inte
 
 8. **The gates that keep it true.** In `MMCA.Common/Tests/`: the shared loop carries no command-type
    predicate without a lane and skips only lane rows with one
-   (`Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:606`,
-   `:624`, `:642`, `:678`); the lane claims only its type, never opens or extends a cooldown from a
+   (`Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:612`,
+   `:630`, `:648`, `:684`); the lane claims only its type, never opens or extends a cooldown from a
    charge, charges a cooling receiver's row without renew or handler, retries it on the normal backoff
    and dead-letters it on its last attempt
    (`.../InternalCommandLaneProcessorTests.cs:65`, `:273`, `:297`, `:320`, `:343`); host default handlers
@@ -401,3 +402,17 @@ the shared processor, the settings, the tests, the changelog and the Helpdesk wi
    `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115`, `:150`;
    `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58`.
    The Status paragraph's `CHANGELOG.md:511` anchors stand as first written; `:1123` is the current line.
+
+## Revision (2026-12-08)
+Re-verified against current source. The eight decisions, the lane design, every default and range, and
+the adopter wiring are unchanged; only the changelog and shared-loop test anchors moved, and the Status
+paragraph's release anchors now point at the current changelog lines.
+
+1. Anchors re-verified against current source: `MMCA.Common/CHANGELOG.md:1192` ([1.289.0]; entries
+   `:1228` (outbound webhooks added), `:1261` (model cache key covers the gated tables) and `:1262`
+   (lane cooldown runs from the failed attempt), all inside 1.289.0, whose next heading is `:1265`);
+   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs:612`
+   (no lane, no command-type predicate), `:630` (no lane, a delivery row runs in the shared loop;
+   recording handler registered at `:635`), `:648` (lane registered, lane rows skipped), `:684` (pending
+   depth counts shared rows only), `:376` (no handler, dead-lettered at once). The Status paragraph and
+   Decisions 7 and 8 now carry these lines.

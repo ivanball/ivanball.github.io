@@ -37,7 +37,8 @@ outermost, a stored override can define a flag configuration never mentions, and
 snapshot key carries the owning service as well as the data source; anchors refreshed. Revised
 2026-12-06: both FeatureGate decorators delegate to the shared internal `FeatureFlagGate`, and the
 `FeatureFlagOverrides` table is mapped by a registered model contributor (ADR-148) rather than a
-gate inside `ApplicationDbContext`; anchors refreshed.
+gate inside `ApplicationDbContext`; anchors refreshed. Revised 2026-12-08: anchors refreshed after
+`ApplicationDbContext` was split into partial files and the package, UI and changelog lines moved.
 
 ## Context
 The apps need to decouple *release* from *deploy*: ship code dark, flip a kill switch, or roll a feature
@@ -485,3 +486,33 @@ anchors were re-pointed.
    (`:101-108`), the documented anonymous behavior (`:37-39`), `TenantGroupPrefix` (`:75`) and
    `TenantGroup` (`:83-87`) are unchanged. The stale anchors inside the earlier Revisions stay as
    written.
+
+## Revision (2026-12-08)
+Re-verified against current source. The decision is unchanged: both surfaces answer `404`, the edge
+writes its own "Feature not available" ProblemDetails, both decorators delegate to `FeatureFlagGate`,
+the override table is mapped by a registered model contributor, and the override layer stays opt-in.
+No behavior moved; the context class was split into partial files and several anchors in the
+earlier Revisions now point at moved or missing lines. Those Revisions stay as written; their
+current locations are recorded here.
+
+1. Anchors re-verified against current source: `AddReloadableFeatureFlags` is declared at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:49`, with
+   the decorate-or-throw block at `:80-89` (`TryDecorateWith` `:80-84`, the throw `:86-88`) and the
+   `FeatureFlagOverrideModelContributor` registration still at `:73`. `ApplicationDbContext` holds
+   the `_modelContributors` field at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68`,
+   enumerates the registered `IModelContributor` services at `ApplicationDbContext.Model.cs:57-61`
+   and applies them in `ApplyModelContributors` at `ApplicationDbContext.Model.cs:182-189`; no
+   `DbContexts` partial names `FeatureFlagOverride` (only the design-time helpers under
+   `DbContexts/Design/` do), so the Revision (2026-12-06) item 2 holds with these anchors in place of
+   `ApplicationDbContext.cs:83`, `:554`. `Microsoft.FeatureManagement` and `.AspNetCore` are still
+   4.8.0, at `MMCA.Common/Directory.Packages.props:90-91`.
+   `AddFeatureFlagAdministrationUI(params string[] sources)` is at
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:496`. v1.281.0 is at
+   `MMCA.Common/CHANGELOG.md:1376` and `MMCA.Common/UPGRADING.md:972` (the reloadable-feature-flags
+   block at `:1009`, its steps from `:1012`). Helpdesk subclasses `FeatureFlagLifecycleTestsBase` at
+   `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:227`, so
+   all four repos still adopt the gate. In `CurrentUserTargetingContextAccessor.cs` the tenant groups
+   are resolved at `:99` by `ResolveTenantGroups` (`:123-127`, empty when no tenant resolved
+   `:125-126`), the role groups are built at `:110-112` and the targeting id is at `:116`. The stale
+   anchors inside the earlier Revisions stay as written.

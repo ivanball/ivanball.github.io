@@ -60,6 +60,7 @@ Revised 2026-11-23: a trusted internal caller is now metered in its end visitor'
 Revised 2026-12-01: the downstream health checks are tagged `Optional` instead of `Ready`, so they still run on `/health` and still fail as Unhealthy (availability tests alert) but never gate `/health/ready`, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
 Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter's `Retry-After` writer is the shared `RetryAfterRejection`, one source file linked into every package that registers a limiter, and the edge window keys an IPv6 /64 as one client (ADR-019); Decision item 2 is re-anchored. See the Revision (2026-12-03) below.
 Revised 2026-12-06: both consumers meter the `/.well-known` discovery reads with a `wellknown` route policy beside the unconditional global bypass, neither consumer declares `HealthCheckDefaults` (active probing stays off through the framework default), the health-report cache's single flight is a shared round rather than a semaphore, and anchors are refreshed after the v1.338.0 release; see the Revision (2026-12-06) below.
+Revised 2026-12-08: a refused top-level browser navigation to an `/auth/oauth/*` route is answered with a redirect to `/login?error=oauth_throttled` instead of a bare 429 (MMCA.Common v1.339.0), and the pin and bicep anchors are refreshed; see the Revision (2026-12-08) below.
 
 ## Context
 [ADR-008](008-service-extraction-topology.md) made the Gateway the only client entry point and gave it
@@ -165,16 +166,32 @@ it.** `AddGatewayRateLimiting` installs a per-client-IP fixed window partitioned
 with a process-wide concurrency limiter (`ConcurrencyPartition`, `:326`, the limiter at `:335`),
 rejecting overage with 429 (`:386`). A rejection carries a `Retry-After` header, in whole seconds
 rounded up, whenever the rejecting lease has a retry hint: `RetryAfterRejection.WithRetryAfterHeader`
-(`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:42`, formatting at `:27`) wraps the
+(`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:60`, formatting at `:45`) wraps the
 `OnRejected` callback (assigned at `GatewayRateLimitingExtensions.cs:390`), so the fixed window sends
-the header and a concurrency rejection, which has no hint, sends none. The window is a
+the header and a concurrency rejection, which has no hint, sends none. The same wrapper turns one
+rejection into a redirect: a refused top-level browser navigation (a `GET` judged by `Sec-Fetch-Dest`,
+then `Sec-Fetch-Mode`, then an `Accept` asking for HTML) to an `/auth/oauth/*` route
+(`RetryAfterRejection.cs:89-109`, case-insensitive path match at `:118`) is answered with
+`Cache-Control: no-store` and a redirect to `/login?error=oauth_throttled`, prefixed by
+`OAuth:UIBaseUrl` when that key is set (`:71-75`, error code `:29`, key `:36`); the `Retry-After`
+header is written first (`:64-67`), so the redirect still carries it when the lease has a hint. It
+matters at the ADC edge, whose gateway proxies the external sign-in routes
+(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:19`) under its
+`/Auth/{**catch-all}` route (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:120`). The ADC
+gateway container sets no `OAuth__UIBaseUrl` (the only one in `MMCA.ADC/infra/main.bicep` is at
+`:2835`, outside the gateway block), so its redirect is the relative path. Store's gateway has the
+same `/Auth` route (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:111`) but Store offers
+no external sign-in
+(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:69`),
+so no `/auth/oauth/*` request reaches it. Every other rejection stays a 429.
+The window is a
 `RemainingWindowFixedWindowRateLimiter`
 (`MMCA.Common/Source/Build/RateLimiting/RemainingWindowFixedWindowRateLimiter.cs:31`) rather than the
 framework's fixed window, so the hint is the time actually left in the window, not the whole window
 (`GatewayRateLimitingExtensions.cs:304-306`). `RetryAfterRejection` is one source file compiled as an
 internal type into each of the four packages that register a limiter, the Gateway package among them
 (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/MMCA.Common.Gateway.csproj:24`), because that package
-references no MMCA project (`RetryAfterRejection.cs:12-17`). The named per-route policies of
+references no MMCA project (`RetryAfterRejection.cs:17-21`). The named per-route policies of
 `MMCA.Common.Gateway` chain the same writer onto the shared `OnRejected` slot
 (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:82`). The two limiters answer different failures: the window answers one noisy
 source, and the concurrency cap answers total in-flight work regardless of how many sources produced
@@ -295,7 +312,7 @@ from source.
 A configured secret shorter than 32 characters fails at registration
 (`GatewayRateLimitingSettings.cs:157`). The secret is deployment data on both sides of the boundary:
 each consumer injects `GatewayRateLimiting__TrustedCallerSecret` into gateway and UI container alike
-from Key Vault (`MMCA.ADC/infra/main.bicep:3506` and `:3665`, `MMCA.Store/infra/main.bicep:2942-2943` and
+from Key Vault (`MMCA.ADC/infra/main.bicep:3525` and `:3684`, `MMCA.Store/infra/main.bicep:2942-2943` and
 `:3066`), and the client half is framework code, `AddTrustedCallerHeader`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121`, attaching
 `TrustedCallerHandler`, `Security/TrustedCallerHandler.cs:35`, at `:156`). It identifies a component you
@@ -456,7 +473,7 @@ balances across the replicas behind it. ADC declares five clusters with one dest
 `:373`, `:382`, `:387`) and Store three (`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:170`,
 destinations at `:177`, `:186`, `:191`), resolved through `AddServiceDiscoveryDestinationResolver`
 (ADC `Program.cs:174`, Store `Program.cs:161`) against the bicep address book
-(`MMCA.ADC/infra/main.bicep:3483-3486`). The shape is not incidental: both repositories **pin it as
+(`MMCA.ADC/infra/main.bicep:3502-3505`). The shape is not incidental: both repositories **pin it as
 an invariant**, asserting that each cluster contains a single destination
 (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:297`,
 `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:322`). A second destination in
@@ -1317,6 +1334,45 @@ moved.
      forwarder comment `:55-57`, `ConfigureHttpClientDefaults` `:58`, `AddStandardResilienceHandler`
      `:69`, superseding the Revision (2026-11-23) item 5 anchors.
    - CHANGELOG line anchors in earlier revisions describe their own dates and are not re-pointed.
+
+## Revision (2026-12-08)
+
+Re-verified against current source. The three edge responsibilities, the three declines, the
+delegations, the four bypass tiers and every default value are unchanged. One edge rejection is no
+longer a plain 429, and the pin and bicep anchors moved.
+
+1. **A throttled external sign-in redirects instead of answering 429.** Since MMCA.Common v1.339.0
+   (`MMCA.Common/CHANGELOG.md:62`) the shared `RetryAfterRejection` wrapper
+   (`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:60`) answers a refused top-level
+   `GET` navigation to an `/auth/oauth/*` route (`IsTopLevelOAuthNavigation` `:89`, path match `:118`)
+   with `Cache-Control: no-store` and a redirect to `/login?error=oauth_throttled` (`:71-75`, the
+   redirect at `:74`, error code `:29`), prefixed by `OAuth:UIBaseUrl` when set (`:36`). It applies
+   at the edge: the edge window in `MMCA.Common.Aspire` installs it from its own linked copy
+   (`GatewayRateLimitingExtensions.cs:390`), and the `MMCA.Common.Gateway` route policies install it
+   from the copy that package links (`GatewayRoutePolicyExtensions.cs:82`,
+   `MMCA.Common.Gateway.csproj:24`). Only ADC hosts the sign-in routes
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:19`),
+   proxied under its gateway's `/Auth/{**catch-all}` route
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:120`); Store offers no external sign-in
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:69`).
+   The ADC gateway container sets no `OAuth__UIBaseUrl` (`MMCA.ADC/infra/main.bicep:2835` is outside
+   the gateway block), so its redirect is the relative path. Decision item 2 now records it, which
+   supersedes the plain-429 wording of Decision item 2 that the Revision (2026-10-26) item 1 carries
+   forward. Every other fixed-window rejection keeps the 429 and its `Retry-After`; a concurrency
+   rejection stays a 429 with no `Retry-After` (`:64-67`).
+2. Anchors re-verified against current source:
+   - `RetryAfterRejection.cs`: type `:23`, `Format` `:45`, `WithRetryAfterHeader` `:60`, the
+     "references no MMCA project" remark `:17-21` (sentence `:20`), superseding `:19` and `:42` in the
+     Revision (2026-12-03) and `:12-17` in Decision item 2.
+   - The `MMCA.Common.Gateway` pin is 1.341.0 on `main` in both consumers
+     (`MMCA.ADC/Directory.Packages.props:186`, `MMCA.Store/Directory.Packages.props:45`), still in
+     lockstep with `MMCA.Common.Aspire`, `MMCA.Common.Azure` and `MMCA.Common.Azure.Startup` (ADC
+     `:160`, `:176`, `:180`; Store `:33`, `:37`, `:41`). This supersedes the pin figures in the Status
+     (1.185.0, 1.232.0, and the `:125` and `:14` anchors) and in the Revision (2026-12-06) item 5.
+   - `GatewayRateLimiting__TrustedCallerSecret`: `MMCA.ADC/infra/main.bicep:3525` and `:3684`; ADC
+     address book `:3502-3505`; Store `MMCA.Store/infra/main.bicep:2942-2943` and `:3066` hold.
+   - Decision item 2's `GatewayRateLimitingExtensions.cs` anchors `:222`, `:258`, `:300-315`, `:326`,
+     `:335`, `:386`, `:390`, `:395` hold, as does the Revision (2026-12-03) anchor `:249`.
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (the record that made the Gateway the only entry point

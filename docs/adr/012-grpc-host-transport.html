@@ -269,7 +269,8 @@
           Revised 2026-10-28: anchors refreshed across ADC&#39;s and Store&#39;s Bicep files and two ADC Program.cs files after line shifts in recent releases; no decision or value changed.
           Amended 2026-11-12: the local Aspire startup probe for each service resource is selected by <code>WithMmcaServiceInfrastructure</code> from an explicit <code>ServiceEndpointProfile</code> value (the first 2026-08-29 update below).
           Revised 2026-11-23: hosts now select their Kestrel profile through <code>MmcaServiceHostOptions</code> on <code>AddMmcaServiceHost</code> instead of calling <code>ConfigureEndpointsWithHealthProbe</code> themselves, both Notification gRPC services are authorized, the Context lists ADC&#39;s service-token edges (Engagement -&gt; Identity verified-user lookup, Identity -&gt; Engagement ticket invitation, Engagement -&gt; Conference event-live validation), and anchors refreshed across both apps.
-          Revised 2026-12-06: east-west gRPC clients retry only a failure to reach the peer, their circuit breaker counts failing grpc-status values and expired deadlines, and unary calls get a 5 s default deadline, so the 2026-08-29 resilience update no longer calls a status-aware predicate deferred; the Context marks which ADC edges carry a service token (Notification -&gt; Identity attendee lookup does, Engagement -&gt; Conference event-live validation is anonymous); anchors refreshed across both apps and MMCA.Common.</p>
+          Revised 2026-12-06: east-west gRPC clients retry only a failure to reach the peer, their circuit breaker counts failing grpc-status values and expired deadlines, and unary calls get a 5 s default deadline, so the 2026-08-29 resilience update no longer calls a status-aware predicate deferred; the Context marks which ADC edges carry a service token (Notification -&gt; Identity attendee lookup does, Engagement -&gt; Conference event-live validation is anonymous); anchors refreshed across both apps and MMCA.Common.
+          Revised 2026-12-08: anchors refreshed after line shifts in ADC&#39;s <code>infra/main.bicep</code> and MMCA.Common&#39;s <code>MiddlewarePipelineBuilder</code>; no decision or value changed.</p>
           <h2 id="update-2026-06-22-store-converged-to-profile-a">Update (2026-06-22): Store converged to Profile A</h2>
           <p>Store originally chose Profile B, but its cross-service gRPC failed in Azure Container Apps. With
           <code>Http1AndHttp2</code> Kestrel + <code>transport: &#39;auto&#39;</code> ingress on a <strong>cleartext</strong> endpoint there is no ALPN, so
@@ -352,16 +353,16 @@
           <code>httpGet</code> probes, on a port that is never exposed via ingress:</p>
           <ul>
           <li>The three Profile A hosts (Identity, Conference, Engagement) listen on <strong>8081</strong>. Bicep injects
-          <code>HealthProbe__Port=8081</code> (<code>MMCA.ADC/infra/main.bicep:2652</code>, <code>:2949</code>, <code>:3103</code>) and points startup,
-          liveness, and readiness at it (three <code>httpGet</code> probes on 8081, <code>main.bicep:2857-2872</code> for
-          Identity, under the explanatory comment at <code>:2841</code>). The listener is added by each service&#39;s
+          <code>HealthProbe__Port=8081</code> (<code>MMCA.ADC/infra/main.bicep:2671</code>, <code>:2968</code>, <code>:3122</code>) and points startup,
+          liveness, and readiness at it (three <code>httpGet</code> probes on 8081, <code>main.bicep:2876-2891</code> for
+          Identity, under the explanatory comment at <code>:2860</code>). The listener is added by each service&#39;s
           <code>AddMmcaServiceHost</code> call (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76</code>,
           Conference <code>Program.cs:88</code>, Engagement <code>Program.cs:59</code>; see the 2026-08-07 update below); the per-service
           <code>KestrelConfiguration.ConfigureHttp2WithHealthProbe</code> helper this update originally named no longer
           exists and has been replaced by a shared framework method (see the 2026-08-07 update below).</li>
           <li>The mixed-endpoint host (Notification) listens on <strong>8082</strong>, one port above its <code>grpc</code> endpoint:
-          <code>HealthProbe__Port=8082</code> at <code>main.bicep:3283</code>, with all three probes on 8082 at
-          <code>main.bicep:3359-3374</code>. Its listener is added by the <code>AddMmcaServiceHost</code> call at
+          <code>HealthProbe__Port=8082</code> at <code>main.bicep:3302</code>, with all three probes on 8082 at
+          <code>main.bicep:3378-3393</code>. Its listener is added by the <code>AddMmcaServiceHost</code> call at
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:58</code> and is strictly
           additive on top of the config-declared 8080 and 8081 endpoints, explicitly so that all four
           services probe the same way.</li>
@@ -378,10 +379,10 @@
           The two-argument call sites are all in the AppHost
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>), which configures the local
           Aspire environment only. In production ACA, ADC&#39;s Bicep hardcodes the <strong>direct in-cluster authority</strong>
-          <code>http://${identityApp.name}</code> on every token-validating service: Conference (<code>main.bicep:2973</code>),
-          Engagement (<code>:3126</code>), and Notification (<code>:3301</code>). Identity&#39;s own ingress is <code>transport: &#39;http2&#39;</code>
-          (<code>main.bicep:2609</code>; Conference <code>:2909</code> and Engagement <code>:3072</code> match, while Notification <code>:3233</code>,
-          the Gateway <code>:3432</code>, and the UI <code>:3595</code> stay <code>&#39;http&#39;</code>), so envoy accepts the HTTP/1.1 JwtBearer
+          <code>http://${identityApp.name}</code> on every token-validating service: Conference (<code>main.bicep:2992</code>),
+          Engagement (<code>:3145</code>), and Notification (<code>:3320</code>). Identity&#39;s own ingress is <code>transport: &#39;http2&#39;</code>
+          (<code>main.bicep:2628</code>; Conference <code>:2928</code> and Engagement <code>:3091</code> match, while Notification <code>:3252</code>,
+          the Gateway <code>:3451</code>, and the UI <code>:3614</code> stay <code>&#39;http&#39;</code>), so envoy accepts the HTTP/1.1 JwtBearer
           metadata fetch and carries it to the container. That is exactly the arrangement the Store update
           above describes, so the
           &quot;JWKS authority differs by environment&quot; nuance is <strong>not</strong> Store-specific: both apps route discovery
@@ -470,7 +471,7 @@
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:289</code>, wired by
           <code>identityService.WithReference(notificationService)</code> locally
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:298</code>) and by the same
-          <code>services__notification__grpc__0</code> discovery variable in production (<code>MMCA.ADC/infra/main.bicep:2713</code>,
+          <code>services__notification__grpc__0</code> discovery variable in production (<code>MMCA.ADC/infra/main.bicep:2732</code>,
           pointing at the <code>additionalPortMappings</code> h2c port). The contracts are
           <code>Protos/live_channel.proto:21</code> and <code>Protos/user_notification_export.proto:17</code> in
           <code>MMCA.ADC.Notification.Contracts</code>. Transport-wise nothing changes, which is the point: the one extra
@@ -551,7 +552,7 @@
           <code>VerifiedUserLookupGrpcService</code>, mapped with
           <code>.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)</code> at Identity <code>Program.cs:326</code>,
           client <code>AddIdentityVerifiedUserLookupClient</code> at Engagement <code>Program.cs:230</code>, AppHost <code>:274</code>,
-          production discovery <code>services__identity__http__0</code> at <code>MMCA.ADC/infra/main.bicep:3145</code>),
+          production discovery <code>services__identity__http__0</code> at <code>MMCA.ADC/infra/main.bicep:3164</code>),
           Engagement -&gt; Conference event-live validation (<code>AddConferenceEventLiveValidationClient</code>,
           Engagement <code>Program.cs:228</code>, AppHost <code>:270</code>), Identity -&gt; Notification and Engagement -&gt;
           Notification (AppHost <code>:298</code>, <code>:287</code>), Notification -&gt; Conference
@@ -561,7 +562,7 @@
           with <code>.RequireAuthorization()</code> at <code>ConferenceGrpcEndpoints.cs:28</code>, client
           <code>AddConferenceUserExportClient</code> at <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:290</code>,
           AppHost <code>:303</code>, production discovery <code>services__conference__http__0</code> at
-          <code>MMCA.ADC/infra/main.bicep:2719</code>).
+          <code>MMCA.ADC/infra/main.bicep:2738</code>).
           Four of these edges carry a service token on calls with no user token to forward, through a
           client that calls <code>WithServiceToken()</code>: Engagement -&gt; Identity verified-user lookup
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72</code>), Notification
@@ -1173,6 +1174,29 @@
           <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> at <code>MiddlewarePipelineBuilder.cs:364</code> (check
           <code>:368-369</code>, <code>UseHttpsRedirection</code> branch <code>:71-72</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. No profile, port, transport, authority or discovery value
+          changed: ADC&#39;s Profile A hosts still probe on 8081 and Notification on 8082 with <code>httpGet</code> probes
+          only (still no <code>tcpSocket</code> probe in <code>MMCA.ADC/infra/main.bicep</code>), the direct in-cluster JWKS
+          authority is unchanged, and the rate-limit and HTTPS-redirect exemptions behave as the 2026-09-07
+          Revision describes. What moved is line positions in ADC&#39;s Bicep file and in
+          <code>MiddlewarePipelineBuilder</code>.</p>
+          <ol>
+          <li>Anchors re-verified against current source: ADC <code>MMCA.ADC/infra/main.bicep</code> transports <code>:2628</code>,
+          <code>:2928</code>, <code>:3091</code> (<code>http2</code>) and <code>:3252</code>, <code>:3451</code>, <code>:3614</code> (<code>http</code>); <code>HealthProbe__Port</code> <code>:2671</code>,
+          <code>:2968</code>, <code>:3122</code> (8081) and <code>:3302</code> (8082); Identity probes <code>:2876-2891</code> (comment <code>:2860</code>);
+          Notification probes <code>:3378-3393</code> (comment <code>:3370</code>); direct authority <code>:2992</code>, <code>:3145</code>, <code>:3320</code>;
+          <code>services__notification__grpc__0</code> on Identity <code>:2732</code>; <code>services__conference__http__0</code> on
+          Identity <code>:2738</code>; <code>services__identity__http__0</code> on Engagement <code>:3164</code>. The 2026-07-25 and
+          2026-08-07 updates and the Context ADC bullet are corrected in place. The rate-limit anchors in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>
+          hold (<code>:72</code>, <code>:76</code>, <code>:133</code>, <code>:141-145</code>, <code>:170</code>); <code>MiddlewarePipelineBuilder.IsCleartextHttp2</code> is
+          now declared at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:365</code>
+          (check <code>:369-370</code>), and the redirect branch is the <code>UseWhen</code> at <code>:71</code> with the
+          <code>!IsCleartextHttp2</code> predicate at <code>:72</code> and <code>UseHttpsRedirection</code> at <code>:73</code>. The 2026-12-06
+          Revision keeps its original anchors as a historical record.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li>ADR-004 (cross-service token validation via JWKS / OIDC discovery), ADR-007 (gRPC cross-service
@@ -1211,6 +1235,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

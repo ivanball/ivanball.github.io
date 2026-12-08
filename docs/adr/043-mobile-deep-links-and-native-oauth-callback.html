@@ -341,7 +341,9 @@
           Revised 2026-12-06: the Status now records that MMCA.Store adopts the app-link half of the decision
           but serves no certificate fingerprint or Apple team id yet, the client flow and scheme-hijack trade-off name the proof key, the incoming-link bullet names the
           framework helper and the fragment, the link sets gain <code>/auth/sign-in-link</code>, and the hostname
-          trade-off counts eight embedded values now guarded by an architecture test; see Revision below.</p>
+          trade-off counts eight embedded values now guarded by an architecture test; see Revision below.
+          Revised 2026-12-08: anchors refreshed after <code>OAuthComplete.razor</code> grew and later releases pushed the
+          v1.332.0 <code>CHANGELOG.md</code> entry down; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>Three mobile flows all need a URL to leave the web world and land inside the MAUI app:</p>
           <ol>
@@ -391,10 +393,10 @@
           <code>result.Properties</code> at <code>:139</code>, the returned <code>state</code> at <code>:145</code>), then
           hands both to the shared <code>/auth/oauth-complete</code> page by navigating to it (<code>:152-153</code>). That page
           owns the rest, exactly as it does on web heads: it reads the verifier kept for the returned
-          <code>state</code> (<code>Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:77</code>), refuses the code
-          when <code>OAuthFlowState.TryCompleteAsync(State)</code> finds no matching local attempt (<code>:79</code>), and
-          otherwise <code>:90</code> calls <code>IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)</code>, which returns
-          <code>Result&lt;AuthenticationResponse&gt;</code> so the page branches on <code>result.IsFailure</code> (<code>:91</code>) rather than on
+          <code>state</code> (<code>Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:91</code>), refuses the code
+          when <code>OAuthFlowState.TryCompleteAsync(State)</code> finds no matching local attempt (<code>:93</code>), and
+          otherwise <code>:104</code> calls <code>IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)</code>, which returns
+          <code>Result&lt;AuthenticationResponse&gt;</code> so the page branches on <code>result.IsFailure</code> (<code>:105</code>) rather than on
           an exception. The service&#39;s <code>ExchangeOAuthCodeAsync</code>
           (<code>Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:86</code>) POSTs the existing
           anonymous <code>auth/oauth/exchange</code>, carrying the verifier as <code>CodeVerifier</code>, through the shared
@@ -470,7 +472,7 @@
           registered for the same scheme (scheme hijack). Accepted: the redirect carries only a two-minute
           single-use code (<code>OAuthControllerBase.cs:104</code>) plus the client&#39;s own <code>state</code> value, the exchange is
           one-shot, the completion page refuses a code that no attempt on this device started
-          (<code>OAuthComplete.razor:79</code>), and platform app-link verification does not exist for custom schemes
+          (<code>OAuthComplete.razor:93</code>), and platform app-link verification does not exist for custom schemes
           anywhere. The main mitigation is the proof key: a native flow&#39;s token pair is stashed under a
           cache key bound to its S256 challenge (<code>OAuthControllerBase.cs:258-262</code>, the key built at
           <code>:380-383</code>), so a captured code redeems nothing without the verifier the app kept.</li>
@@ -966,6 +968,19 @@
           <code>MMCA.ADC.CI.slnf:62</code>. Every live citation above is updated; the dated entries keep the values
           they recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-08">Revision (2026-12-08)</h2>
+          <p>Re-verified against current source. The decision, the client flow, the proof key, the completion
+          page&#39;s refusal of a code no local attempt started and the scheme-hijack trade-off are unchanged. Only
+          anchors moved: <code>OAuthComplete.razor</code> grew above its completion logic, and the releases after
+          v1.332.0 pushed that entry down in <code>MMCA.Common/CHANGELOG.md</code>.</p>
+          <ol>
+          <li><strong>Anchors re-verified against current source:</strong> in Common,
+          <code>Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor</code>: <code>FindCodeVerifierAsync</code>
+          <code>:91</code>, <code>TryCompleteAsync(State)</code> <code>:93</code> (the refusal branch <code>:93-100</code>), <code>ExchangeOAuthCodeAsync(Code, codeVerifier)</code> <code>:104</code>, <code>result.IsFailure</code> <code>:105</code>; the v1.332.0 entry in <code>MMCA.Common/CHANGELOG.md</code>
+          at <code>:189</code> (the breaking <code>codeVerifier</code> parameter at <code>:199</code>, the proof key at <code>:207</code>). The live
+          client-flow bullet and the scheme-hijack trade-off now cite these; the dated entries keep the
+          values they recorded.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -998,6 +1013,7 @@
             <li><a href="#revision-2026-10-31">Revision (2026-10-31)</a></li>
             <li><a href="#revision-2026-12-04">Revision (2026-12-04)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             </ul>
           </nav>
         </aside>

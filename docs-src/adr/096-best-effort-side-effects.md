@@ -21,7 +21,9 @@ labels), the caching command decorator's two hand-rolled swallows are recorded b
 handler, ADR-026 is recorded as having withdrawn its own non-reuse reason, a meter rename now fails a
 fitness test instead of going silent, Store's review-anonymization handler is counted among the
 post-commit callers that keep their own token, and anchors are refreshed after the helper moved to
-`Services/Resilience/`.
+`Services/Resilience/`. Revised 2026-12-08: ADR-091 is no longer counted among the local
+leniencies (its reset email is a retried internal command whose failed send propagates), and the
+password-rehash anchors are refreshed after the authentication service split into partial files.
 
 ## Context
 A command that has already committed often has follow-up work attached to it: evict the output-cache
@@ -30,20 +32,22 @@ user is waiting for. That work can fail on its own, and when it does the questio
 retry but what the failure is allowed to do to the caller. Turning it into an exception would roll
 back, retry or 500 an operation whose real work already succeeded.
 
-Five records each answer that question locally, for their own feature, and each answer is right:
-ADR-024 makes a push delivery failure non-fatal and records `MarkAsFailed` instead
-(`024-push-notifications.md:78-81`), ADR-026 makes cross-service cache eviction best-effort so a broken
+Four records each answer that question locally, for their own feature, and each answer is right:
+ADR-024 makes a push delivery failure non-fatal per page and records `MarkAsFailed` instead
+(`024-push-notifications.md:103-113`), ADR-026 makes cross-service cache eviction best-effort so a broken
 eviction store cannot dead-letter a coherence hint, ADR-076 degrades a data-subject export per section
-rather than failing the package (`076-data-subject-export.md:103-110`), ADR-091 composes the reset email in
-the handler and delivers it best-effort, "awaited and its failure caught, logged and swallowed"
-(`091-cache-backed-password-reset.md:90-99`), and ADR-054 makes compensation best-effort per order
-line (`054-saga-compensation-and-reconciliation.md:303-313`). What none of them decides is the **policy**:
+rather than failing the package (`076-data-subject-export.md:122-129`), and ADR-054 makes compensation
+best-effort per order line (`054-saga-compensation-and-reconciliation.md:329-340`). ADR-091 is not a
+swallow: its forgot-password send runs as a retried internal command and is not wrapped, so a failed
+send propagates and the row is retried with backoff (`091-cache-backed-password-reset.md:129-131`;
+`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:136`,
+no catch around it), the durable alternative to swallowing. What none of the four decides is the **policy**:
 which failures may be swallowed at all, at what severity, whether cancellation counts as one of them,
 and how a swallow is made visible to somebody who is not reading the log. Answered per call site, that
 produces a repo full of hand-rolled `catch (Exception)` blocks, each choosing its own severity, its
 own treatment of cancellation and its own decision to count nothing. ADR-041 records the counter this
-record's helper emits and notes that it is wired to no alert (`041-observability-and-telemetry.md:360-369`,
-`:387-390`), but it records the instrument, not the contract behind it.
+record's helper emits and notes that it is wired to no alert (`041-observability-and-telemetry.md:377-386`,
+`:404-407`), but it records the instrument, not the contract behind it.
 
 ## Decision
 One framework helper defines the contract, and a swallow that does not go through it is a deliberate,
@@ -83,8 +87,8 @@ documented exception.
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:78-92`,
   the token at `:90`), and so does the framework's post-sign-in password rehash, because the sign-in
   is complete and an abandoned request must not surface a cancellation from it
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1039`, the
-  reasoning at `:1003-1004`); the ADC submit and moderation broadcasts take the parameter's default for
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:273`, the
+  reasoning at `:237-238`); the ADC submit and moderation broadcasts take the parameter's default for
   the same reason (`.../SubmitQuestionHandler.cs:207-210`, the call closing at `:243`, and
   `.../ModerateQuestionHandler.cs:146`, the call closing at `:163` with no token argument), while
   the three ADC domain-event handlers pass their own `cancellationToken` (`.../SessionQuestionUpvoteChangedHandler.cs:94`,
@@ -157,11 +161,12 @@ contract is about what a failure is allowed to do to the caller, not about where
 work sits. The framework's first site is its post-sign-in password rehash, `password-rehash`, which
 runs after the tokens are issued so a concurrency conflict or a dropped connection is swallowed by the
 helper and cannot fail a sign-in that has already succeeded
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:89`, call at
-`:1016-1039`). A refused invariant never reaches the swallow: the action logs `PasswordRehashRejected`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:81`, call at
+`AuthenticationServiceBase.Login.cs:250-273`, invoked after token issuance at `:165`). A refused
+invariant never reaches the swallow: the action logs `PasswordRehashRejected`
 and returns normally, with no Warning from the helper and no `besteffort.dispatch.failed` increment
-(`:1028-1035`), and the method's remark says the same, separating that path from "any other
-failure", which is logged and counted through the helper (`:997-1005`). The second is its own
+(`AuthenticationServiceBase.Login.cs:262-269`), and the method's remark says the same, separating
+that path from "any other failure", which is logged and counted through the helper (`:231-239`). The second is its own
 multi-tag eviction helper, `OutputCacheEvictionExtensions.TryEvictTagsAsync`, whose operation name is
 the constant prefix `output-cache-evict:` plus the tag being evicted
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionExtensions.cs:34`,
@@ -192,9 +197,9 @@ suppress CA1031 and log without the helper, and this record does not inventory t
 `cache.eviction.failed` on the `MMCA.Common.OutputCache` meter
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:51-63`): it is
 the one non-reuse of this helper that another record documents. The rationale ADR-026 first recorded for it
-(`026-caching-strategy.md:664-669`) does not match source, and ADR-026 has since withdrawn it itself
+(`026-caching-strategy.md:672-677`) does not match source, and ADR-026 has since withdrawn it itself
 (its Status note at `026-caching-strategy.md:67-68` and its Revision (2026-11-23) item 6 at
-`:1253-1262`), naming the dedicated eviction-failure counter, not a missing reference, as what keeps
+`:1261-1270`), naming the dedicated eviction-failure counter, not a missing reference, as what keeps
 the handler apart. That first rationale said the API package cannot reach `BestEffort` without either
 a layer-crossing reference or a duplicated meter name; yet the same package's `TryEvictTagsAsync`
 imports `MMCA.Common.Application.Services.Resilience` and calls `BestEffort.ExecuteAsync` on the
@@ -238,7 +243,7 @@ and it is still logged at **Error** with both ids, because it is the case where 
 the inventory record by hand (`:98-99`, the `[LoggerMessage]` at `:109-112`).
 
 ## Rationale
-- **One policy beats five local leniencies.** Each feature record is still right about its own
+- **One policy beats four local leniencies.** Each feature record is still right about its own
   degradation; what they could not each decide is the shape of the swallow. A single helper fixes
   severity, cardinality and the cancellation rule once, so a new post-commit side effect inherits them
   instead of re-litigating them.
@@ -274,7 +279,7 @@ the inventory record by hand (`:98-99`, the `[LoggerMessage]` at `:109-112`).
   (`.../Submit/SubmitQuestionHandler.cs:210-212`).
 - **The counter is failure-only and alerts on nothing.** A healthy system emits zero, and zero is
   indistinguishable from a host that never wired the meter. ADR-041 puts it in exactly that gap
-  (`041-observability-and-telemetry.md:387-390`).
+  (`041-observability-and-telemetry.md:404-407`).
 - **The meter name is a duplicated literal.** `MMCA.Common.Aspire` subscribes it by string because that
   package has no reference to Application (`BestEffort.cs:92-93`, `Extensions.Telemetry.cs:69`), so a
   rename has to move in two places. A rename that moves only one fails the build rather than silently
@@ -500,6 +505,25 @@ helper changed folders.
    `:324-327`, `:499`); and the ADR-026 (`:664-669`) and ADR-041 (`:360-369`, `:387-390`)
    cross-references.
 
+## Revision (2026-12-08)
+Re-verified against current source. No decision changed: the helper's Warning, counter, cancellation
+rule and adoption count read as before, and the password rehash still runs through the helper after
+token issuance with `CancellationToken.None`. One record leaves the list of local leniencies, and
+anchors moved after the authentication service was split into partial files.
+1. ADR-091 is no longer a best-effort swallow. Its forgot-password send runs as a retried internal
+   command and is not wrapped, so a failed send propagates and the row is retried with backoff
+   (`091-cache-backed-password-reset.md:129-131`;
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:136`,
+   no catch in the file). The Context now counts four local leniencies, not five, and names ADR-091
+   as the durable alternative to swallowing; the Rationale bullet and the Related entry follow.
+2. Anchors re-verified against current source: the rehash constant
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:81`) and, in
+   `AuthenticationServiceBase.Login.cs`, the call (`:250-273`), token (`:273`), reasoning
+   (`:237-238`), rejected branch (`:262-269`), remark (`:231-239`) and the invocation after token
+   issuance (`:165`); and the ADR-024 (`:103-113`), ADR-026 (`:672-677`, Revision (2026-11-23) item 6
+   at `:1261-1270`), ADR-041 (`:377-386`, `:404-407`), ADR-054 (`:329-340`) and ADR-076 (`:122-129`)
+   cross-references.
+
 ## Related
 [ADR-024](024-push-notifications.md) (push delivery failure is non-fatal and recorded rather than
 raised, one of the local leniencies this policy generalizes),
@@ -511,7 +535,7 @@ that it is wired to no alert),
 one hand-rolled swallow is the same question answered locally),
 [ADR-076](076-data-subject-export.md) (per-section degradation makes an incomplete package the
 contract rather than a failure),
-[ADR-091](091-cache-backed-password-reset.md) (the reset email is awaited, caught, logged and
-swallowed, the shape this helper standardizes),
+[ADR-091](091-cache-backed-password-reset.md) (the reset email runs as a retried internal command
+and a failed send propagates, so it is not a swallow but the durable alternative to one),
 [ADR-114](114-internal-commands-durable-job-queue.md) (the durable queue `AddVariantHandler` now
 schedules onto, the alternative to swallowing a side effect whose loss is unrecoverable).

@@ -28,13 +28,15 @@ Revised 2026-12-06: adoption is nine direct call sites plus the opt-in `CycleLoc
 `PeriodicBackgroundService` (five framework cleanup sweeps and Store's payment reconciliation), the
 ninth being the framework's `PermissionRoleEditUnit`; `OAuthControllerBase` now requires the lock and
 has no unlocked path; anchors refreshed.
+Revised 2026-12-08: anchors refreshed after the `OutboxProcessor` split into partial files, the
+`AddInfrastructure` shift and the ADC Bicep line shifts.
 
 ## Context
 Both deployed apps run more than one replica of every service. ADC's Conference container app
-(`MMCA.ADC/infra/main.bicep:2890`) scales with `minReplicas: 1` and
-`maxReplicas: conferenceScaledMaxReplicas` (scale at `:3045`), which is 2 by default and 4 in
-conference mode (`:234`); Identity and Engagement scale the same way (`:2882`, `:3207`) and
-Notification at a fixed `maxReplicas: 2` (`:3403`). Anything in the framework that
+(`MMCA.ADC/infra/main.bicep:2909`) scales with `minReplicas: 1` and
+`maxReplicas: conferenceScaledMaxReplicas` (scale at `:3064`), which is 2 by default and 4 in
+conference mode (`:241`); Identity and Engagement scale the same way (`:2901`, `:3226`) and
+Notification at a fixed `maxReplicas: 2` (`:3422`). Anything in the framework that
 relies on "only one of these runs at a time" therefore runs once per replica unless the exclusion
 lives somewhere all the replicas can see.
 
@@ -43,8 +45,8 @@ The in-process tools do not reach that far. A `SemaphoreSlim`, or the striped `K
 callers inside one process only. The framework already had a second, stronger answer for durable
 queue work: a database claim-lease. `OutboxProcessor` stamps `LockedUntil` and a `LockToken` in a
 conditional `ExecuteUpdateAsync` so exactly one replica wins a row
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:467`,
-claim at `:491-496`), and `ScheduledJobRunner` does the same on `ScheduledJobEntry`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:32`,
+claim at `:55-63`), and `ScheduledJobRunner` does the same on `ScheduledJobEntry`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:448`, claim at
 `:475-481`). That pattern needs a row to claim.
 
@@ -124,7 +126,7 @@ persistence can enforce.**
 
 8. **Registration rides with the cache, and is unconditional.** `AddCaching`
    (`Infrastructure/DependencyInjection.Caching.cs:29`, reached from `AddInfrastructure` at
-   `Infrastructure/DependencyInjection.cs:147`) `TryAddSingleton`s an `IDistributedLock` (`DependencyInjection.Caching.cs:118`):
+   `Infrastructure/DependencyInjection.cs:153`) `TryAddSingleton`s an `IDistributedLock` (`DependencyInjection.Caching.cs:118`):
    `RedisDistributedLock` when an `IConnectionMultiplexer` resolves (`DependencyInjection.Caching.cs:120-127`),
    `InProcessDistributedLock` otherwise (`DependencyInjection.Caching.cs:129-131`).
    `TryAdd` means a host that registered its own implementation first keeps it. Both branches are
@@ -154,8 +156,8 @@ persistence can enforce.**
 
 11. **The choose-between rule.** Work that already owns a durable row uses the claim-lease: the
     outbox and the scheduler both stamp `LockedUntil` plus a `LockToken` in a conditional update whose
-    predicate is the exclusion (`OutboxProcessor.cs:491-496` over the `FilterClaimable` predicate at
-    `:553`, `ScheduledJobRunner.cs:475-481`), which
+    predicate is the exclusion (`OutboxProcessor.Claim.cs:55-63` over the `FilterClaimable` predicate
+    at `:111`, `ScheduledJobRunner.cs:475-481`), which
     survives a Redis outage and needs no extra dependency. `IDistributedLock` is for a section whose
     state is not a row it can conditionally update: a cache entry, an external paid API call, a pass
     over rows it does not own. Inventing a row purely to hold a lease is not the answer for those, and
@@ -287,7 +289,7 @@ persistence can enforce.**
   (`RedisDistributedLock.cs:19-23`), so a primary loss between acquire and replicate is a window in
   which two replicas both believe they hold the key. That is why point 2 is a contract term and not a
   caveat. ADC's instance has no replica to fail over to (`highAvailability: 'Disabled'`,
-  `MMCA.ADC/infra/main.bicep:2155`), so there the same loss arrives by a different route: a node loss
+  `MMCA.ADC/infra/main.bicep:2162`), so there the same loss arrives by a different route: a node loss
   drops the stored lock keys, and a new caller can acquire a key whose previous holder is still
   working.
 - **The fallback is correct only at one replica.** A multi-replica host with no Redis connection gets
@@ -311,8 +313,8 @@ persistence can enforce.**
   `adc` and the same `Cache:KeyPrefix` of `adc:`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49`, `:56`, and the same in the
   Identity, Engagement and Notification service hosts) and share one Redis instance
-  (`MMCA.ADC/infra/main.bicep:2147`, injected per app as `ConnectionStrings__redis` at `:2683`,
-  `:2969`, `:3123`, `:3298`). Two ADC
+  (`MMCA.ADC/infra/main.bicep:2154`, injected per app as `ConnectionStrings__redis` at `:2702`,
+  `:2988`, `:3142`, `:3317`). Two ADC
   services choosing the same logical key would collide, and today only the callers' key shapes
   prevent it.
 - **409 is a real cost to a caller.** The idempotency filter answers a duplicate whose original is
@@ -581,6 +583,23 @@ the OAuth site lost its optional form, and most anchors moved.
      Notification's fixed `maxReplicas: 2` at `:3403`, the Redis resource at `:2147` with
      `highAvailability: 'Disabled'` at `:2155`, and the per-app `ConnectionStrings__redis`
      injections at `:2683`, `:2969`, `:3123` and `:3298`.
+
+## Revision (2026-12-08)
+Re-verified against current source. The primitive, its contract, both implementations, the
+registration, the nine direct call sites, the cycle lock and the choose-between rule are unchanged;
+only anchors moved, the outbox claim-lease now living in a partial file of `OutboxProcessor`.
+1. Anchors re-verified against current source:
+   - Registration (point 8): `AddInfrastructure` reaches `AddCaching` at `DependencyInjection.cs:153`.
+   - Outbox claim-lease (Context, point 11): `ClaimEligibleAsync` at
+     `Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:32` (called from `OutboxProcessor.cs:221`),
+     the predicate chosen at `:55-57`, the conditional `ExecuteUpdateAsync` stamping `LockedUntil` and
+     `LockToken` at `:59-63`, and `FilterClaimable` at `:111`. The scheduler claim stays at
+     `ScheduledJobRunner.cs:448` with its predicate and update at `:475-481`.
+   - ADC Bicep (Context, Trade-offs): `conferenceScaledMaxReplicas` at `main.bicep:241`, the
+     Conference app at `:2909` with its scale at `:3064`, the Identity and Engagement scale lines at
+     `:2901` and `:3226`, Notification's fixed `maxReplicas: 2` at `:3422`, the Redis resource at
+     `:2154` with `highAvailability: 'Disabled'` at `:2162`, and the per-app
+     `ConnectionStrings__redis` injections at `:2702`, `:2988`, `:3142` and `:3317`.
 
 ## Related
 [ADR-017](017-request-idempotency.md) (the HTTP idempotency filter, the first consumer, whose
