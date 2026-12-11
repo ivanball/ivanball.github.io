@@ -97,7 +97,8 @@ oversize body or 400 otherwise) and turns everything else into a 500. Together t
 invariant: every error an action returns or throws leaves the API as an RFC 9457
 Problem Details with a sensible status. The invariant covers the MVC pipeline, not the middleware in
 front of it: the rate limiter rejects with a 429 that carries a `Retry-After` header whenever the
-limiter knows when its window resets, but writes no body, and on an API host an unmatched route is a
+limiter knows when its window resets, but writes no body (the one exception is a refused external
+sign-in the browser opened as a page, which is redirected to the login page), and on an API host an unmatched route is a
 bare 404, because the API pipeline does not call `UseStatusCodePages` (only the Blazor web host
 pipeline re-executes error statuses to its `/not-found` page).
 
@@ -125,16 +126,21 @@ in MMCA.Common's gRPC package (`ResultGrpcExtensions`), so every extracted servi
 structured trailers for free, and `Metadata.ToErrors()` is the exact inverse: it walks the
 `error-{i}-*` entries back into an `Error` list, omitting an absent source or target exactly as the
 encoder omitted it, and falling back to `ErrorType.Unexpected` on a type name it does not recognize so a
-newer peer cannot break an older client. `RpcException.ToResult()` and `ToResult<T>()` sit on top of it
-and rebuild `Result.Failure(errors)`, degrading a transport fault that carries no trailers (a reset
-connection, an exceeded deadline) to a single `Unexpected` error coded `Grpc.{StatusCode}` rather than
-letting an exception escape. `Unexpected` is deliberate: a fault with no trailers never came from the
-peer's own `Result`, so it says nothing about the request, and it reaches the HTTP edge as a 500 at the
-top severity rank that callers treat as retryable, never as the definitive 400 an `Invariant` would be.
+newer peer cannot break an older client. `RpcException.ToResult(cancellationToken)` and
+`ToResult<T>(cancellationToken)` sit on top of it and rebuild `Result.Failure(errors)`. A transport
+fault that carries no trailers never came from the peer's own `Result`, so it says nothing about the
+request; rather than letting an exception escape, it degrades to a single error coded
+`Grpc.{StatusCode}`, typed by what the status means. `Unauthenticated`, `PermissionDenied` and
+`Unimplemented` are faults in this service's own credentials or contract that waiting does not cure, so
+they decode as `Unexpected`: a 500 at the HTTP edge, where the failure alerts watch. Every other status
+(a reset connection, an exceeded deadline, an open circuit breaker) is a dependency that failed or did
+not answer in time, so it decodes as `Unavailable`: a 503, where retrying later can succeed. Neither is
+ever the definitive 400 an `Invariant` would be. The caller's own cancellation is not a failure at all:
+a `Cancelled` call whose token was cancelled rethrows as an `OperationCanceledException`.
 A consumer's client adapter is then a two-line `catch`: ADC's
 `SessionBookmarkValidationServiceGrpcAdapter` and `EventLiveValidationServiceGrpcAdapter` catch
-`RpcException` and `return ex.ToResult()` or `ex.ToResult<T>()`, and the caller sees the same `Result`
-it would have seen in-process.
+`RpcException` and `return ex.ToResult(cancellationToken)` or `ex.ToResult<T>(cancellationToken)`, and
+the caller sees the same `Result` it would have seen in-process.
 
 That status-mapping symmetry is the point. The `ErrorType -> status` decision is made once per transport in a frozen
 table, the translation is a pipeline concern written once in an interceptor, and a `NotFound` is a 404
@@ -200,7 +206,7 @@ contract. The first two are the honest notes below.
   registers a Contracts layer in its map today, so a layer-iterating rule would pass vacuously forever,
   while an attribute-driven one starts biting the moment a repo marks its first contract type. The
   honest part is that MMCA.Common marks no type with the attribute, so the framework's own run of the
-  rule asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks nine Shared
+  rule asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks ten Shared
   interfaces (`ISessionBookmarkValidationService` and `IEventLiveValidationService` among them) and
   Store marks four (`IProductVariantService`, `ICustomerService` and two export services), and both
   repos run the rule on every build.
@@ -254,6 +260,38 @@ included), or `dotnet add package MMCA.Common.API` and try it.*
 - The full 34-category scorecard, §9 included, lives in `Website/docs-src/governance/common-ArchitectureScorecard.md` in the docs site.
 
 *Tags: .NET, C Sharp, Software Architecture, gRPC, API Design*
+
+*Notes (2026-12-11 refresh against MMCA.Common v1.344.0; every anchor in this entry was re-read this run and
+supersedes the same anchor in the older entries; anchors in older entries not listed here were not re-read). Changed
+claims: (1) a trailer-less gRPC fault is no longer uniformly `Unexpected`: `Unauthenticated`, `PermissionDenied` and
+`Unimplemented` decode as `Unexpected` (500) and every other status as `Unavailable` (503), per
+`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:27-29` (class summary), `:195-200` (`ToResult`
+doc) and the `TransportError` remarks `:338-355`; the 2026-11-25 claim (2) and the 2026-11-30 "falls back to
+`Unexpected`" reading of the transport path are superseded (the `:285-288` fallback is the trailer TYPE parse only).
+(2) Both decoders take the call's token: `ToResult(CancellationToken, [CallerMemberName] string source)` `:212`,
+`ToResult<T>(CancellationToken, ...)` `:239`, shared body `DecodeFailure` `:250-259` rethrowing
+`OperationCanceledException` on a `Cancelled` call whose token is cancelled (`:252-255`). ADC adapters in
+`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/`: `SessionBookmarkValidationServiceGrpcAdapter.cs` catches
+`:46,71`, returns `ex.ToResult(cancellationToken)` `:51` and `ex.ToResult<T>(cancellationToken)` `:77`;
+`EventLiveValidationServiceGrpcAdapter.cs` catches `:59,114,142,177,208`, returns `ex.ToResult<T>(cancellationToken)`
+`:64,119,147,182,213`; its `MalformedResponse` doc `:217-221` now matches the split (Unimplemented is Unexpected, a
+peer outage Unavailable). (3) ADC marks ten `[ServiceContract]` interfaces: the nine below plus
+`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Participants/IVerifiedParticipantService.cs:11`
+(re-anchored: `IUserEngagementExportService.cs:14`, `IAttendeeQueryService.cs:16`, the other seven unchanged). (4) The
+rate limiter's no-body 429 has one exception: `RetryAfterRejection.WithRetryAfterHeader`
+(`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:60`, header `:64-67`) redirects a refused top-level
+external sign-in navigation to the login page (`:71-75`); registered at
+`.../MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:446` (429) and `:452` (`OnRejected`).
+Re-anchored, unchanged claims: `ApiControllerBase` class `:23`, `HandleFailure` `:50`, ranked status `:63`,
+`SetRetryAfter` call `:75` and body `:89` (429 `:92`, 503 `:96`), `SetConcurrencyETag` `:136`,
+`HandleConditionalCommandAsync` `:164`, `HandleConditionalCommandWithResponseAsync` `:195`; `ErrorHttpMapping.cs:25-34`
+(Unexpected 500 `:32`, TooManyRequests 429 `:33`, Unavailable 503 `:34`), list overload via `MostSevere` `:55`;
+`ErrorTypeSeverity.cs:41-45` (Unexpected 70 `:41`, Unavailable 65 `:42`, TooManyRequests 45 `:45`); exception chain
+`.../MMCA.Common.API/DependencyInjection.cs:165-168` (`AddCommonExceptionHandlers` `:160`),
+`UnhandledResultFailureFilter` `:53`; gRPC table `ResultGrpcExtensions.cs:41-54` (ResourceExhausted `:52`, Unavailable
+`:53`), `ToRpcException()` `:105` ranking at `:110`, `ToErrors()` `:159`, `ParseErrorType` `:285-288`,
+`EscapeTrailerValue` `:294`. Scorecard row `Website/docs-src/governance/common-ArchitectureScorecard.md:73` (weight 2,
+Maturity 4, Implementation 9, 8/18).*
 
 *Notes (2026-11-30 refresh against MMCA.Common v1.323.0; anchors read that run): the HTTP table maps `Unavailable` to 503
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:34`) and no longer lists `Failure`; the

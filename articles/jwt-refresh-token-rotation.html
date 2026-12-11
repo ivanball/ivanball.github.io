@@ -197,46 +197,47 @@
           module inherits the same answer instead of re-litigating it per app.</p>
           <h2 id="the-mmca-answer-one-hashed-session-per-device-rotated-on-every-use">The MMCA answer: one hashed session per device, rotated on every use</h2>
           <p>The workflow is split in two, and the split is the first design decision. <code>AuthenticationServiceBase&lt;TUser&gt;</code>
-          (<code>AuthenticationServiceBase.cs:74</code>) decides who is signed in: credentials, lockout, the app&#39;s gates.
+          (<code>AuthenticationServiceBase.cs:70</code>) decides who is signed in: credentials, lockout, the app&#39;s gates.
           <code>IAuthSessionIssuer</code> (<code>IAuthSessionIssuer.cs:27</code>) decides what they are handed: the multi-device refresh
           sessions, rotation, reuse detection, the per-user cap and the session claims on the access token, &quot;so this
-          workflow never touches a session row&quot; (<code>AuthenticationServiceBase.cs:50-53</code>). The framework&#39;s implementation
+          workflow never touches a session row&quot; (<code>AuthenticationServiceBase.cs:43-46</code>). The framework&#39;s implementation
           is the sealed <code>AuthSessionIssuer</code> (<code>AuthSessionIssuer.cs:54</code>), registered scoped by <code>AddInfrastructure</code>
-          (<code>MMCA.Common.Infrastructure/DependencyInjection.cs:182</code>). Both apps&#39; Identity modules subclass the base,
+          (<code>MMCA.Common.Infrastructure/DependencyInjection.cs:212</code>). Both apps&#39; Identity modules subclass the base,
           hand it the issuer, and change nothing about the token logic. Here is the model, piece by piece.</p>
           <p><strong>The access token is stateless; the refresh side is one row per signed-in device.</strong> The access token is a
           signed JWT whose <code>exp</code> comes from <code>JwtSettings.AccessTokenExpirationMinutes</code> (default 15 minutes,
-          <code>JwtSettings.cs:66</code>), written by <code>TokenService.GenerateAccessToken</code> (<code>TokenService.cs:108</code>, expiry stamped at
-          <code>:178</code>). The refresh side is <code>RefreshSession</code>, a sealed framework class kept as a flat bookkeeping record,
-          with one row per signed-in device (<code>RefreshSession.cs:46</code>): the user id, a token hash, an issue instant, an
-          expiry, and revocation bookkeeping (<code>:85,88,91,94,97,103,106</code>). Refresh tokens are deliberately absent from the
+          <code>JwtSettings.cs:97</code>), written by <code>TokenService.GenerateAccessToken</code> (<code>TokenService.cs:113</code>, expiry stamped at
+          <code>:183</code>). The refresh side is <code>RefreshSession</code>, a sealed framework class kept as a flat bookkeeping record,
+          with one row per signed-in device (<code>RefreshSession.cs:48</code>): the user id, a token hash, an issue instant, an
+          expiry, and revocation bookkeeping (<code>:87,90,93,96,99,105,108</code>). Refresh tokens are deliberately absent from the
           credential contract the user aggregate exposes to the workflow: <code>IAuthUser</code> carries password material and a
           service-account flag only (<code>IAuthUser.cs:10-12,19,22,32</code>). A user holds as many live sessions as they have
           signed-in devices, bounded by a per-user cap (<code>AuthSessionIssuer.cs:19-20,31-32</code>). Every access token the
           issuer mints names the session behind it in a <code>sid</code> claim, stamped by a pass-through token service that wraps
-          the real one (<code>SessionStampingTokenService</code>, <code>AuthSessionIssuer.cs:737</code>, claim added at <code>:772-777</code>), so the
+          the real one (<code>SessionStampingTokenService</code>, <code>AuthSessionIssuer.cs:766</code>, claim added at <code>:824-829</code>), so the
           app&#39;s claim code never has to know the claim exists.</p>
           <p><strong>The stored value is a digest, not the token.</strong> <code>TokenService.GenerateRefreshToken</code> draws 64 bytes from
-          <code>RandomNumberGenerator.GetBytes</code> and base64-encodes them (<code>TokenService.cs:185,187,188</code>). That plaintext
+          <code>RandomNumberGenerator.GetBytes</code> and base64-encodes them (<code>TokenService.cs:190,192,193</code>). That plaintext
           lives only in the response that hands it to the client. What the store keeps is <code>RefreshSession.TokenHash</code>,
-          an unsalted hex SHA-256 digest of the token&#39;s UTF-8 bytes (<code>RefreshSession.cs:88,301-304</code>), exactly 64
-          characters wide (<code>:49</code>). The digest is deterministic on purpose, because lookup is by hash: a presented
+          an unsalted hex SHA-256 digest of the token&#39;s UTF-8 bytes (<code>RefreshSession.cs:90,303-306</code>), exactly 64
+          characters wide (<code>:51</code>). The digest is deterministic on purpose, because lookup is by hash: a presented
           token finds its row through <code>FindByTokenHashAsync(RefreshSession.HashToken(token))</code>
-          (<code>AuthSessionIssuer.cs:409-411</code>). A database read therefore yields digests, and a digest is not something
+          (<code>AuthSessionIssuer.cs:434-436</code>). A database read therefore yields digests, and a digest is not something
           you can present.</p>
-          <p><strong>Issuing opens a session; refreshing rotates one.</strong> Login (<code>AuthenticationServiceBase.cs:164</code>, issuing at
-          <code>:281</code>) and registration (<code>:301</code>, issuing at <code>:397</code>) both route through <code>IssueTokensCoreAsync</code> (<code>:728</code>), which
-          hands the user to <code>IAuthSessionIssuer.IssueAsync</code> (<code>:740</code>). The issuer opens a fresh session
-          (<code>AuthSessionIssuer.cs:86</code>, opened at <code>:99</code>, body <code>OpenSessionAsync</code> at <code>:469</code>) before the access token is
+          <p><strong>Issuing opens a session; refreshing rotates one.</strong> Login (<code>AuthenticationServiceBase.Login.cs:30</code>, issuing
+          at <code>:151</code>) and registration (<code>AuthenticationServiceBase.Registration.cs:20</code>, issuing at <code>:116</code>) both route
+          through <code>IssueTokensCoreAsync</code> (<code>AuthenticationServiceBase.Sessions.cs:223</code>), which hands the user to
+          <code>IAuthSessionIssuer.IssueAsync</code> (<code>:235</code>). The issuer opens a fresh session
+          (<code>AuthSessionIssuer.cs:86</code>, opened at <code>:99</code>, body <code>OpenSessionAsync</code> at <code>:494</code>) before the access token is
           minted, because the token carries the session&#39;s id, then saves it (<code>:105</code>) and returns the token pair
-          (<code>:112-115</code>). Refresh runs its own path. <code>RefreshTokenAsync</code> (<code>AuthenticationServiceBase.cs:401</code>) calls
-          <code>RotateAsync</code> (<code>:460</code>; <code>AuthSessionIssuer.cs:124</code>), which resolves the presented token to its session
-          (<code>ResolveRotatableSessionAsync</code>, called at <code>:135</code>, body <code>:398</code>) and then rotates it (<code>RotateSessionAsync</code>,
-          called at <code>:143</code>, body <code>:510</code>). Rotation mints a successor session that continues the presented one&#39;s sign-in
-          (<code>CreateSuccessor</code>, <code>:520-526</code>; <code>SignInId</code>, <code>RefreshSession.cs:115</code>) and claims the presented row through
-          <code>IRefreshSessionStore.TryRotateAsync</code> (<code>AuthSessionIssuer.cs:533-535</code>), which revokes it with reason <code>Rotated</code>
-          and links it to that successor via <code>ReplacedByTokenHash</code> (<code>EFRefreshSessionStore.cs:321-326</code>;
-          <code>RefreshSession.cs:67,103</code>). The successor is a new row with a new id, so the access token handed back carries
+          (<code>:112-115</code>). Refresh runs its own path. <code>RefreshTokenAsync</code> (<code>AuthenticationServiceBase.Sessions.cs:19</code>) calls
+          <code>RotateAsync</code> (<code>:78</code>; <code>AuthSessionIssuer.cs:124</code>), which resolves the presented token to its session
+          (<code>ResolveRotatableSessionAsync</code>, called at <code>:135</code>, body <code>:423</code>) and then rotates it (<code>RotateSessionAsync</code>,
+          called at <code>:143</code>, body <code>:535</code>). Rotation mints a successor session that continues the presented one&#39;s sign-in
+          (<code>CreateSuccessor</code>, <code>:546-551</code>; <code>SignInId</code>, <code>RefreshSession.cs:117</code>) and claims the presented row through
+          <code>IRefreshSessionStore.TryRotateAsync</code> (<code>AuthSessionIssuer.cs:558-560</code>), which revokes it with reason <code>Rotated</code>
+          and links it to that successor via <code>ReplacedByTokenHash</code> (<code>EFRefreshSessionStore.cs:350-355</code>;
+          <code>RefreshSession.cs:69,105</code>). The successor is a new row with a new id, so the access token handed back carries
           a new <code>sid</code> too (<code>AuthSessionIssuer.cs:150-156</code>). The consequence is the important part: the instant a
           successor is issued, the token that bought it is spent, and the rotated row it leaves behind is precisely
           what makes a replay visible. One carve-out keeps ordinary concurrency from reading as theft: a spent token
@@ -244,89 +245,89 @@
           0-300, <code>RefreshSessionSettings.cs:98-99</code>) is treated as a race, not a replay.</p>
           <p><strong>Refresh binds to the same principal through the expired access token.</strong> <code>RefreshTokenAsync</code> requires the
           client to present the just-expired access token alongside the refresh token, and runs it through
-          <code>TokenService.GetPrincipalFromExpiredToken</code> (<code>AuthenticationServiceBase.cs:415</code>). That method validates
-          issuer, audience, signing key, and the pinned algorithm, and skips only the lifetime check
-          (<code>TokenService.cs:204,208,209,210,212,218</code>, with the algorithm re-checked against the header at <code>:228</code>).
+          <code>TokenService.GetPrincipalFromExpiredToken</code> (<code>AuthenticationServiceBase.Sessions.cs:33</code>). That method
+          validates issuer, audience, signing key, and the pinned algorithm, and skips only the lifetime check
+          (<code>TokenService.cs:210,218,220,221,222,224</code>, with the algorithm re-checked against the header at <code>:234</code>).
           An unsigned, wrong-audience, or algorithm-swapped token yields no principal and the refresh fails
-          (<code>AuthenticationServiceBase.cs:416-420</code>). The user id rides the standard <code>sub</code> claim
-          (<code>TokenService.cs:146</code>), read at <code>AuthenticationServiceBase.cs:425</code> and used to load the account at
-          <code>:432</code>. A second factor the user already verified rides across the rotation too: the <code>mfa</code> claim is read off
-          the signature-validated presented token and stamped on the successor (<code>:445-450</code>). The sign-in instant rides
-          it the same way and unchanged, as <code>auth_time</code> (<code>:452-455</code>), so a refresh never makes a session look freshly
-          signed in; the wrapper stamps both claims (<code>AuthSessionIssuer.cs:779-790</code>).</p>
+          (<code>AuthenticationServiceBase.Sessions.cs:34-38</code>). The user id rides the standard <code>sub</code> claim
+          (<code>TokenService.cs:151</code>), read at <code>AuthenticationServiceBase.Sessions.cs:43</code> and used to load the account at
+          <code>:50</code>. A second factor the user already verified rides across the rotation too: the <code>mfa</code> claim is read off
+          the signature-validated presented token and stamped on the successor (<code>:63-68</code>). The sign-in instant rides
+          it the same way and unchanged, as <code>auth_time</code> (<code>:70-73</code>), so a refresh never makes a session look freshly
+          signed in; the wrapper stamps both claims (<code>AuthSessionIssuer.cs:831-842</code>).</p>
           <p><strong>Five outcomes, two answers, and one opt-in recovery.</strong> <code>ResolveRotatableSessionAsync</code>
-          (<code>AuthSessionIssuer.cs:398</code>) is the reuse-detection step, and it separates cases that mostly look identical
+          (<code>AuthSessionIssuer.cs:423</code>) is the reuse-detection step, and it separates cases that mostly look identical
           from outside. A blank token, an unknown hash, or one belonging to another account says nothing about a live
-          session and fails alone (<code>:404-407</code>, <code>:413-416</code>): revoking the family on it would let anyone holding one of
+          session and fails alone (<code>:429-432</code>, <code>:438-441</code>): revoking the family on it would let anyone holding one of
           this user&#39;s expired access tokens sign them out everywhere by posting a random string. A <strong>revoked</strong> row
-          splits by why it died (<code>IsReuseSignal</code>, <code>:579-589</code>). A row that was signed out, evicted by the session cap, or
+          splits by why it died (<code>IsReuseSignal</code>, <code>:604-614</code>). A row that was signed out, evicted by the session cap, or
           already swept by an earlier reuse event only lost its session, which is not a new theft signal, so that
-          request fails alone and the user&#39;s other devices keep working (<code>:420-427</code>). A swept row is dead by
+          request fails alone and the user&#39;s other devices keep working (<code>:445-452</code>). A swept row is dead by
           construction, and revoking the family again would buy no containment, only another sign-out for each stale
           device. A row that was rotated away (it carries a successor hash) has come back, and what that means depends
           on when. Rotated less than <code>ReuseGraceSeconds</code> ago, it is a race between sibling requests (another tab, or
           one browser served by two replicas), answered <code>409 Conflict</code> with <code>Auth.RefreshSuperseded</code> and nothing
-          revoked (<code>:429-434</code>; <code>IsWithinRotationGrace</code> at <code>:599-607</code>). Rotated longer ago, it is the BR-206 reuse
+          revoked (<code>:454-459</code>; <code>IsWithinRotationGrace</code> at <code>:624-632</code>). Rotated longer ago, it is the BR-206 reuse
           signal, so every live session the user holds is revoked with reason <code>ReuseDetected</code> and one Warning is logged
-          (<code>RevokeFamilyOnReuseAsync</code>, called at <code>:454</code>, body <code>:666-673</code>; <code>RefreshSession.cs:73</code>). One opt-in branch
+          (<code>RevokeFamilyOnReuseAsync</code>, called at <code>:479</code>, body <code>:692-700</code>; <code>RefreshSession.cs:75</code>). One opt-in branch
           sits between the grace and that revoke. With <code>RefreshSessions:LostResponseRecoveryMinutes</code> above zero
           (default 0, so off; range 0-1440, <code>RefreshSessionSettings.cs:122-123</code>), a row revoked as <code>Rotated</code> inside
           that window whose successor belongs to the same user and is still live (so nobody ever presented it) reads as
           a client that never received the rotation&#39;s response: the successor is rotated in its place through the
-          normal claim, with a Warning logged (<code>FindRecoverableSuccessorAsync</code>, called at <code>:436-445</code>, body <code>:619-643</code>),
-          and a successor a sibling request recovered within the grace answers the same 409 (<code>:447-452</code>, <code>:640-642</code>).
+          normal claim, with a Warning logged (<code>FindRecoverableSuccessorAsync</code>, called at <code>:461-470</code>, body <code>:644-668</code>),
+          and a successor a sibling request recovered within the grace answers the same 409 (<code>:472-477</code>, <code>:665-667</code>).
           Only the <code>Rotated</code> reason qualifies for the grace, a revocation stamped slightly ahead of the local clock
-          (another replica&#39;s) counts as inside it, and a grace of <code>0</code> turns it off (<code>:594-597,603-606</code>). Any other or
+          (another replica&#39;s) counts as inside it, and a grace of <code>0</code> turns it off (<code>:619-622,628-631</code>). Any other or
           missing reason counts as reuse, <code>AccountDeleted</code> included (the reason account erasure writes,
-          <code>RefreshSession.cs:79</code>, <code>RefreshSessionRevocation.cs:86</code>), the conservative answer for a row the code does
-          not recognize (<code>AuthSessionIssuer.cs:570-577,586-588</code>). An <strong>expired</strong> row
-          is an ordinary end of life, so that device re-authenticates and the rest are untouched (<code>:459-461</code>). Four of
-          the five outcomes answer with the same <code>Auth.InvalidRefreshToken</code> error (<code>:365-369</code>), so an unknown token, an
+          <code>RefreshSession.cs:81</code>, <code>RefreshSessionRevocation.cs:89</code>), the conservative answer for a row the code does
+          not recognize (<code>AuthSessionIssuer.cs:601-602,611-613</code>). An <strong>expired</strong> row
+          is an ordinary end of life, so that device re-authenticates and the rest are untouched (<code>:484-486</code>). Four of
+          the five outcomes answer with the same <code>Auth.InvalidRefreshToken</code> error (<code>:390-394</code>), so an unknown token, an
           expired one and a replayed one look identical to the caller and the distinction lives in what happens behind
-          it. The race is the one deliberate exception: <code>Auth.RefreshSuperseded</code> (<code>:376-380</code>) tells the client its
+          it. The race is the one deliberate exception: <code>Auth.RefreshSuperseded</code> (<code>:401-405</code>) tells the client its
           session is intact and to retry with the token the winning request received.</p>
           <p><strong>A simultaneous refresh is a race first, and a replay only past the grace.</strong> Two requests presenting the
           same still-live token both read an un-revoked row, so the store arbitrates rather than memory:
-          <code>TryRotateAsync</code> (<code>EFRefreshSessionStore.cs:304</code>) is a conditional update on <code>RevokedAt IS NULL</code> (<code>:321</code>),
+          <code>TryRotateAsync</code> (<code>EFRefreshSessionStore.cs:333</code>) is a conditional update on <code>RevokedAt IS NULL</code> (<code>:350</code>),
           and only one request claims the row. The loser&#39;s tracked copy was read before that claim and still shows the
-          row live, so it re-reads the row untracked, as the database holds it now (<code>AuthSessionIssuer.cs:543-545</code>),
+          row live, so it re-reads the row untracked, as the database holds it now (<code>AuthSessionIssuer.cs:568-570</code>),
           and branches the way the lookup path does. A row that a sign-out, a cap eviction or a reuse sweep reached
-          first fails that request alone (<code>:546-552</code>). A row the winning request rotated inside the grace answers 409
-          with nothing revoked (<code>:554-557</code>). A row rotated longer ago than the grace, or unreadable, is
-          indistinguishable from a replay and gets the replay answer: the whole live family is revoked (<code>:559-562</code>).</p>
+          first fails that request alone (<code>:571-577</code>). A row the winning request rotated inside the grace answers 409
+          with nothing revoked (<code>:579-582</code>). A row rotated longer ago than the grace, or unreadable, is
+          indistinguishable from a replay and gets the replay answer: the whole live family is revoked (<code>:584-589</code>).</p>
           <p><strong>The expiry slides on every rotation.</strong> Every session is stamped with its issue instant plus
-          <code>RefreshTokenLifetime</code>, both when one is opened (<code>AuthSessionIssuer.cs:481</code>) and when a successor is minted
-          (<code>:524</code>). That property reads <code>TokenService.RefreshTokenLifetime</code> (<code>TokenService.cs:195</code>), derived from
-          <code>JwtSettings.RefreshTokenExpirationDays</code> (<code>JwtSettings.cs:73</code>, default 7 days). A device that refreshes at
+          <code>RefreshTokenLifetime</code>, both when one is opened (<code>AuthSessionIssuer.cs:506</code>) and when a successor is minted
+          (<code>:549</code>). That property reads <code>TokenService.RefreshTokenLifetime</code> (<code>TokenService.cs:200</code>), derived from
+          <code>JwtSettings.RefreshTokenExpirationDays</code> (<code>JwtSettings.cs:104</code>, default 7 days). A device that refreshes at
           least once inside each window stays signed in indefinitely; re-authentication is required only after a full
           lifetime passes with no successful refresh, or after a revocation. Both configured lifetimes must be at
-          least 1 (<code>[Range(1, int.MaxValue)]</code>, <code>JwtSettings.cs:65,72</code>), and <code>AddCommonAuthentication</code> binds the
+          least 1 (<code>[Range(1, int.MaxValue)]</code>, <code>JwtSettings.cs:96,103</code>), and <code>AddCommonAuthentication</code> binds the
           settings with <code>ValidateDataAnnotations().ValidateOnStart()</code>
-          (<code>MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:136-139</code>), so a zero or
+          (<code>MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:144-147</code>), so a zero or
           negative value fails host startup rather than every sign-in. The issuer still guards itself against an
           <code>ITokenService</code> that reports a non-positive lifetime: it falls back to the seven-day BR-205 default for the
           refresh side (<code>AuthSessionIssuer.cs:82-83</code>) and to fifteen minutes for the access side (<code>:79-80</code>), and that
           second fallback sets only the expiry the response reports (<code>:115</code>, <code>:156</code>), never the JWT&#39;s own <code>exp</code>.</p>
           <p><strong>A per-user cap bounds the family.</strong> <code>RefreshSessionSettings.MaxActiveSessionsPerUser</code> binds
           <code>RefreshSessions:MaxActiveSessionsPerUser</code>, default 10, range 1-1000 (<code>RefreshSessionSettings.cs:34-35</code>),
-          validated at startup (<code>MMCA.Common.Infrastructure/DependencyInjection.cs:169-172</code>). Opening one session past
+          validated at startup (<code>MMCA.Common.Infrastructure/DependencyInjection.cs:193-196</code>). Opening one session past
           the cap revokes the user&#39;s oldest live session with reason <code>SessionCapExceeded</code> rather than refusing the
-          sign-in (<code>EnforceSessionCapAsync</code> at <code>AuthSessionIssuer.cs:705</code>, eviction loop <code>:714-717</code>, constant
-          <code>ReasonSessionCap</code> at <code>RefreshSession.cs:76</code>). Expired-but-unrevoked rows authenticate nobody and do not
+          sign-in (<code>EnforceSessionCapAsync</code> at <code>AuthSessionIssuer.cs:732</code>, eviction loop <code>:741-744</code>, constant
+          <code>ReasonSessionCap</code> at <code>RefreshSession.cs:78</code>). Expired-but-unrevoked rows authenticate nobody and do not
           count against the cap; they age out with the framework&#39;s retention sweep, <code>RefreshSessionCleanupService</code>
           over the <code>RefreshSessions:RetentionDays</code> window (default 30, <code>RefreshSessionSettings.cs:71-72</code>), which the
-          host runs once <code>RefreshSessions:Enabled</code> is set (<code>DependencyInjection.cs:209-212</code>).</p>
+          host runs once <code>RefreshSessions:Enabled</code> is set (<code>DependencyInjection.cs:247-250</code>).</p>
           <p><strong>Explicit revocation names one device or takes them all.</strong> <code>RevokeTokenAsync</code>
-          (<code>AuthenticationServiceBase.cs:476</code>) hands an optional refresh token to <code>SignOutAsync</code>
+          (<code>AuthenticationServiceBase.Sessions.cs:94</code>) hands an optional refresh token to <code>SignOutAsync</code>
           (<code>AuthSessionIssuer.cs:193</code>). A live session belonging to that user is revoked alone with reason
           <code>SignedOut</code>, which is the sign-out-this-device path (<code>:207-214</code>). Anything else (an unknown token, another
           account&#39;s token, an already-revoked row) leaves the caller unidentifiable, so the request degrades to
           revoking every live session the user holds rather than reporting success for a revocation that reached
           nothing (<code>:217</code>). Beside it sit a deliberate sign-out-everywhere (<code>RevokeAllSessionsAsync</code>,
-          <code>AuthenticationServiceBase.cs:493</code>, into <code>SignOutEverywhereAsync</code>, <code>AuthSessionIssuer.cs:222</code>), a device list
-          (<code>GetSessionsAsync</code> <code>:510</code>, <code>ListActiveAsync</code> <code>:236</code>), and a revoke-by-session-id (<code>RevokeSessionByIdAsync</code>
-          <code>:538</code>, <code>RevokeSessionAsync</code> <code>:293</code>) whose ownership check is the store query itself, so another account&#39;s
-          session id and one that never existed both answer <code>NotFound</code> (<code>:298-306</code>).</p>
+          <code>AuthenticationServiceBase.Sessions.cs:111</code>, into <code>SignOutEverywhereAsync</code>, <code>AuthSessionIssuer.cs:247</code>), a
+          device list (<code>GetSessionsAsync</code> <code>:128</code>, <code>ListActiveAsync</code> <code>:261</code>), and a revoke-by-session-id
+          (<code>RevokeSessionByIdAsync</code> <code>:156</code>, <code>RevokeSessionAsync</code> <code>:318</code>) whose ownership check is the store query
+          itself, so another account&#39;s session id and one that never existed both answer <code>NotFound</code> (<code>:323-331</code>).</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// AuthSessionIssuer.ResolveRotatableSessionAsync: five outcomes, two answers, one opt-in recovery</span>
 <span class="hljs-comment">// (shape, not byte-for-byte).</span>
 <span class="hljs-keyword">if</span> (<span class="hljs-built_in">string</span>.IsNullOrWhiteSpace(refreshToken))
@@ -406,19 +407,19 @@
 }</code></pre>
           <h2 id="both-apps-inherit-it-the-oauth-path-opens-the-same-session">Both apps inherit it; the OAuth path opens the same session</h2>
           <p>The rotation, reuse detection, session cap, and lifetime logic are identical in ADC and Store because
-          neither one owns a copy. ADC&#39;s <code>AuthenticationService</code> (<code>AuthenticationService.cs:52</code>) and Store&#39;s
-          (<code>AuthenticationService.cs:26</code>) each take an <code>IAuthSessionIssuer</code> (ADC <code>:58</code>, Store <code>:31</code>) and forward it into
-          the base constructor (ADC <code>:67</code>, Store <code>:38</code>); the token lifetimes and the cap are configuration (the <code>Jwt</code>
-          and <code>RefreshSessions</code> sections), not constructor arguments (ADC <code>:47-49</code>). What the subclasses supply is
+          neither one owns a copy. ADC&#39;s <code>AuthenticationService</code> (<code>AuthenticationService.cs:54</code>) and Store&#39;s
+          (<code>AuthenticationService.cs:27</code>) each take an <code>IAuthSessionIssuer</code> (ADC <code>:59</code>, Store <code>:32</code>) and forward it into
+          the base constructor (ADC <code>:68</code>, Store <code>:39</code>); the token lifetimes and the cap are configuration (the <code>Jwt</code>
+          and <code>RefreshSessions</code> sections), not constructor arguments (ADC <code>:49-50</code>). What the subclasses supply is
           app-specific hooks: the claim set (ADC&#39;s <code>speaker_id</code>, Store&#39;s <code>customer_id</code>), the deactivated-account
           gates, the registration side effect. They mint through the base&#39;s <code>TokenService</code> property, which is the
-          issuer&#39;s <code>sid</code>-stamping wrapper (<code>AuthenticationServiceBase.cs:120</code>). The security-relevant token workflow is
+          issuer&#39;s <code>sid</code>-stamping wrapper (<code>AuthenticationServiceBase.cs:118</code>). The security-relevant token workflow is
           not in either subclass.</p>
           <p>That single-source property is what makes ADC&#39;s external OAuth login (ADR-036) fall in line for free. The
-          external-login body (<code>ExternalLoginCoreAsync</code>, ADC <code>AuthenticationService.cs:295</code>) ends by calling the shared
-          <code>IssueTokensAsync</code> (<code>:403</code>), which runs the second-factor challenge an external sign-in owes
-          (<code>AuthenticationServiceBase.cs:701-713</code>) and then reaches the same <code>IAuthSessionIssuer.IssueAsync</code> call a
-          password sign-in reaches (<code>:715</code>, <code>:740</code>). A federated sign-in therefore opens a refresh session hashed at
+          external-login body (<code>ExternalLoginCoreAsync</code>, ADC <code>AuthenticationService.cs:296</code>) ends by calling the shared
+          <code>IssueTokensAsync</code> (<code>:399</code>), which runs the second-factor challenge an external sign-in owes
+          (<code>AuthenticationServiceBase.Sessions.cs:196-208</code>) and then reaches the same <code>IAuthSessionIssuer.IssueAsync</code>
+          call a password sign-in reaches (<code>:210</code>, <code>:235</code>). A federated sign-in therefore opens a refresh session hashed at
           rest, counted against the same per-user cap, rotated through the same chain. A user who signed in with
           Google gets the same guarantees as one who typed a password, because both go through the same issuer.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
@@ -427,7 +428,7 @@
           <li><strong>Every device is its own row, so sign-ins grow a table.</strong> A session is a device fact rather than an
           account fact, which is the point: signing in on a second device leaves the first signed in
           (<code>AuthSessionIssuer.cs:19-20</code>). The cost is unbounded growth without two guards, and both are there: a
-          per-user cap that evicts the oldest live session (<code>:705,714-717</code>) and a retention sweep that hard-deletes
+          per-user cap that evicts the oldest live session (<code>:732,741-744</code>) and a retention sweep that hard-deletes
           dead rows after <code>RetentionDays</code> (<code>RefreshSessionSettings.cs:54-58</code>). A revoked row survives that window
           because it is the evidence the reuse check reads; once it is swept, the same replay reads as an unknown
           token and fails alone. The thirty-day default sits well past the seven-day token lifetime, so a token still
@@ -436,11 +437,11 @@
           <li><strong>Reuse detection is aggressive, past a short grace.</strong> Two browser tabs refreshing at nearly the same
           instant present the same token. Inside <code>ReuseGraceSeconds</code> (default 10, <code>RefreshSessionSettings.cs:98-99</code>)
           the second request is answered 409 and retries, whether it lands on the rotated row or loses the
-          <code>TryRotateAsync</code> claim (<code>AuthSessionIssuer.cs:429-434</code>, <code>:554-557</code>). The grace cuts both ways: a stolen token
+          <code>TryRotateAsync</code> claim (<code>AuthSessionIssuer.cs:454-459</code>, <code>:579-582</code>). The grace cuts both ways: a stolen token
           replayed within that window of a legitimate rotation gets the same 409 instead of revoking the family,
           because the two cannot be told apart there (<code>RefreshSessionSettings.cs:89-96</code>). Past the window a benign
-          race is again indistinguishable from theft and still revokes the family (<code>AuthSessionIssuer.cs:454</code>,
-          <code>:559-562</code>), while a row already flagged as reuse fails that request alone, without revoking the family
+          race is again indistinguishable from theft and still revokes the family (<code>AuthSessionIssuer.cs:479</code>,
+          <code>:584-589</code>), while a row already flagged as reuse fails that request alone, without revoking the family
           again, however recent (<code>RefreshSessionSettings.cs:93-94</code>). A grace of <code>0</code> fails closed on every rotated
           token that comes back.</li>
           <li><strong>Lost-response recovery trades a refresh of delay for fewer false sign-outs.</strong> It is off by default. With
@@ -451,27 +452,26 @@
           (<code>RefreshSessionSettings.cs:114-120</code>).</li>
           <li><strong>Only a rotated token is evidence.</strong> A token from a device that was signed out, cap-evicted, or already
           swept by an earlier reuse event fails alone
-          (<code>:420-427</code>, and <code>:546-552</code> when it loses the rotation claim), so an ordinary sign-out never ends the user&#39;s
+          (<code>:445-452</code>, and <code>:571-577</code> when it loses the rotation claim), so an ordinary sign-out never ends the user&#39;s
           other sessions. The flip side is that a thief replaying a token whose device was already signed out triggers
           nothing beyond that one rejection; the family-wide response is reserved for the case that proves two parties
           held the same lineage.</li>
           <li><strong>The refresh path is server-side write state.</strong> Unlike the fully stateless access token, every issue
-          inserts a row and every refresh revokes one and inserts its successor (<code>OpenSessionAsync</code> <code>:469-494</code>,
-          <code>RotateSessionAsync</code> <code>:510-568</code>), so refresh always costs a write to the Identity database. That is the
+          inserts a row and every refresh revokes one and inserts its successor (<code>OpenSessionAsync</code> <code>:494-519</code>,
+          <code>RotateSessionAsync</code> <code>:535-593</code>), so refresh always costs a write to the Identity database. That is the
           price of being able to revoke.</li>
           <li><strong>No absolute cap anchored to the opening login.</strong> Because the expiry is re-stamped on every rotation
-          (<code>:524</code>), the seven-day window bounds inactivity, not total session age, and a continuously active client
+          (<code>:549</code>), the seven-day window bounds inactivity, not total session age, and a continuously active client
           stays signed in indefinitely. The per-user cap bounds how many devices, and the retention sweep bounds how
           long a dead row lingers, but neither ends a chain that keeps refreshing. An absolute cap on session age is
           deliberately not imposed.</li>
           <li><strong>A lifetime fallback survives below configuration.</strong> A zero or negative configured lifetime never gets
-          that far: both <code>Jwt</code> lifetimes carry <code>[Range(1, int.MaxValue)]</code> (<code>JwtSettings.cs:65,72</code>) and validate at
-          startup (<code>WebApplicationBuilderExtensions.Authentication.cs:136-139</code>), so the host refuses to boot. What
-          remains sits behind <code>ITokenService</code>: a token service other than the framework&#39;s (a test double, a custom
-          implementation) that leaves <code>RefreshTokenLifetime</code> alone lands on seven days through the interface default
-          (<code>ITokenService.cs:67</code>, <code>AccessTokenLifetime</code> fifteen minutes at <code>:60</code>), and one that reports a
-          non-positive value is quietly treated as seven days by the issuer (<code>AuthSessionIssuer.cs:82-83</code>) instead
-          of surfacing an error. Its fifteen-minute access-side fallback (<code>:79-80</code>) reaches only the expiry the
+          that far: both <code>Jwt</code> lifetimes carry <code>[Range(1, int.MaxValue)]</code> (<code>JwtSettings.cs:96,103</code>) and validate at
+          startup (<code>WebApplicationBuilderExtensions.Authentication.cs:144-147</code>), so the host refuses to boot. What
+          remains sits behind <code>ITokenService</code>, which declares both lifetimes with no default, so every token
+          service implements them (<code>ITokenService.cs:58</code>, <code>:64</code>): a token service other than the framework&#39;s (a test
+          double, a custom implementation) that reports a non-positive <code>RefreshTokenLifetime</code> is quietly treated as
+          seven days by the issuer (<code>AuthSessionIssuer.cs:82-83</code>) instead of surfacing an error. Its fifteen-minute access-side fallback (<code>:79-80</code>) reaches only the expiry the
           response reports, not the token, whose <code>exp</code> is whatever that token service stamps.</li>
           </ul>
           <p>None of these are reasons to skip rotation. They are the reasons to wire it knowing what it does and does not

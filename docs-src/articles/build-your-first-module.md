@@ -1,8 +1,10 @@
 # Scaffold a .NET modular monolith in one command, then build your first module
 
-> Series: MMCA.Common · Article #39 (tutorial) · Pillar P5 · Groups G02,G05,G14 · Rubric §33 · ADR-065, ADR-137 ·
+> Series: MMCA.Common · Article #39 (tutorial) · Pillar P5 · Groups G02,G05,G14 · Rubric §33 · ADR-026, ADR-065, ADR-137 ·
 > Status: grounded in `MMCA.Common/AGENTS.md` ("DI Registration Sequence", "CQRS Decorator Pipeline"),
 > `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs` and `DependencyInjection.ModuleScanning.cs`,
+> `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs`,
+> `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs`,
 > the MMCA.Helpdesk seed (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs`,
 > `Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/DependencyInjection.cs`, `build/templates/stage.ps1`,
 > `templates/mmca-module/.template.config/template.json`, `build/templates/overlay/mmca-app/README.md`),
@@ -26,8 +28,8 @@ that declares its own dependencies so the host can assemble everything in the ri
 
 The framework ships a `dotnet new` pack, so you type none of that plumbing (ADR-065). Hand-rolling it
 costs a day before you write a line of business logic, and ADR-065 measures that starting cost against
-the framework's reference app: 12 projects, 178 files, and 15,128 lines of plumbing, an 803-line
-`.editorconfig` and the 101-line `Directory.Packages.props` that carries every package pin among
+the framework's reference app: 13 projects, 207 files, and 17,794 lines of plumbing, an 804-line
+`.editorconfig` and the 100-line `Directory.Packages.props` that carries every package pin among
 them, several of those lines load-bearing in ways nothing tells you about until much later.
 
 That changes what a tutorial like this is for. Step 0 gets you a green solution in a few minutes.
@@ -68,9 +70,9 @@ Three names, all independent: the solution (also your root namespace), the first
 PascalCase, and its aggregate root in singular PascalCase. Everything derived from them follows, from
 the routes and the identifier alias to the cache-key prefix and the Blazor pages.
 
-You get twelve projects in the default shape: five module layers, a REST API host, a Blazor Server and
-MudBlazor UI host, an Aspire AppHost (`--no-aspire` leaves it out), a per-database migrations project,
-and three test projects. The aggregate arrives fully worked, in the same shape the rest of this article
+You get thirteen projects in the default shape: five module layers, a REST API host, a Blazor Server
+and MudBlazor UI host, an Aspire AppHost (`--no-aspire` leaves it out), a per-database migrations
+project, and four test projects (domain, application, architecture, and the UI host's). The aggregate arrives fully worked, in the same shape the rest of this article
 explains.
 
 Get that green **before** you change anything. It is the line you bisect against later, and if it is
@@ -318,34 +320,39 @@ in-process implementation.
 
 ## Step 6: register in the exact DI sequence
 
-This is the step the most experienced developers still get wrong, because one ordering rule is
-load-bearing. `AddApplicationDecorators()` must run after every module's handler scan, because Scrutor's
-`TryDecorate` can only wrap handlers that are already registered. That is the only constraint that
-matters here. Registrations that are not handlers (infrastructure, API, telemetry, options) can sit on
-either side of it: DI dependencies resolve at runtime, not at registration time, so the infrastructure
-that backs the decorated handlers can be registered before or after them. The generated host composes
-the handler registrations inside `AddMmcaApplicationPipeline`, which runs `AddApplication()` first and
-`AddApplicationDecorators()` last, and keeps everything else outside the call:
+This is the step the most experienced developers still get wrong, because ordering is load-bearing
+in two places. `AddApplicationDecorators()` must run after every module's handler scan, because the
+framework's own decoration helper (`TryDecorateWith`, no third-party container extension) can only
+wrap handlers that are already registered. And `AddQueryCaching()`, the host's opt-in to the caching
+decorators (ADR-026), is a flag that `AddApplicationDecorators()` reads, so it must run before the
+pipeline is built: after the seal it throws. Every other registration that is not a handler
+(infrastructure, API, telemetry, options) can sit on either side: DI dependencies resolve at runtime,
+not at registration time, so the infrastructure that backs the decorated handlers can be registered
+before or after them. The generated host composes the handler registrations inside
+`AddMmcaApplicationPipeline`, which runs `AddApplication()` first and `AddApplicationDecorators()`
+last, and keeps everything else outside the call:
 
 ```csharp
 // Host composition root: the generated Web/Program.cs, abridged (representative module names)
+var moduleHost = builder.AddModuleHost(                 // binds settings, builds the ModuleLoader; no discovery yet
+    [typeof(OrdersModule).Assembly, typeof(PromotionsModule).Assembly], // the assemblies discovery scans
+    loggerFactory.CreateLogger<ModuleLoader>());
+// ...CORS, API versioning, rate limiting, compression and authentication sit here
 services.AddCommonExceptionHandlers();                  // ProblemDetails exception handlers
 services.AddInfrastructure(builder.Configuration);      // repos, UoW, DbContexts, caching, outbox
 services.AddStronglyTypedIds(identifierAssemblies);     // one Shared assembly per module (ADR-115)
 // ...the opt-ins (AddAuditTrail, AddScheduledJobs, AddMultiTenancy, AddWebhooks) sit here
-services.AddAPI(modulesSettings);                       // controllers, idempotency, feature flags, error localization
+services.AddAPI(moduleHost.ModulesSettings);            // controllers, idempotency, feature flags, error localization
 services.AddErrorResources<OrdersErrorResources>();     // one per module: error-code translations
 services.AddErrorResources<PromotionsErrorResources>();
+services.AddQueryCaching();                             // caching opt-in: BEFORE the pipeline, or it throws
 
 services.AddMmcaApplicationPipeline(pipeline => pipeline // AddApplication() first, decorators LAST, then sealed
-    .Register(s => moduleLoader.DiscoverAndRegister(
-        s, builder.Configuration, applicationSettings, modulesSettings,
-        builder.Environment.EnvironmentName,
-        [typeof(OrdersModule).Assembly, typeof(PromotionsModule).Assembly])) // each module scans itself
+    .Register(moduleHost.RegisterModules)               // ModuleLoader.DiscoverAndRegister: each module scans itself
     .Register(s => s.AddBrokerMessaging(builder.Configuration))
     .AddWebhookDelivery());                             // the decorated webhook delivery handler
 
-services.AddModuleHealthChecks(moduleLoader);           // not a handler registration: stays outside
+services.AddModuleHealthChecks(moduleHost.ModuleLoader); // not a handler registration: stays outside
 ```
 
 The rules embedded in that order:
@@ -356,8 +363,9 @@ The rules embedded in that order:
   projectors and update appliers (scoped), command and query handlers (scoped), and FluentValidation
   validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
   hand: convention scanning found them by the marker type's assembly.
-- **`AddApplicationDecorators()` must be last** of the Application registrations. It uses Scrutor's
-  `TryDecorate` to wrap every already-registered handler, then **seals** the pipeline. A module scan
+- **`AddApplicationDecorators()` must be last** of the Application registrations. It wraps every
+  already-registered handler through the framework's own `TryDecorateWith`, then **seals** the
+  pipeline. A module scan
   that runs after the seal throws an `InvalidOperationException` naming the call, so a misplaced scan
   fails at startup instead of running undecorated. A handler registered by hand after the seal is the
   one case that still slips through: it runs with no transactions, no caching, no logging, and no error
@@ -368,6 +376,10 @@ The rules embedded in that order:
   loader's, then the outbound webhook delivery handler, so the decorators wrap it like every other
   command handler), then `AddApplicationDecorators()`, so the handler registrations cannot land on the
   wrong side of the decorators.
+- **`AddQueryCaching()` must come before that call** (or run inside its callback as a `Register`
+  step). All it registers is a marker singleton, the flag that tells `AddApplicationDecorators()` to
+  put the caching pair into both chains. Leave it out and nothing is cached or evicted; call it after
+  the seal and it throws an `InvalidOperationException`.
 
 ## Step 7: watch the decorator pipeline kick in, for free
 
@@ -387,15 +399,16 @@ You wrote a thin handler. The pipeline added the rest, driven by the marker inte
   when the feature flag for that command or query is turned off.
 - **Authorization** comes next, and sits outside caching on purpose. Commands and queries that
   implement `IRequiresPermission` are checked against the permission registry for the current user's
-  roles (and those that implement `IRequiresMfa` against the `mfa` claim), and a denial short-circuits
-  with a `Forbidden` error, so a denied query never reads from or populates the cache.
+  roles, and a denial short-circuits with a `Forbidden` error, so a denied query never reads from or populates the cache.
 - **Logging** logs every command and query that passed the gates outside it, with its duration and
   the correlation id it reads from `ICorrelationContext`, with no per-handler code. It times only what
   runs inside it (Caching down to the handler), so ViewAs, FeatureGate and Authorization fall outside
   the recorded duration.
-- **Caching** runs for queries that implement `IQueryCacheable` (supplying `CacheKey` + `CacheDuration`),
-  and invalidates for commands that implement `ICacheInvalidating` (on success, outside the transaction
-  boundary).
+- **Caching** is in the chain because the generated host opts in with `AddQueryCaching()` (Step 6).
+  It runs for queries that implement `IQueryCacheable` (supplying `CacheKey` + `CacheDuration`), and
+  invalidates for commands that implement `ICacheInvalidating` (on success, outside the transaction
+  boundary). A host without the opt-in has no caching pair at all: both markers are inert, and every
+  other position stays where it is.
 - **Validating** runs FluentValidation on both sides. On a command it runs before the transaction
   opens. On a query it sits inside Caching by design, because a cached entry was already validated
   when it was produced, so a cache hit skips the validator along with the handler.
@@ -446,7 +459,7 @@ Here is the boundary where generated code stops and you start. `dotnet new` cann
 already exist, so the `mmca-module` template on its own **prints seven numbered wire-ups it cannot
 perform**, and until they are done the module is invisible to the host and to the fitness rules. The
 script is why an `mmca-app` solution types none of them: it invokes the template, then performs all
-seven itself, plus the first migration and one edit the list does not name: it appends the new
+seven itself (the seventh is the first migration), plus one edit the list does not name: it appends the new
 module's event to the frozen `ExpectedContract`, so your next test run stays green. Run the template
 first by mistake and its printed text opens by telling you to undo that run (delete
 `Source/Modules/<Module>`, `Tests/Modules/<Module>` and the module's migrations project) and use the
@@ -475,7 +488,7 @@ doing on your behalf:
    from the map is silently not covered by the layering and isolation rules.** No error, no warning:
    the rules simply stop watching the code you just added.
 5. **Host.** Three edits in the Web host's `Program.cs`. Add `typeof(BillingModule).Assembly` to the
-   list handed to `ModuleLoader.DiscoverAndRegister`: discovery scans only the assemblies the host
+   list handed to `builder.AddModuleHost`: discovery scans only the assemblies the host
    names, so a module left out of that list registers nothing. Then add one
    `services.AddErrorResources<BillingErrorResources>();` next to the existing ones. Last, add the
    module's Shared assembly to the list handed to `AddStronglyTypedIds`: the generated child
@@ -509,7 +522,8 @@ The shape buys consistency, and it asks for discipline in return:
   host's `Program.cs`, so a handler the host registers by hand after the seal is still silent (the next
   article covers fitness tests).
 - **Markers are easy to forget.** `ITransactional` and `ICacheInvalidating` are opt-in by presence.
-  Forget the marker and you lose the behavior silently. The upside (no behavior you did not ask for) is
+  Forget the marker and you lose the behavior silently, and the caching markers do nothing at all in a
+  host that never calls `AddQueryCaching()`. The upside (no behavior you did not ask for) is
   also the trap (no behavior you forgot to ask for).
 - **Validation lives in two places by design.** Cheap structural checks in the FluentValidation
   validator, business invariants in the domain factory. That is intentional layering, not duplication,
@@ -534,7 +548,8 @@ deliberately leaves you, the aggregate with a private constructor and a `Result`
 domain event with `AddDomainEvent`, a thin command handler marked `ITransactional`, a FluentValidation
 validator, the `IModule` contract with `Name` and `Dependencies`, the DI sequence (each module's
 `ScanModuleApplicationServices<T>()` reached through `ModuleLoader.DiscoverAndRegister`, then
-`AddApplicationDecorators()` last, sealing the pipeline), the decorator pipeline that wraps every
+`AddApplicationDecorators()` last, sealing the pipeline, with the `AddQueryCaching()` opt-in ahead of
+it), the decorator pipeline that wraps every
 handler automatically, and the seven wire-ups `mmca-module` prints because `dotnet new` cannot patch
 files that already exist (a solution generated by `mmca-app` applies all seven for you through its own
 `build/add-module.ps1`).
@@ -551,14 +566,44 @@ what breaks.*
 
 *Tags: .NET, C Sharp, Domain Driven Design, CQRS, Software Architecture*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`). Changed
-this run, each re-read on disk: seed tally 148 files / 12,597 lines / 827-line `.editorconfig` /
-99-line `Directory.Packages.props` -> 178 / 15,128 / 803 / 101, following ADR-065 :60-66 (re-run
-2026-11-23 at Helpdesk `9de8dad`, 12 projects); the "(57 of them in the seed today)" parenthetical
-is dropped because ADR-065 :66 records 58 pins while disk at this run reads 57 `<PackageVersion>`
-entries in a 100-line `MMCA.Helpdesk/Directory.Packages.props` and an 804-line
-`MMCA.Helpdesk/.editorconfig`, so the ADR trails disk by about one pin and one line; the article
-follows the ADR's reproducible measurement. "Green solution in about a minute" -> "in a few
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC,
+Store and Helpdesk pin 1.344.0), /update-medium run wf_8bed0277-173. Changed this run, each re-read
+on disk: seed tally 178 files / 15,128 lines / 803-line `.editorconfig` / 101-line
+`Directory.Packages.props` / 12 projects -> 207 / 17,794 / 804 / 100 / 13, following ADR-065 :68-74
+(re-run 2026-12-08 at Helpdesk `f1102ca`; 57 pins at :74); flag, not resolved here: ADR-065 :71
+counts 200 tracked files under `Source/` and `Tests/` at `f1102ca` while the audit counted 208 at
+Helpdesk HEAD `6307994`, so the ADR may need a re-measure (the article follows the ADR). Default
+scaffold twelve projects / three test projects -> thirteen / four: `MMCA.Helpdesk/MMCA.Helpdesk.slnx:29-32`
+lists Domain.Tests, Application.Tests, Architecture.Tests and UI.Web.Tests, and the app template
+excludes only one UI.Web.Tests file (`MMCA.Helpdesk/.template.config/template.json:441`). Step 6:
+"Scrutor's `TryDecorate`" -> the framework's own `TryDecorateWith`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:411`;
+`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:22` "no third-party
+dependency"; Scrutor removed per `MMCA.Common/CHANGELOG.md:586`), in the lead paragraph and the
+`AddApplicationDecorators()` bullet. "That is the only constraint" -> two load-bearing places, the
+second being `AddQueryCaching()` (flag read by `AddApplicationDecorators()`, `DependencyInjection.cs:169`;
+`AddQueryCaching` :227-234 with `ThrowIfPipelineSealed` :229 and the marker singleton :231; doc
+:213-224; `MMCA.Common/AGENTS.md:94` section, caching bullet :113), plus a new `AddQueryCaching()`
+bullet. Step 6 code block re-shaped to the generated host: `builder.AddModuleHost([...], logger)`
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31`; extension at
+`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:51`),
+`AddAPI(moduleHost.ModulesSettings)` :120, `AddQueryCaching()` :131 (comment :127-130),
+`.Register(moduleHost.RegisterModules)` :143 (`ModuleHostContext.cs:69`, which calls
+`ModuleLoader.DiscoverAndRegister` at :73; the old block's six-argument call with an environment
+name did not match the five-parameter signature at `Modules/ModuleLoader.cs:58-63`) and
+`AddModuleHealthChecks(moduleHost.ModuleLoader)` :155. Step 7 Authorization: the `IRequiresMfa`
+parenthetical dropped (`UseCases/Decorators/AuthorizationGate.cs:41-59` checks only
+`IRequiresPermission` at :47; marker removed per `CHANGELOG.md:584`). Step 7 Caching bullet and the
+markers trade-off: host opt-in stated (pair registered only when opted in, `DependencyInjection.cs:166-169`,
+:178, :190; the seed opts in at `Program.cs:131` and its `DecoratorPipelineOrderTests.cs:46` sets
+`UsesQueryCaching => true`, `AddQueryCaching()` at :63). Wire-up 5: "handed to
+`ModuleLoader.DiscoverAndRegister`" -> "handed to `builder.AddModuleHost`"
+(`MMCA.Helpdesk/templates/mmca-module/.template.config/template.json:279`, step 5). Script
+paragraph: "plus the first migration" counted step 7 twice; reworded so the seventh wire-up is the
+first migration (`template.json:279` step 7; `build/templates/overlay/mmca-app/build/add-module.ps1:46`
+step 11) and the unnamed edit is the `ExpectedContract` append (`add-module.ps1:42`, step 8).
+Header adds ADR-026, `ServiceCollectionDecoration.cs` and `ModuleHostContext.cs`.
+Carried from the 2026-11-25 pass (not re-read this run): "Green solution in about a minute" -> "in a few
 minutes": no source records a minute, and `MMCA.Helpdesk/build/templates/smoke.ps1:80-81` puts each
 case's restore, Release build and test run at roughly four to five minutes. Prerequisites: the
 framework multi-targets `net10.0;net11.0` (`MMCA.Common/build/Frameworks.props:23`; its own
@@ -581,14 +626,15 @@ API layer itself registers nothing" at :8-9); `AddModuleTicketsApplication()` ta
 the host load the assembly whose EF configurations are discovered (`MMCA.Helpdesk/AGENTS.md`,
 Persistence paragraph); `TicketsModule.Register` delegates at `TicketsModule.cs:17-18` (`Name` :15).
 Step 6 block and bullet: the generated host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`)
-runs `AddCommonExceptionHandlers` :76, `AddInfrastructure` :78, `AddStronglyTypedIds` :86, the four
-opt-ins :104-107, `AddAPI` :116, `AddErrorResources` :121, `AddMmcaApplicationPipeline` :138 with
-`DiscoverAndRegister` :142, `AddBrokerMessaging` :156 and `AddWebhookDelivery()` :160 (reason at
-:158-159), and `AddModuleHealthChecks` :162. Step 7: eight command decorators with
-`ViewAsCommandDecorator` registered last, so outermost
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:152-159`); six query
-decorators with FeatureGate outermost (:162-167); `SealPipeline` :169; matching
-`MMCA.Common/AGENTS.md:101-102` and its ViewAs bullet :107. ViewAs refuses every command for a
+runs (re-read this run) `AddModuleHost` :27-31, `AddCommonExceptionHandlers` :87, `AddInfrastructure` :89,
+`AddStronglyTypedIds` :97, the four opt-ins :115-118, `AddAPI` :120, `AddErrorResources` :125,
+`AddQueryCaching` :131, `AddMmcaApplicationPipeline` :141 with `RegisterModules` :143,
+`AddBrokerMessaging` :149 and `AddWebhookDelivery()` :153 (reason at :151-152), and
+`AddModuleHealthChecks` :155. Step 7 (re-read this run): the command list outermost first with
+`ViewAsCommandDecorator` at its head and the opt-in caching entry at :178
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-182`); the query list
+with FeatureGate outermost and caching at :190 (:185-193); `SealPipeline` :195; applied innermost
+first through `TryDecorateWith` at :411; matching `MMCA.Common/AGENTS.md:103-104`. ViewAs refuses every command for a
 view-as caller and passes an ordinary caller through (`UseCases/Decorators/ViewAsCommandDecorator.cs:9-17`).
 Logging "sits inside the view-as, feature-gate and authorization decorators, so it logs only commands
 that passed them" (`LoggingCommandDecorator.cs:11-13`), `ICorrelationContext` at :20 and :27, the
@@ -602,18 +648,19 @@ module-assembly half of number five") is left as written. The new third host edi
 compile" (`template.json:276`, :279), but whether a missing entry fails loudly at startup (an EF
 model error) or quietly at first use is not settled by any source read or build run this pass, so it
 is placed on neither list.
-Re-read this run and unchanged: `AddMmcaApplicationPipeline` at `DependencyInjection.cs:226-235`
-(`ThrowIfPipelineSealed` :228, `AddApplication()` :230, the callback :232,
-`AddApplicationDecorators()` :234; non-handler registrations outside the call at :214-215), the seal
-check in `AddApplicationDecorators` at :134 with `ThrowIfPipelineSealed` itself at :329, and
-`VerifyDecoratorPipeline()` at :263; `ScanModuleApplicationServices` calls `ThrowIfPipelineSealed` at
-`DependencyInjection.ModuleScanning.cs:49` and scans domain-event handlers :54, integration-event
-handlers :61, command handlers :107, query handlers :113 and validators :117
-(`AddValidatorsFromAssembly`); `IModule` defaults at `Modules/IModule.cs:17`, :23, :34; Kahn at
-`Modules/ModuleLoader.cs:277`; DI Registration Sequence at `MMCA.Common/AGENTS.md:92-94`,
-per-decorator bullets :107-113, SaveChanges flow (integration events published by `OutboxProcessor`
-via `IMessageBus`) at :139; the seed's `DecoratorPipelineOrderTests.cs` composing through
-`AddMmcaApplicationPipeline` at :66 and calling `VerifyDecoratorPipeline()` at :85; the generated
+Re-anchored this run, behavior unchanged: `AddMmcaApplicationPipeline` at `DependencyInjection.cs:288-297`
+(`ThrowIfPipelineSealed` :290, `AddApplication()` :292, the callback :294,
+`AddApplicationDecorators()` :296; non-handler registrations outside the call at :276-277), the seal
+check in `AddApplicationDecorators` at :151 with `ThrowIfPipelineSealed` itself at :418, and
+`VerifyDecoratorPipeline()` at :325; `ScanModuleApplicationServices` calls `ThrowIfPipelineSealed` at
+`DependencyInjection.ModuleScanning.cs:52` and scans domain-event handlers :55 (audit anchor),
+integration-event handlers :58, command handlers :80, query handlers :82 and validators :84
+(`AddValidatorsFromAssembly`); `IModule` members at `Modules/IModule.cs:12` (`Name`), :17
+(`Dependencies => []`), :25 (`RequiresDependencies => false`), :30 (`Register`); Kahn at
+`Modules/ModuleLoader.cs:242`; DI Registration Sequence at `MMCA.Common/AGENTS.md:94`, SaveChanges
+flow (integration events published by `OutboxProcessor` via `IMessageBus`) at :141; the seed's
+`DecoratorPipelineOrderTests.cs` composing through `AddMmcaApplicationPipeline` at :73 and calling
+`VerifyDecoratorPipeline()` at :92. Carried from the 2026-11-25 pass, not re-read this run: the generated
 README's fixup heading at :109, the wire-contract section at :127, and "seven wire-ups" at :177-178
 while :232 still says "six" (a README inconsistency recorded, not resolved; the article follows
 `template.json`); the undo instruction and "steps 1 and 2 are what make it compile" in both

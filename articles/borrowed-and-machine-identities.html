@@ -239,7 +239,8 @@
           an unreadable cache all answer 401. That is a deliberate contrast with <code>SoftDeletedUserMiddleware</code>,
           which fails open, and the remarks on the class give the reason: the exposure here is one staff user&#39;s
           support session, so an outage costs a support view, never a write in someone else&#39;s name.</p>
-          <p>The command layer is <code>ViewAsCommandDecorator</code>, registered last with <code>TryDecorate</code> so it runs first:
+          <p>The command layer is <code>ViewAsCommandDecorator</code>, listed first in the command pipeline that
+          <code>AddApplicationDecorators</code> declares outermost first, so it runs first:
           the outermost decorator of the standard command pipeline, wrapped only by the optional MiniProfiler
           decorator that <code>AddApplicationProfiling</code> adds when <code>UseMiniProfiler</code> is on. While the caller carries <code>act_sub</code> it returns <code>Auth.ViewAsReadOnly</code>
           (Forbidden) and the command does no feature-flag lookup, permission check, logging, validation or

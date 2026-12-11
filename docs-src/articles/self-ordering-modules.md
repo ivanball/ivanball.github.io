@@ -3,11 +3,12 @@
 > Series: MMCA.Common · Article #14 (deep-dive) · Pillar P2 · Group G14 · Rubric §7 ·
 > Status: grounded in `MMCA.Common/AGENTS.md` ("Module System"),
 > `MMCA.Common.Application/Modules/*`, `.../Settings/ModulesSettings.cs`, `.../DependencyInjection.cs` and
-> `.../DependencyInjection.ModuleScanning.cs`, `MMCA.Common.API/Startup/ModuleHostExtensions.cs` and
+> `.../DependencyInjection.ModuleScanning.cs`, `Source/Build/DependencyInjection/ServiceCollectionDecoration.cs`,
+> `MMCA.Common.API/Startup/ModuleHostExtensions.cs` and
 > `ModuleHostContext.cs` source, `MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs` and
 > `MmcaServiceHostOptions.cs`, the reference hosts `MMCA.ADC.{Conference,Engagement,Identity,Notification}.Service/Program.cs`,
 > `MMCA.Store.{Catalog,Identity,Sales}.Service/Program.cs`, `MMCA.Helpdesk.Web/Program.cs`,
-> `MMCA.ADC.Engagement.API/EngagementModule.cs`, `MMCA.ADC.Engagement.Contracts/DependencyInjection.cs`,
+> `MMCA.ADC.{Conference,Engagement,Notification}.API/*Module.cs`, `MMCA.ADC.Engagement.Contracts/DependencyInjection.cs`,
 > `MMCA.ADC/AGENTS.md`, `MMCA.Helpdesk/AGENTS.md`, and
 > ADR-059 (the `IModule` contract and reflection-based module composition). No em dashes.
 
@@ -34,8 +35,9 @@ nowhere except the sequence of lines a human typed. That is a fragile place to k
 ## Why ordering is a correctness concern, not a style one
 
 In MMCA.Common the registration order is not cosmetic. The CQRS pipeline wraps command and query
-handlers with decorators (logging, caching, validation, transactions) using Scrutor's `TryDecorate`,
-which wraps registrations that **already exist** in the container. If a module's concrete handlers are
+handlers with decorators (logging, validation, transactions, and caching when the host opts in) using
+the framework's own `TryDecorateWith` helper, which wraps registrations that **already exist** in the
+container. If a module's concrete handlers are
 not registered before the decorators run, there is nothing to wrap and the cross-cutting behavior
 silently does not apply. So "register A before B" is not a preference. It is the difference between a
 handler that gets a transaction and one that does not.
@@ -62,9 +64,10 @@ public interface IModule
 
 Two of the four members ship with default implementations, so a minimal module implements only
 `Name` and `Register`. A real one is barely more than a dozen lines: ADC's `ConferenceModule` declares
-its name, forwards `Register` to an `AddConferenceModule(applicationSettings)` extension method,
-and declares no dependencies (it is a foundational module the others build on). A module that *does* depend on another, like `EngagementModule`, simply adds
-`Dependencies => ["Conference"]` with `RequiresDependencies => true`. The module never says "register me
+its name, forwards `Register` to a parameterless `AddConferenceModule()` extension method, and
+declares no dependencies of its own. A module that *does* depend on another, like `EngagementModule`, simply adds
+`Dependencies => ["Conference"]` with `RequiresDependencies => true` (ADC's `NotificationModule` does the
+same with `["Identity"]`). The module never says "register me
 third." It says "my name is Engagement and I depend on Conference." Position is derived, not declared.
 
 ## The engine: ModuleLoader and Kahn's algorithm
@@ -117,7 +120,7 @@ var host = builder.AddMmcaServiceHost(new()
         .Register(moduleHost.RegisterModules),
 });
 
-// Inside AddMmcaServiceHost: AddModuleHost binds and validates ApplicationSettings and ModulesSettings,
+// Inside AddMmcaServiceHost: AddModuleHost binds and validates ApplicationSettings, binds ModulesSettings,
 // builds the ModuleLoader (logging through a bootstrap logger factory) and registers it as a
 // singleton, deliberately without running discovery. Later, AddMmcaApplicationPipeline hands the
 // pipeline builder and that ModuleHostContext to ConfigurePipeline.
@@ -127,15 +130,16 @@ A subtlety worth stating because it is easy to assume otherwise: discovery is **
 `AddApplication()` does for you, and an ADC or Store service host calls neither `AddModuleHost` nor
 `DiscoverAndRegister` by hand. Both values the host supplies are required options, and
 `AddMmcaServiceHost` rejects an empty `ModuleAssemblies` list before it does anything else. It then
-calls `AddModuleHost`, which captures the configuration, the bound settings, the environment name and
-the module assemblies, and hands back a `ModuleHostContext` whose `RegisterModules` method is the
-delegate that calls `DiscoverAndRegister` with those five values plus the `IServiceCollection` the
-pipeline passes in. The host's `ConfigurePipeline` callback registers that delegate as a pipeline step,
-which is what puts the modules in the right place in the sequence. Helpdesk's monolith host runs
-issuer-less, and `AddMmcaServiceHost` accepts only a forwarded JWT bearer or the token issuer's own authentication, so it
-composes the same step by hand: it builds its own
-`ModuleLoader`, registers it as a singleton, and calls `DiscoverAndRegister` inside a pipeline
-`Register` step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
+calls `AddModuleHost`, which captures the configuration, the two bound settings objects and the module
+assemblies, and hands back a `ModuleHostContext` whose `RegisterModules` method is the delegate that
+calls `DiscoverAndRegister` with those four values plus the `IServiceCollection` the pipeline passes in.
+It then fails startup when discovery found modules but every one of them is disabled, because a host
+that serves nothing would otherwise look like a successful deploy. The host's `ConfigurePipeline`
+callback registers that delegate as a pipeline step, which is what puts the modules in the right place
+in the sequence. Helpdesk's monolith host runs issuer-less, and `AddMmcaServiceHost` accepts only a
+forwarded JWT bearer or the token issuer's own authentication, so it composes the same sequence by hand:
+it calls `AddModuleHost` itself and registers `moduleHost.RegisterModules` as a pipeline `Register`
+step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
 drives startup seeding through `SeedAllAsync` (which invokes each enabled module's
 `IModuleSeeder.SeedAsync` once a real `IServiceProvider` exists, for example to seed a default admin
 user).
@@ -181,7 +185,7 @@ sources as the host (Key Vault and environment variables included) rather than s
 ## Convention scanning: what a module's Register actually wires
 
 Modules do not hand-register every handler. `ScanModuleApplicationServices<TAssemblyMarker>()` is the
-Scrutor-based convention scan that a module's `Add{X}Module` calls to register, by assembly, every kind
+convention scan (the framework's own assembly scanning, no third-party container extension) that a module's `Add{X}Module` calls to register, by assembly, every kind
 of application service a slice ships:
 
 - **Domain event handlers and integration event handlers** as **singletons**.
@@ -213,7 +217,7 @@ services.AddMmcaApplicationPipeline(pipeline => pipeline
 ```
 
 `AddApplicationDecorators()` is last on purpose. The concrete handlers from every module must already be
-in the container, or `TryDecorate` has nothing to wrap. Sealing is what makes that checkable instead of
+in the container, or `TryDecorateWith` has nothing to wrap. Sealing is what makes that checkable instead of
 hopeful: a `ScanModuleApplicationServices` (or `AddEntityCrud`, or `AddEntityUpdate`) call that arrives
 after the decorators throws an `InvalidOperationException` naming the caller, rather than quietly
 registering a handler nothing wraps, and `VerifyDecoratorPipeline()` hands a fitness test the same
@@ -301,55 +305,61 @@ or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Modular Monolith, Microservices*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`). Changed this
-run: (1) the ADC/Store host snippet and the paragraph after it. No ADC or Store service host calls
-`AddModuleHost`, `CreateBootstrapLoggerFactory` or `AddMmcaApplicationPipeline` directly; each calls
-`builder.AddMmcaServiceHost(new() { ModuleAssemblies = [...], ConfigurePipeline = (pipeline, moduleHost)
-=> pipeline.Register(moduleHost.RegisterModules)... })` (ADC Conference
-`MMCA.ADC.Conference.Service/Program.cs:82`, `ModuleAssemblies` `:89`, `ConfigurePipeline` `:357-360`;
-Engagement `Program.cs:58,65,218-219`; Identity `Program.cs:79,86,302-303`; Notification
-`Program.cs:58,65,117-118`; Store `MMCA.Store.Catalog.Service/Program.cs:32,38,111`,
-`Identity.Service/Program.cs:37,43,126`, `Sales.Service/Program.cs:51,58,130`). Inside the package:
-`AddMmcaServiceHost` `MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65`, empty-list throw
-`:69-74`, bootstrap logger factory `:101`, `AddModuleHost(options.ModuleAssemblies, ...)` `:102-104`,
-`AddInfrastructure` `:146`, `AddAPI` `:147`, `AddMmcaApplicationPipeline(pipeline =>
-options.ConfigurePipeline(pipeline, moduleHost))` `:158`; both options are `required`
-(`MmcaServiceHostOptions.cs:28,35`). The Helpdesk reason clause rests on the authentication branch
-(`ServiceHostBuilderExtensions.cs:132-143`: `TokenIssuer` or `AddForwardedJwtBearer`) and
-`MMCA.Helpdesk/AGENTS.md` ("cannot call it ... runs issuer-less"). (2) The second snippet gains a comment
-naming it as the order `AddMmcaServiceHost` runs (`:146-147,158`) and Helpdesk writes by hand. (3) The
-header grounding adds `MMCA.Common.ServiceHost`, the Store hosts and the Helpdesk host. ADR-059 records
-the same composition (`Website/docs-src/adr/059-module-contract-and-composition.md:9` amendment, Decision
-bullet `:76`); the header ADR list is unchanged. Rejected from the findings: the "148 seed files" numeric
-row names no claim in this article (neither the number nor seed files appears here). Confirmed this run,
-text unchanged: `ModuleLoader` (`MMCA.Common.Application/Modules/ModuleLoader.cs`) `sealed partial class`
-`:16`, `Logger` default `NullLogger` `:34`, `DiscoverAndRegister` `:59`, two catches in the scan
-(`ReflectionTypeLoadException` `:81` keeping `ex.Types.OfType<Type>()` `:87`; broad `catch (Exception)`
-`:90`), both logged at Error (`:351`, `:354`), `TopologicalSort(allModules)` call `:110`,
-unsatisfied-dependency throw `:154`, `modules.{name}.json` `:187` and the
-environment variant `:190`, `ValidateRemoteDependencies` `:214` (throw `:247`, still-stub warning `:357`),
-`SeedAllAsync` `:268` (called from `MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:137`),
-Kahn `TopologicalSort` `:284-334` (51 lines, so "about fifty lines" holds; zero-in-degree seed `:307`,
-decrement and enqueue `:317-321`, cycle throw `:329`). `AddModuleHost`
-`MMCA.Common.API/Startup/ModuleHostExtensions.cs:51` binds and validates both settings (`:62-64`,
-`:70-72`), registers the loader (`:82`) and returns the context (`:84`); `ModuleHostContext.RegisterModules`
-`ModuleHostContext.cs:66` passes five captured values plus the collection to `DiscoverAndRegister`
-(`:70-76`). Helpdesk builds its own loader (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:124-128`)
-and calls `DiscoverAndRegister` inside a pipeline step (`:138-150`). `AddMmcaApplicationPipeline`
-`MMCA.Common.Application/DependencyInjection.cs:226-235` (`AddApplication()` `:230`, callback `:232`,
-`AddApplicationDecorators()` `:234`), non-handler remark `:214-215`, `VerifyDecoratorPipeline()` `:263`,
-`ThrowIfPipelineSealed` `:329`; `ScanModule<TAssemblyMarker>()` `MmcaApplicationPipelineBuilder.cs:27`.
-Convention scan `DependencyInjection.ModuleScanning.cs`: generic `:28`, `Assembly` overload `:46`, sealed
-check `:49`, domain and integration event handlers `:54`, `:61`, mapper `:67`, projector `:76`, request
-mapper `:82`, update appliers `:92`, `:101`, command and query handlers `:107`, `:113`, validators `:117`,
-`ICommandWithRequest<>` bridge `:125-134`. ADC modules: `ConferenceModule` `Name` `ConferenceModule.cs:16`,
-`Register` `:19-20`, no `Dependencies`
-override; `EngagementModule` `Dependencies => ["Conference"]` `EngagementModule.cs:18`,
-`RequiresDependencies => true` `:21` (re-read 2026-12-05: `IModule` has no `RegisterDisabledStubs`,
-`MMCA.Common.Application/Modules/IModule.cs:7-30`, so neither module registers a stub). Conference host comments: no Engagement stub in this host
-(`Program.cs:33-38`, `:332-336`), `AddEngagementBookmarkCountClient` as a pipeline step `:359`. Left
-as-is (carried from earlier passes): the forgotten-stub failure timing, since framework-default
-`ValidateOnBuild` behavior is not determinable from repo source; `ModulesSettings`/`ModuleSettings`
-anchors and the `GetSessionBookmarkCountsHandler` example, not re-read this run. Earlier passes:
-2026-10-29, 2026-10-22 and 2026-10-02 (four claims changed meaning then: scan guard, fleet topology,
-disabled-module example, forgotten-stub claim removed).*
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Changed this
+run: (1) Decoration and scanning are the framework's own, not Scrutor: `TryDecorateWith`
+`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115` and `AddAssignableTypes`
+`:59` (an internal linked source); no `MMCA.Common/Source` csproj references Scrutor (Grep, no match).
+Decorators are applied through `DecorateInExecutionOrder` (`MMCA.Common.Application/DependencyInjection.cs:411`)
+and the profiling pair (`:243-244`); the caching pair is a host opt-in (`AddQueryCaching` `:227`, the
+opt-in read at `:166`), so the cold-open parenthetical names caching as opt-in. (2) `ConferenceModule`
+forwards `Register` to a parameterless `services.AddConferenceModule()`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:19-20`, `Name` `:16`, no
+`Dependencies` override). The "foundational module the others build on" clause is removed: only
+Engagement declares Conference (`EngagementModule.cs:18`, `RequiresDependencies => true` `:21`) and
+Notification declares Identity (`NotificationModule.cs:20`, `:23`), now named in the prose. (3)
+`AddModuleHost` (`MMCA.Common.API/Startup/ModuleHostExtensions.cs:51`) validates only
+`ApplicationSettings` (`:61-64`); `ModulesSettings` is bound eagerly, unvalidated and never registered
+as options (`:69-73`); loader registered `:79`, context returned `:81-86`. (4) `ModuleHostContext`
+captures the configuration, both settings, the loader and the assemblies (`ModuleHostContext.cs:26-38`),
+no environment name; `RegisterModules` `:69` passes four values plus the collection to
+`DiscoverAndRegister` (`:73-78`), then throws when every discovered module is disabled (`:80`,
+`ThrowWhenNoModuleIsEnabled` `:87-100`), now stated in the prose. (5) Helpdesk calls
+`builder.AddModuleHost([typeof(TicketsModule).Assembly], logger)`
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31`), registers
+`.Register(moduleHost.RegisterModules)` inside `AddMmcaApplicationPipeline` (`:141-143`) and seeds
+through `InitializeDatabaseAsync(moduleHost.ApplicationSettings, moduleHost.ModuleLoader)` (`:160`); it
+has no loader of its own. The issuer-less reason clause still holds (`ServiceHostBuilderExtensions.cs:132-143`:
+`TokenIssuer` or `AddForwardedJwtBearer`; Helpdesk `Program.cs:61-85`). (6) Header grounding adds
+`ServiceCollectionDecoration.cs` and the three ADC module files; the header ADR list is unchanged. Source
+note, not an article claim: `ServiceHostBuilderExtensions.cs:161` still carries a comment naming
+`TryDecorate`.
+Re-anchored this run, text unchanged: ADC and Store hosts call `builder.AddMmcaServiceHost(new() {
+ModuleAssemblies = [...], ConfigurePipeline = (pipeline, moduleHost) =>
+pipeline.Register(moduleHost.RegisterModules)... })`: ADC Conference
+`MMCA.ADC.Conference.Service/Program.cs:88`, `ModuleAssemblies` `:95`, `ConfigurePipeline` `:360-361`,
+`AddEngagementBookmarkCountClient` step `:362` (comments `:39`, `:323`); Engagement `Program.cs:59,66,225-226`;
+Identity `Program.cs:76,83,286-287`; Notification `Program.cs:58,65,117-118`; Store
+`MMCA.Store.Catalog.Service/Program.cs:33,39,107-112`, `Identity.Service/Program.cs:38,44,124-127`,
+`Sales.Service/Program.cs:52,59,130-131`. Inside the package (`ServiceHostBuilderExtensions.cs`):
+empty-list check `:69-72`, bootstrap logger factory `:101`, `AddModuleHost(options.ModuleAssemblies, ...)`
+`:102-103`, `AddInfrastructure` `:146`, `AddAPI` `:147`, `AddMmcaApplicationPipeline` `:158`.
+`ModuleLoader` (`MMCA.Common.Application/Modules/ModuleLoader.cs`): `sealed partial class` `:16`,
+`Logger` default `NullLogger` `:32`, `DiscoverAndRegister` `:58`, scan catches
+`ReflectionTypeLoadException` `:77` and `Exception` `:86`, both logged at Error (`:319`, `:322`),
+`TopologicalSort(allModules)` call `:113`, disabled-module skip `:117-121`, each enabled module handed the
+host's configuration builder `:125`, remote-satisfied check `:186-188`, unsatisfied-dependency throw
+`:192`, `SeedAllAsync` `:233` (called from `MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:138`),
+Kahn `TopologicalSort` `:249-299` (about fifty lines; in-degree `:268`, zero-in-degree seed `:273`,
+decrement and enqueue `:285`, cycle throw `:294`). No `modules.{name}.json` source and no
+`ValidateRemoteDependencies` exist in the file; the article claims neither. `AddMmcaApplicationPipeline`
+`DependencyInjection.cs:288-297` (`AddApplication()` `:292`, callback `:294`, `AddApplicationDecorators()`
+`:296`), non-handler remark `:276-277`, `VerifyDecoratorPipeline()` `:325`, `ThrowIfPipelineSealed`
+`:418`. Convention scan `DependencyInjection.ModuleScanning.cs`: generic `:30`, `Assembly` overload `:49`,
+sealed check `:52`, domain and integration event handlers (singleton) `:55`, `:58`, mapper `:60`,
+projector `:65`, request mapper `:67`, update appliers `:73`, `:78`, command and query handlers (scoped)
+`:80`, `:82`, validators `:84`, `ICommandWithRequest<>` bridge `:86-102`.
+Left as-is (carried, not re-read this run): `ScanModule<TAssemblyMarker>()`
+`MmcaApplicationPipelineBuilder.cs:27`; `MmcaServiceHostOptions.cs:28,35` (`required` options);
+`IModule.cs:7-30`; the `ModulesSettings`/`ModuleSettings` anchors and the `GetSessionBookmarkCountsHandler`
+example; the forgotten-client failure timing (framework-default `ValidateOnBuild` behavior is not
+determinable from repo source). Earlier passes: 2026-11-25, 2026-10-29, 2026-10-22 and 2026-10-02.*

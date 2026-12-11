@@ -4,7 +4,7 @@
 > Rubric §7 · ADRs 006/007/008/118 · Status: grounded in `MMCA.Common/AGENTS.md` (its "Microservices
 > Extraction Boundaries" section), `Website/docs-src/adr/006-database-per-service.md`, `Website/docs-src/adr/007-grpc-extraction.md`,
 > `Website/docs-src/adr/008-service-extraction-topology.md`, and `Website/docs-src/onboarding/group-14-module-system-composition.md`
-> + `group-13-grpc-contracts.md`, with source re-read 2026-11-25 at v1.319.0 (`MessageBusSettings.cs`,
+> + `group-13-grpc-contracts.md`, with source re-read 2026-12-11 at v1.344.0 (`MessageBusSettings.cs`,
 > `IMessageBus.cs`, `BrokerMessageBus.cs`, `ArchitectureRules.Transport.cs`, `ResultGrpcExtensions.cs`,
 > ADC `main.bicep`, Engagement.Contracts `DependencyInjection.cs`, Conference.Service
 > `Program.cs`). No em dashes.
@@ -89,8 +89,9 @@ The third leak is the synchronous call between modules: "how many bookmarks does
 needs an answer, not a fire-and-forget event. In the monolith that is a direct interface call. Across
 a process boundary it is gRPC, exposed through `MMCA.Common.Grpc`.
 
-The convention is what makes extraction a registration change. Any project whose name ends in
-`.Contracts` auto-compiles its `Protos/**/*.proto` with both server and client stubs. Each
+The convention is what makes extraction a registration change. It is a repo-level build block that
+each consuming repo carries in its own `Directory.Build.props` (no package ships it): any project whose
+name ends in `.Contracts` auto-compiles its `Protos/**/*.proto` with both server and client stubs. Each
 `.Contracts` project ships a hand-written adapter that implements **the same C# interface the modules
 already used in-process.** Concretely, a `BookmarkCountServiceGrpcAdapter` implements
 `IBookmarkCountService`, holds a generated gRPC client, and translates the interface call into a wire
@@ -102,8 +103,10 @@ The error model survives the hop too. On the server, `GrpcResultExceptionInterce
 `Result` (raised as a `ResultFailureException`) into an `RpcException` carrying the errors as
 structured trailers. On the client, an adapter whose interface returns a `Result` catches that
 `RpcException` and calls `ToResult()` (or `ToResult<T>()`), which rebuilds `Result.Failure(errors)`
-from the trailers and degrades a bare transport fault (a reset connection, a missed deadline) to a
-single retryable `Unexpected` error coded `Grpc.{StatusCode}` that carries the RPC detail. Callers keep
+from the trailers and degrades a bare transport fault to a single error coded `Grpc.{StatusCode}`. A
+peer that is down, slow or past its deadline becomes `Unavailable` (HTTP 503, worth retrying later); a
+rejected credential or a contract mismatch becomes `Unexpected` (HTTP 500), because waiting does not
+cure it. The message is fixed text, and the RPC detail stays on the client call's trace span. Callers keep
 programming against `Result<T>` whether the answer came from an object or a network round-trip. This
 is "Result over the wire," and it is why the wire hop does not poison your error handling.
 
@@ -214,94 +217,106 @@ install it and try the split for yourself.*
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Modular Monolith*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`). Anchors marked
-"audit-confirmed" were confirmed by this run's audit and not re-opened by the apply step; every other anchor
-was read in this run. Messaging: application code publishes through `IEventBus` and `IMessageBus` is only
-the transport the outbox drains through (`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:5-10`,
-the interface at :29, its two implementations listed at :12-25); the `IEventBus` implementations are
-`InProcessEventBus` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:34`) and
-`BrokerEventBus` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:31`);
-`InProcessMessageBus` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18`) and
-`BrokerMessageBus` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:46`, publishing
-through the transport's `IBrokerPublisher` per its doc comment at :13-18, constructor parameter at :47). The provider
-is the string `MessageBusSettings.Provider` defaulting to `InProcess`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:25`, adapter-registered brokers
-at :8-11 and :18-23); built-in constants in `MessageBusProviders`
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Anchors marked
+"audit-confirmed" were confirmed by an audit and not re-opened by this apply step; anchors marked "carried"
+were read in the 2026-11-25 run and not re-opened in this one; every other anchor was read in this run.
+Messaging: application code publishes through `IEventBus` and `IMessageBus` is only the transport the outbox
+drains through (`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30` is the interface,
+its two implementations listed at :15 and :20; the publish-API summary at :5-10 is carried); the `IEventBus`
+implementations are `InProcessEventBus`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:51`) and `BrokerEventBus`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:31`); `InProcessMessageBus`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18`) and `BrokerMessageBus`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:46`, publishing through the
+transport's `IBrokerPublisher` per its doc comment at :17, constructor parameter at :47). The provider is the
+string `MessageBusSettings.Provider` defaulting to `InProcess`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:26`, adapter-registered
+brokers at :11-12 and :20-24); built-in constants in `MessageBusProviders`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs`: `InProcess` :16,
-`RabbitMq` :19, `PostgreSql` :27, adapter transports at :34-39; audit-confirmed). Outbox posture: `EnableOutbox`
-(`MessageBusSettings.cs:172`, doc :144-171: off under `InProcess` with synchronous dispatch and no outbox rows, on
-under a broker, `MessageBus:EnableOutbox=true` opts a monolith in at :159-161, turning it off under a broker is
-refused at registration at :161-163) resolved by `IsOutboxEnabled` at :180. ADC production sets
-`MessageBus__Provider` to `AzureServiceBus` (`MMCA.ADC/infra/main.bicep:2439`, :2686, :2846, :3006).
-Transport-leak fitness rule: `TransportDependencies`
+`RabbitMq` :19, `PostgreSql` :28; the adapter transport names are audit-confirmed). Outbox posture: `EnableOutbox`
+(`MessageBusSettings.cs:179`, doc :151-178: ON for a broker and OFF for `InProcess` with synchronous dispatch and
+no outbox rows at :153-163, `MessageBus:EnableOutbox=true` opts a monolith in at :166-167, turning it off under a
+broker is refused at registration at :168-170) resolved by `IsOutboxEnabled` at :187 (`EnableOutbox ??
+!MessageBusProviders.IsInProcess(Provider)`). ADC production sets `MessageBus__Provider` to `AzureServiceBus`
+(`MMCA.ADC/infra/main.bicep:2801`, :3071, :3241, :3410). Transport-leak fitness rule: `TransportDependencies`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:14-23`:
 MassTransit, RabbitMQ.Client, Azure.Messaging.ServiceBus, Amazon.SQS, Amazon.SimpleNotificationService, Grpc,
 Google.Protobuf; MassTransit "banned outright, ADR-118" at :7-8), asserted by `TransportDoesNotLeakIntoCoreLayers`
 (:26) through `MicroserviceExtractionTestsBase`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/MicroserviceExtractionTestsBase.cs:9`,
-test at :14); the AGENTS.md bullet says "never reference a broker client" (`MMCA.Common/AGENTS.md:151`).
-Data sources: `DataSourceResolver`
+test at :14); the AGENTS.md bullet says "never reference a broker client" (`MMCA.Common/AGENTS.md:153`).
+Data sources (carried): `DataSourceResolver`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs:16`, collapse
 onto Default described at :212 and :289, unmapped-name fallback to `DataSourceKey.Default` at :99-106); `DataSourceKey`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/DataSourceKey.cs:15`,
 `DefaultName` at :18) and `EntityDataSourceRegistry`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:21`) are
-audit-confirmed. Modules: the loader's disabled branch logs the skip, records the name and registers nothing
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`, the class at :16;
-`IModule` has no stub member, `MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30`). The extracted Conference host calls `AddMmcaServiceHost`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:82`) with `ModuleAssemblies` holding only the
-Conference module assembly (:89), and registers `AddEngagementBookmarkCountClient()` in the `ConfigurePipeline`
-option (:357, the call at :359; comments at :37 and :332). ADR-008's payoff "the monolith with one module enabled"
-is at `Website/docs-src/adr/008-service-extraction-topology.md:54` (and :113); its 2026-11-23 Revision (:309)
-records the `AddMmcaServiceHost` / `ModuleAssemblies` shape at :318-322. Auth: AppHost JWKS discovery through
-the gateway (`WithJwksDiscovery(identityService, gateway)` at `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:373-375`);
-in production each service's `Authentication__JwtBearer__Authority` is `http://${identityApp.name}`
-(`MMCA.ADC/infra/main.bicep:2672`, :2816, :2986). Service tokens: `Grpc__ServiceToken__SigningKey`
-(`MMCA.ADC/infra/main.bicep:2492`, :2839, :3014) and the AppHost helper
-(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/ServiceTokenExtensions.cs:9-11`, ADR-061); `IJwksProvider`,
+audit-confirmed. Modules (carried): the loader's disabled branch logs the skip, records the name and registers
+nothing (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121`, the class at :16;
+`IModule` has no stub member, `MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModule.cs:7-30`). The
+extracted Conference host calls `AddMmcaServiceHost`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`) with `ModuleAssemblies` holding only the
+Conference module assembly (:95), and registers `AddEngagementBookmarkCountClient()` in the `ConfigurePipeline`
+option (:360, the call at :362; comments at :36-42 and :323-325). ADR-008's payoff "the monolith with one module
+enabled" is at `Website/docs-src/adr/008-service-extraction-topology.md:61` (and :130); its 2026-11-23 Revision
+(:328) records the `AddMmcaServiceHost` / `ModuleAssemblies` shape at :337-341. Auth: AppHost JWKS discovery
+through the gateway (`WithJwksDiscovery(identityService, gateway)` at
+`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`); in production each service's
+`Authentication__JwtBearer__Authority` is `http://${identityApp.name}` (`MMCA.ADC/infra/main.bicep:3054`, :3211,
+:3390). Service tokens: `Grpc__ServiceToken__SigningKey` (`MMCA.ADC/infra/main.bicep:2854`, :3234, :3418) and the
+AppHost helper (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/ServiceTokenExtensions.cs:22`,
+`AddServiceTokenSigningKey` at :46, `WithServiceTokenSigningKey` at :67, ADR-061); `IJwksProvider`,
 `RsaJwksProvider` and `JwksEndpointExtensions` anchors are audit-confirmed. gRPC and Result over the wire:
-`ResultGrpcExtensions` (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:31`:
-`ToRpcException()` at :119, client-side `ToResult()` at :219 and `ToResult<T>()` at :244, the transport-fault
-degrade documented at :210-212 and :234-236, built by `TransportError` at :340 with code `Grpc.{StatusCode}` at
-:342 and its `Unexpected`-not-`Failure` rationale at :336-338); `GrpcResultExceptionInterceptor` and
-`ResultFailureException` are audit-confirmed. Result-returning ADC adapters call it, e.g.
-`ex.ToResult<EventLiveInfo>()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:70`) and
-`ex.ToResult()` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:58`);
+`ResultGrpcExtensions` (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:35`:
+`ToRpcException()` at :105, client-side `ToResult(CancellationToken)` at :212 and `ToResult<T>(CancellationToken)`
+at :239, the transport-fault degrade documented at :195-200 and :222-223, built by `TransportError` at :364, which
+returns `Error.Unexpected` for Unauthenticated, PermissionDenied and Unimplemented (:365-369) and `Error.Unavailable`
+for every other status (:370-373), both coded `Grpc.{StatusCode}` (:367, :371); the rationale, the fixed message
+and the detail kept on the trace span are at :339-361, the two fixed messages at :376 and :379. The method summary
+at :196 still says the error carries "the RPC detail", which the remarks and the code contradict: the article
+follows the code). `GrpcResultExceptionInterceptor` and `ResultFailureException` are audit-confirmed.
+Result-returning ADC adapters call it, e.g. `ex.ToResult<EventLiveInfo>(cancellationToken)`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/EventLiveValidationServiceGrpcAdapter.cs:64`) and
+`ex.ToResult(cancellationToken)`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:51`);
 `BookmarkCountServiceGrpcAdapter`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/BookmarkCountServiceGrpcAdapter.cs:14`) returns a plain
-`Task<int>` (:23). The `.Contracts` convention: `MMCA.Common/Directory.Build.props:198` (the `EndsWith('.Contracts')`
-item group) with `<Protobuf Include="Protos\**\*.proto" GrpcServices="Both" />` at :205 (ADC: `MMCA.ADC/Directory.Build.props:180`/:187).
-Worked example: `IBookmarkCountService` and `GetSessionBookmarkCountHandler` anchors (interface :10/:19, handler
-:14-16, call :43, return :45) are audit-confirmed; the code sample's `services.Replace(...)` line is verbatim source
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:52`, inside
-`AddEngagementBookmarkCountClient` at :46; the comment at :50-51 notes Replace wins over an in-process
-registration or a disabled stub). Aspire hosting: `MMCA.Common.Aspire.Hosting` ships eleven source files
-(`BrokerSelection.cs`, `Extensions.cs`, `GatewayUiExtensions.cs`, `H2cEndpointHealthCheck.cs`,
-`H2cHealthCheckExtensions.cs`, `IdentityLinkExtensions.cs`, `MmcaReplicas.cs`, `ServiceBusEmulatorResource.cs`,
-`ServiceEndpointProfile.cs`, `ServiceInfrastructureExtensions.cs`, `ServiceTokenExtensions.cs`);
+`Task<int>` (:23; carried). The `.Contracts` convention is a repo-level block each consumer keeps its own copy of,
+not shipped in a package (`MMCA.Common/AGENTS.md:156`); `MMCA.Common/Directory.Build.props` carries none. ADC's
+copy: `MMCA.ADC/Directory.Build.props:181` (the `EndsWith('.Contracts')` item group) with
+`<Protobuf Include="Protos\**\*.proto" GrpcServices="Both" />` at :188. Worked example: `IBookmarkCountService`
+and `GetSessionBookmarkCountHandler` anchors (interface :10/:19, handler :14-16, call :43, return :45) are
+audit-confirmed; the code sample's `services.Replace(...)` line is verbatim source
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:46`, inside
+`AddEngagementBookmarkCountClient` at :41; the comment at :45 and the doc at :32-36 note Replace wins over any
+earlier registration and that the extracted Conference host never registers the in-process service). Aspire
+hosting: `MMCA.Common.Aspire.Hosting` ships eleven source files (`BrokerSelection.cs`, `Extensions.cs`,
+`GatewayUiExtensions.cs`, `H2cEndpointHealthCheck.cs`, `H2cHealthCheckExtensions.cs`, `IdentityLinkExtensions.cs`,
+`MmcaReplicas.cs`, `ServiceBusEmulatorResource.cs`, `ServiceEndpointProfile.cs`,
+`ServiceInfrastructureExtensions.cs`, `ServiceTokenExtensions.cs`);
 `MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs` exposes `AddMessageBroker` (:220),
 `WithBroker` (:312, second overload :341), `WithJwksDiscovery` (:370), `WithE2eRsaKeys` (:414) and
 `WithSQLServerDataSource`/`WithPostgreSQLDataSource`/`WithCosmosDataSource`/`WithSqliteDataSource`
-(:587/:617/:646/:671), and **no** gRPC project-reference API (its only gRPC mention is a prose comment at :383;
+(:587/:618/:648/:674), and **no** gRPC project-reference API (its only gRPC mention is a prose comment at :383;
 `ServiceTokenExtensions.cs` names gRPC only for the service-token key). ADC's AppHost wires gRPC peers with stock
-Aspire `WithReference` (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:266-308` under the block comment at
-:251-265, whose deadlock and self-heal rationale is at :257-264; the Conference to Engagement reference at :276
-carries no `WaitFor`, per the comment at :274-275). Repo and license: `ivanball/MMCA.Common`, Apache-2.0
-(`MMCA.Common/Directory.Build.props:94-95`). Header source: the "Microservices Extraction Boundaries" heading is
-at `MMCA.Common/AGENTS.md:147`, its message-bus bullet at :151. Changes this run (2026-11-25): section 2 names
-`IEventBus` as the application publish API and `IMessageBus` as the transport beneath it (`IMessageBus.cs:5-10`);
-`BrokerMessageBus` delivery became the transport's `IBrokerPublisher` rather than MassTransit (`BrokerMessageBus.cs:13-18`,
-:47); the fitness-rule sentence names the broker clients and gRPC runtime it forbids (`ArchitectureRules.Transport.cs:14-23`);
-the outbox sentence states the per-provider posture (off by default in-process, forced on under a broker,
-`MessageBusSettings.cs:144-180`); the error-model sentence names the synthesized error `Unexpected` with code
-`Grpc.{StatusCode}` (`ResultGrpcExtensions.cs:336-342`); section 4 scopes JWKS to user tokens and adds the
-HS256 service token (`main.bicep:2492`, `ServiceTokenExtensions.cs:9-11`); ADR-118 joined the header; the
-framework stamp moved to v1.319.0, the Aspire.Hosting file count from five to eleven, the forbidden transport set
-from three to seven, and the Conference host evidence from `AddModuleHost`/`AddMmcaApplicationPipeline` to
-`AddMmcaServiceHost`/`ModuleAssemblies`/`ConfigurePipeline`; every other anchor was re-anchored. Earlier runs
-(2026-09-19 through 2026-10-29) corrected the provider selector to a string, the extracted-host and `Disabled*`
-stub description, the AppHost-only JWKS discovery, the error-model attribution to `ToResult()`, the handler's
-constructor shape, the header source file, and several moved paths and anchors.*
+Aspire `WithReference` (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268-311` under the block comment at
+:252-266, whose deadlock and self-heal rationale is at :258-265; the Conference to Engagement reference at :279
+carries no `WaitFor`, per the comment at :275-278). Repo and license: `ivanball/MMCA.Common`, Apache-2.0
+(`MMCA.Common/Directory.Build.props:94`). Header source: the "Microservices Extraction Boundaries" heading is at
+`MMCA.Common/AGENTS.md:149`, its message-bus bullet at :153. Changes this run (2026-12-11): the error-model
+sentence splits the synthesized transport error into `Unavailable` (peer down, slow or past its deadline) and
+`Unexpected` (rejected credential or contract mismatch) with a fixed message and the RPC detail on the trace span
+(`ResultGrpcExtensions.cs:339-373`), replacing the single retryable `Unexpected` error carrying the RPC detail; the
+`.Contracts` sentence names the convention as a block each consuming repo carries (`MMCA.Common/AGENTS.md:156`,
+`MMCA.ADC/Directory.Build.props:181`), since Common's own `Directory.Build.props` no longer has one; the framework
+stamp moved to v1.344.0; every other anchor was re-anchored. The audit's claim that `Extensions.cs` no longer
+mentions gRPC was checked and rejected (the comment at :383 is present). Earlier runs: 2026-11-25 named `IEventBus`
+as the application publish API over the `IMessageBus` transport, made `BrokerMessageBus` deliver through the
+transport's `IBrokerPublisher`, named the seven forbidden transports, stated the per-provider outbox posture,
+scoped JWKS to user tokens beside the HS256 service token, added ADR-118, and moved the Conference host evidence to
+`AddMmcaServiceHost`/`ModuleAssemblies`/`ConfigurePipeline`; runs from 2026-09-19 through 2026-10-29 corrected the
+provider selector to a string, the extracted-host and `Disabled*` stub description, the AppHost-only JWKS
+discovery, the error-model attribution to `ToResult()`, the handler's constructor shape, the header source file,
+and several moved paths and anchors.*
 
 - Full series index: https://ivanball.github.io/writing.html

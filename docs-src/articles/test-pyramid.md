@@ -1,4 +1,4 @@
-# The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker
+# The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker
 
 > Series: MMCA.Common · Article #35 (deep-dive) · Pillar P4 · Group G25 · Rubric §14 ·
 > Status: grounded in `MMCA.Common/AGENTS.md` (Build & Test and Testing sections),
@@ -7,12 +7,12 @@
 > `Website/docs-src/adr/063-accessibility-conformance-gate.md`,
 > `Website/docs-src/adr/117-apphost-integration-test-base.md`,
 > `Website/docs-src/adr/147-test-gaps-risk-ratchets-and-traceability.md`,
-> `MMCA.Common/.github/workflows/ci.yml` and its CI run 45693724979, `MMCA.Common/.github/actions/coverage-ratchet/action.yml`,
+> `MMCA.Common/.github/workflows/ci.yml` and its CI run 48659996745, `MMCA.Common/.github/actions/coverage-ratchet/action.yml`,
 > `MMCA.Common/FACTS.md`, the `MMCA.Common.Testing*` sources, and
 > `Website/docs-src/onboarding/group-29-testing-infrastructure.md`. No em dashes.
 
 **Subtitle:** A suite you run constantly is worth more than a suite you run nervously. Here is how
-MMCA.Common keeps more than 13,000 tests per framework leg fast enough to live in the inner loop, with
+MMCA.Common keeps more than 15,000 tests per framework leg fast enough to live in the inner loop, with
 real-database integration coverage and no Docker in that loop.
 
 ---
@@ -24,11 +24,11 @@ takes twenty minutes, fails intermittently for reasons nobody can reproduce, and
 it locally because the inner loop is too painful. The tests that were supposed to give you confidence
 instead give you a reason to avoid them.
 
-MMCA.Common deliberately builds the right shape. **About 10,400 `[Fact]`/`[Theory]` attributes, nearly
+MMCA.Common deliberately builds the right shape. **About 11,900 `[Fact]`/`[Theory]` attributes, nearly
 half of them in the Core tests,** form a correct, non-inverted pyramid, with a wide base that runs in
 milliseconds and needs no database and no Docker. Expanded into theory data rows, each framework leg of
-the CI unit run (`net11.0` and `net10.0`) executes about 13,190 tests (13,188 and 13,185 in the
-`build-and-test` jobs of CI run 45693724979). That suite, and the architecture
+the CI unit run (`net11.0` and `net10.0`) executes about 15,440 tests (15,444 and 15,441 in the
+`build-and-test` jobs of CI run 48659996745). That suite, and the architecture
 behind it, is the single most-cited evidence in the framework's testability score: category 14 stands
 at **maturity 4 / implementation 9**, carried by the enforced coverage floor and the size of the suite
 behind it.
@@ -151,8 +151,9 @@ with a few lines of fixture glue instead of re-deriving the HTTP, auth, and rese
 evolves, all consumers inherit the fix.
 
 That first package carries more than an integration base, though. `MMCA.Common.Testing` also ships the
-framework's **runtime conformance suites** (ADR-058): seven abstract contract bases, one per runtime
-contract, that a consuming host subclasses to prove it wired the framework correctly.
+framework's **runtime conformance suites** (ADR-058): abstract contract bases that a consuming host
+subclasses to prove it wired the framework correctly. ADR-058 is built around seven of them, one per
+runtime contract.
 
 - `ProblemDetailsContractTestsBase<TFixture>` asserts both error-shaping paths, ASP.NET Core model
   validation (400, `application/problem+json` carrying `type`, `traceId`, and `errors`) and the
@@ -178,6 +179,11 @@ contract, that a consuming host subclasses to prove it wired the framework corre
   decorated handler out of a built provider and walks the constructed object graph, asserting the
   documented nesting order.
 
+The same `Conformance` folder ships five host-level bases beyond those seven
+(`AuthPreferencesTestsBase`, `FallbackAuthorizationTestsBase`, `UiHostHardeningTestsBase`,
+`AppHostBicepParityTestsBase`, `TenantResolutionTestsBase`), plus the `MiddlewarePipelineOrderTestsBase`
+that freezes the request pipeline's middleware order.
+
 This is the boundary against the architecture-fitness tier from the section above. Those rules assert
 structure and registration, and their ADR draws that line itself in its trade-offs: "The tests assert
 **structure / registration**, not runtime behavior." Fitness functions check shape. These check
@@ -192,8 +198,9 @@ emission) are the ones actually under test, and captures the started `IHost`, be
 surface at all.
 
 The cost of adopting one stays small, which is the point of writing the body once: a subclass supplies
-two probe requests, or a path-count floor plus a pinned resource list, or a client factory, and the two
-gateway shutdown subclasses are single-line declarations with no body. The OpenAPI base's default
+two probe requests, or a path-count floor plus a pinned resource list, or a client factory. The two
+gateway shutdown subclasses are single-line declarations with no body, and the two UI web head ones
+override only `CreateFactory`. The OpenAPI base's default
 assertions run against the live document rather than a checked-in file, so a new controller can never
 leave a stale snapshot behind. A subclass that overrides `BaselineDocumentPath` also gets a
 breaking-change diff: the live document is compared with a committed baseline by
@@ -209,11 +216,13 @@ Adoption is partial, and that is worth reporting as an inventory rather than a c
 guard and the problem-details guard both run on every extracted REST host: four ADC services and three
 Store services. Versioning is subclassed once per repo (ADC Conference and Store Catalog), enough to keep
 the machinery exercised and no more; Article 44 takes that one apart in detail. Security headers run on
-four hosts, the two Gateways plus both web heads, while graceful shutdown stays **on the two Gateways
-only**, so no service host asserts that contract. And MMCA.Helpdesk, the minimal reference app, takes the
-two bases that need no booted service: it subclasses `DecoratorPipelineOrderTestsBase` and the
-`MiddlewarePipelineOrderTestsBase` that ships beside the conformance suites, and leaves the HTTP contracts
-to the two larger apps. Shipping a base is not the same as gating a host, and the inventory, not the
+five hosts: the two Gateways, the ADC and Store web heads, and the Helpdesk UI host. Graceful shutdown
+runs on four, the two Gateways plus the ADC and Store web heads, and **no REST service host** asserts
+that contract. And MMCA.Helpdesk, the minimal reference app, takes what fits a one-service seed: its
+architecture suite subclasses `DecoratorPipelineOrderTestsBase`, `MiddlewarePipelineOrderTestsBase` and
+`TenantResolutionTestsBase`, and its booted UI host runs `SecurityHeadersTestsBase` and
+`UiHostHardeningTestsBase<Program, BoundedCircuitHandler>`, while the service-host HTTP contracts
+(problem details, OpenAPI, versioning) stay with the two larger apps. Shipping a base is not the same as gating a host, and the inventory, not the
 package list, is the honest answer to "is this contract actually guarded here."
 
 ## The AppHost tier: a compiled claim about the composition
@@ -227,7 +236,7 @@ the point of that tier and also means it never sees the orchestration. The E2E t
 stack (ADC's E2E workflow brings the Aspire stack up in CI), but it asserts browser journeys rather than
 the wiring contracts, and the deploy path runs it only for UI-affecting changes.
 ADR-117 closes that gap as a package rather than a per-repo copy, exercised in the framework's own CI
-over a sample AppHost. ADC also boots its real AppHost through the packaged base, in an opt-in outage
+over a sample AppHost as a required merge check. ADC also boots its real AppHost through the packaged base, in an opt-in outage
 tier that derives `AppHostFixtureBase` and `DependencyOutageTestBase`, stops Redis and RabbitMQ one at a
 time and asserts its Notification service's probes; that tier runs only when opted in and is neither a
 required check nor a deploy gate.
@@ -338,15 +347,15 @@ Moq. To run one class or method you target the project and pass an MTP filter af
 (`-- --filter-class "*FooTests*"` or `-- --filter-method "*Pattern*"`). One sharp edge worth knowing: every test
 project must contain at least one test or MTP exits with code 8. Each framework leg of the unit run also
 floors at `--minimum-expected-tests 11250`, so a discovery or filter regression that leaves only part of
-the suite discovered fails the job instead of passing green. Against the roughly 13,190 tests each leg
-executes (CI run 45693724979), the floor sits about 1,940 below: a regression that drops a large slice of
+the suite discovered fails the job instead of passing green. Against the roughly 15,440 tests each leg
+executes (CI run 48659996745), the floor sits about 4,190 below: a regression that drops a large slice of
 the suite fails, while one that drops fewer tests than that still clears it.
 
 And the suite is a real gate, not a suggestion. CI collects coverage via `dotnet-coverage` (which wraps
 the MTP run and returns its exit code, so a test failure still fails the build) and **enforces a
 coverage floor**: the unit tier must stay at or above **68.3%** line coverage as a regression backstop,
 gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-**89.2%** (the `coverage` job of CI run 45693724979), so the floor sits about 21 points below the
+**90.0%** (the `coverage` job of CI run 48659996745), so the floor sits about 22 points below the
 suite it guards.
 
 ## The ratchet beside the floor: new risk only (ADR-147)
@@ -396,16 +405,16 @@ The shape is right, but the scorecard names real gaps and one is squarely in the
   deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
   at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.
 - **The honest limits are mutation testing and the container tiers, not coverage.** The unit tier holds a **68.3%** line-coverage
-  floor, enforced in CI, against a measured 89.2%. What holds category 14 below the top band starts with mutation testing: there is none
+  floor, enforced in CI, against a measured 90.0%. What holds category 14 below the top band starts with mutation testing: there is none
   on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
-  mutant. Three structural gaps sit beside it: the integration tier (Redis, PostgreSQL, RabbitMQ, SQL
-  Server, the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs, package consumption,
-  Bicep) runs on pull requests but is not a merge gate, and neither is the `coverage-risk` ratchet; the
-  AppHost tier blocks the run (a red fails it) without being a required merge check; and real-broker
-  coverage lives entirely in those non-required jobs: all four transports meet a live endpoint (the
-  built-in PostgreSql transport against a real PostgreSQL, RabbitMQ against a real broker container,
-  SQS/SNS against LocalStack, Azure Service Bus against its emulator), but no required check runs any of
-  them. Those are real limits, stated plainly.
+  mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
+  RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,
+  the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs and the Bicep validation run on
+  pull requests without blocking a merge, and the `coverage-risk` ratchet does not block one either. And real-broker
+  coverage is only partly gated: all four transports meet a live endpoint (the built-in PostgreSql
+  transport against a real PostgreSQL, RabbitMQ against a real broker container, SQS/SNS against
+  LocalStack, Azure Service Bus against its emulator), but only the RabbitMQ run is a required check, so
+  the other three can go red without stopping a merge. Those are real limits, stated plainly.
 
 None of these argue against the pyramid. They are the cost of keeping the base fast and honest about
 what each tier actually proves.
@@ -435,7 +444,7 @@ slow and flaky.
 **What we covered:** why the pyramid's shape matters more than its count, the fast no-Docker base
 (pure unit tests plus `FakeTimeProvider`), the real-SQLite middle tier with two databases in
 `MultiSourceSqliteIntegrationTests`, the thin bUnit/Playwright cap and the orthogonal fitness-test tier,
-the seven shipped test packages that let consumers reuse the harness, the seven runtime conformance bases
+the seven shipped test packages that let consumers reuse the harness, the runtime conformance bases
 that prove a really-booted host wired the framework's contracts (ADR-058) and their partial adoption, the
 AppHost tier that compiles a claim about the composition itself (ADR-117), WCAG 2.1 AA shipped as a named
 axe target with one recorded exception (ADR-063), the xUnit v3 / MTP runner and the CI coverage floor, the
@@ -454,15 +463,36 @@ own app.*
 
 *Tags: .NET, Testing, C Sharp, Software Architecture, Test Automation*
 
-*Notes (this run, 2026-11-25, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`), from the /update-medium audit findings
-plus source re-read in this apply pass; supersedes the 2026-10-29 ledger, which carried forward the 2026-10-22, 2026-10-08, 2026-10-02 and 2026-09-17 ones).
-Changed this run, each re-read here unless marked "audit": suite size, about 10,400 `[Fact]`/`[Theory]` attributes (audit: 10,383 in 1,256 files under
-`MMCA.Common/Tests`, 4,854 of them under `Tests/Core`, about 47%, by `git grep` at Common `cf7b2fe0`), so "more than half" became "nearly half"; executed
-count per framework leg 13,188 (net11.0) and 13,185 (net10.0), all passed, 0 skipped, in the `build-and-test` matrix jobs of CI run 45693724979
-(2026-11-25, audit via `gh run view`; matrix leg at `MMCA.Common/.github/workflows/ci.yml:185`), which drives the title and subtitle "13,000".
-Unit floor `--minimum-expected-tests 11250` per leg (`ci.yml:185`; `MMCA.Common/AGENTS.md` CI section; 13,188 - 11,250 = 1,938), so the "coarse floor"
-sentence was rescoped. Coverage floor 68.3% (`ci.yml:606`, `awk -v m="68.3"` at `:624`), measured 89.2% by the `coverage` job of run 45693724979 ("Unit
-line coverage 89.2% meets the 68.3% floor", audit), gap about 21 points (prose and trade-off bullet). Packages: 30 published (`FACTS.md:20`), seven of them
+*Notes (this run, 2026-12-11, against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), from the /update-medium audit findings
+(run wf_8bed0277-173) plus source re-read in this apply pass; supersedes the 2026-11-25 ledger, which carried forward the 2026-10-29, 2026-10-22, 2026-10-08,
+2026-10-02 and 2026-09-17 ones).
+Changed this run, each re-read here unless marked "audit": suite size about 11,900 `[Fact]`/`[Theory]` attributes (audit: 11,883 in 1,425 files under
+`MMCA.Common/Tests`, 5,454 of them under `Tests/Core`, 45.9%, so "nearly half" holds, by `git grep` at Common main `3e329abf`); executed count per
+framework leg 15,444 (net11.0) and 15,441 (net10.0) in the `build-and-test` jobs of CI run 48659996745 (2026-12-10, audit via `gh run view`, jobs
+149558225487 / 149558225511), which drives the title and subtitle "15,000" (`articles.js` entry 35 carries no count, so no card change). Unit floor
+`--minimum-expected-tests 11250` per leg (`MMCA.Common/.github/workflows/ci.yml:193`, re-read; 15,441 - 11,250 = 4,191). Coverage floor 68.3%
+(`ci.yml:641` comment, `awk -v m="68.3"` at `:659`, re-read), measured 90.0% by the `coverage` job of run 48659996745 (audit: "Unit line coverage 90.0%
+meets the 68.3% floor", job 149563633202), gap about 22 points (prose and trade-off bullet). Conformance: the seven named bases are scoped to ADR-058's set
+(`Website/docs-src/adr/058-runtime-conformance-suites-as-a-package.md:14` "four consumer-host bases outside the seven"); `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/`
+also holds `Identity/AuthPreferencesTestsBase.cs`, `UiHost/FallbackAuthorizationTestsBase.cs`, `UiHost/UiHostHardeningTestsBase.cs`,
+`ServiceDiscovery/AppHostBicepParityTestsBase.cs`, `TenantResolutionTestsBase.cs` and `MiddlewarePipelineOrderTestsBase.cs` (Glob). Graceful shutdown on four
+hosts: the gateways (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GracefulShutdownTests.cs:9`, `MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/GracefulShutdownTests.cs:9`,
+single-line) and the UI web heads (`MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14`, `CreateFactory` override `:16`;
+`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/Lifetime/GracefulShutdownTests.cs:14`; ADR-058 `:16`). Security headers on five hosts: ADC Gateway
+`SecurityHeadersTests.cs:13`, ADC UI.Web `:18`, Store Gateway `:13`, Store UI.Web `:18`, Helpdesk
+`MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/SecurityHeadersTests.cs:13`. Helpdesk adoption: `UiHostHardeningTests.cs:22` (same
+folder), Architecture.Tests `DecoratorPipelineOrderTests.cs:39`, `MiddlewarePipelineOrderTests.cs:15`, `Tenancy/TenantResolutionTests.cs:14`; ADR-058 `:15`.
+Merge gates: `MMCA.Common/AGENTS.md` CI section lists 12 required contexts, including redis-integration, `RabbitMQ integration (Testcontainers)`,
+`Package-mode consumer (pack + local feed)` and `AppHost integration (Aspire.Hosting.Testing)`, with postgresql, sqlserver, aws, gcp, azure integration and
+sample-deployment-validate not required (re-read; audit `gh api` branch protection agrees); scorecard row 14 says "only partly a merge gate"
+(`Website/docs-src/governance/common-ArchitectureScorecard.md:78`). So the trade-off bullet drops the AppHost gap and the "no required check runs any
+transport" clause, and the AppHost section gains "as a required merge check". CI jobs (test command lines): Redis `ci.yml:1125` (job `:1070`), PostgreSQL
+`:1185`, RabbitMQ `:1237` (job `:1197`), SQL Server `:1296`, LocalStack `:1356`, GCP `:1422`, Service Bus emulator `:1482`, AppHost `:1557` (job `:1494`);
+PostgreSql transport tests `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlBrokerTransportTests.cs`. Common `coverage-risk`
+job `ci.yml:661-704` ("NOT a required check" `:661`, promote after about ten green runs `:666`, needs `:669`, self-test `:678`, `check: crap` `:698`,
+baseline `:704`); ADC `MMCA.ADC/.github/workflows/deploy.yml:1222` (NON-required comment), job `:1229`, pin `:1252` (`# v1.343.0`), crap `:1254`,
+entrypoints `:1264`; Store `MMCA.Store/.github/workflows/deploy.yml:991`, job `:998`, crap `:1023`, entrypoints `:1033`. Header: CI run moves to 48659996745.
+Carried forward from the 2026-11-25 ledger, not re-read in this pass: packages 30 published (`MMCA.Common/FACTS.md:20`), seven of them
 test infrastructure, `MMCA.Common.AI.Testing` (`:37`) and `Testing`, `Testing.Architecture`, `Testing.Aspire`, `Testing.Azure`, `Testing.E2E`, `Testing.UI`
 (`:46-51`). E2E bullet gains the account-deletion and installable-web-app bases
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/Workflows/Identity/AccountDeletionTestsBase.cs`, `Workflows/Pwa/InstallableWebAppTestsBase.cs`, by
@@ -478,21 +508,16 @@ Bus transport host (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtur
 `:347`, `AddBrokerMessaging` `:350`, publishes through `IMessageBus` `:199`), class `:57`, pinned image `:64`, bounded phases `:127`, `:133`, `:136`
 (`WaitAsync` at `:217`, `:243`, `:267`); MassTransit is banned (ADR-118, `MMCA.Common/AGENTS.md` Gotchas). Components: 44 `.razor` files under
 `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components` (Glob); `MobileCardList` matches nothing in `MMCA.Common/Source` (Grep count 0, see ADR-146),
-`Components/Lists/MobileInfiniteScrollList.razor` exists. Integration tier and brokers: `rabbitmq-integration` (`ci.yml:1180`, RabbitMq.Tests), the Service
-Bus emulator tier `azure-integration` (`:1425`), SQL Server `:1239`, LocalStack `:1299`, GCP emulators `:1365`, Redis `:1068`, PostgreSQL `:1128`, AppHost
-`:1514`; none is among the eight required contexts (`MMCA.Common/AGENTS.md` CI section; audit `gh api` branch protection), so the "RabbitMQ and Service Bus
-never meet a live endpoint" sentence was replaced. ADR-147 section (new): `MMCA.Common/.github/actions/coverage-ratchet/action.yml:1-11` (two checks,
-stale entries warn, fails closed), threshold default `:30-33`, entry-point regex default `:34-37`; Common `coverage-risk` job `ci.yml:626-669` ("NOT a
-required check" and the needs rationale `:626-629`, promote after about ten green runs `:631`, needs `:634`, self-test `:644`, `check: crap` `:663`,
-baseline `:669`); ADC `MMCA.ADC/.github/workflows/deploy.yml:1119-1125` (NON-required comment), job `:1126`, crap `:1151`, entrypoints `:1161`, pin
-`:1149`; Store `MMCA.Store/.github/workflows/deploy.yml:901`, `:926`, `:936`; ADR-147 `Website/docs-src/adr/147-test-gaps-risk-ratchets-and-traceability.md:28-32`,
-`:38-39`, `:42-44`, `:77`, `:90`. Header gains ADR-147, the action and CI run 45693724979.
-Carried forward, not re-read in this pass (the audit confirmed 26 claims): scorecard categories 14 and 28 at 4/9 and category 8 at 4/9 (row 14 at
-`Website/docs-src/governance/common-ArchitectureScorecard.md:79` per the audit; evidence 2026-11-23 at v1.315.0 `:5`, Maturity 97.3% (319/328) `:10`,
-Implementation 85.1% (698/820) `:11`, re-read); rubric quotes (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:430,433,440`);
-`AppHostFixtureBase.cs:42` and `AppHostTestBase.cs:29` (audit); the conformance, OpenAPI baseline, gateway probe gate, Production-pinned factory,
-deploy-gate and freshness-window anchors of the 2026-10-29 ledger; ADR-015's structure/registration trade-off (audit: `Website/docs-src/adr/015-architecture-fitness-functions.md:134`);
-Helpdesk pins the `MMCA.Common.Testing*` packages at 1.319.0 (audit: `MMCA.Helpdesk/Directory.Packages.props:93-96`). The illustrative `CatalogTests`
+`Components/Lists/MobileInfiniteScrollList.razor` exists. ADR-147 section: `MMCA.Common/.github/actions/coverage-ratchet/action.yml:1-11` (two checks,
+stale entries warn, fails closed), threshold default `:30-33`, entry-point regex default `:34-37`; ADR-147
+`Website/docs-src/adr/147-test-gaps-risk-ratchets-and-traceability.md:28-32`, `:38-39`, `:42-44`, `:77`, `:90`.
+Re-read this pass and unchanged: scorecard row 14 at 4/9 (`Website/docs-src/governance/common-ArchitectureScorecard.md:78`), evidence 2026-12-08 at
+v1.341.0 (`:5`), Maturity 97.3% (319/328) `:9`, Implementation 85.1% (698/820) `:10`; ADR-015's structure/registration trade-off
+(`Website/docs-src/adr/015-architecture-fitness-functions.md:170`); Helpdesk pins the `MMCA.Common.Testing*` packages at 1.344.0
+(`MMCA.Helpdesk/Directory.Packages.props:93-96`); Production-pinned UI factory `ConferenceUiHostApplicationFactory` (ADC UI.Web `GracefulShutdownTests.cs:16`).
+Carried forward, not re-read: categories 28 (row `:92`) and 8 (row `:72`) at 4/9; rubric quotes (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:430,433,440`);
+`AppHostFixtureBase.cs:42` and `AppHostTestBase.cs:29`; the OpenAPI baseline, gateway probe gate, deploy-gate and freshness-window anchors of the
+2026-10-29 ledger. The illustrative `CatalogTests`
 snippet is composed for shape; the base type and helpers are real, and it null-forgives because `GetAsync<T>` returns `Task<T?>` (audit:
 `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/IntegrationTestBase.cs:50`).*
 

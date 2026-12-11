@@ -1,7 +1,7 @@
 # EF Core Include chains are a trap: navigation populators decouple eager loading
 
 > Series: MMCA.Common · Article #12 · Pillar P2/P3 · Group G11 · Rubric §8 · ADR-002 ·
-> Status: grounded in `Website/docs-src/adr/002-navigation-populators.md` (revised 2026-12-03), `Website/docs-src/onboarding/group-11-navigation-populators.md`,
+> Status: grounded in `Website/docs-src/adr/002-navigation-populators.md` (revised 2026-12-08), `Website/docs-src/onboarding/group-11-navigation-populators.md`,
 > and `MMCA.Common/AGENTS.md` (cross-source degrade convention). No em dashes.
 
 **Subtitle:** `Include(x).Include(y).ThenInclude(z)` couples your read model to one physical database.
@@ -70,10 +70,11 @@ the physical topology is the data-source service at the Infrastructure edge.
 The Application layer does the actual *batch loading*, through the populator (`INavigationPopulator<T>`
 and `NavigationLoader` both live in `MMCA.Common.Application`; the EF execution they call is injected
 from Infrastructure, so the populator itself never touches `Microsoft.EntityFrameworkCore`). Each entity with
-cross-source navigations implements `INavigationPopulator<TEntity>`. An entity read through the generic
-`EntityQueryService` that has none gets `NullNavigationPopulator<TEntity>`, a textbook Null Object whose
-`PopulateAsync` is one `Task.CompletedTask`, so the pipeline always has something to call and never
-branches on null.
+cross-source navigations gets an `INavigationPopulator<TEntity>`. Every other entity needs no
+registration at all: `AddApplication` registers `NullNavigationPopulator<>` as the open-generic default, a
+textbook Null Object whose `PopulateAsync` is one `Task.CompletedTask`, so the pipeline always has
+something to call and never branches on null, and a module's closed `INavigationPopulator<TEntity>`
+registration always wins over that default.
 
 ```csharp
 // The query pipeline runs a two-path strategy (EntityQueryPipeline):
@@ -99,7 +100,8 @@ cached, so repeated calls skip `Expression.Compile()`.
 
 Every load is also bounded. The parents are already capped by the query pipeline, and one load reads at
 most `NavigationLoader.MaxChildRowsPerLoad` children: ten per parent at the pipeline's 1,000-parent
-ceiling, so 10,000 rows. The read is ordered by the child key and asks for one row past the ceiling, so
+ceiling, so 10,000 rows. The read is ordered by the child entity's primary key (`Id`), so the ceiling is
+deterministic, and asks for one row past the ceiling, so
 an overflow is detected server-side without materializing the rest, and it throws an
 `InvalidOperationException` that names the relationship instead of handing back a collection that is
 silently cut short. The remedy is in the message: request fewer parents per page, or read the children
@@ -112,13 +114,18 @@ this navigation requested, is it unsupported, which loader applies. The declarat
 them. A reference descriptor reads the parent's key through `ParentKeySelector`, a function that answers
 `null` when the parent has no reference, matches it against `ChildKeySelector` on the related entity
 (usually its primary key), and hands each parent its one match, or `null`, through `AssignAction`; the
-key type only has to be non-null, so `int`, `Guid` and `string` keys all fit. A real consumer in ADC's Conference module, `EventNavigationPopulator`, is just a subclass
-constructed with three `ChildNavigationDescriptor`s for `Rooms`, `EventSpeakers`, and
-`EventQuestionAnswers`. No imperative loading code at all. Once an entity has a declarative populator,
-adding a new cross-source navigation to it is "add one descriptor," not "write a new loader." The
-descriptor list is a constructor argument that DI cannot supply on its own, so an entity still on
-`NullNavigationPopulator` first gets its own small subclass plus the registration that replaces the
-Null Object (ADC's Engagement module registers `LivePollNavigationPopulator` for `LivePoll` this way).
+key type only has to be non-null, so `int`, `Guid` and `string` keys all fit. For the `Event` in the
+opening example, the whole populator would be a `DeclarativeNavigationPopulator<Event>` constructed with
+three `ChildNavigationDescriptor`s for `Rooms`, `EventSpeakers`, and `EventQuestionAnswers`. No
+imperative loading code at all. Once an entity has a declarative populator, adding a new cross-source
+navigation to it is "add one descriptor," not "write a new loader." The descriptor list is a constructor
+argument that DI cannot supply on its own, so an entity still on the `NullNavigationPopulator<>` default
+first gets a closed registration that supplies it (a small subclass or a factory), and that registration
+replaces the Null Object for that entity.
+
+That mechanism is in place rather than in use. No consumer module (ADC, Store, Helpdesk) registers a
+populator today: every entity in those applications resolves to the open-generic default. The first
+cross-source navigation is what turns it on.
 
 ## The boundary that survives extraction
 
@@ -127,11 +134,13 @@ ends move to different physical sources, the EF model's `CrossDataSourceDegradeC
 and the navigations from the model (the scalar FK columns and a compensating index survive; the foreign
 entity type is removed). Independently, `NavigationMetadataProvider` reads the same entity-to-source
 registry and starts reporting that navigation as `Unsupported`, so the query pipeline routes it to the
-populator path. The populator loads it once it carries a descriptor for that navigation: a declarative
-populator only loads the unsupported navigations it declares, and an entity still on
-`NullNavigationPopulator` returns the navigation unloaded, so the split means adding that one
-descriptor (and, for a Null Object entity, the declarative subclass that carries it), not rewriting the
-query.
+populator path. The populator loads it once it carries a descriptor for that navigation, and a split
+that leaves one uncovered does not ship quietly. `NavigationPopulatorStartupValidator`, a hosted service
+that `AddInfrastructure` registers, classifies every `[Navigation]` the host maps exactly as the query
+path does and fails host start with a message naming each unsupported navigation no registered
+populator handles: the `NullNavigationPopulator<>` default handles none, and a declarative populator
+handles only what its descriptors name. So the split means adding that one descriptor (and, for an
+entity still on the default, the declarative registration that carries it), not rewriting the query.
 
 The application code that issued the query never changes. The read handler still asks for events with
 their rooms and speakers. With both ends in one database, EF JOINs them. With the ends split, the
@@ -149,7 +158,8 @@ lives at the edge, and your business logic does not know which it got.
 
 ## Trade-offs, honestly
 
-ADR-002 names the first two rough edges; the reflection cost is documented in
+ADR-002 names three of these rough edges (the extra abstraction, the open-generic default and its
+startup check, and the load ceiling); the reflection cost is documented in
 `Website/docs-src/onboarding/group-11-navigation-populators.md`, and the last is the deliberate scope of
 the design.
 
@@ -157,10 +167,12 @@ the design.
   always works, the populator is a layer you do not strictly need. It is mitigated by being free at
   runtime there: the populator is only invoked when the metadata actually reports an unsupported
   include, and otherwise no populator runs at all. You pay in concepts, not in cycles.
-- **Every entity read through the generic query service needs a populator, even a no-op one.** Such
-  entities that need no manual loading still require `NullNavigationPopulator<TEntity>` (or an empty
-  declarative one) so the pipeline has something to call. That is a registration line per entity;
-  entities queried only through a repository can skip it.
+- **A forgotten populator is caught at host start, not at query time.** Entities that need no manual loading
+  register nothing, because the open-generic `NullNavigationPopulator<>` default covers them. The price
+  of that default is that a missing populator would load nothing, so the startup check refuses to boot
+  a host with an unsupported navigation no populator covers. It judges coverage through
+  `INavigationPopulatorCoverage`, so a hand-written populator that does not declare its coverage is
+  trusted: the check is exactly as precise as the populator's own declaration.
 - **The classification is runtime reflection (cached).** The supported/unsupported split is computed by
   reflecting over properties, then cached per `(entity type, navigation kind)`. The first query for a
   shape pays the reflection cost once.
@@ -215,8 +227,44 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 `NavigationLoader` (`WHERE FK IN (...)` expression-tree batch load), `INavigationPopulator<TEntity>`,
 `NullNavigationPopulator<TEntity>`, `DeclarativeNavigationPopulator<TEntity>`,
 `ChildNavigationDescriptor`/`FKNavigationDescriptor`, `CrossDataSourceDegradeConvention`,
-`EventNavigationPopulator` (ADC Conference). Trade-offs drawn from ADR-002 and
+`NavigationPopulatorStartupValidator`, `INavigationPopulatorCoverage`. Trade-offs drawn from ADR-002 and
 `group-11-navigation-populators.md`, stated as trade-offs, not hidden.
+**2026-12-11 run (v1.344.0, `MMCA.Common/FACTS.md:14`; update-medium wf_8bed0277-173):** six body
+corrections and an anchor sweep. Paths under `Source/` are relative to `MMCA.Common/`. (1) Header cites
+ADR-002 revised 2026-12-08 (`Website/docs-src/adr/002-navigation-populators.md:6`), absorbing the
+2026-12-06 decision change. (2) The no-op populator is the open-generic default registered by
+`AddApplication` (`Source/Core/MMCA.Common.Application/DependencyInjection.cs:54-60`); a closed
+registration wins. Body paragraph on the populator and trade-off bullet 2 rewritten: the old "a
+registration line per entity" cost is gone, replaced by the host-start check
+`NavigationPopulatorStartupValidator` (`Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:11-24`,
+`IHostedService` `:36-40`, throw `:46-58`, coverage judgment `:108-113`), registered by `AddInfrastructure`
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:275-276`); `NullNavigationPopulator.Handles`
+is false (`NullNavigationPopulator.cs:24`); a declarative populator's coverage is its descriptors
+(`DeclarativeNavigationPopulator.cs:66-74`) and an unhandled navigation reached at runtime logs a warning
+(`:54-57`); ADR-002:27, :45. (3) Child loads are ordered by the child's primary key `Id`, not "the child
+key" (`Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:229-230`, `:240-241`;
+ADR-002:46). (4) `EventNavigationPopulator` and `LivePollNavigationPopulator` no longer exist (deleted in
+MMCA.ADC d89bdf529, 2026-11-30); a Grep of `MMCA.ADC/Source` for `NavigationPopulator` finds only the
+`INavigationPopulator<T>` constructor parameters of five `*EntityQueryService` classes. The Event example
+is now framed as illustrative, and a paragraph states no consumer module registers a populator (ADR-002:12;
+`group-11-navigation-populators.md:225`; Store `Source/` Grep for `DeclarativeNavigationPopulator` or
+`NavigationDescriptor` finds nothing; Helpdesk registers none,
+`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:22-25`). (5) The closed registration that supplies the descriptor list is
+"a subclass or a factory", not a required subclass: the constructor takes the list
+(`DeclarativeNavigationPopulator.cs:22-25`) and the validator's remedy is "Register a
+DeclarativeNavigationPopulator<TEntity> ... with a navigation descriptor" (`NavigationPopulatorStartupValidator.cs:56-57`).
+(6) Extraction section: a split left uncovered fails host start instead of returning the navigation
+unloaded. Trade-offs lead now credits ADR-002 with three bullets (ADR-002:25-28). Anchor moves, superseding
+the older entries below, which stay as recorded: `EntityQueryPipeline.cs:53-56` -> `:55-56`; `:199-202`
+-> `:185-188`; Path 1 `:132-143` -> includes `:134-135`, with `AsSplitQuery` decided in Infrastructure
+`Persistence/Repositories/SpecificationEvaluator.cs:103` via `Persistence/EFQueryableExecutor.cs:19-23`;
+Path 2 `:176-202` -> `:163-197`; `UnitOfWork.cs:75-77` -> `GetReadRepository` `:85-94`;
+`MMCA.Common/AGENTS.md:136` -> `:138`; `EntityQueryService.cs:37,94` -> ctor `:36-41`, null guard `:98`;
+`NavigationLoader.cs:239-240` -> `:240-241`, class `:21` -> `:39`, compiled cache `:27` -> `:51`,
+`Contains` predicate -> `:195-199`, `GroupBy` -> `:109,173`, cache lookup -> `:254`;
+`NullNavigationPopulator.cs:11`/`:19` -> `:13`/`:21`; `DeclarativeNavigationPopulator.cs:14-16`/`:30-37` ->
+ctor `:22-25`/load loop `:45-52`. Unchanged and re-read: `NavigationLoader.cs:45`, `:207-212`;
+`NavigationMetadataProvider.cs:20`, `:28`; `MMCA.ADC/AGENTS.md:76`.
 **2026-12-03 run (v1.331.0 carrier 981ecf18):** two additions, no correction. (1) The per-load child
 ceiling: `NavigationLoader.MaxChildRowsPerLoad` is `10 * EntityQueryPipeline.MaxUnboundedResultLimit`
 (`Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:45`; the pipeline ceiling
@@ -227,9 +275,8 @@ overflow thrown with the remedy in the message (`:207-212`); body paragraph afte
 paragraph and a new trade-off bullet. (2) The reference descriptor's shape: `ParentKeySelector`
 `Func<TEntity, object?>`, `ChildKeySelector`, `AssignAction` `Action<TEntity, TChild?>`, `TChildId : notnull`
 (`Source/Core/MMCA.Common.Application/Services/Navigation/FKNavigationDescriptor.cs:16-19`, `:33`, `:39`,
-`:42`). Header grounding now cites ADR-002 revised 2026-12-03. The older anchors below are as recorded.
-Re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`); paths under
-`Source/` are relative to `MMCA.Common/`.
+`:42`). Header grounding cited ADR-002 revised 2026-12-03. The older anchors below are as recorded;
+paths under `Source/` are relative to `MMCA.Common/`.
 **2026-11-25 run (v1.319.0):** one body correction and four anchor moves. (1) The single-database
 trade-off said the `NullNavigationPopulator` no-ops when no include is unsupported; in fact no
 populator of any type is invoked then: the pipeline takes the populator path only when
@@ -269,7 +316,8 @@ provider each read the registry, the pipeline routes unsupported includes to the
 (`EntityQueryPipeline.cs:53-54`), and a declarative populator loads only declared unsupported
 properties (`DeclarativeNavigationPopulator.cs:30-37`) while the Null Object loads nothing
 (`NullNavigationPopulator.cs:19`).
-Anchors confirmed this run: `NavigationAttribute.cs:10` (`IsCollection` `:16`),
+Anchors confirmed in the 2026-10-22 run (current values in the 2026-12-11 entry above):
+`NavigationAttribute.cs:10` (`IsCollection` `:16`),
 `NavigationMetadataProvider.cs:20` (cache keyed by `(Type, NavigationType)` `:28`),
 `EntityQueryPipeline.cs:132-143` (Path 1, `AsSplitQuery` on a child collection `:141-142`),
 `:176-202` (Path 2 sort, page, materialize, then populate), `NavigationLoader.cs:21` (expression-tree
@@ -277,6 +325,6 @@ Anchors confirmed this run: `NavigationAttribute.cs:10` (`IsCollection` `:16`),
 `INavigationPopulator.cs:9`, `NullNavigationPopulator.cs:11`, `DeclarativeNavigationPopulator.cs:14`,
 `ChildNavigationDescriptor.cs:15`, `FKNavigationDescriptor.cs:14`,
 `CrossDataSourceDegradeConvention.cs:10-34`, ADC `EventNavigationPopulator.cs:11-36`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/`).*
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/`, deleted since).*
 
 - Full series index: https://ivanball.github.io/writing.html

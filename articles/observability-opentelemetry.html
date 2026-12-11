@@ -205,9 +205,9 @@
           host, in-process or extracted, tells the same story the same way.</p>
           <h2 id="the-mmca-answer-one-call-one-baseline-on-every-host">The MMCA answer: one call, one baseline, on every host</h2>
           <p>Every framework-consuming host reaches <code>AddServiceDefaults()</code> before anything module-specific, and that
-          method calls <code>ConfigureOpenTelemetry()</code> (<code>Extensions.cs:35</code>, the call at <code>:37</code>). The service hosts get there
-          through one composed start-up call, <code>AddMmcaServiceHost</code> (for example <code>MMCA.ADC.Conference.Service/Program.cs:82</code>
-          and <code>MMCA.Store.Catalog.Service/Program.cs:32</code>), which runs <code>AddCommonSerilog</code> and then <code>AddServiceDefaults</code>
+          method calls <code>ConfigureOpenTelemetry()</code> (<code>Extensions.cs:45</code>, the call at <code>:47</code>). The service hosts get there
+          through one composed start-up call, <code>AddMmcaServiceHost</code> (for example <code>MMCA.ADC.Conference.Service/Program.cs:88</code>
+          and <code>MMCA.Store.Catalog.Service/Program.cs:33</code>), which runs <code>AddCommonSerilog</code> and then <code>AddServiceDefaults</code>
           (<code>ServiceHostBuilderExtensions.cs:84-85</code>): Serilog has to come first so the OpenTelemetry logging provider
           registered by <code>AddServiceDefaults</code> joins the same logging factory (<code>:83</code>). The web UIs reach it through
           <code>AddMmcaBlazorWebHost</code> (<code>BlazorWebHostExtensions.cs:85</code>), and the two gateways call <code>AddServiceDefaults()</code>
@@ -215,31 +215,32 @@
           every project in the Aspire model inherits the identical telemetry pipeline. There is no per-app
           ServiceDefaults copy: all four ADC services, all three Store services, both gateways and both web UIs
           consume this one implementation.</p>
-          <p><code>ConfigureOpenTelemetry</code> (<code>Extensions.Telemetry.cs:70</code>, in the partial <code>Extensions</code> file that holds all of
+          <p><code>ConfigureOpenTelemetry</code> (<code>Extensions.Telemetry.cs:120</code>, in the partial <code>Extensions</code> file that holds all of
           the telemetry wiring) does four things.</p>
           <p><strong>It wires logging, metrics, and tracing.</strong> Logs go through the OpenTelemetry logger with
-          <code>IncludeFormattedMessage</code> and <code>IncludeScopes</code> on (<code>Extensions.Telemetry.cs:72-76</code>) so a scope carries its
+          <code>IncludeFormattedMessage</code> and <code>IncludeScopes</code> on (<code>Extensions.Telemetry.cs:122-126</code>) so a scope carries its
           structured state. The metrics half is a separate private method, <code>ConfigureMetrics</code>
-          (<code>Extensions.Telemetry.cs:240</code>, called through a one-line lambda at <code>:79</code>), and it starts with the ASP.NET
-          Core instrumentation through <code>ConfigureAspNetCoreMetrics</code> (called at <code>:242</code>, declared at <code>:357</code>), which is
-          on unless a cost knob below drops it. Tracing adds five activity sources by name (<code>:82-86</code>, among them
-          <code>MMCA.Common.Messaging</code>, the broker transport&#39;s source, <code>BrokerWire.cs:19</code>) and then ASP.NET Core and
-          <code>HttpClient</code> instrumentation (<code>:106-109</code> or <code>:113-114</code>, depending on a knob below). That is the free
-          auto-instrumentation floor plus the framework&#39;s own sources.</p>
-          <p><strong>It instruments only where auto-instrumentation is blind.</strong> Eleven framework-owned meters carry custom
-          signals, subscribed here by literal name because the Aspire package deliberately has no project reference to
-          the assemblies that define them:</p>
+          (<code>Extensions.Telemetry.cs:293</code>, called through a one-line lambda at <code>:129</code>), and it starts with the ASP.NET
+          Core instrumentation through <code>ConfigureAspNetCoreMetrics</code> (called at <code>:295</code>, declared at <code>:390</code>), which is
+          on unless a cost knob below drops it. Tracing adds five activity sources in two calls: the host&#39;s own
+          application name and the four framework sources of the public <code>FrameworkActivitySourceNames</code> list
+          (<code>:132-133</code>, the list at <code>:87-93</code>, among them <code>MMCA.Common.Messaging</code>, the broker transport&#39;s source,
+          <code>BrokerWire.cs:19</code>), and then ASP.NET Core and <code>HttpClient</code> instrumentation (<code>:153-156</code> or <code>:160-161</code>,
+          depending on a knob below). That is the free auto-instrumentation floor plus the framework&#39;s own sources.</p>
+          <p><strong>It instruments only where auto-instrumentation is blind.</strong> Thirteen framework-owned meters carry custom
+          signals, named by literal string in one public list, <code>FrameworkMeterNames</code> (<code>Extensions.Telemetry.cs:59-74</code>),
+          because the Aspire package deliberately has no project reference to the assemblies that define them:</p>
           <ul>
           <li>The CQRS pipeline publishes RED metrics through a single meter <code>MMCA.Common.Cqrs</code>
-          (<code>CqrsMetrics.cs:24</code>): two duration histograms, <code>cqrs.command.duration</code> (<code>CqrsMetrics.cs:29-32</code>) and
-          <code>cqrs.query.duration</code> (<code>:35-38</code>), both in milliseconds, recorded by the logging decorators and tagged by
+          (<code>CqrsMetrics.cs:29</code>): two duration histograms, <code>cqrs.command.duration</code> (<code>CqrsMetrics.cs:34-37</code>) and
+          <code>cqrs.query.duration</code> (<code>:40-43</code>), both in milliseconds, recorded by the logging decorators and tagged by
           the operation name and an <code>outcome</code> tag. Count gives rate, the tag gives errors, the histogram gives
           duration. RED falls out of a pipeline layer that already exists (the logging decorator), so there is no
           per-handler discipline to keep up. The same meter carries <code>cqrs.query.cache.hit</code> and
-          <code>cqrs.query.cache.miss</code> counters (<code>:41-50</code>), recorded by the caching query decorator, so a hit ratio per
+          <code>cqrs.query.cache.miss</code> counters (<code>:46-55</code>), recorded by the caching query decorator, so a hit ratio per
           query is chartable off the same subscription, plus two short-circuit counters recorded by the
-          authorization and timeout decorators: <code>cqrs.authorization.denied.count</code> (<code>:53-56</code>) and <code>cqrs.timeout.count</code>
-          (<code>:59-62</code>), both tagged <code>request_type</code>, so a permission denying more traffic than expected or a handler
+          authorization and timeout decorators: <code>cqrs.authorization.denied.count</code> (<code>:58-61</code>) and <code>cqrs.timeout.count</code>
+          (<code>:64-67</code>), both tagged <code>request_type</code>, so a permission denying more traffic than expected or a handler
           that keeps exhausting its execution budget is visible as a metric rather than only as a client-side error
           rate.</li>
           <li>The outbox owns a meter <code>MMCA.Common.Outbox</code>, declared with all of its instruments in a dedicated
@@ -247,25 +248,25 @@
           five: a dead-letter counter <code>outbox.dead_letter.count</code> (<code>:41-44</code>), a success counter
           <code>outbox.processed.count</code> (<code>:47-50</code>), an end-to-end dispatch-lag histogram in seconds (<code>:57-60</code>), an
           <code>ObservableGauge</code> for pending depth (<code>:75-79</code>) published each cycle from the depth the processor observed
-          (<code>OutboxProcessor.cs:184</code>), and a second gauge, <code>outbox.oldest_pending.age</code> in seconds tagged
+          (<code>OutboxProcessor.cs:177</code>), and a second gauge, <code>outbox.oldest_pending.age</code> in seconds tagged
           <code>data_source</code> (<code>:98-102</code>, fed by <code>SetOldestPendingAge</code> at <code>:115</code>). The two say different things: the
           histogram reports how late the messages that did get delivered were, the age gauge reports how late a
           backlog already is while it is still stuck, which is the number an alert on a wedged outbox fires on
           (<code>:81-86</code>). The dead-letter counter has two increment sites, tagged <code>event_type</code> and <code>reason</code>: an
-          unresolvable event type (<code>OutboxProcessor.cs:1094-1097</code>, reason <code>type_unresolvable</code>; a row on its first
-          attempt is retried once as transient before that unless the host set <code>MaxRetries</code> to 1, <code>:1078-1087</code>)
-          and an exhausted retry budget (<code>:686-689</code>, reason <code>retries_exhausted</code>). The same activity source emits outbox spans
-          (<code>OutboxProcessor.cs:104</code>).</li>
+          unresolvable event type (<code>OutboxProcessor.Retry.cs:130-134</code>, reason <code>type_unresolvable</code>; a row on its first
+          attempt is retried once as transient before that unless the host set <code>MaxRetries</code> to 1, <code>:118-125</code>)
+          and an exhausted retry budget (<code>:80-84</code>, reason <code>retries_exhausted</code>). The same activity source emits outbox spans
+          (<code>OutboxProcessor.cs:109</code>).</li>
           <li>The durable internal-command queue owns <code>MMCA.Common.InternalCommands</code>
-          (<code>InternalCommandMetrics.cs:20</code>, meter at <code>:22</code>) with the same shape one drain over a table needs:
-          processed, failed and dead-letter counters (<code>:38</code>, <code>:48</code>, <code>:58</code>), a duration histogram (<code>:67</code>), a
-          schedule-lag histogram (<code>:76</code>), a pending-depth gauge (<code>:93</code>) and an oldest-due-age gauge (<code>:105</code>), plus
-          five per-lane instruments: short-circuited, released and receiver-cooldown counters (<code>:129</code>, <code>:138</code>,
-          <code>:144</code>) and a lane pending-depth and a lane oldest-due-age gauge (<code>:153</code>, <code>:160</code>). It is Article 51&#39;s
+          (<code>InternalCommandMetrics.cs:21</code>, meter at <code>:23</code>) with the same shape one drain over a table needs:
+          processed, failed and dead-letter counters (<code>:39</code>, <code>:49</code>, <code>:59</code>), a duration histogram (<code>:68</code>), a
+          schedule-lag histogram (<code>:77</code>), a pending-depth gauge (<code>:94</code>) and an oldest-due-age gauge (<code>:106</code>), plus
+          five per-lane instruments: short-circuited, released and receiver-cooldown counters (<code>:130</code>, <code>:139</code>,
+          <code>:145</code>) and a lane pending-depth and a lane oldest-due-age gauge (<code>:154</code>, <code>:161</code>). It is Article 51&#39;s
           subject; here it matters because it is the second background drain the trace filter has to know about.</li>
           <li>The API idempotency filter owns a meter <code>MMCA.Common.Idempotency</code> (<code>IdempotencyMetrics.cs:19</code>) with
-          three counters: <code>idempotency.replayed</code> (<code>:36-39</code>), <code>idempotency.conflict</code> tagged by kind (<code>:41-44</code>), and
-          <code>idempotency.degraded</code> (<code>:46-49</code>) for a request that ran without the guarantee because the cache or lock
+          three counters: <code>idempotency.replayed</code> (<code>:41-44</code>), <code>idempotency.conflict</code> tagged by kind (<code>:46-49</code>, the
+          tag at <code>:37</code>), and <code>idempotency.degraded</code> (<code>:51-54</code>) for a request that ran without the guarantee because the cache or lock
           faulted.</li>
           <li>The API&#39;s optimistic-concurrency handling owns <code>MMCA.Common.Persistence</code> (<code>ConcurrencyConflictMetrics.cs:27</code>)
           with one counter, <code>persistence.concurrency.conflict</code> tagged <code>entity_type</code> (<code>:37-40</code>, the tag at <code>:33</code>),
@@ -273,22 +274,35 @@
           an explicit <code>If-Match</code>, a 409 everywhere else), so each conflict is counted once (<code>:14-17</code>). No alert
           ships on it: a sustained rate on one entity type points at contended rows, which is a design question,
           not an incident (<code>:20-21</code>).</li>
-          <li>The authentication service owns <code>MMCA.Common.Auth</code> (<code>AuthenticationServiceBase.cs:1102</code>), whose
-          <code>mmca.auth.signin</code> counter (<code>:1128-1130</code>) carries the password sign-in outcomes
-          (<code>Extensions.Telemetry.cs:306-307</code>).</li>
+          <li>The authentication service owns <code>MMCA.Common.Auth</code> (<code>AuthenticationServiceBase.cs:224</code>, meter at <code>:253</code>),
+          whose <code>mmca.auth.signin</code> counter (<code>:256-258</code>) carries the password sign-in outcomes
+          (<code>Extensions.Telemetry.cs:51</code>), beside a <code>mmca.auth.refresh_reuse</code> counter (<code>:287-288</code>). Two more
+          classes create instruments under the same meter name: <code>LoginProtectionService.cs:59</code> (<code>mmca.auth.lockout</code>,
+          <code>:68</code>) and <code>AdminActionMetrics.cs:20</code> (<code>mmca.auth.admin_action</code>, <code>:46</code>).</li>
           <li>The recurring job scheduler (ADR-074) owns a meter <code>MMCA.Common.Scheduler</code>
           (<code>SchedulerMetrics.cs:19</code>, meter at <code>:21</code>) with three instruments: a <code>scheduler.job.runs</code> counter tagged
           by job name and by outcome, Succeeded, Failed or Skipped (<code>:28-31</code>), a <code>scheduler.job.duration</code>
           histogram in seconds measured around the job&#39;s own execution (<code>:39-42</code>), and a <code>scheduler.job.lag</code>
-          histogram in seconds between an occurrence becoming due and actually starting (<code>:50-53</code>), which is the
+          histogram in seconds between an occurrence becoming due and actually starting (<code>:51-54</code>), which is the
           number that answers &quot;is the scheduler keeping up.&quot; A host that never enables the scheduler simply
           publishes nothing on that meter, so the subscription costs it nothing.</li>
-          <li>Four more meters cover paths a host opts into. The
-          framework&#39;s native broker transport owns <code>MMCA.Common.Broker</code> (<code>BrokerMetrics.cs:21</code>, ADR-118) with two
-          counters: <code>broker.fault.count</code> (<code>:30-33</code>), tagged <code>event_type</code> and <code>queue</code>, for messages that exhausted
-          their in-process retries and second-level redeliveries and were dead-lettered (<code>:25-29</code>), which is the
-          natural alert target for consumer health, and <code>broker.circuit.open.count</code> (<code>:42-45</code>), tagged <code>event_type</code>,
-          for outbox publishes the open circuit breaker rejected before they ever reached the broker. The output-cache eviction consumer owns <code>MMCA.Common.OutputCache</code>
+          <li>Background hops that check a message&#39;s origin signature count each check on
+          <code>MMCA.Common.OriginSigning</code> (<code>OriginSigningMetrics.cs:12</code>) with one counter, <code>mmca.origin.verifications</code>
+          (<code>:22-25</code>), tagged <code>hop</code> (broker, outbox, internal-command), <code>outcome</code> (verified, unsigned, malformed,
+          unknown-key, mismatch) and <code>action</code> (accepted, rejected) (<code>:17-19</code>); a non-zero unsigned or mismatch rate
+          after a rollout&#39;s cutoff is the signal to look at (<code>:19-20</code>).</li>
+          <li>Five more meters cover paths a host opts into. The
+          framework&#39;s native broker transport owns <code>MMCA.Common.Broker</code> (<code>BrokerMetrics.cs:23</code>, ADR-118) with four
+          instruments: <code>broker.fault.count</code> (<code>:32-35</code>), tagged <code>event_type</code> and <code>queue</code>, for messages that exhausted
+          their in-process retries and second-level redeliveries and were dead-lettered (<code>:27-31</code>), which is the
+          natural alert target for consumer health; <code>broker.settle.failure.count</code> (<code>:44-47</code>), tagged <code>transport</code> and
+          <code>queue</code>, for messages whose ack, delete, redelivery or dead-letter write did not go through after the
+          pipeline decided (<code>:37-43</code>); a <code>broker.dead_letter.depth</code> gauge (<code>:54-57</code>), recorded on each retention
+          sweep by a transport that keeps its own dead-letter store (<code>:49-53</code>); and <code>broker.circuit.open.count</code>
+          (<code>:66-69</code>), tagged <code>event_type</code>, for outbox publishes the open circuit breaker rejected before they ever
+          reached the broker. The opt-in MCP endpoint owns <code>MMCA.Common.Mcp</code> (<code>McpToolAudit.cs:31</code>) with one
+          counter, <code>mmca.mcp.tool.calls</code> (<code>:50-53</code>), tagged <code>tool</code> and <code>outcome</code> (completed, tool error, exception,
+          or the refusal code). The output-cache eviction consumer owns <code>MMCA.Common.OutputCache</code>
           (<code>OutputCacheMetrics.cs:19</code>) with one counter, <code>cache.eviction.failed</code> (<code>:29-32</code>) tagged <code>cache_tag</code>: a
           non-zero rate means this host is still serving cached responses it was told to drop, so it is the alert
           target for cross-service cache coherence. Best-effort side effects own <code>MMCA.Common.BestEffort</code>
@@ -298,76 +312,84 @@
           (hosts call it from handlers, hosted services and consumers alike), so an operator can drop or keep it
           independently of the RED metrics (<code>BestEffort.cs:95-98</code>). And the optional language-model package
           publishes its token spend and call duration under one name, <code>MMCA.Common.AI</code>, used as both meter and
-          trace source (<code>Extensions.Telemetry.cs:43</code>, subscribed as a meter at <code>:320</code> and as a source at <code>:86</code>),
+          trace source (<code>Extensions.Telemetry.cs:43</code>, listed as a meter at <code>:73</code> and as a source at <code>:92</code>),
           inert in a host that never adds that package.
-          All four publish nothing in a host that stays on the in-process bus, takes no output cache, dispatches no
-          best-effort work, and calls no model.</li>
+          All five publish nothing in a host that stays on the in-process bus, serves no MCP endpoint, takes no
+          output cache, dispatches no best-effort work, and calls no model.</li>
           </ul>
-          <p>The Aspire defaults subscribe all eleven by literal name in one chain (<code>Extensions.Telemetry.cs:310-320</code>),
-          with a comment enumerating what each family carries (<code>:296-309</code>), and then subscribe a twelfth meter that
-          nobody in this repo defines: Polly&#39;s own (<code>:327</code>). The standard resilience handler sits on every
+          <p>The Aspire defaults subscribe all thirteen in one call that spreads the list
+          (<code>metrics.AddMeter([.. FrameworkMeterNames])</code>, <code>Extensions.Telemetry.cs:353</code>), with the list&#39;s own doc
+          comment enumerating what each family carries (<code>:46-53</code>), and then subscribe a fourteenth meter that
+          nobody in this repo defines: Polly&#39;s own (<code>:360</code>). The standard resilience handler sits on every
           <code>HttpClient</code> and every gRPC typed client, so it is the component that decides whether an inter-service
           call is retried, timed out, or refused by an open circuit, and <code>resilience.polly.strategy.events</code> is what
-          makes a brownout look like a brownout rather than like latency (<code>:322-326</code>).</p>
+          makes a brownout look like a brownout rather than like latency (<code>:355-359</code>).</p>
           <p><strong>It exposes cost knobs with deliberate defaults.</strong> There are six, and the first three are about volume
           for its own sake. ASP.NET Core metrics (<code>http.server.*</code>, <code>kestrel.*</code>, <code>aspnetcore.*</code>,
           <code>signalr.server.*</code>) are on unless <code>Telemetry:DisableAspNetCoreMetrics</code> is set
-          (<code>Extensions.Telemetry.cs:359</code>). The source records why that knob exists: the family was 73% of both
+          (<code>Extensions.Telemetry.cs:392</code>). The source records why that knob exists: the family was 73% of both
           production workspaces&#39; ingestion over 2026-09-22..28, mostly gauges re-emitted on replicas serving no
-          traffic, and no alert reads any of it (<code>:348-353</code>), so both production templates set it
-          (<code>MMCA.ADC/infra/main.bicep:356-357</code>, <code>MMCA.Store/infra/main.bicep:301-302</code>). <code>HttpClient</code> connection and
-          request metrics are on unless <code>Telemetry:DisableHttpClientMetrics</code> is set (<code>Extensions.Telemetry.cs:251</code>),
+          traffic, and no alert reads any of it (<code>:382-386</code>), so both production templates set it
+          (<code>MMCA.ADC/infra/main.bicep:384-385</code>, <code>MMCA.Store/infra/main.bicep:315-316</code>). <code>HttpClient</code> connection and
+          request metrics are on unless <code>Telemetry:DisableHttpClientMetrics</code> is set (<code>Extensions.Telemetry.cs:304</code>),
           and .NET runtime metrics (<code>dotnet.gc.*</code>, <code>jit.*</code>, <code>thread_pool.*</code>, published by the runtime itself on its
-          <code>System.Runtime</code> meter and subscribed with <code>AddMeter</code>, <code>:293</code>) unless <code>Telemetry:DisableRuntimeMetrics</code>
-          is set (<code>:279</code>). All three keys are read by <code>IsInstrumentationDisabled</code> (<code>Extensions.Telemetry.cs:205</code>, its
-          doc naming the three at <code>:198-200</code>), which drops the family only when the value parses as boolean <code>true</code>;
+          <code>System.Runtime</code> meter and subscribed with <code>AddMeter</code>, <code>:346</code>) unless <code>Telemetry:DisableRuntimeMetrics</code>
+          is set (<code>:332</code>). All three keys are read by <code>IsInstrumentationDisabled</code> (<code>Extensions.Telemetry.cs:258</code>, its
+          doc naming the three at <code>:251-253</code>), which drops the family only when the value parses as boolean <code>true</code>;
           absent, blank, or unparseable keeps the instrumentation, so a typo cannot silently blind a whole metric
-          family. Skipping the <code>Add</code> call is not enough on its own, and the source says why (<code>:253-263</code>): a deployed
+          family. Skipping the <code>Add</code> call is not enough on its own, and the source says why (<code>:306-316</code>): a deployed
           host may also register a vendor exporter distro (<code>AddAzureMonitorExporter()</code>, from the
           <code>MMCA.Common.Azure.Startup</code> adapter, calls <code>UseAzureMonitor()</code>), and the Azure Monitor distro adds the
           <code>System.Net.Http</code> meter itself, so a skipped <code>Add</code> alone leaves the toggle advisory. Each disabled branch
-          therefore installs a drop <code>View</code>, over every meter under the <code>Microsoft.AspNetCore.</code> prefix (<code>:364-367</code>),
-          over <code>System.Net.Http</code> plus <code>System.Net.NameResolution</code> (<code>:264-268</code>) and over <code>System.Runtime</code>
-          (<code>:284-287</code>); a <code>View</code> applies to the whole <code>MeterProvider</code> regardless of which component added the meter,
+          therefore installs a drop <code>View</code>, over every meter under the <code>Microsoft.AspNetCore.</code> prefix (<code>:397-400</code>),
+          over <code>System.Net.Http</code> plus <code>System.Net.NameResolution</code> (<code>:317-321</code>) and over <code>System.Runtime</code>
+          (<code>:337-340</code>); a <code>View</code> applies to the whole <code>MeterProvider</code> regardless of which component added the meter,
           which is what makes the knob authoritative. The fourth knob is the mirror image: Polly&#39;s two duration
           histograms are dropped by a <code>View</code> unless a host opts in with <code>Telemetry:EnablePollyDurationMetrics</code>
-          (<code>:24</code>, read by <code>IsInstrumentationEnabled</code> at <code>:218</code>, the <code>View</code> at <code>:337-345</code>), because they re-measure
-          what <code>http.client.request.duration</code> and the dependency traces already report (<code>:329-333</code>); absent, blank or
-          unparseable all mean &quot;stay off&quot; (<code>:208-213</code>), while the strategy-events counter is never dropped
-          (<code>:334-336</code>). Head-based trace sampling is the fifth: <code>Telemetry:TracesSampleRatio</code> (read at
-          <code>Extensions.Telemetry.cs:185</code>), parsed by <code>TryGetTraceSampleRatio</code> (<code>Extensions.Telemetry.cs:182</code>, called
-          at <code>:140</code>), is unset by default so a host samples everything, and both production templates set it to
-          <code>0.25</code> (<code>MMCA.ADC/infra/main.bicep:310-311</code>, <code>MMCA.Store/infra/main.bicep:255-256</code>). Set a ratio in the
-          open interval (0,1) and it installs a <code>TraceIdRatioBasedSampler</code> wrapped in a <code>ParentBasedSampler</code>
-          (<code>Extensions.Telemetry.cs:141</code>) so a sampled-in request keeps its whole trace intact across service
-          boundaries. A value that is absent, unparseable, or outside (0,1) falls back to sample-all
-          (<code>Extensions.Telemetry.cs:186-191</code>), so a typo can never silently drop all telemetry.</p>
+          (<code>:24</code>, read by <code>IsInstrumentationEnabled</code> at <code>:271</code>, the <code>View</code> at <code>:370-378</code>), because they re-measure
+          what <code>http.client.request.duration</code> and the dependency traces already report (<code>:362-366</code>); absent, blank or
+          unparseable all mean &quot;stay off&quot; (<code>:262-266</code>), while the strategy-events counter is never dropped
+          (<code>:367-369</code>). Head-based trace sampling is the fifth: <code>Telemetry:TracesSampleRatio</code> (read at
+          <code>Extensions.Telemetry.cs:238</code>), parsed by <code>TryGetTraceSampleRatio</code> (<code>Extensions.Telemetry.cs:235</code>, called
+          at <code>:193</code>), is unset by default so a host samples everything, and both production templates set it to
+          <code>0.25</code> (<code>MMCA.ADC/infra/main.bicep:337-338</code>, <code>MMCA.Store/infra/main.bicep:269-270</code>). Set a ratio in the
+          open interval (0,1) and <code>ConfigureOpenTelemetry</code> installs a <code>TraceIdRatioBasedSampler</code> wrapped in a
+          <code>ParentBasedSampler</code> (<code>Extensions.Telemetry.cs:194</code>) so a sampled-in request keeps its whole trace intact
+          across service boundaries. That sampler governs a host exporting over OTLP. Under the Azure Monitor
+          adapter, which every deployed host calls, the distro installs its own trace sampler and it replaces the
+          <code>ParentBased</code> one, so the adapter hands the same ratio to the distro as <code>AzureMonitorOptions.SamplingRatio</code>
+          and clears the distro&#39;s rate-limited <code>TracesPerSecond</code> default (<code>AzureMonitorExporterExtensions.cs:78-81</code>,
+          <code>:92-96</code>): the knob keeps its meaning in production, but there the distro&#39;s sampler, not
+          <code>ParentBasedSampler</code>, applies it. The same adapter switches off the distro&#39;s trace-based log sampler
+          (<code>:91</code>), so logs written inside a sampled-out trace are still exported (<code>:42-46</code>). A value that is absent,
+          unparseable, or outside (0,1) falls back to sample-all (<code>Extensions.Telemetry.cs:239-244</code>), so a typo can
+          never silently drop all telemetry.</p>
           <p><strong>It filters idle poll and probe spans out of export.</strong> That is the sixth knob and the sharpest decision in
           the file. More on it below.</p>
-          <p>Then <code>AddOpenTelemetryExporters</code> (<code>Extensions.Telemetry.cs:164</code>, called at <code>:144</code>) enables the one
+          <p>Then <code>AddOpenTelemetryExporters</code> (<code>Extensions.Telemetry.cs:217</code>, called at <code>:197</code>) enables the one
           built-in, vendor-neutral exporter: OTLP when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is present
-          (<code>Extensions.Telemetry.cs:166-172</code>), which the Aspire dashboard sets locally. The core package references no
+          (<code>Extensions.Telemetry.cs:219-225</code>), which the Aspire dashboard sets locally. The core package references no
           cloud SDK, so Azure Monitor is an explicit adapter call: <code>AddAzureMonitorExporter()</code> from the
           <code>MMCA.Common.Azure.Startup</code> adapter package, which <code>MMCA.Common.Azure</code> includes
-          (<code>AzureMonitorExporterExtensions.cs:42</code>), and every deployed host makes it right after
+          (<code>AzureMonitorExporterExtensions.cs:55</code>), and every deployed host makes it right after
           <code>AddServiceDefaults()</code> (all six ADC hosts and all five Store hosts). The service hosts and web UIs pass it as
-          the <code>AfterServiceDefaults</code> delegate (for example <code>MMCA.ADC.Conference.Service/Program.cs:118</code> and
-          <code>MMCA.Store.Catalog.Service/Program.cs:46</code>), which <code>AddMmcaServiceHost</code> invokes immediately after
+          the <code>AfterServiceDefaults</code> delegate (for example <code>MMCA.ADC.Conference.Service/Program.cs:124</code> and
+          <code>MMCA.Store.Catalog.Service/Program.cs:47</code>), which <code>AddMmcaServiceHost</code> invokes immediately after
           <code>AddServiceDefaults</code> (<code>ServiceHostBuilderExtensions.cs:86</code>), and the gateways call it directly
           (<code>MMCA.ADC.Gateway/Program.cs:82</code>, <code>MMCA.Store.Gateway/Program.cs:74</code>). It does nothing when
-          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is absent or blank (<code>AzureMonitorExporterExtensions.cs:56-59</code>),
+          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is absent or blank (<code>AzureMonitorExporterExtensions.cs:69-72</code>),
           so local development and tests take no Azure dependency, and calls <code>UseAzureMonitor()</code> when the cloud
-          deployment sets it (<code>:65</code>). Its ordering is enforced, not just documented: <code>ConfigureOpenTelemetry</code>
-          registers a <code>HostIntegrationMarker</code> after the filter processors (<code>Extensions.Telemetry.cs:146-148</code>), and
-          the adapter throws when that marker is missing (<code>AzureMonitorExporterExtensions.cs:44-52</code>), whether or not
+          deployment sets it (<code>:86</code>). Its ordering is enforced, not just documented: <code>ConfigureOpenTelemetry</code>
+          registers a <code>HostIntegrationMarker</code> after the filter processors (<code>Extensions.Telemetry.cs:199-201</code>), and
+          the adapter throws when that marker is missing (<code>AzureMonitorExporterExtensions.cs:57-65</code>), whether or not
           the connection string is set, so a misordered host fails on a developer machine. The opposite mistake fails
           too: a host that has the connection string but never makes the call fails startup through
-          <code>HostIntegrationTripwire</code>, naming the missing call and its package (<code>HostIntegrationTripwire.cs:98-102</code>),
-          rather than running with no export. Both exporters can be active at once (<code>Extensions.Telemetry.cs:161</code>). Local development
+          <code>HostIntegrationTripwire</code>, naming the missing call and its package (<code>HostIntegrationTripwire.cs:91-95</code>),
+          rather than running with no export. Both exporters can be active at once (<code>Extensions.Telemetry.cs:214</code>). Local development
           ships to the Aspire dashboard; production ships to workspace-based Application Insights. The one-call-per-vendor-capability
           pattern behind that adapter has its own article:
           <a href="cloud-neutral-vendor-adapters.html">Cloud-neutral vendor adapters</a>.</p>
-          <p>Here is the shape of the pipeline (condensed from <code>Extensions.Telemetry.cs:70-151</code> and <code>:240-373</code>,
+          <p>Here is the shape of the pipeline (condensed from <code>Extensions.Telemetry.cs:120-204</code> and <code>:293-406</code>,
           comments paraphrased, control flow, predicates and API calls as in source):</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-function"><span class="hljs-keyword">public</span> TBuilder <span class="hljs-title">ConfigureOpenTelemetry</span>()</span>
 {
@@ -381,11 +403,9 @@
         .WithMetrics(metrics =&gt; ConfigureMetrics(metrics, builder.Configuration))
         .WithTracing(tracing =&gt;
         {
+            <span class="hljs-comment">// FrameworkActivitySourceNames: Outbox, Messaging, InternalCommands and the AI name.</span>
             tracing.AddSource(builder.Environment.ApplicationName)
-                .AddSource(<span class="hljs-string">&quot;MMCA.Common.Outbox&quot;</span>)
-                .AddSource(<span class="hljs-string">&quot;MMCA.Common.Messaging&quot;</span>)
-                .AddSource(<span class="hljs-string">&quot;MMCA.Common.InternalCommands&quot;</span>)
-                .AddSource(AiTelemetryName);
+                .AddSource([.. FrameworkActivitySourceNames]);
 
             <span class="hljs-comment">// On by default: health-probe requests and their dependency children stay out of traces.</span>
             <span class="hljs-keyword">var</span> filterProbeTelemetry = IsProbeTelemetryFilterEnabled(builder.Configuration);
@@ -402,8 +422,9 @@
                     .AddHttpClientInstrumentation();
             }
 
-            <span class="hljs-comment">// Both processors run before any exporter, so their OnEnd clears Recorded first:</span>
+            <span class="hljs-comment">// All three processors run before any exporter, so each OnEnd acts first:</span>
             tracing.AddProcessor(<span class="hljs-keyword">new</span> Telemetry.OutboxPollFilterProcessor());
+            tracing.AddProcessor(<span class="hljs-keyword">new</span> Telemetry.AccessTokenQueryRedactionProcessor()); <span class="hljs-comment">// always on</span>
             <span class="hljs-keyword">if</span> (filterProbeTelemetry)
                 tracing.AddProcessor(<span class="hljs-keyword">new</span> Telemetry.ProbeTelemetryFilterProcessor());
 
@@ -442,18 +463,8 @@
     <span class="hljs-keyword">else</span>
         metrics.AddMeter(<span class="hljs-string">&quot;System.Runtime&quot;</span>); <span class="hljs-comment">// the runtime&#x27;s own meter, same dotnet.* names</span>
 
-    <span class="hljs-comment">// Framework meters, subscribed by literal name:</span>
-    metrics.AddMeter(<span class="hljs-string">&quot;MMCA.Common.Outbox&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Cqrs&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Idempotency&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Scheduler&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Broker&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.OutputCache&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.BestEffort&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.InternalCommands&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Persistence&quot;</span>)
-        .AddMeter(<span class="hljs-string">&quot;MMCA.Common.Auth&quot;</span>)
-        .AddMeter(AiTelemetryName);
+    <span class="hljs-comment">// Every framework meter, from the one literal-name list (FrameworkMeterNames, thirteen entries):</span>
+    metrics.AddMeter([.. FrameworkMeterNames]);
 
     <span class="hljs-comment">// Polly&#x27;s meter, minus its two duration histograms unless a host opts in:</span>
     metrics.AddMeter(PollyMeterName);
@@ -480,46 +491,54 @@
           <h2 id="the-one-that-pays-for-itself-filtering-idle-poll-spans">The one that pays for itself: filtering idle poll spans</h2>
           <p>The <code>OutboxProcessor</code> polls every relational outbox table on a recurring cycle (both deployment templates
           push the interval to 300 seconds precisely so idle polls cost less: <code>Outbox__PollingIntervalSeconds</code> is set
-          to <code>300</code> on every service container app, four in <code>MMCA.ADC/infra/main.bicep</code> (<code>:2385</code>, <code>:2656</code>, <code>:2806</code>,
-          <code>:2978</code>) and three in <code>MMCA.Store/infra/main.bicep</code> (<code>:2057</code>, <code>:2261</code>, <code>:2406</code>), against the 2-second default in
-          <code>OutboxSettings.cs:31</code>). Each poll runs inside an <code>OutboxPoll</code>
-          activity (<code>OutboxProcessor.cs:311</code>, inside <code>FetchCandidatesAsync</code> at <code>:305</code>, named at <code>:78</code>), and under
-          the Azure Monitor distro that span gets a child SqlClient dependency span for the poll query. A second
-          <code>OutboxPoll</code> activity wraps the backlog-depth count that feeds the pending-depth gauge
-          (<code>OutboxProcessor.cs:285</code>, inside <code>CountPendingAsync</code> at <code>:273</code>, which only queries when the fetched batch
-          came back full, <code>:280-283</code>), deliberately reusing the same name so the same filter suppresses it. The
+          to <code>300</code> on every service container app, four in <code>MMCA.ADC/infra/main.bicep</code> (<code>:2738</code>, <code>:3036</code>, <code>:3194</code>,
+          <code>:3380</code>) and three in <code>MMCA.Store/infra/main.bicep</code> (<code>:2440</code>, <code>:2663</code>, <code>:2812</code>), against the 2-second default in
+          <code>OutboxSettings.cs:36</code>). Each poll runs inside an <code>OutboxPoll</code>
+          activity (<code>OutboxProcessor.Fetch.cs:85</code>, inside <code>FetchCandidatesAsync</code> at <code>:79</code>, named at
+          <code>OutboxProcessor.cs:71</code>), and under the Azure Monitor distro that span gets a child SqlClient dependency
+          span for the poll query. Two more <code>OutboxPoll</code> activities reuse the same name so the same filter
+          suppresses them: the key-aware fetch that runs only when the plain fetch returned a keyed row
+          (<code>OutboxProcessor.Fetch.cs:105</code>, inside <code>FetchUnblockedCandidatesAsync</code> at <code>:99</code>), and the backlog-depth
+          count that feeds the pending-depth gauge (<code>:59</code>, inside <code>CountPendingAsync</code> at <code>:47</code>, which only queries
+          when the fetched batch came back full, <code>:54-57</code>). The
           internal-command queue drains the same way, under its own <code>InternalCommandPoll</code> name
-          (<code>InternalCommandProcessor.cs:58</code>, opened at <code>:248</code> and <code>:290</code>). At fleet scale, that steady stream of
+          (<code>InternalCommandProcessor.cs:58</code>, opened at <code>:232</code> and <code>:273</code>). At fleet scale, that steady stream of
           idle-poll spans would dominate Application Insights ingestion and spam the local dashboard, telemetry about
           nothing happening, priced like something happening.</p>
           <p><code>OutboxPollFilterProcessor</code> (<code>OutboxPollFilterProcessor.cs:17</code>) is a <code>BaseProcessor&lt;Activity&gt;</code> that drops
-          exactly those spans. Its <code>OnEnd</code> (<code>:32</code>) walks the ending span&#39;s in-process parent chain
-          (<code>:42</code>) and clears the <code>Recorded</code> flag (<code>:49</code>) as soon as one ancestor matches <code>IsSuppressedPoll</code> (<code>:60-64</code>),
+          exactly those spans. Its <code>OnEnd</code> (<code>:34</code>) walks the ending span&#39;s in-process parent chain
+          (<code>:44</code>) and clears the <code>Recorded</code> flag (<code>:51</code>) as soon as one ancestor matches <code>IsSuppressedPoll</code> (<code>:62-66</code>),
           which is true for two pairs of literals: <code>OutboxPoll</code> on source <code>MMCA.Common.Outbox</code>, or
-          <code>InternalCommandPoll</code> on source <code>MMCA.Common.InternalCommands</code> (<code>:26-29</code>). Matching operation name and
+          <code>InternalCommandPoll</code> on source <code>MMCA.Common.InternalCommands</code> (<code>:28-31</code>). Matching operation name and
           source together is what stops an unrelated span that happens to be named &quot;OutboxPoll&quot; from being
           suppressed. Clearing <code>Recorded</code> makes the batch exporters skip the activity, which is why the processor is
-          registered before the exporters (<code>Extensions.Telemetry.cs:124</code>, ahead of <code>AddOpenTelemetryExporters()</code> at
-          <code>:144</code> and of any vendor exporter, which <code>AddAzureMonitorExporter()</code> guarantees by refusing to run before
-          <code>AddServiceDefaults()</code>, <code>AzureMonitorExporterExtensions.cs:44-52</code>): its <code>OnEnd</code> runs first, and the
-          exporters never see the span. A second processor,
-          <code>ProbeTelemetryFilterProcessor</code>, is registered right behind it under the same ordering requirement
-          (<code>:131</code>), because the inbound filter refuses the probe request span itself while its dependency children
-          are sampled independently and need un-recording before the exporters look (<code>:128-130</code>).</p>
+          registered before the exporters (<code>Extensions.Telemetry.cs:171</code>, ahead of <code>AddOpenTelemetryExporters()</code> at
+          <code>:197</code> and of any vendor exporter, which <code>AddAzureMonitorExporter()</code> guarantees by refusing to run before
+          <code>AddServiceDefaults()</code>, <code>AzureMonitorExporterExtensions.cs:57-65</code>): its <code>OnEnd</code> runs first, and the
+          exporters never see the span. Two more processors are registered behind it under the same ordering
+          requirement. <code>AccessTokenQueryRedactionProcessor</code> (<code>Extensions.Telemetry.cs:177</code>) is always on: a SignalR WebSocket client sends
+          its bearer as <code>?access_token=</code>, which the ASP.NET Core and <code>HttpClient</code> instrumentation would record in the
+          URL tags, so the processor rewrites those tags before any exporter reads them (<code>:173-176</code>).
+          <code>ProbeTelemetryFilterProcessor</code> (<code>:184</code>) runs when the probe filter is on, because the inbound filter
+          refuses the probe request span itself while its dependency children are sampled independently and need
+          un-recording before the exporters look (<code>:181-183</code>).</p>
           <p>Real work survives untouched. Each per-message <code>OutboxProcess</code> span is started under an explicit parent
           context rebuilt from the message&#39;s stored trace and span ids and passed straight into <code>StartActivity</code>
-          (<code>OutboxProcessor.cs:1142</code>, the start call at <code>:1155</code>), so it is never a child of the poll span and never
+          (<code>OutboxProcessor.Dispatch.cs:224</code>, the start call at <code>:237</code>), so it is never a child of the poll span and never
           matched by the parent-chain walk. Per-command <code>InternalCommandExecute</code> spans work the same way
           (<code>OutboxPollFilterProcessor.cs:13-15</code>). The outbox counters, the lag histogram, and the two gauges are
           metrics, not spans, so they are unaffected too. You lose the noise and keep the signal.</p>
           <p>The poll-span and source literals live on both sides of the package boundary: the filter
-          (<code>OutboxPollFilterProcessor.cs:26-29</code>) and the two processors that emit them, where the outbox declares its
-          pair across three sites, <code>PollActivityName</code> (<code>OutboxProcessor.cs:78</code>), the activity source (<code>:104</code>), and the
+          (<code>OutboxPollFilterProcessor.cs:28-31</code>) and the two processors that emit them, where the outbox declares its
+          pair across three sites, <code>PollActivityName</code> (<code>OutboxProcessor.cs:71</code>), the activity source (<code>:109</code>), and the
           meter name (<code>OutboxMetrics.cs:19</code>). They are duplicated on purpose, with a sync comment on both sides
-          (<code>OutboxPollFilterProcessor.cs:19-25</code>, <code>OutboxProcessor.cs:72-77</code>, and for the meter name
+          (<code>OutboxPollFilterProcessor.cs:19-27</code>, <code>OutboxProcessor.cs:65-70</code>, and for the meter name
           <code>OutboxMetrics.cs:9-10</code>), because the Aspire package must not take a
           project reference on Infrastructure: its one <code>ProjectReference</code> is <code>MMCA.Common.Shared</code>, which is what keeps
-          <code>AddServiceDefaults</code> usable from a host that takes no persistence stack. That is the honest price of a
+          <code>AddServiceDefaults</code> usable from a host that takes no persistence stack. The duplication is guarded rather
+          than trusted: <code>FrameworkActivitySourceExportTests</code> pins the filter&#39;s four constants to the constants on
+          <code>OutboxProcessor</code> and <code>InternalCommandProcessor</code> (<code>FrameworkActivitySourceExportTests.cs:52-66</code>), so a
+          rename on either side fails a test (<code>OutboxPollFilterProcessor.cs:25-27</code>). That is the honest price of a
           decoupled package graph, and it is a trade-off, not an accident.</p>
           <h2 id="the-other-half-which-signal-wakes-a-human">The other half: which signal wakes a human</h2>
           <p>Everything above is emission. Which of those signals pages somebody, at what threshold, at what severity,
@@ -527,22 +546,22 @@
           2026-08-01) records which signal pages, at what threshold and at what severity.</p>
           <p>Each consuming app declares its SLO alerts as <strong>data in its Bicep template</strong>. <code>sloAlertSpecs</code> is one array
           of records carrying <code>key</code>, <code>description</code>, <code>query</code>, <code>timeAggregation</code>, <code>metricMeasureColumn</code>, <code>threshold</code>,
-          and <code>severity</code> (<code>MMCA.ADC/infra/main.bicep:439</code>, <code>MMCA.Store/infra/main.bicep:374</code>), materialized
+          and <code>severity</code> (<code>MMCA.ADC/infra/main.bicep:467</code>, <code>MMCA.Store/infra/main.bicep:388</code>), materialized
           one-for-one into Log Analytics <code>scheduledQueryRules</code> named <code>${prefix}-alert-${spec.key}-v2</code>
-          (<code>MMCA.ADC/infra/main.bicep:540-544</code>) and evaluated every 15 minutes over a 15-minute window, a frequency
+          (<code>MMCA.ADC/infra/main.bicep:568-572</code>) and evaluated every 15 minutes over a 15-minute window, a frequency
           the template&#39;s own comment ties to the bill: a scheduled-query rule is billed per evaluation, and the
-          5-minute tier costs $1.47 per month per rule against about $0.50 at 15 minutes (<code>:560-564</code>; Store&#39;s rules
-          carry the same cadence and reasoning at <code>MMCA.Store/infra/main.bicep:439-447</code>). Both apps declare the same
+          5-minute tier costs $1.47 per month per rule against about $0.50 at 15 minutes (<code>:588-592</code>; Store&#39;s rules
+          carry the same cadence and reasoning at <code>MMCA.Store/infra/main.bicep:453-459</code>). Both apps declare the same
           five core SLOs at the same severities: <code>failed-requests</code> at severity 2
-          (<code>MMCA.ADC/infra/main.bicep:440-448</code>), <code>request-rejections</code> at severity 3 (<code>:449-457</code>),
-          <code>server-response-time</code> at severity 3 (<code>:458-466</code>), <code>dependency-failures</code> at severity 2 (<code>:467-475</code>), and
-          <code>resilience-circuit-open</code> at severity 2 with a threshold of 0 (<code>:479-487</code>, Store&#39;s at
-          <code>MMCA.Store/infra/main.bicep:414-422</code>), which queries the <code>resilience.polly.strategy.events</code> instrument for
+          (<code>MMCA.ADC/infra/main.bicep:468-476</code>), <code>request-rejections</code> at severity 3 (<code>:477-485</code>),
+          <code>server-response-time</code> at severity 3 (<code>:486-494</code>), <code>dependency-failures</code> at severity 2 (<code>:495-503</code>), and
+          <code>resilience-circuit-open</code> at severity 2 with a threshold of 0 (<code>:507-515</code>, Store&#39;s at
+          <code>MMCA.Store/infra/main.bicep:428-436</code>), which queries the <code>resilience.polly.strategy.events</code> instrument for
           an <code>OnCircuitOpened</code> event and so fires on the first breaker opening rather than on a rate
-          (<code>MMCA.ADC/infra/main.bicep:476-478</code>). ADC carries a sixth entry, <code>ai-scoring-token-ceiling</code> at severity 3
-          (<code>:525-537</code>), the one rule that overrides the cadence: it sums AI input and output tokens over a two-day
-          window evaluated every 12 hours (<code>:533-534</code>; the override rationale at <code>:566-569</code>, the 15-minute defaults at
-          <code>:571</code> and <code>:573</code>), and it is enabled only when an AI key is deployed. An alert
+          (<code>MMCA.ADC/infra/main.bicep:504-506</code>). ADC carries a sixth entry, <code>ai-scoring-token-ceiling</code> at severity 3
+          (<code>:553-565</code>), the one rule that overrides the cadence: it sums AI input and output tokens over a two-day
+          window evaluated every 12 hours (<code>:561-562</code>; the override rationale at <code>:594-597</code>, the 15-minute defaults at
+          <code>:599</code> and <code>:601</code>), and it is enabled only when an AI key is deployed. An alert
           clicked together in the portal is invisible to review, absent from the next environment, and impossible
           to diff; an array in the template that provisions the workloads is all three.</p>
           <p><strong>Why log-search rules and not metric alerts.</strong> This is the decision worth stealing. A metric alert on
@@ -551,113 +570,125 @@
           disconnected mid-request) both count as failed requests, a long-lived SignalR hub connection reports its
           <strong>connection lifetime</strong> as request duration, a crawler&#39;s first contact with a host is a <code>GET /robots.txt</code> followed by a <code>GET /sitemap.xml</code>, and a scanner on a public host produces a 404 or 429 burst
           with no fault behind it. ADC&#39;s own template records the pages that made the case
-          (<code>MMCA.ADC/infra/main.bicep:403-438</code>): one window held eight 401s plus two 499s plus a single readiness 503
+          (<code>MMCA.ADC/infra/main.bicep:431-466</code>): one window held eight 401s plus two 499s plus a single readiness 503
           and zero other failures, all from one browser session retrying with an expired token; five hub connections
           averaging 11.3 seconds dragged the fleet-wide average to 5539ms against a 3000ms threshold with every real
           request fast; twelve robots and sitemap 404s arrived from a single Azure-hosted crawler inside one
-          15-minute window (<code>:408-417</code>); three further pages were 11, 30 and 14 rows of scanner and crawler 404 and
-          429 traffic (<code>:418-422</code>); and a dependency call cancelled because its caller disconnected logs <code>ResultCode</code>
-          0, never 499 (<code>:423-425</code>). A metric alert has no way to say &quot;exclude 401 and 499&quot;, &quot;exclude <code>/hubs/</code> before
-          averaging&quot;, or &quot;exclude a 404 on <code>/sitemap.xml</code>&quot;; a KQL query says exactly that (<code>:443</code>, <code>:452</code>, <code>:461</code>).
+          15-minute window (<code>:436-445</code>); three further pages were 11, 30 and 14 rows of scanner and crawler 404 and
+          429 traffic (<code>:446-450</code>); and a dependency call cancelled because its caller disconnected logs <code>ResultCode</code>
+          0, never 499 (<code>:451-453</code>). A metric alert has no way to say &quot;exclude 401 and 499&quot;, &quot;exclude <code>/hubs/</code> before
+          averaging&quot;, or &quot;exclude a 404 on <code>/sitemap.xml</code>&quot;; a KQL query says exactly that (<code>:471</code>, <code>:480</code>, <code>:489</code>).
           Both apps&#39; <code>failed-requests</code> excludes 401, 404, 429 and 499 and nothing else, with no path predicate
-          (<code>MMCA.ADC/infra/main.bicep:443</code>, <code>MMCA.Store/infra/main.bicep:378</code>), so a genuine 400, 409 or 5xx burst
-          still pages at the same threshold of 10 (<code>MMCA.ADC/infra/main.bicep:426-430</code>,
-          <code>MMCA.Store/infra/main.bicep:364-368</code>). The 404 and 429 volume is watched separately by
+          (<code>MMCA.ADC/infra/main.bicep:471</code>, <code>MMCA.Store/infra/main.bicep:392</code>), so a genuine 400, 409 or 5xx burst
+          still pages at the same threshold of 10 (<code>MMCA.ADC/infra/main.bicep:454-458</code>,
+          <code>MMCA.Store/infra/main.bicep:378-382</code>). The 404 and 429 volume is watched separately by
           <code>request-rejections</code>, which pages at severity 3 on more than 50 such rows in a window and carries the
-          crawler etiquette exclusion for <code>/robots.txt</code> and <code>/sitemap.xml</code> (<code>MMCA.ADC/infra/main.bicep:452</code>,
-          <code>MMCA.Store/infra/main.bicep:387</code>), so a 404 burst below that volume pages nobody. <code>dependency-failures</code>
+          crawler etiquette exclusion for <code>/robots.txt</code> and <code>/sitemap.xml</code> (<code>MMCA.ADC/infra/main.bicep:480</code>,
+          <code>MMCA.Store/infra/main.bicep:401</code>), so a 404 burst below that volume pages nobody. <code>dependency-failures</code>
           excludes 401 and 499 and also, through a <code>leftanti</code> join, every dependency row in an operation whose
           request answered 499, which is what catches those <code>ResultCode</code> 0 cancellations
-          (<code>MMCA.ADC/infra/main.bicep:470</code>, <code>MMCA.Store/infra/main.bicep:405</code>). The response-time rule goes further:
+          (<code>MMCA.ADC/infra/main.bicep:498</code>, <code>MMCA.Store/infra/main.bicep:419</code>). The response-time rule goes further:
           beyond the <code>/hubs/</code> filter it drops <code>ResultCode</code> 101 (a hub or Blazor circuit connection, whose duration is
           its lifetime) and rows with no <code>Url</code> (the background <code>InternalCommandExecute</code> and <code>OutboxProcess</code> spans),
           it only evaluates a window holding at least five requests, so a single cold request cannot page, and it
           skips any window in which <code>ContainerAppSystemLogs_CL</code> records a <code>RevisionCreation</code> or <code>RevisionUpdate</code>,
           because during a deploy the window can hold only post-deploy probes, one of them a cold first request
-          (<code>MMCA.ADC/infra/main.bicep:461</code>, rationale <code>:434-438</code>; Store&#39;s at <code>MMCA.Store/infra/main.bicep:396</code>,
-          rationale <code>:369-373</code>). ADC applies the same deploy skip to its <code>dependency-failures</code> rule, because a
-          rollout&#39;s own transient peer failures are not a dependency incident (<code>MMCA.ADC/infra/main.bicep:470</code>,
-          rationale <code>:431-434</code>); Store&#39;s <code>dependency-failures</code> carries no such skip
-          (<code>MMCA.Store/infra/main.bicep:405</code>), so on that one rule the two apps differ. The exclusions are a
+          (<code>MMCA.ADC/infra/main.bicep:489</code>, rationale <code>:462-466</code>; Store&#39;s at <code>MMCA.Store/infra/main.bicep:410</code>,
+          rationale <code>:383-387</code>). ADC applies the same deploy skip to its <code>dependency-failures</code> rule, because a
+          rollout&#39;s own transient peer failures are not a dependency incident (<code>MMCA.ADC/infra/main.bicep:498</code>,
+          rationale <code>:459-462</code>); Store&#39;s <code>dependency-failures</code> carries no such skip
+          (<code>MMCA.Store/infra/main.bicep:419</code>), so on that one rule the two apps differ. The exclusions are a
           precision fix; the five-request floor and the deploy skip are a deliberate trade of sensitivity in quiet
-          and rollout windows (a slow release pages in the next window, <code>MMCA.ADC/infra/main.bicep:438</code>).</p>
+          and rollout windows (a slow release pages in the next window, <code>MMCA.ADC/infra/main.bicep:466</code>).</p>
           <p><strong>The operational trap: a rule name is an identity.</strong> An incremental ARM deployment never removes a
           resource just because it left the template, and a name is how Azure decides whether a deployment updates a
           resource or creates a second one. That cuts both ways when a metric alert is superseded by a query rule
           covering the same signal: the old resource has to be deleted deliberately, and the replacement cannot
           reuse its name, because the superseded metric alert still holds that name in the resource group and a
-          query rule under it would collide with a resource of a different type (<code>MMCA.Store/infra/main.bicep:427-429</code>;
-          ADR-062 at <code>Website/docs-src/adr/062-slo-alerting-as-code.md:188-192</code>). So every
+          query rule under it would collide with a resource of a different type (<code>MMCA.Store/infra/main.bicep:441-443</code>;
+          ADR-062 at <code>Website/docs-src/adr/062-slo-alerting-as-code.md:192-197</code>). So every
           generated query rule carries the <code>-v2</code> suffix, and the template says in place that the suffix is part of
-          the rule&#39;s identity in Azure and must stay stable (<code>MMCA.ADC/infra/main.bicep:542-544</code>). Cheap to respect,
+          the rule&#39;s identity in Azure and must stay stable (<code>MMCA.ADC/infra/main.bicep:570-572</code>). Cheap to respect,
           expensive to discover.</p>
           <p>Two smaller properties matter as much. Every active rule routes to <strong>one unconditional action group</strong>:
-          <code>alertEmailAddress</code> is a required parameter with no default (<code>MMCA.ADC/infra/main.bicep:146</code>, Store&#39;s at
-          <code>MMCA.Store/infra/main.bicep:125</code>), so the email receiver is never conditional
-          (<code>MMCA.ADC/infra/main.bicep:387</code>, receivers at <code>:393</code>), every SLO rule points at it (<code>:597</code>), and the
-          gateway metric alert reaches the same group through its own <code>actions</code> block (<code>:1127-1131</code>). An alert wired
+          <code>alertEmailAddress</code> is a required parameter with no default (<code>MMCA.ADC/infra/main.bicep:154</code>, Store&#39;s at
+          <code>MMCA.Store/infra/main.bicep:139</code>), so the email receiver is never conditional
+          (<code>MMCA.ADC/infra/main.bicep:415</code>, receivers at <code>:421</code>), every SLO rule points at it (<code>:625</code>), and the
+          gateway metric alert reaches the same group through its own <code>actions</code> block (<code>:1313-1317</code>). An alert wired
           to no channel is worse than no alert, because it looks like coverage and pages nobody. And a saved
           workbook renders the same signals off the same workspace, embedded at compile time from a JSON file in the
-          repo (<code>:1143</code>, <code>:1152</code>), so the dashboard cannot drift from the alerts by being maintained somewhere else.</p>
+          repo (<code>:1332</code>, <code>:1341</code>), so the dashboard cannot drift from the alerts by being maintained somewhere else.</p>
           <p>The other half of ADR-062 is a build gate that fails when an alert has no severity-matching runbook
           section, or when a runbook section outlives its alert. That belongs with the rest of the fitness tier, so
           it is Article 34&#39;s subject rather than this one&#39;s.</p>
           <p>Two honest limits. The gate covers only what sits inside the parsed spec window, and both apps provision
-          alerts outside it, more of them every time an incident teaches something. ADC has fifteen, none of them
-          gated. Nine are severity 2 scheduled query rules generated from one <code>scheduledQueryAlertSpecs</code> array
-          (<code>MMCA.ADC/infra/main.bicep:663</code>, materialized at <code>:723</code>, severity at <code>:730</code>): <code>outbox-dead-letter</code>
-          (<code>:665</code>), <code>sql-dependency-failures</code> (<code>:674</code>), <code>revision-activation-failed</code> (<code>:680</code>),
-          <code>signalr-backplane-errors</code> (<code>:686</code>), which fires on any warning or error the Notification service&#39;s
-          SignalR Redis backplane logs, because while Redis is unreachable a push issued on one replica never
-          reaches a client connected to another (<code>:687-688</code>), <code>outbox-backlog-age</code> (<code>:692</code>), which fires when the
-          <code>outbox.oldest_pending.age</code> gauge passes 900 seconds, because nothing dead-letters until every retry is
-          spent (<code>:694</code>, rationale <code>:641-647</code>), <code>outbox-broker-circuit-open</code> (<code>:698</code>), which reads
-          <code>broker.circuit.open.count</code> because the outbox&#39;s own broker breaker is built without Polly telemetry and
-          so is invisible to <code>resilience-circuit-open</code> (<code>:700</code>, rationale <code>:648-651</code>), <code>live-broadcast-dropped</code>
-          (<code>:704</code>), the only signal that Engagement shed a live broadcast under backpressure (<code>:652-654</code>),
-          <code>native-push-failed</code> (<code>:710</code>), which fires when an OS-level push send failed for at least one recipient
-          (<code>:655-658</code>), and <code>internal-command-backlog-age</code> (<code>:716</code>), the internal-command twin of the outbox age rule
-          on the <code>internal_commands.oldest_due.age</code> gauge (<code>:659-662</code>, query <code>:718</code>).
+          alerts outside it, more of them every time an incident teaches something. ADC has sixteen always on, and
+          three more that deploy only when <code>enableSecuritySignalAlerts</code> is set (<code>MMCA.ADC/infra/main.bicep:178</code>,
+          default false): <code>sqlAuthFailureAlert</code> (<code>:1112</code>), <code>keyVaultSecretReadAlert</code> (<code>:1171</code>) and
+          <code>registryPushAlert</code> (<code>:1211</code>). Of the sixteen, ten are severity 2 scheduled query rules generated from one
+          <code>scheduledQueryAlertSpecs</code> array (<code>:698</code>, materialized at <code>:764-765</code>, severity at <code>:771</code>, rationale
+          <code>:637-697</code>): <code>outbox-dead-letter</code> (<code>:700</code>), <code>sql-dependency-failures</code> (<code>:709</code>),
+          <code>revision-activation-failed</code> (<code>:715</code>), <code>signalr-backplane-errors</code> (<code>:721</code>), which fires on any warning or
+          error the Notification service&#39;s SignalR Redis backplane logs, because while Redis is unreachable a push
+          issued on one replica never reaches a client connected to another (<code>:658-660</code>), <code>outbox-backlog-age</code>
+          (<code>:727</code>), which fires when the <code>outbox.oldest_pending.age</code> gauge passes 900 seconds, because nothing
+          dead-letters until every retry is spent (<code>:729</code>, rationale <code>:669-675</code>), <code>outbox-broker-circuit-open</code>
+          (<code>:733</code>), which reads <code>broker.circuit.open.count</code> because the outbox&#39;s own broker breaker is built without
+          Polly telemetry and so is invisible to <code>resilience-circuit-open</code> (<code>:735</code>, rationale <code>:676-679</code>),
+          <code>live-broadcast-dropped</code> (<code>:739</code>), the only signal that Engagement shed a live broadcast under
+          backpressure (<code>:680-682</code>), <code>native-push-failed</code> (<code>:745</code>), which fires when an OS-level push send failed for
+          at least one recipient (<code>:683-686</code>), <code>internal-command-backlog-age</code> (<code>:751</code>), the internal-command twin of
+          the outbox age rule on the <code>internal_commands.oldest_due.age</code> gauge (<code>:687-690</code>, query <code>:753</code>), and
+          <code>mcp-tool-refusals</code> (<code>:757</code>), which fires on more than 10 Warning lines in 15 minutes under the
+          <code>MMCA.Common.Mcp.ToolCalls</code> log category, a client probing tools it may not call or a tool that keeps
+          failing (<code>:759-760</code>, rationale <code>:691-697</code>).
           The consumer-side twin of the outbox dead-letter rule is a severity 2 metric alert, <code>brokerDeadLetterAlert</code>
-          (<code>:778</code>, severity at <code>:784</code>), on the Service Bus <code>DeadletteredMessages</code> metric of the three host queues, so
+          (<code>:819</code>, severity at <code>:825</code>), on the Service Bus <code>DeadletteredMessages</code> metric of the three host queues, so
           it catches every reason a consumer gave up on an event, not only the one the receive pipeline logs at
-          Error (<code>:760-777</code>).
+          Error (<code>:801-818</code>).
           Then come a severity 2 <code>logIngestionCapAlert</code> that fires when the workspace approaches or hits its daily
-          ingestion cap, evaluated every 15 minutes over a one-hour window (<code>:842</code>, severity at <code>:849</code>, cadence at
-          <code>:852-853</code>, the <code>OverQuota</code> or <code>ApproachingQuota</code> match at <code>:858</code>); two security signals that stand alone
-          because the generated loop pins severity 2 (<code>:881-882</code>): a severity 2 <code>authFailureSpikeAlert</code> (<code>:925</code>,
-          severity at <code>:932</code>) and a severity 3 <code>forbiddenBurstAlert</code> (<code>:966</code>, severity at <code>:973</code>); a severity 2
+          ingestion cap, evaluated every 15 minutes over a one-hour window (<code>:883</code>, severity at <code>:890</code>, cadence at
+          <code>:893-894</code>, the <code>OverQuota</code> or <code>ApproachingQuota</code> match at <code>:899</code>); two security signals that stand alone
+          because the generated loop pins severity 2 (<code>:922-923</code>): a severity 2 <code>authFailureSpikeAlert</code> (<code>:966</code>,
+          severity at <code>:973</code>) and a severity 3 <code>forbiddenBurstAlert</code> (<code>:1007</code>, severity at <code>:1014</code>); a severity 2
           <code>keyRingAccessAlert</code> on authenticated access to the key-ring storage recorded in <code>StorageBlobLogs</code>
-          (<code>:1025</code>, severity at <code>:1032</code>, rationale ending <code>:1024</code>); and a severity 1 gateway-availability alert
-          (<code>:1104</code>, severity at <code>:1110</code>) over a three-location web test against <code>/health</code> (<code>:1071</code>, locations at
-          <code>:1087</code>, the URL at <code>:1093</code>). Store has seven always on, each its own resource:
-          <code>outboxDeadLetterAlert</code> (<code>MMCA.Store/infra/main.bicep:503</code>, severity 2 at <code>:510</code>), the same
-          <code>brokerDeadLetterAlert</code> metric alert (<code>:563</code>, severity 2 at <code>:569</code>), <code>revisionActivationAlert</code> (<code>:624</code>),
-          <code>authFailureSpikeAlert</code> (<code>:692</code>), <code>forbiddenBurstAlert</code> (<code>:732</code>), <code>logIngestionQuotaAlert</code> (<code>:778</code>), and
-          its own severity 1 <code>gatewayAvailabilityAlert</code> (<code>:992</code>, severity at <code>:998</code>) over the same kind of
-          three-location <code>/health</code> web test (<code>:959</code>, locations at <code>:975</code>, the URL at <code>:981</code>). Three more Store
-          security signals, <code>sqlAuthFailureAlert</code> (<code>:828</code>), <code>signInFailureAlert</code> (<code>:869</code>) and
-          <code>stripeWebhookSignatureAlert</code> (<code>:910</code>), deploy only when <code>enableSecuritySignalAlerts</code> is set (<code>:50</code>,
+          (<code>:1067</code>, severity at <code>:1074</code>); and a severity 1 gateway-availability alert
+          (<code>:1290</code>, severity at <code>:1296</code>) over a three-location web test against <code>/health</code> (<code>:1257</code>, locations at
+          <code>:1273</code>, the URL at <code>:1279</code>). Store has eight always on, each its own resource:
+          <code>outboxDeadLetterAlert</code> (<code>MMCA.Store/infra/main.bicep:517</code>, severity 2 at <code>:524</code>), the same
+          <code>brokerDeadLetterAlert</code> metric alert (<code>:577</code>, severity 2 at <code>:583</code>), <code>revisionActivationAlert</code> (<code>:638</code>),
+          <code>internalCommandBacklogAgeAlert</code> (<code>:687</code>, severity 2 at <code>:694</code>), <code>authFailureSpikeAlert</code> (<code>:755</code>),
+          <code>forbiddenBurstAlert</code> (<code>:795</code>), <code>logIngestionQuotaAlert</code> (<code>:841</code>), and
+          its own severity 1 <code>gatewayAvailabilityAlert</code> (<code>:1216</code>, severity at <code>:1222</code>) over the same kind of
+          three-location <code>/health</code> web test (<code>:1183</code>, locations at <code>:1199</code>, the URL at <code>:1205</code>). Six more Store
+          security signals, <code>sqlAuthFailureAlert</code> (<code>:891</code>), <code>signInFailureAlert</code> (<code>:932</code>),
+          <code>stripeWebhookSignatureAlert</code> (<code>:980</code>), <code>keyVaultSecretReadAlert</code> (<code>:1052</code>), <code>registryPushAlert</code>
+          (<code>:1092</code>) and <code>keyRingAccessAlert</code> (<code>:1135</code>), deploy only when <code>enableSecuritySignalAlerts</code> is set (<code>:50</code>,
           default false). All of them can be added, renamed, or re-tiered with no runbook consequence. And MMCA.Helpdesk has no <code>infra/</code> template at all, so it
           has neither the alerts nor anything for a pairing gate to check.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
-          <li><strong>The literal names can drift.</strong> The meter, activity-source, and poll-span names are duplicated as string
-          literals across the Aspire package (<code>OutboxPollFilterProcessor.cs:26-29</code>, the five <code>AddSource</code> calls at
-          <code>Extensions.Telemetry.cs:82-86</code> and the twelve <code>AddMeter</code> calls at <code>:310-320</code> and <code>:327</code>) and the defining
-          assemblies (<code>CqrsMetrics.cs</code>, <code>OutboxMetrics.cs</code>, <code>InternalCommandMetrics.cs</code>, <code>IdempotencyMetrics.cs</code>,
-          <code>ConcurrencyConflictMetrics.cs</code>, <code>AuthenticationServiceBase.cs</code> for <code>MMCA.Common.Auth</code> (<code>:1102</code>),
-          <code>SchedulerMetrics.cs</code>, <code>BrokerMetrics.cs</code>, <code>BrokerWire.cs</code> for the <code>MMCA.Common.Messaging</code> source (<code>:19</code>),
-          <code>OutputCacheMetrics.cs</code>, <code>BestEffort.cs</code>, <code>OutboxProcessor.cs</code>,
-          <code>InternalCommandProcessor.cs</code> for <code>InternalCommandPoll</code> (<code>:58</code>) and <code>AiUsageMeter.cs</code> in <code>MMCA.Common.AI</code>
-          for <code>MMCA.Common.AI</code> (<code>:26</code>)), plus one name, <code>Polly</code>, that no assembly here owns at all. Every new meter
-          family widens that surface. The duplicated-literal note sits in a doc comment on one side or both
-          (<code>OutboxMetrics.cs:9-10</code>, <code>ConcurrencyConflictMetrics.cs:9-10</code>); for the AI family it is on the Aspire side
-          only (<code>Extensions.Telemetry.cs:37-40</code>). A rename on one side
-          silently stops the matching export or subscription until the literal is updated. The decoupled package
-          graph is worth it; the sync discipline is real.</li>
+          <li><strong>The literal names are duplicated, and a test holds them together.</strong> The meter, activity-source, and
+          poll-span names live as string literals in the Aspire package (<code>OutboxPollFilterProcessor.cs:28-31</code>, the
+          <code>FrameworkActivitySourceNames</code> list at <code>Extensions.Telemetry.cs:87-93</code> and the <code>FrameworkMeterNames</code> list at
+          <code>:59-74</code>) and again in the defining assemblies (<code>CqrsMetrics.cs</code>, <code>OutboxMetrics.cs</code>,
+          <code>InternalCommandMetrics.cs</code>, <code>IdempotencyMetrics.cs</code>, <code>ConcurrencyConflictMetrics.cs</code>,
+          <code>AuthenticationServiceBase.cs</code> for <code>MMCA.Common.Auth</code> (<code>:224</code>), <code>SchedulerMetrics.cs</code>, <code>BrokerMetrics.cs</code>,
+          <code>McpToolAudit.cs</code>, <code>OriginSigningMetrics.cs</code>, <code>BrokerWire.cs</code> for the <code>MMCA.Common.Messaging</code> source
+          (<code>:19</code>), <code>OutputCacheMetrics.cs</code>, <code>BestEffort.cs</code>, <code>OutboxProcessor.cs</code>, <code>InternalCommandProcessor.cs</code> for
+          <code>InternalCommandPoll</code> (<code>:58</code>) and <code>AiUsageMeter.cs</code> in <code>MMCA.Common.AI</code> for <code>MMCA.Common.AI</code> (<code>:26</code>)).
+          Architecture fitness tests fail the build on a mismatch in either direction: every meter a Common package
+          creates must be in <code>FrameworkMeterNames</code> and the list may name no other (<code>FrameworkMeterExportTests.cs:17-32</code>),
+          the same holds for activity sources, and the poll filter&#39;s four constants are pinned to their owners
+          (<code>FrameworkActivitySourceExportTests.cs:28-66</code>). What stays unguarded is one name, <code>Polly</code>, that no assembly
+          here owns at all (<code>Extensions.Telemetry.cs:30</code>). The duplicated-literal note sits in a doc comment on one
+          side or both (<code>OutboxMetrics.cs:9-10</code>, <code>ConcurrencyConflictMetrics.cs:9-10</code>); for the AI family it is on the
+          Aspire side only (<code>Extensions.Telemetry.cs:37-40</code>). The decoupled package graph is worth it; every new meter
+          family is one more list entry the tests will demand.</li>
           <li><strong>Sampling trades trace completeness for cost.</strong> A sampled-out trace is gone, so deep debugging of one
-          specific request can miss it. Metrics and logs are unaffected (sampling is trace-only), so RED rates and
+          specific request can miss it. Metrics and logs are unaffected (sampling is trace-only, and the Azure
+          Monitor adapter switches off the distro&#39;s trace-based log sampler, <code>AzureMonitorExporterExtensions.cs:91</code>),
+          so RED rates and
           error counts stay whole even at a low ratio. Size the ratio to your debugging horizon, not to zero.</li>
           <li><strong>Poll-span and probe-span filtering hide steady-state activity by design.</strong> &quot;Is the poller alive and
           looping&quot; and &quot;are the probes passing&quot; are not questions traces answer once both filters are on. The
@@ -665,20 +696,20 @@
           dispatch-lag histogram (<code>:57</code>), the pending-depth gauge (<code>:75</code>), the oldest-pending-age gauge (<code>:98</code>) and
           the dead-letter counter (<code>:41-44</code>). Probe traffic is a sharper case. The probe filter itself leaves
           metrics alone, so <code>http.server.request.duration</code> and the Kestrel instruments keep it visible
-          (<code>Extensions.Telemetry.cs:98-99</code>), but only while <code>Telemetry:DisableAspNetCoreMetrics</code> is off, and both
-          production templates turn it on (<code>MMCA.ADC/infra/main.bicep:356-357</code>,
-          <code>MMCA.Store/infra/main.bicep:301-302</code>), so in production probe traffic appears on neither the trace nor
+          (<code>Extensions.Telemetry.cs:145-146</code>), but only while <code>Telemetry:DisableAspNetCoreMetrics</code> is off, and both
+          production templates turn it on (<code>MMCA.ADC/infra/main.bicep:384-385</code>,
+          <code>MMCA.Store/infra/main.bicep:315-316</code>), so in production probe traffic appears on neither the trace nor
           the metric dashboards. If you rely on poll or probe spans for a liveness check, chart the outbox metrics
           instead, and decide deliberately what answers the probe question.</li>
           <li><strong>Exporters are opt-in per host.</strong> A host that sets no <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> and makes no vendor
           adapter call emits to nothing, and a host that sets <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> without
-          calling <code>AddAzureMonitorExporter()</code> does not start at all (<code>HostIntegrationTripwire.cs:98-102</code>). And four
+          calling <code>AddAzureMonitorExporter()</code> does not start at all (<code>HostIntegrationTripwire.cs:91-95</code>). And four
           of the six cost knobs (the three <code>Disable*</code> metric knobs and the sample ratio) fail toward keeping data
           (higher cost), not toward silence, so a misconfigured value is a possible cost surprise, never a silent
           data gap. The two exceptions are deliberate and documented, and both fail toward a smaller bill: the
           Polly duration histograms stay off unless a host opts in, so a typo never adds a high-volume stream
-          (<code>Extensions.Telemetry.cs:208-213</code>), and the probe-telemetry filter defaults to on, because probe chatter
-          is ingestion nobody wants billed (<code>Extensions.Telemetry.cs:221-226</code>). That is the intended bias, but it
+          (<code>Extensions.Telemetry.cs:262-266</code>), and the probe-telemetry filter defaults to on, because probe chatter
+          is ingestion nobody wants billed (<code>Extensions.Telemetry.cs:275-279</code>, read at <code>:283-284</code>). That is the intended bias, but it
           is a bias worth naming.</li>
           </ul>
           <h2 id="apply-this-even-without-mmca">Apply this even without MMCA</h2>
@@ -715,20 +746,22 @@
           have.</strong></p>
           <hr>
           <p><strong>What we covered:</strong> why auto-instrumentation is structurally blind to the CQRS pipeline and the outbox, how
-          one <code>ConfigureOpenTelemetry</code> call in the shared Aspire defaults wires logs, metrics, and traces plus eleven
+          one <code>ConfigureOpenTelemetry</code> call in the shared Aspire defaults wires logs, metrics, and traces plus thirteen
           framework meters (<code>MMCA.Common.Cqrs</code> RED histograms plus its cache and short-circuit counters, the
           <code>MMCA.Common.Outbox</code> counters, histogram and two gauges, the <code>MMCA.Common.InternalCommands</code> drain and lane
           instruments, the <code>MMCA.Common.Idempotency</code> counters, the <code>MMCA.Common.Persistence</code>
           <code>persistence.concurrency.conflict</code> counter, the <code>MMCA.Common.Auth</code> sign-in counter, the
-          <code>MMCA.Common.Scheduler</code> run, duration and lag instruments, and the <code>MMCA.Common.Broker</code>,
-          <code>MMCA.Common.OutputCache</code>, <code>MMCA.Common.BestEffort</code> and <code>MMCA.Common.AI</code> streams) plus Polly&#39;s resilience
+          <code>MMCA.Common.Scheduler</code> run, duration and lag instruments, the <code>MMCA.Common.OriginSigning</code> verification
+          counter, and the <code>MMCA.Common.Broker</code>, <code>MMCA.Common.Mcp</code>, <code>MMCA.Common.OutputCache</code>,
+          <code>MMCA.Common.BestEffort</code> and <code>MMCA.Common.AI</code> streams) plus Polly&#39;s resilience
           meter on
           every host, how six
           cost knobs (<code>Telemetry:DisableAspNetCoreMetrics</code>, <code>Telemetry:DisableHttpClientMetrics</code>,
           <code>Telemetry:DisableRuntimeMetrics</code>, <code>Telemetry:EnablePollyDurationMetrics</code>, <code>Telemetry:TracesSampleRatio</code>
           and <code>Telemetry:FilterProbeTelemetry</code>)
           trim spend without going dark, why a drop <code>View</code> is what makes a metrics toggle authoritative over the
-          Azure Monitor distro, how <code>OutboxPollFilterProcessor</code> drops idle poll spans from two drains before export
+          Azure Monitor distro, how the sample ratio reaches the Azure Monitor distro&#39;s own sampler, how
+          <code>OutboxPollFilterProcessor</code> drops idle poll spans from two drains before export
           while real work survives, how the exporters are wired (OTLP from its environment variable in the core,
           Azure Monitor through the explicit <code>AddAzureMonitorExporter()</code> adapter call every deployed host makes
           after <code>AddServiceDefaults()</code>, with both misorderings failing loudly), and how the SLO alerts that actually page

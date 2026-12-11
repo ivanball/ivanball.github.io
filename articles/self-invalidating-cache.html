@@ -165,9 +165,9 @@
           <h1 id="the-self-invalidating-cache-that-lives-in-the-pipeline-not-your-handlers">The self-invalidating cache that lives in the pipeline, not your handlers</h1>
           <p class="article-meta"><time datetime="2026-07-17T12:07:08Z">July 17, 2026</time> <span aria-hidden="true">·</span> Ivan Ball-llovera <span aria-hidden="true">·</span> <a href="https://medium.com/@ivanball76/the-self-invalidating-cache-that-lives-in-the-pipeline-not-your-handlers-e11548062d2f" target="_blank" rel="noopener">Also on Medium ↗</a></p>
           <figure class="article-hero"><img src="../assets/img/articles/article-19.webp" srcset="../assets/img/articles/article-19.webp 800w, ../assets/img/articles/article-19-1600.webp 1600w" sizes="(max-width: 900px) 100vw, 900px" alt="" width="800" height="420" decoding="async"></figure>
-          <p class="article-subtitle">A read-through cache is easy. Keeping it correct is the hard part. Here is a cache where a
-          write invalidates the reads it staled automatically, because invalidation lives in the pipeline instead
-          of in every handler.</p>
+          <p class="article-subtitle">A read-through cache is easy. Keeping it correct is the hard part. Here is an opt-in cache
+          where a write invalidates the reads it staled automatically, because invalidation lives in the pipeline
+          instead of in every handler.</p>
           <hr>
           <p>Adding a cache is the easy 80%. Here is the read path almost everyone writes first:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> cached = <span class="hljs-keyword">await</span> _cache.GetAsync&lt;ProductDto&gt;(key);
@@ -189,9 +189,15 @@
           reads is a cross-cutting concern, not part of the use case. Tie the two together and you get the failure
           mode above: invalidation is correct only in the handlers where someone remembered it.</p>
           <p>The fix is the same Decorator-pattern move the whole CQRS pipeline is built on (covered in the pipeline
-          deep-dive). The cache logic lives in two decorators that wrap <em>every</em> command and query, and a handler
-          opts into caching by implementing a marker interface, not by calling the cache. The read path caches. The
-          write path invalidates. The handler does neither.</p>
+          deep-dive). The cache logic lives in two decorators that the pipeline adds when a host opts in with one
+          call, <code>services.AddQueryCaching()</code>, and a handler opts into caching by implementing a marker interface, not
+          by calling the cache. The read path caches. The write path invalidates. The handler does neither.</p>
+          <p>The host opt-in is deliberate. Without <code>AddQueryCaching()</code> the pair is left out of both pipelines, every
+          other decorator keeps its position, and the two marker interfaces are inert: no query is served from or
+          written to the cache and no command evicts a prefix, so a host that caches no query results never pays
+          for invalidating keys nothing populates. With it, the pair sits between Logging and Validating in both
+          pipelines. The call is a flag the decorator registration reads, so it runs before the pipeline is sealed,
+          and after the seal it throws rather than quietly doing nothing.</p>
           <h2 id="the-cache-abstraction">The cache abstraction</h2>
           <p>The whole subsystem is small and deliberate. The Application layer depends on one port:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">interface</span> <span class="hljs-title">ICacheService</span>
@@ -202,44 +208,51 @@
     <span class="hljs-function">Task <span class="hljs-title">SetAsync</span>&lt;<span class="hljs-title">T</span>&gt;(<span class="hljs-params"><span class="hljs-built_in">string</span> key, T <span class="hljs-keyword">value</span>, TimeSpan? expiration = <span class="hljs-literal">null</span>, CancellationToken ct = <span class="hljs-literal">default</span></span>)</span>;
     <span class="hljs-function">Task <span class="hljs-title">RemoveAsync</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> key, CancellationToken ct</span>)</span>;
     <span class="hljs-function">Task <span class="hljs-title">RemoveByPrefixAsync</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> prefix, CancellationToken ct</span>)</span>;   <span class="hljs-comment">// the load-bearing one</span>
-    <span class="hljs-function"><span class="hljs-title">Task</span>&lt;<span class="hljs-title">long</span>&gt; <span class="hljs-title">IncrementAsync</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> key, TimeSpan expiration, CancellationToken ct</span>)</span>;
     <span class="hljs-function"><span class="hljs-title">Task</span>&lt;<span class="hljs-title">T</span>&gt; <span class="hljs-title">GetOrCreateAsync</span>&lt;<span class="hljs-title">T</span>&gt;(<span class="hljs-params"><span class="hljs-built_in">string</span> key, Func&lt;CancellationToken, Task&lt;T&gt;&gt; factory,
                                 TimeSpan? expiration = <span class="hljs-literal">null</span>, CancellationToken ct = <span class="hljs-literal">default</span></span>)</span>;
 }</code></pre>
-          <p>Four cache operations, two specialized reads, a counter primitive, and one composed read-through helper.
-          <code>RemoveByPrefixAsync</code> is the member that earns its keep. It is what lets a single write evict a whole <em>family</em> of cached reads
+          <p>Four cache operations, two specialized reads, and one composed read-through helper: seven members, every
+          one abstract, so each shipped store implements all of them in full. <code>RemoveByPrefixAsync</code> is the member
+          that earns its keep. It is what lets a single write evict a whole <em>family</em> of cached reads
           (every paged and filtered view under one prefix) in one call, without enumerating individual keys. It is
           also why the backends had to be hand-built rather than pulled off the shelf: <code>IMemoryCache</code> has no key
-          enumeration, and <code>IDistributedCache</code> has no prefix delete. Four of the eight are default interface
-          members, so a hand-written implementer keeps compiling when one is added.</p>
+          enumeration, and <code>IDistributedCache</code> has no prefix delete.</p>
+          <p>What the port leaves out is just as deliberate. Counters (the brute-force and rate-limit counts of
+          ADR-029) live in a port of their own, <code>ICounterStore</code>, with three members: <code>IncrementAsync</code>, <code>GetAsync</code>
+          and <code>ResetAsync</code>. A counter needs an atomic increment and an expiry anchored to its first increment, and a
+          cache entry written through a get and a set can give neither. The window is fixed: the increment that
+          creates a counter sets its lifetime and later increments never extend it, so a caller who keeps hitting a
+          counter cannot hold it open. <code>AddCaching</code> registers it with the choice the distributed lock makes: a Redis
+          store when an <code>IConnectionMultiplexer</code> is registered, so every replica counts against one number, and a
+          process-local store otherwise. The Redis store keeps each counter as one plain Redis string under its own
+          <code>ctr:</code> segment, incremented and given its TTL by a single Lua script, so the increment is atomic and a
+          counter never shares a key with a distributed-cache entry. A Redis fault never fails the caller: the store
+          logs a warning at most once a minute and counts in the process until Redis answers again, so a limit keeps
+          applying per replica instead of failing every request or switching off.</p>
           <p>The prefix carries one rule of its own: it is empty or it ends at a <code>:</code> boundary (<code>&quot;Catalog:Products:&quot;</code>,
           never <code>&quot;Catalog:Prod&quot;</code>), and every shipped store rejects anything else with an <code>ArgumentException</code>. The
           rule is what lets the shared store invalidate without walking its keyspace, as the backend section below
           shows, and enforcing it in every store means a prefix behaves the same on a laptop and in production.</p>
           <p>The two specialized reads each close a gap a plain <code>GetAsync</code> leaves open. <code>TryGetAsync</code> reports
           presence separately from the value, because for a value type a miss and a cached <code>default</code> (<code>0</code>,
-          <code>false</code>, <code>Guid.Empty</code>) look identical. The default member infers presence from a non-null <code>GetAsync</code>
-          result, which is exact for reference and nullable types, and both shipped stores override it with
-          a real presence check. <code>HybridCache</code> has no presence-reporting read, so the hybrid store asks for the
+          <code>false</code>, <code>Guid.Empty</code>) look identical. The interface offers no fallback for it: its remarks require every
+          implementation to report real presence, because inferring it from a non-null <code>GetAsync</code> result would
+          report a value-type miss as found. The memory store matches on the stored object, so a type mismatch or a
+          stored null is a clean miss. <code>HybridCache</code> has no presence-reporting read, so the hybrid store asks for the
           entry with a factory that throws a tagged miss: a hit never calls it, and the thrown sentinel reads as
           not found, so a cached <code>0</code> or <code>false</code> still counts as a hit.
           <code>GetFromSharedStoreAsync</code> reads the shared store and never a process-local copy, for values whose change
           on one replica must be visible on every other replica at once: single-use records (an OAuth exchange
-          code, a password-reset or email-confirmation token, the last accepted second-factor time step), the
-          registration counter read, Store&#39;s guest-checkout throttle counter read, and the two flags whose removal must be seen everywhere (the login lockout
-          flag and the soft-deleted-user marker). The hybrid backend below is the store that overrides it.
-          (<code>IncrementAsync</code> is the single entry point for the brute-force and rate-limit counters of ADR-029
-          instead of a read-then-write pair at each call site. The memory backend keeps the interface default and
-          the hybrid backend overrides it, both with the same read-modify-write shape rather than a Redis <code>INCR</code>,
-          because the distributed cache stores every entry as a Redis hash and an <code>INCR</code> string at the same key
-          would fail the next read with <code>WRONGTYPE</code>: the member buys one call site, not atomicity. The hybrid
-          override keeps both legs on L2, so no replica counts from a stale local copy.)</p>
-          <p><code>GetOrCreateAsync</code> is the most interesting of the default members, because of who does <em>not</em> use
-          it. Its default body is get, then take a per-key lock from a process-wide stripe, double-check, run the
-          factory, store the result; the hybrid store overrides it with <code>HybridCache</code>&#39;s own call, which folds the
-          same double-check and stampede protection into one call and keeps the same guarantees (unconditional
-          storage, protection per process), so the hybrid store overrides all four default members. That is the
-          read-through shape the query decorator below implements, offered to the callers that are not queries. The decorators still do not route through it, and
+          code, a password-reset, email-confirmation or sign-in-link token, a passkey challenge, the last accepted
+          second-factor time step) and the three flags whose set or removal must be seen everywhere (the login
+          lockout flag, the soft-deleted-user marker and the view-as ended marker). ADC&#39;s sign-in-link invitation
+          sent marker reads through it too. The memory store answers it exactly as <code>GetAsync</code>, since it has no tier
+          other than the process; the hybrid backend below reads past its L1.</p>
+          <p><code>GetOrCreateAsync</code> is the most interesting member, because of who does <em>not</em> use it. The memory store
+          spells it out: get, then take a per-key lock from a stripe the store instance owns, double-check, run the
+          factory, store the result. The hybrid store hands it to <code>HybridCache</code>&#39;s own call, which folds the same
+          double-check and stampede protection into one call and keeps the same guarantees (unconditional storage,
+          protection per process). That is the read-through shape the query decorator below implements, offered to the callers that are not queries. The decorators still do not route through it, and
           the interface says so in its own remarks: <code>GetOrCreateAsync</code> caches whatever the factory returns,
           unconditionally, including a failed <code>Result</code>. The decorator must not, so it keeps its own
           read/execute/write sequence. A convenience helper that quietly relaxes a correctness rule is worth having
@@ -254,14 +267,18 @@
           registration in either call order. A host that registers a real distributed cache (an <code>IDistributedCache</code>
           that is not the default <code>MemoryDistributedCache</code>, typically Redis) without that call does not fall back
           to memory: resolving <code>ICacheService</code> throws an <code>InvalidOperationException</code> that names the missing call,
-          because a silent in-process fallback would make single-use records, counters and the lockout flag
-          per-replica. No flag, no per-environment branch in application code, and no way to end up on the wrong
+          because a silent in-process fallback would make single-use records and the lockout flag per-replica. No
+          flag, no per-environment branch in application code, and no way to end up on the wrong
           backend quietly:</p>
           <ul>
-          <li><strong><code>MemoryCacheService</code></strong> is the single-instance fast path. Because <code>IMemoryCache</code> cannot enumerate its
-          own keys, it maintains a side <code>ConcurrentDictionary</code> key set so it can satisfy <code>RemoveByPrefixAsync</code>,
-          and keeps that index honest with a post-eviction callback so expired entries prune themselves rather
-          than leaking.</li>
+          <li><strong><code>MemoryCacheService</code></strong> is the single-instance fast path. <code>IMemoryCache</code> cannot enumerate its own
+          keys, so it invalidates the way the hybrid store below does, with generation tokens, held in the
+          process: <code>RemoveByPrefixAsync</code> replaces one token, every entry under the prefix stops being addressed
+          at once, and the orphans stay in memory, unreachable, until their TTL. That cost is bounded: the store
+          owns a cache instance of its own, size-limited to <code>Cache:MemoryEntryLimit</code> entries (100,000 by
+          default), so a high-cardinality key set or a pile of invalidated entries cannot grow the process
+          without bound, while the host&#39;s shared <code>IMemoryCache</code> stays unlimited for the framework&#39;s other
+          writers.</li>
           <li><strong><code>HybridCacheService</code></strong> puts an in-process L1 in front of the distributed L2, over
           <code>Microsoft.Extensions.Caching.Hybrid</code>, so a repeat read inside one replica never leaves the process
           while invalidation still crosses replicas. It is the only cache service over a shared store, and its
@@ -321,18 +338,21 @@
           wrote. The guarantee is per process, not cluster-wide, and deliberately so: a shared-cache deployment
           gets at most one execution per instance, which is harmless duplication rather than a distributed lock.
           The wait on that lock is itself bounded and fail-open: <code>QueryCachePipelineSettings.PopulateLockTimeout</code>
-          (bound from <code>Cache:PopulateLockTimeout</code>, unbounded by default) arms a linked cancellation budget, and a
+          (bound from <code>Cache:PopulateLockTimeout</code>, five seconds by default, where zero or a negative value means no
+          bound) arms a linked cancellation budget, and a
           waiter that exhausts it logs at Debug, counts a miss, and runs the query uncached instead of failing,
           while a genuine cancellation still propagates. Stampede protection is an optimization, so it degrades
           like one. A query that does not implement the interface is passed straight through, paying nothing.</p>
-          <p>Be honest about adoption, too. No query in the deployed ADC or Store services implements
-          <code>IQueryCacheable</code>, and ADC pins that for its now/next feed with a test, because the 60-second output cache
-          is the single cache there and a decorator cache underneath would double the staleness. The Helpdesk
-          reference app&#39;s ticket-by-id read is the one adopter. So in the deployed services the read-heavy public
-          traffic is cached at the edge tier below, the Tier-1 substrate is carried by its direct consumers, and the
-          many ADC and Store commands that implement <code>ICacheInvalidating</code> run the write path against keys no query
-          decorator wrote. The pipeline is ready the moment a query opts in; today it is mostly a contract waiting
-          for one.</p>
+          <p>Be honest about adoption, too. Of the three consuming apps, only the Helpdesk reference app calls
+          <code>AddQueryCaching()</code>, and its ticket-by-id read is the one query that implements <code>IQueryCacheable</code>. ADC and
+          Store never make the call, so neither caching decorator is registered in their deployed services: the
+          pipeline caches no query there and no command runs the write path below. No ADC or Store type implements
+          <code>ICacheInvalidating</code> either; the framework&#39;s generic update and delete commands carry the marker, and
+          there it is inert. ADC also pins the decision for its now/next feed with a test, because the 60-second
+          output cache is the single cache there and a decorator cache underneath would double the staleness. So in
+          the deployed services the read-heavy public traffic is cached at the edge tier below and the Tier-1
+          substrate is carried by its direct consumers. Opting in takes one host call plus a marker on the query,
+          and nothing in a handler.</p>
           <h2 id="the-write-path-invalidate-on-success-outside-the-transaction">The write path: invalidate on success, outside the transaction</h2>
           <p>A command invalidates by implementing <code>ICacheInvalidating</code>, which exposes a <code>CachePrefix</code>. The
           <code>CachingCommandDecorator</code> runs the inner handler first, then evicts:</p>
@@ -347,19 +367,23 @@
           <code>ICacheInvalidating</code> implementer that does not take the generic form, or that declares its own
           <code>CachePrefix</code> on it, unless the type is listed in <code>AllowedCustomPrefixTypes</code>. So a hand-written prefix
           like the one above passes only as a deliberate, allow-listed exception.</p>
-          <p>The decorator calls <code>RemoveByPrefixAsync(&quot;Catalog:Products:&quot;)</code> only when <strong>three conditions</strong> hold: the
-          command implements <code>ICacheInvalidating</code>, its <code>CachePrefix</code> is not blank, <em>and</em> the <code>Result</code> is not a
-          failure. The blank-prefix guard is not a formality: <code>RemoveByPrefixAsync(&quot;&quot;)</code> would evict the entire
-          cache, so an empty or whitespace prefix is the deliberate opt-out for a command that carries a defaulted
-          prefix. Two consequences follow that matter:</p>
+          <p>The decorator calls <code>RemoveByPrefixAsync(&quot;Catalog:Products:&quot;)</code> when the command implements
+          <code>ICacheInvalidating</code> <em>and</em> its <code>CachePrefix</code> is not blank, unless the handler returned a failed <code>Result</code>.
+          The blank-prefix guard is not a formality: <code>RemoveByPrefixAsync(&quot;&quot;)</code> would evict the entire cache, so an
+          empty or whitespace prefix is the deliberate opt-out for a command that carries a defaulted prefix. Three
+          consequences follow that matter:</p>
           <ul>
-          <li><strong>Failed commands skip invalidation.</strong> If the write did not persist, there is nothing stale to evict, so
-          the cache is left intact. (This is the same business-failure rule the transactional decorator follows:
-          a failed <code>Result</code> rolls the transaction back, exactly like an exception, and skips invalidation.)</li>
+          <li><strong>A failed <code>Result</code> skips invalidation.</strong> A failure result persisted nothing, so there is nothing stale
+          to evict and valid entries stay. (The transactional decorator follows the same business-failure rule: a
+          failed <code>Result</code> rolls the transaction back.)</li>
+          <li><strong>An exception does not skip it.</strong> A handler that throws still gets the eviction and its delayed
+          follow-up, and the exception is then rethrown unchanged. A throw can come after the write committed: a
+          post-save hook runs after the save of a command that is not <code>ITransactional</code>, and skipping the eviction
+          there would leave entries stale until their TTL. When the throw rolled the write back instead, the
+          eviction costs one cache miss, which is the cheap side of that trade.</li>
           <li><strong>Invalidation runs outside the transaction boundary.</strong> Because the caching decorator sits <em>outside</em> the
-          transactional decorator in the pipeline, eviction happens after the inner transaction has committed.
-          Eviction is against committed state, never in-flight state. You can never evict valid cache for a
-          mutation that then rolls back.</li>
+          transactional decorator in the pipeline, eviction happens after the inner transaction has committed or
+          rolled back, never against in-flight state.</li>
           </ul>
           <p>That prefix eviction clears every read the mutation could have staled. The price change under
           <code>&quot;Catalog:Products:&quot;</code> drops the single-product read <em>and</em> every paged and filtered product list cached
@@ -429,12 +453,14 @@
           </ul>
           <p>The stampede stripe locks the same scoped key, so one tenant never waits on another tenant&#39;s lock. And the
           honest limit: this lives in the decorators, so code that resolves <code>ICacheService</code> directly gets no tenant
-          prefix at all. Today&#39;s direct consumers (login and registration counters, OAuth exchange state,
-          idempotency records, password-reset and email-confirmation tokens, the last accepted second-factor time
-          step, the soft-deleted marker, ADC&#39;s ticket-claim attempt counter and sign-in-link invitation sent marker,
-          Store&#39;s guest-checkout throttle counter) are keyed by subject already (a user, an invitation, a hashed
-          recipient address), and Store&#39;s cache of Stripe webhook signing secrets is keyed by endpoint, so they are safe by the shape of their keys rather than by a rule that would catch the
-          next one. The rest of the tenancy model (resolution middleware, the named query filter, the write
+          prefix at all. Today&#39;s direct consumers (OAuth exchange state, idempotency records, password-reset,
+          email-confirmation and sign-in-link tokens, passkey challenges, the last accepted second-factor time step,
+          the lockout flag, the soft-deleted and view-as ended markers, ADC&#39;s sign-in-link invitation sent marker)
+          are keyed by subject already (a user, a grant, an invitation, a hashed recipient address), and Store&#39;s
+          cache of Stripe webhook signing secrets is keyed by endpoint, so they are safe by the shape of their keys
+          rather than by a rule that would catch the next one. The counters (login and registration, ADC&#39;s
+          ticket-claim attempts, Store&#39;s guest-checkout throttle) are not cache consumers at all: they go through
+          <code>ICounterStore</code>. The rest of the tenancy model (resolution middleware, the named query filter, the write
           interceptor, database-per-tenant routing) is ADR-073&#39;s, and belongs to the multi-tenancy deep-dive.</p>
           <p>The second transformation answers the parameter that is never on the request: who is asking. A query
           implementing <code>IUserScopedRequest</code> (a &quot;my orders&quot; or &quot;my profile&quot; read) has its key scoped to the caller
@@ -523,10 +549,15 @@
           reaches a query handler. Store&#39;s Catalog runs three such policies, <code>CategoriesCache</code> and
           <code>ProductImagesCache</code> at 5 minutes and <code>ProductsCache</code> at 60 seconds, because a product payload carries
           each variant&#39;s effective price, which moves on the clock when a discount window opens or closes with no
-          mutation to evict on; ADC&#39;s Conference service runs twelve output-cache policies, ten at 5 minutes and
-          two at 60 seconds where the payload turns over faster. This is also the lever ADR-019 leans on: the global rate limiter partitions by authenticated user
-          and routes anonymous traffic to a <code>NoLimiter</code> partition (anonymous SignalR hub requests are the one
-          exception, metered per IP), so output caching, not a throttle, is what absorbs that load.</p>
+          mutation to evict on; ADC&#39;s Conference service runs eleven output-cache policies, nine at 5 minutes and
+          two (<code>NowNextCache</code> and <code>BookmarkCountsCache</code>) at 60 seconds where the payload turns over faster, all over
+          a deny-by-default <code>NoCache</code> base policy the composed service host adds, so only an endpoint that names a
+          policy is cached. This is also the lever ADR-019 leans on: the global rate limiter partitions by
+          authenticated user, and anonymous traffic is metered per client address at
+          <code>RateLimiting:AnonymousPermitLimit</code> (300 by default, with anonymous SignalR hub requests on a window of
+          their own), or not at all where that setting is 0, which is how ADC runs the services behind its gateway,
+          whose edge limiter meters per IP. Either way a throttle only caps the load; output caching is what
+          absorbs it.</p>
           <p>The sharp mismatch sits in ASP.NET Core&#39;s built-in default output-cache policy, which
           refuses <em>both</em> cache lookup and cache storage for any request carrying an <code>Authorization</code> header or an
           authenticated identity. The framework UI attaches a Bearer token to <em>every</em> outgoing API request,
@@ -548,7 +579,9 @@
           default except where it deliberately differs: it does not bail out on an <code>Authorization</code> header or an
           authenticated identity, and it varies the cache key by the resolved tenant (<code>VaryByValues[&quot;t&quot;]</code>, the
           mirror of the <code>t:{tenantId}</code> prefix the decorators apply), because one path and query mean different rows
-          per tenant and the entry is shared. It also turns off request coalescing (<code>AllowLocking = false</code>): the
+          per tenant and the entry is shared, and on a host that versions its API it varies the key by the resolved
+          version (<code>VaryByValues[&quot;v&quot;]</code>), so a v1 body is never replayed to a v2 request on the same path, while a
+          request whose version cannot be read is neither served from nor stored into the cache. It also turns off request coalescing (<code>AllowLocking = false</code>): the
           built-in default makes concurrent misses for one key wait on the first request&#39;s execution, which runs
           under that request&#39;s <code>RequestAborted</code> token, so one disconnecting client would cancel the shared query
           and answer 500 to every waiter. The price is that simultaneous misses each run the query once, so the
@@ -571,9 +604,10 @@
           response varies for nobody. When the elevated payload is gated by a permission rather than a role, a
           second constructor takes bypass permissions too: ADC&#39;s <code>SessionsCache</code> also bypasses any caller holding
           <code>conference:session-assets:manage</code>, by claim, by role or by stored grant, so a grant held outside the two privileged
-          roles neither reads the public entry nor stores into it. The twelfth policy, <code>ConferenceCache</code>, stays on
-          the built-in default semantics on purpose: a permission-gated controller also references it, and a
-          cached hit is served before MVC&#39;s filters run, so the public policy must never back that endpoint.</p>
+          roles neither reads the public entry nor stores into it. Every policy Conference registers is a
+          public-endpoint policy; an endpoint that names none falls through to the <code>NoCache</code> base and is never
+          cached, which is the safe default for a permission-gated controller, because a cached hit is served
+          before MVC&#39;s filters run.</p>
           <h3 id="crossing-a-service-boundary-with-a-tag-eviction-event">Crossing a service boundary with a tag-eviction event</h3>
           <p>The edge tier&#39;s other limit is structural rather than sharp. <code>IOutputCacheStore</code> is a per-host store,
           so a host can evict its own tags and nothing else. In a database-per-service system the write that
@@ -625,12 +659,13 @@
           wires one.</strong> The multiplexer holds the generation tokens, which is what carries an invalidation to
           every replica. All seven ADC and Store services reach Redis through one framework wrapper,
           <code>builder.AddRedisCaching()</code>, called once by the composed service host, which registers the distributed
-          cache and the multiplexer together and no-ops when the named connection string is blank, so whenever
-          Redis is configured, prefix-based invalidation reaches every replica (against whatever a query
-          decorator wrote, which in the deployed services is nothing, per the read-path section). The host calls
-          that wrapper rather than Aspire&#39;s integrations directly, because the raw integrations register an
-          untagged Redis health check that gates readiness (ADR-025). In-memory mode needs no multiplexer at all:
-          <code>MemoryCacheService</code> removes by prefix in-process through its tracked key set. On the hybrid backend
+          cache and the multiplexer together and no-ops when the named connection string is blank, so in a host
+          that opts into query caching, prefix-based invalidation reaches every replica whenever Redis is
+          configured. (ADC and Store do not opt in, so no prefix invalidation runs in their services at all, per
+          the read-path section.) The host calls that wrapper rather than Aspire&#39;s integrations directly, because
+          the raw integrations register an untagged Redis health check that gates readiness (ADR-025). In-memory
+          mode needs no multiplexer at all: <code>MemoryCacheService</code> removes by prefix by replacing a process-local
+          generation token, which is all a single-instance host needs. On the hybrid backend
           with no multiplexer the tokens live in the process, so an invalidation still takes effect where it ran
           but reaches no other replica, whose entries expire on their TTL alone (for a decorator-cached query, its
           declared <code>CacheDuration</code>). That does not fail silently: it is warned once (<code>Interlocked</code>-guarded, so a
@@ -666,10 +701,11 @@
           partial outage, where L2 reads succeed but generation reads fail, within the outage&#39;s length plus one
           local duration). The local duration is 30 seconds by default (<code>Cache:LocalCacheDuration</code> retunes it).
           Single-use
-          records, counters, and the flags that must clear everywhere at once (the login lockout flag and the
-          soft-deleted-user marker) read through <code>GetFromSharedStoreAsync</code> or increment on L2 and skip L1
-          entirely, so that window never applies to a token that must not be used twice or a flag that must not
-          linger. That is a deliberate trade, and it is the same order of
+          records and the three flags that must clear everywhere at once (the login lockout flag, the
+          soft-deleted-user marker and the view-as ended marker) read through <code>GetFromSharedStoreAsync</code> and skip
+          L1 entirely, and counters are not in the cache at all (they live in the counter store, atomic on
+          Redis), so that window never applies to a token that must not be used twice, a flag that must not
+          linger, or a count. That is a deliberate trade, and it is the same order of
           staleness as the delayed second eviction the write path already performs.</li>
           <li><strong>The edge tier trades a data-leak risk for its speed.</strong> <code>PublicEndpointOutputCachePolicy</code> serves one
           cached response verbatim to every later caller, so it is safe only on endpoints that are
@@ -702,8 +738,8 @@
           allocation-ceiling or ratio regression, so it is a real latency-regression gate, not just a runs-clean
           smoke. It is a required merge gate too: its context is in the branch&#39;s required status checks, so a
           regression it catches blocks the merge. One caveat still keeps it from covering this design: the harness
-          lives outside the <code>.slnx</code>, and its two suites benchmark the specification compiled-cache and composition
-          plus the query filter/sort/shape pipeline, not these cache decorators. The caching design is sound, but
+          lives outside the <code>.slnx</code>, and its three suites benchmark the specification compiled-cache and
+          composition, the query filter/sort/shape pipeline, and <code>JwtTokenInfo</code>, not these cache decorators. The caching design is sound, but
           its effect on the cache path is still not measured.</li>
           </ul>
           <p>None of these are reasons to scatter invalidation back into handlers. They are the reasons to design your
@@ -712,9 +748,11 @@
           <p>The pattern ports to any stack with a decoratable handler pipeline:</p>
           <ol>
           <li>Put the cache behind a <strong>port</strong> the business layer depends on (<code>Get</code>, <code>Set</code>, <code>Remove</code>,
-          <code>RemoveByPrefix</code>), and choose the backend at the composition root.</li>
+          <code>RemoveByPrefix</code>), and choose the backend at the composition root. Keep counters in a port of their
+          own: a cache entry written through a get and a set cannot be incremented atomically.</li>
           <li>Cache on the <strong>read decorator</strong>, never inside the query handler, and never cache a failure result.</li>
-          <li>Invalidate on the <strong>write decorator</strong>, on success only, and <strong>after</strong> the transaction commits.</li>
+          <li>Invalidate on the <strong>write decorator</strong>, <strong>after</strong> the transaction, and skip it only for a business
+          failure: a handler that throws may already have committed.</li>
           <li>Invalidate by <strong>prefix</strong>, not by enumerating keys, so one write clears every read it could have staled.</li>
           <li>Accept that <strong>key correctness is yours</strong>: design the key-and-prefix mapping deliberately and test it.</li>
           <li>If entries are scoped to anything the cache itself cannot see (a tenant, a caller, a region), apply
@@ -729,10 +767,11 @@
           discipline into the pipeline and your handlers stop carrying it, one missing eviction at a time.</strong></p>
           <hr>
           <p><strong>What we covered:</strong> why scattering cache invalidation across handlers goes stale by omission, how
-          MMCA.Common&#39;s <code>ICacheService</code> port plus two pipeline decorators cache reads and invalidate writes
-          automatically, how one contract over two backends (in-process memory, and the two-level hybrid every
+          MMCA.Common&#39;s <code>ICacheService</code> port plus two opt-in pipeline decorators cache reads and invalidate writes
+          automatically, why counters sit in a port of their own, how one contract over two backends (in-process memory, and the two-level hybrid every
           Redis-configured service must run) keeps the same code coherent from monolith to scaled-out service, why
-          invalidation runs on success outside the transaction and then runs again five seconds later, which two
+          invalidation runs outside the transaction, skips only a failed <code>Result</code>, and then runs again five seconds
+          later, which two
           pieces of key construction the framework takes over for you (the tenant prefix and the caller suffix),
           why every cache call is fail-open
           so an outage degrades to uncached reads instead of 500s, what <code>BestEffort.ExecuteAsync</code> makes of that

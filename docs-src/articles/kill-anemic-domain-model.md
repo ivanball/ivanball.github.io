@@ -3,8 +3,8 @@
 > Series: MMCA.Common · Article #5 · Pillar P2 · Group G02 · Rubric §4 · ADR-068 · ADR-115 · ADR-129 ·
 > Status: grounded in `MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/` (the three entity
 > rungs), `MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/` and `.../Identifiers/`,
-> `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs`
-> and `.../Rules/Domain/ArchitectureRules.Entities.cs`,
+> `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs`,
+> `.../Bases/Domain/SoftDeleteEnforcementTestsBase.cs` and `.../Rules/Domain/ArchitectureRules.Entities.cs`,
 > `Website/docs-src/onboarding/group-02-domain-building-blocks.md`,
 > `Website/docs-src/adr/068-value-objects-as-validated-primitives.md`,
 > `Website/docs-src/adr/115-strongly-typed-identifiers-opt-in.md` and
@@ -67,7 +67,7 @@ the invariant. If you are holding an `Order`, it is valid, by construction.
 
 ## The MMCA answer: a three-rung hierarchy, one capability per rung
 
-MMCA.Common builds every entity on a three-class inheritance chain. Read it bottom-up; each rung adds
+MMCA.Common builds its entities on a three-class inheritance chain. Read it bottom-up; each rung adds
 exactly one capability.
 
 ```
@@ -76,8 +76,10 @@ BaseEntity<TId>                    // identity
       -> AuditableAggregateRootEntity<TId>   // + domain events, child-collection helpers
 ```
 
-**`BaseEntity<TId>`** is almost nothing: a single `required init TId Id` with a `where TId : notnull`
-constraint. The `required init` is the load-bearing choice. A factory method sets `Id` once at
+**`BaseEntity<TId>`** carries identity and nothing else: a `required init TId Id` with a
+`where TId : notnull` constraint, plus identity equality (`Equals`, `GetHashCode` and `==` / `!=`
+compare the concrete type and the id, and two transient instances whose ids are still the default are
+never equal). The `required init` is the load-bearing choice. A factory method sets `Id` once at
 construction, and `init` makes it immutable thereafter, while EF Core still materializes existing rows
 through the parameterless constructor and assigns `Id` via the same `init` accessor. One identity, set
 once, never reassigned, on both the application path and the persistence path.
@@ -98,6 +100,11 @@ overridable `ValidateSetItems` hook so a root can veto removing, say, a shipped 
 failure), and the rest of the child lifecycle in `RemoveChildOrNotFound`, `RestoreChild` and
 `DeleteChildren`. Only aggregate roots raise domain events, which is how the persistence layer knows
 where to look.
+
+One optional rung extends the top of the chain rather than changing it.
+`ProcessManagerAggregateRoot<TId>` derives from `AuditableAggregateRootEntity<TId>` for an aggregate
+that *is* the state of a long-running process, and it adds behavior only: no property and no field, so
+deriving from it leaves the EF model untouched. Store's `Order` is built on it.
 
 ### The factory method that returns Result
 
@@ -162,18 +169,19 @@ match, not because they are the same row.
 
 Each concrete value object (`Email`, `Money`, `Address`) uses the same private-constructor
 plus static `Create` returning `Result<T>` idiom, so an invalid `Email` simply cannot be constructed.
-The validation lives in static *invariants* classes (`EmailInvariants`, `AddressInvariants`). Only
-`AddressInvariants`'s `MaxLength` fields are actually reused elsewhere, and both reuse sites sit
-inside MMCA.Common: `AddressValidationRules` reads them for FluentValidation, and the `OwnsAddress`
-mapping extension reads the same six fields for `HasMaxLength` on the owned `Address` columns, so a
-consuming app (Store's `CustomerConfiguration`) gets the field-length rule from one source of truth
-through a single `builder.OwnsAddress(p => p.Address);` call that names no length itself.
-`EmailInvariants.MaxLength` does not get
-the same treatment: each consumer declares its own, separate email length limit instead (Store's
-`CustomerInvariants.EmailMaxLength` aliases the 100 its own DTO declares, ADC's
-`UserInvariants.EmailMaxLength` is 100, and ADC's
-`SpeakerInvariants.EmailMaxLength` aliases the 255 its own DTO declares), none derived from the 256
-`EmailInvariants` itself declares.
+The validation lives in static *invariants* classes (`EmailInvariants`, `AddressInvariants`), and
+their `MaxLength` fields are read rather than restated. Inside MMCA.Common, `AddressValidationRules`
+reads the six `AddressInvariants` fields for FluentValidation, and the `OwnsAddress` mapping extension
+reads the same six for `HasMaxLength` on the owned `Address` columns, so a consuming app (Store's
+`CustomerConfiguration`) gets the field-length rule from one source of truth through a single
+`builder.OwnsAddress(p => p.Address);` call that names no length itself. Store's checkout validator
+reads the same fields for the delivery address. `EmailInvariants.MaxLength` (256) works as a ceiling:
+Common's `EmailRules<T>` validator clamps any caller-supplied limit to it, so a validator cannot admit an
+address the `Email` factory refuses, the UI's `OptionalEmailAttribute` checks against it, and ADC's
+`TicketInvariants.OrderEmailMaxLength` is defined as it. An app that wants a tighter column declares
+its own limit beneath that ceiling (Store's `CustomerInvariants.EmailMaxLength` aliases the 100 its own
+DTO declares, ADC's `UserInvariants.EmailMaxLength` is 100, and ADC's
+`SpeakerInvariants.EmailMaxLength` aliases the 255 its own DTO declares).
 
 ### Identifier aliases: the war on primitive obsession
 
@@ -230,7 +238,7 @@ Persistence decides whether adopting this is cheap, and it is. `ApplicationDbCon
 container for the registry inside `ConfigureConventions` and, when it finds one, hands it to
 `StronglyTypedIdModelConfiguration.Apply`, which declares a pre-convention type mapping per identifier
 built from `StronglyTypedIdValueConverter<TSelf, TValue>` and `StronglyTypedIdValueComparer<TSelf>`
-(`NullableStronglyTypedIdValueConverter<TSelf, TValue>` is the optional-property form). Two
+(the same converter serves an optional `OrderId?`, because EF lifts it over `Nullable<T>`). Two
 consequences follow: the column stays the primitive, so wrapping an identifier is a code change rather
 than a schema migration, and because the mapping lives on the one base context every engine context
 inherits, every database engine gets it with no engine branch. A host that never calls
@@ -246,7 +254,11 @@ boundaries.
 
 ### Soft-delete, not destruction
 
-Entities are never hard-deleted. `Delete()` flips `IsDeleted` to `true` and an EF global query filter
+Entities are soft-deleted by default, and a fitness test holds the default:
+`SoftDeleteEnforcementTestsBase` fails any call to EF Core's row-erasing members outside a reviewed
+list, which holds the framework's own erasers (the repository's `ExecuteDeleteAsync` escape hatch and
+the retention sweeps, among others) plus the purge types a repo names for itself. `Delete()` flips
+`IsDeleted` to `true` and an EF global query filter
 hides the row; the data and its foreign-key relationships stay intact. `Delete()` returns `Result` and
 guards against double-deletion (returning `Error.AlreadyDeleted`), so even "remove this" flows through
 the same error railway as everything else.
@@ -344,8 +356,24 @@ or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Domain-Driven Design*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`); paths
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); paths
 under `Source/` are relative to `MMCA.Common/`.
+**2026-12-11 run (v1.344.0):** five body passages corrected. (1) `BaseEntity` is no longer described
+as "a single" member: it also implements identity equality (anchors under "Entity rungs"). (2) "every
+entity on a three-class chain" narrowed to "its entities", with a paragraph added on the optional
+fourth rung `ProcessManagerAggregateRoot<TId>` (anchors under "Entity rungs"). (3) The invariants-reuse
+passage was wrong twice: Store's checkout validator is a third `AddressInvariants` reuse site, and
+`EmailInvariants.MaxLength` IS read (Common's `EmailRules<T>` clamp, `OptionalEmailAttribute`, ADC's
+`TicketInvariants`); rewritten as a ceiling with tighter per-app limits beneath it (anchors under
+"Invariants reuse"). (4) `NullableStronglyTypedIdValueConverter` was removed in v1.330.0
+(`MMCA.Common/UPGRADING.md:354`, section `:350`); the parenthetical now says the one converter serves
+`OrderId?` (`StronglyTypedIdValueConverter.cs:22-24`). (5) "Entities are never hard-deleted" replaced by
+the soft-delete default plus its reviewed hard-delete allow-list (anchors under "Soft-delete gate").
+Every anchor below was re-read at v1.344.0 and re-based where it moved: `Result.cs`, `Error.Invariant`,
+`CommonInvariants`, `Money`/`Email`, `AddressValidationRules`, `OwnsAddress`/`HasMaxLength`, Store
+`CustomerConfiguration` (47 lines, `:41`), ADC `SpeakerInvariants`/`SpeakerDTO`, the domain-event
+interceptor, `ApplicationDbContext` (split into partial files), `AddStronglyTypedIds`, the converter
+file, the scorecard row and indices, and ADR-129's no-fitness-rule line.
 **2026-11-25 run (v1.319.0):** three body passages corrected and one sentence added. (1) Identifier
 posture: the "every entity, DTO and consumer in this workspace" alias sentence and the "everything
 shipped here" posture clause were narrowed to MMCA.Common, MMCA.Store and MMCA.ADC, because
@@ -361,23 +389,7 @@ doc `:3-17`, the `AllowedCascadeExemptTypes` list `:22-27`, its one fact `:30-31
 `ArchitectureRules.AggregatesCascadeSoftDeleteToChildren`
 (`Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.CascadeSoftDelete.cs:100`);
 ADR-129's Decision names it (`129-tactical-aggregate-contract.md:22-26`) and records that the helpers
-themselves stay ungated (`:80-86`). Anchors re-based in place below: `AuditableBaseEntity`
-(`RowVersion` `:55`, `Delete` `:69`, `AlreadyDeleted` `:74`, `Undelete` `:91`, `Entity.NotDeleted`
-`:97`; were `:53/:67/:72/:89/:95`); `AuditableAggregateRootEntity` (class `:14`, members `:17` to
-`:274`, each one line later); `ApplicationDbContext` (class doc `:38-40`, `OnConfiguring` `:378`,
-`ConfigureConventions` `:491`, strongly typed identifier block `:515-522`; were `:31-33`, `:290`,
-`:378`, `:402-409`); `Directory.Build.props:176-180` (was `:153-157`); `AddStronglyTypedIds`
-(`DependencyInjection.cs:425`, registry `:429`, converter registration `:432`, `TryAddSingleton`
-`:434`; were `:401/:405/:408/:410`); `AggregateConventionTestsBase` (class `:12`, facts `:17-26`;
-were `:10`, `:15-24`); the `ArchitectureRules.Entities.cs` ranges from the sealed rule onward (each
-moved by one line); `FrameworkModuleArchitectureMap` doc (`:5-15`); Store `CustomerInvariants`
-(`:25`, was `:24`); ADC `SpeakerInvariants` (`:23`, was `:22`); the ADC test comment (`:283`, was
-`:288`); ADR-068, ADR-115 and ADR-129 anchors; and the scorecard row and indices. Re-checked and
-unchanged: `BaseEntity.cs:34-37`, `Error.cs`, `Result.cs`, `CommonInvariants.cs:63-64`, both
-interceptors, every value-object and `AddressInvariants` reuse anchor, `EmailInvariants.cs:14`,
-`EmailValueConverter.cs:16`, Store `CustomerConfiguration.cs` (48 lines, `:30`, `:42`), ADC
-`UserInvariants.cs:18` and `SpeakerDTO.cs:27`, the strongly typed identifier files,
-`EntityConventionTestsBase` and its adopters, the naming rule, and Helpdesk `Ticket.cs`.
+themselves stay ungated (ADR-129, anchor under "ADR-129 split"); that run also re-based anchors.
 **Earlier runs (2026-10-02 to 2026-10-29):** the 2026-10-02 run re-grounded the header `Status` line
 on source folders, added `DeletedOn/By` to the audit-field list, narrowed the identifier-alias
 sentence to where the alias is linked, and reworded the section 4 residual to the scorecard row's two
@@ -386,7 +398,15 @@ build holds"; the 2026-10-22 run corrected the Store `CustomerConfiguration` sen
 "Common runs only the smaller base" sentence; the other runs re-based anchors only.
 **Entity rungs:** `BaseEntity<TIdentifierType>` with `where TIdentifierType : notnull` and
 `public required TIdentifierType Id { get; init; }`
-(`Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs:34-37`).
+(`Source/Core/MMCA.Common.Domain/Entities/BaseEntity.cs:34-37`), plus identity equality: `operator ==`
+(`:51`) and `!=` (`:60`) delegate to the `Equals` override (`:71-77`: same reference, or same concrete
+type with both ids assigned and equal, so two transient instances are unequal), and `GetHashCode`
+combines type and id (`:93`).
+Optional fourth rung: `ProcessManagerAggregateRoot<TIdentifierType> : AuditableAggregateRootEntity<TIdentifierType>`
+(`Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:17`; doc `:5-15`:
+process-manager state, "declares no property and no field"), used by Store's `Order`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:42`). ADR-129 still records
+"three abstract levels" (`129-tactical-aggregate-contract.md:28`).
 `AuditableBaseEntity<TIdentifierType>` (`AuditableBaseEntity.cs:13`): `IsDeleted` (`:20`),
 `CreatedOn`/`CreatedBy` (`:25`, `:27`), `LastModifiedOn`/`LastModifiedBy` (`:29`, `:31`),
 `DeletedOn`/`DeletedBy` (`:39`, `:45`), all `private set`; `RowVersion` (`:55`); `public virtual
@@ -394,8 +414,16 @@ Result Delete()` (`:69`) returning `Error.AlreadyDeleted` when already deleted (
 `Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:26`); `protected Result Undelete()` (`:91`)
 refusing a not-deleted entity with `Entity.NotDeleted` (`:97`). Soft-delete is a global named query
 filter (`SoftDelete`) per the `ApplicationDbContext` class doc
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:40`; the filter
-name constant is `:623`).
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:16`; the filter
+name constant `SoftDeleteFilterName` is `:188`).
+**Soft-delete gate:** `SoftDeleteEnforcementTestsBase`
+(`Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:17`,
+doc `:3-16` naming `DbSet.Remove`/`RemoveRange`, `DbContext.Remove`/`RemoveRange` and
+`ExecuteDelete`/`ExecuteDeleteAsync`) allows the framework list `FrameworkHardDeleteTypes` (`:25`),
+whose entries include `EFRepository` as the `ExecuteDeleteAsync` escape hatch (`:27-32`), the
+internal-command purge (`:34-37`) and the retention-sweep delete loop (`:39`), plus the repo-supplied
+`AllowedHardDeleteTypes` (`:80`, empty by default), checked by
+`HardDeletes_ShouldOnlyOccurIn_AllowedPurgeTypes` (`:90`).
 **Aggregate-root API:** `AuditableAggregateRootEntity<TIdentifierType>` (`AuditableAggregateRootEntity.cs:14`)
 holds a private `_domainEvents` list (`:17`), a read-only `DomainEvents` view (`:19`),
 `AddDomainEvent` (`:25`), `ClearDomainEvents` (`:35`), public `RemoveDomainEvents` (`:38`), and six
@@ -404,40 +432,48 @@ protected helpers (the file's only `protected` members): `SetItems` (`:61`), the
 over `Error.NotFound` at `:116-119`; `Error.NotFound` is `Error.cs:23`), `RemoveChildOrNotFound`
 (`:159`), `RestoreChild` (`:213`) and `DeleteChildren` (`:274`). Only roots carry events: the
 domain-event interceptor walks `ChangeTracker.Entries<IAggregateRoot>()`
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:244`).
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:267`).
 **Audit stamping:** `AuditSaveChangesInterceptor(TimeProvider)`
 (`Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/AuditSaveChangesInterceptor.cs:38`,
 `SavingChangesAsync` at `:41`, `StampAuditFields` at `:63` walking
 `context.ChangeTracker.Entries<IAuditableEntity>()` at `:69`). `ApplicationDbContext` delegates the
-concern on purpose: its class doc assigns audit stamping to that interceptor (`ApplicationDbContext.cs:38-39`)
-and `OnConfiguring` (`:378`) resolves it (`:385`) so stamping happens "via the EF interceptor pipeline
-rather than inline in SaveChangesAsync" (`:382-384`).
+concern on purpose: its class doc assigns audit stamping to that interceptor (`ApplicationDbContext.cs:14-15`)
+and `OnConfiguring` (`DbContexts/ApplicationDbContext.Model.cs:19`) resolves it (`:26`) so stamping
+happens "via the EF interceptor pipeline rather than inline in SaveChangesAsync" (`:22-24`).
 **Snippet API shape:** the `Order` snippet is illustrative of the documented entity shape, not copied
 from one source file. Its calls match shipped signatures: `Result.Combine(params ReadOnlySpan<Result>)`
-(`Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:124`), `Result.Failure<T>(IEnumerable<Error>)`
-(`:74`), the implicit `Error` to `Result` conversion (`:43`), `Error.Invariant(code, message, ...)`
-(`Error.cs:46`), and the five-argument
+(`Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:134`), `Result.Failure<T>(IEnumerable<Error>)`
+(`:84`), the implicit `Error` to `Result` conversion (`:50`), `Error.Invariant(code, message, ...)`
+(`Error.cs:55`), and the five-argument
 `EnsureIdIsNotDefault<TId>(TId id, string code, string message, string source, string target)`
-(`Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:63-64`).
+(`Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:64-65`).
 **Value objects:** `public abstract record ValueObject;`
 (`Source/Core/MMCA.Common.Shared/ValueObjects/ValueObject.cs:8`); private ctor plus
-`Result<T>`-returning `Create` on `Money` (`Financial/Money.cs:56`, `:91`), `Email`
-(`Contact/Email.cs:23`, `:30`) and `Address` (`Contact/Address.cs:43`, `:69`), re-read 2026-11-30.
-**Invariants reuse:** both reuse sites for
-`AddressInvariants.{AddressLine1,AddressLine2,City,State,ZipCode,Country}MaxLength` are inside
-MMCA.Common: `AddressValidationRules` reads them for FluentValidation
-(`Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:37,47,57,67,77,87`), and the
-`OwnsAddress` mapping extension (declared at `:133`) reads them for EF `HasMaxLength` on the owned `Address` columns
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:146,151,155,159,163,167`).
-Store's `CustomerConfiguration` (48 lines) maps `Address` only through `builder.OwnsAddress(p => p.Address);`
-(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/CustomerConfiguration.cs:42`),
+`Result<T>`-returning `Create` on `Money` (`Financial/Money.cs:62`, `:104`), `Email`
+(`Contact/Email.cs:23`, `:33`) and `Address` (`Contact/Address.cs:43`, `:69`), re-read 2026-12-11.
+**Invariants reuse:** inside MMCA.Common,
+`AddressInvariants.{AddressLine1,AddressLine2,City,State,ZipCode,Country}MaxLength` are read by
+`AddressValidationRules` for FluentValidation
+(`Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:42,55,68,81,94,107`), and by the
+`OwnsAddress` mapping extension (declared at `:138`) for EF `HasMaxLength` on the owned `Address` columns
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeBuilderExtensions.cs:151,156,160,164,168,172`).
+Store's checkout validator reads all six for the delivery address
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/CheckoutDeliveryRequestValidator.cs:63,64,67,69,80,85,91,93`);
+Store's UI forms also bind them as `MaxLength`/`Counter`
+(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Customers/CustomerFormFields.razor:61-104`,
+`.../Pages/Users/Profile/Profile.razor:63-88`), not named in the body.
+Store's `CustomerConfiguration` (47 lines) maps `Address` only through `builder.OwnsAddress(p => p.Address);`
+(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Infrastructure/Persistence/EntityConfiguration/CustomerConfiguration.cs:41`),
 with no further `OwnsOne` over that navigation (the file's only `OwnsOne` mention is the comment at `:30`
 about `Email`); it names no `AddressInvariants` field itself.
 `EmailInvariants.MaxLength` (256, `Source/Core/MMCA.Common.Shared/ValueObjects/Contact/EmailInvariants.cs:14`)
-has no executable reference outside its own file: the only other mentions are a doc-comment usage
-example (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/EmailValueConverter.cs:16`)
-and a comment in an ADC test (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Domain.Tests/Users/UserInvariantsAndRoleTests.cs:283`);
-`Email.Create` calls `EmailInvariants.EnsureEmailIsValid` (`Email.cs:34`), not `MaxLength`. Store's
+is the ceiling: `EmailRules<T>` takes `Math.Min(maxLength, EmailInvariants.MaxLength)`
+(`Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:131`, rationale `:110-112`,
+format-check skip `:141`), `OptionalEmailAttribute` checks against it
+(`Source/Presentation/MMCA.Common.UI/Validation/OptionalEmailAttribute.cs:65`), and ADC's
+`TicketInvariants.OrderEmailMaxLength = EmailInvariants.MaxLength`
+(`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Tickets/TicketInvariants.cs:33`).
+`Email.Create` calls `EmailInvariants.EnsureEmailIsValid` (`Email.cs:37`). Store's
 `CustomerInvariants.EmailMaxLength` is an alias, `EmailMaxLength = CustomerDTO.EmailMaxLength`
 (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Customers/CustomerInvariants.cs:25`),
 of the 100 the DTO declares
@@ -445,9 +481,9 @@ of the 100 the DTO declares
 ADC's `UserInvariants.EmailMaxLength` is 100
 (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserInvariants.cs:18`), and ADC's
 `SpeakerInvariants.EmailMaxLength`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:23`) is
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:25`) is
 an alias of `SpeakerDTO.EmailMaxLength`, which declares the 255
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerDTO.cs:27`).
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerDTO.cs:28`).
 **Identifier alias:** `global using UserIdentifierType = int;`
 (`Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1`), linked into every `MMCA.Common*`
 project other than `MMCA.Common.Domain` by `MMCA.Common/Directory.Build.props:176-180` (condition `:177`).
@@ -459,10 +495,10 @@ project other than `MMCA.Common.Domain` by `MMCA.Common/Directory.Build.props:17
 at `:20`, `AggregateRoots_ShouldHave_NoPublicConstructors` at `:23`, `DomainFactories_ShouldReturn_Result`
 at `:26`).
 **Scorecard:** `Website/docs-src/governance/common-ArchitectureScorecard.md` section 4, the Domain-Driven Design
-row at `:69` (weight 3, Maturity 4 / Implementation 8, 12/24, crediting `AggregateConventionTests` by
+row at `:68` (weight 3, Maturity 4 / Implementation 8, 12/24, crediting `AggregateConventionTests` by
 name), held at 8 by two open criteria: strategic DDD realized downstream, and the tenant identifier kept
-a plain string by deliberate decision. Current indices: Maturity 97.3% (319/328, `:10`) and
-Implementation 85.1% (698/820, `:11`). The article states no index value in its body.
+a plain string by deliberate decision. Current indices: Maturity 97.3% (319/328, `:9`) and
+Implementation 85.1% (698/820, `:10`). The article states no index value in its body.
 **ADR mapping:** ADR-068 names the memberless `public abstract record ValueObject` base
 (`Website/docs-src/adr/068-value-objects-as-validated-primitives.md:46-47`), the private-constructor plus
 `Result`-returning `Create` factory shape (`:53-58`), and records that the shape is fitness-enforced by
@@ -477,17 +513,18 @@ default implementations just below), the `StronglyTypedId` static helper (`Stron
 `.RegisterAll` (`:119`), `StronglyTypedIdRegistry` (`StronglyTypedIdRegistry.cs:22`),
 `StronglyTypedIdMappings<TSelf, TValue>` with `ToValue`/`ToIdentifier`
 (`StronglyTypedIdMappings.cs:36,43,48`), the opt-in call `AddStronglyTypedIds`
-(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:425`, registry at `:429`, converter
-registration at `:432`, registry singleton through `TryAddSingleton` at `:434`), `StronglyTypedIdModelConfiguration.Apply`
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:483`, registry at `:487`, converter
+registration at `:490`, registry singleton through `TryAddSingleton` at `:492`), `StronglyTypedIdModelConfiguration.Apply`
 (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:21,29`),
-and `StronglyTypedIdValueConverter<TSelf, TValue>` / `NullableStronglyTypedIdValueConverter<TSelf, TValue>` /
-`StronglyTypedIdValueComparer<TSelf>`
-(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:28,56,80`).
+and `StronglyTypedIdValueConverter<TSelf, TValue>` / `StronglyTypedIdValueComparer<TSelf>`
+(`Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/StronglyTypedIdValueConverter.cs:33,57`),
+whose doc records that the one converter also serves `OrderId?` because EF lifts it over
+`Nullable<T>` (`:22-24`).
 Filtering and OpenAPI each have a dedicated type (`Source/Core/MMCA.Common.Application/Services/Filtering/StronglyTypedIdFilterStrategy.cs`,
 `Source/Presentation/MMCA.Common.API/OpenApi/StronglyTypedIdSchemaTransformer.cs`).
 The registry resolve and the pre-convention apply happen in `ApplicationDbContext.ConfigureConventions`
-(`ApplicationDbContext.cs:491`; comment `:515-519`, `GetService<StronglyTypedIdRegistry>` `:520`, `Apply`
-`:522`), where the comment records that absent the service it is a no-op and the aliases stay the
+(`ApplicationDbContext.Model.cs:119`; comment `:143-147`, `GetService<StronglyTypedIdRegistry>` `:148`,
+`Apply` `:150`), where the comment records that absent the service it is a no-op and the aliases stay the
 identifier model. The posture (aliases default, wrapper opt-in, Store and ADC migrate nothing, Helpdesk
 wraps one identifier) is ADR-115's Decision
 (`Website/docs-src/adr/115-strongly-typed-identifiers-opt-in.md:70-73`), which revisits ADR-048 and
@@ -520,8 +557,8 @@ one module so the module-scoped rules run over the Notifications family (`PushNo
 whole-Domain rule (`AggregateConventionTestsBase.cs:23`; `ArchitectureRules.Entities.cs:91-101`).
 Child-access members are the protected helpers already anchored above (`AuditableAggregateRootEntity.cs:61`,
 `:106`, `:159`, `:213`, `:274`); ADR-129 records that no fitness rule requires them
-(`129-tactical-aggregate-contract.md:80`).
-`Result.Combine` (`Result.cs:124`) collects every failed input's errors into one failure (`:131-144`).
+(`129-tactical-aggregate-contract.md:82`).
+`Result.Combine` (`Result.cs:134`) collects every failed input's errors into one failure (`:141-154`).
 The static-`*Invariants` rule is `ArchitectureRules.InvariantClassesAreStatic`
 (`Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Naming.cs:79`, summary `:78`),
 run as `InvariantClasses_ShouldBe_Static` (`Bases/Governance/NamingConventionTestsBase.cs:31`).

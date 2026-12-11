@@ -3,7 +3,8 @@
 > Series: MMCA.Common · Article #40 (tutorial) · Pillar P5 · Group G25 · Rubric §34 · ADR-015 ·
 > Status: grounded in `Website/docs-src/adr/015-architecture-fitness-functions.md`,
 > `MMCA.Common/AGENTS.md` ("Architecture", the two enforcement gates), `MMCA.Common/README.md` (Testing.Architecture
-> package row), and `Docs/Onboarding/parts/group-29-testing-infrastructure-p00.md` (assembled and
+> package row), `MMCA.Common/Source/Build/MMCA.Common.Shared.targets` (the consumer layer guard),
+> and `Docs/Onboarding/parts/group-29-testing-infrastructure-p00.md` (assembled and
 > published as `Website/docs-src/onboarding/group-29-testing-infrastructure.md`). No em dashes.
 
 **Subtitle:** Your Clean Architecture diagram is a hope, not a guarantee, until something fails the
@@ -46,16 +47,21 @@ MMCA.Common enforces its layer rules **twice**, on purpose:
    assemblies, catching the subtler violations a project-reference check cannot see (a type in the
    wrong namespace, a transitive `using`, a missing convention).
 
-A third gate sits alongside those two, and ADR-015 as revised records the enforcement as running in
-three layers. It is neither MSBuild nor the runtime rule suite: `Microsoft.CodeAnalysis.PublicApiAnalyzers` runs on
+ADR-015 records the enforcement as running in four layers, and two more sit alongside those two. The
+third carries the compile-time layer rules out to consumers: `MMCA.Common.Shared.targets` ships in the
+`MMCA.Common.Shared` package's `buildTransitive/`, so NuGet imports it into every project that takes any
+MMCA.Common package, and it applies the same layer boundaries to each project named
+`{App}.{Module}.{Layer}` with nothing to opt into. The fourth is neither a layer rule nor the runtime
+suite: `Microsoft.CodeAnalysis.PublicApiAnalyzers` runs on
 every published package except `MMCA.Common.UI.Maui` (excluded by name, because it builds only on the
 Windows MAUI job outside the main solution) against committed baselines (a `PublicAPI.Shipped.txt` /
 `PublicAPI.Unshipped.txt` pair per gated package, twenty-nine pairs), so adding or removing a public
 member fails the compile until the change is declared in that package's `PublicAPI.Unshipped.txt` in the
 same pull request; the release step then folds every unshipped file into its shipped baseline. It guards the shipped package surface rather than layer
-flow, which is why the two speeds above are the ones this tutorial teaches.
+flow, which is why the compile-time and runtime layer checks above are the pair this tutorial teaches.
 
-This article is about adding the second layer to your own code, and optionally the first.
+This article is about adding the runtime layer to your own code, and the compile-time layer guard
+alongside it (which an MMCA consumer already has).
 
 ## Prerequisites
 
@@ -71,12 +77,12 @@ This article is about adding the second layer to your own code, and optionally t
 
 The key design idea: the rule *bodies* ship in the package once. You do not copy them. You supply a tiny
 map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (186 test methods across 74 abstract `*TestsBase`
-classes; the framework's own build executes 767 of them).
+MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (218 test methods across 87 abstract `*TestsBase`
+classes; the framework's own build executes 1020 of them).
 
 > **If you scaffolded with `dotnet new mmca-app`, steps 1 through 4 are already done.** The generated
 > solution ships the architecture-test project, the `IArchitectureMap`, and the reference app's set of
-> base subclasses (46 sealed subclasses in the current seed), including the wire-contract
+> base subclasses (65 sealed subclasses in the current seed), including the wire-contract
 > freeze, which arrives frozen under your own names and green on the first `dotnet test`. Read those
 > steps anyway to know what you have, then skip to Step 5. If you are retrofitting an existing
 > solution, the steps are the work.
@@ -92,7 +98,7 @@ dotnet add package MMCA.Common.Testing.Architecture
 
 The package brings its own rule engine (`ArchitectureTypes`, which reads your compiled assemblies
 through `System.Reflection.Metadata` and needs no third-party package), the `ArchitectureRules` rule
-library, the diagnostic helpers, and the 74 abstract `*TestsBase` classes. You will not write rule
+library, the diagnostic helpers, and the 87 abstract `*TestsBase` classes. You will not write rule
 logic; you will point the rules at your assemblies and subclass the bases.
 
 ## Step 2: implement `IArchitectureMap`, one anchor type per layer
@@ -192,7 +198,7 @@ dotnet test --project Tests/Architecture/MyApp.Architecture.Tests -- --filter-me
 Because they run in the normal tier, a violated invariant fails CI exactly like a failing unit test. One
 operational note: Microsoft Testing Platform fails the build if a test project discovers zero tests, so
 make sure your subclasses are public and actually inherit `[Fact]`s. The framework's CI even floors its
-test steps with `--minimum-expected-tests` (`5000` on each of ADC's two framework legs, `2650` on Store's CI run, `11250` on each of
+test steps with `--minimum-expected-tests` (`6800` on each of ADC's two framework legs, `3800` on Store's CI run, `11250` on each of
 MMCA.Common's own two framework legs, `40` on its Helpdesk canary) so neither an empty suite nor a silently shrunken one can
 pass. Where a step carries no floor the workflow says why, as ADC's live-judge step does: every case
 there skips itself without an API key, and a zero-run must not red the deploy.
@@ -205,10 +211,19 @@ difference between a diagram and a guarantee.
 ## Step 5 (optional): add the compile-time layer guard too
 
 The runtime suite is the broad net. For the single most common mistake, a bad project reference, you can
-get even faster feedback by also adding the compile-time guard, so the build fails before tests even
-run. MMCA.Common does this with an MSBuild targets file imported for every one of its own source
-projects (the condition scopes it to projects under `Source` whose name starts with `MMCA.Common`; use
-your own prefix). The shape:
+get even faster feedback from a compile-time guard, so the build fails before tests even run.
+
+If your projects take any MMCA.Common package, you already have one. The `MmcaEnforceConsumerLayerBoundaries`
+target in `MMCA.Common.Shared.targets` (imported through the Shared package's `buildTransitive/`) runs
+before `ResolveProjectReferences` in every project whose name ends in `.Shared`, `.Domain`,
+`.Application`, `.Infrastructure`, `.API` or `.UI`, and it is on by default. Name your layer projects
+`{App}.{Module}.{Layer}` so the guard can judge them (a project ending in none of those six suffixes is
+skipped), and opt a single project out with `<MmcaLayerEnforcement>false</MmcaLayerEnforcement>` in its
+csproj, next to a comment saying why.
+
+If you are not on MMCA packages, copy the pattern. MMCA.Common guards its own projects with an MSBuild
+targets file imported for every one of its own source projects (the condition scopes it to projects
+under `Source` whose name starts with `MMCA.Common`; use your own prefix). The shape:
 
 ```xml
 <!-- Imported from Directory.Build.props for each layer project (representative) -->
@@ -219,11 +234,11 @@ your own prefix). The shape:
 The file holds fourteen targets of the same `BeforeTargets="ResolveProjectReferences"` shape, each guarding
 one reference rule; the layer target is the one to copy first. It inspects each project's
 `ProjectReference` set, and fails the build with a descriptive error if a layer references a forbidden
-upstream layer. This is the "two speeds" design from ADR-015: the MSBuild guard catches the common case
-at compile time on the developer's machine; the runtime rule suite catches the subtler assembly-level
-violations a reference check cannot see. ADR-015 frames that pair as "two speeds"; counting the public
-API surface gate described earlier, enforcement runs in three layers, so what pairs here is the speeds,
-not the layer count. When you change project references or move a type between layers, expect both
+upstream layer. This is the "layers at different speeds" design from ADR-015: the MSBuild guards catch
+the common case at compile time on the developer's machine; the runtime rule suite catches the subtler
+assembly-level violations a reference check cannot see. ADR-015 counts four layers in all (the
+framework guard, the consumer guard, the runtime suite and the public API surface gate described
+earlier), so what pairs here is the speeds, not the layer count. When you change project references or move a type between layers, expect both
 gates to react, and add new rules in both places.
 
 ## Trade-offs and gotchas, honestly
@@ -281,8 +296,8 @@ violated. Make it a check, and it becomes a guarantee.
 **What we covered:** why rules-as-code beats code review for architecture invariants, installing
 `MMCA.Common.Testing.Architecture`, implementing `IArchitectureMap` with one anchor type per layer,
 subclassing `LayerDependencyTestsBase` and `DomainPurityTestsBase` to inherit a large rule library,
-running the suite under Microsoft Testing Platform, and optionally adding the compile-time MSBuild layer
-guard for the fastest feedback on the common case. ADR-015 is the decision behind all of it.
+running the suite under Microsoft Testing Platform, and the compile-time MSBuild layer guard for the
+fastest feedback on the common case (shipped to MMCA consumers, copyable for everyone else). ADR-015 is the decision behind all of it.
 
 **Next in the series:** two real apps on one framework, the proof that every pattern in this series
 holds in two unrelated production systems.
@@ -294,8 +309,41 @@ holds in two unrelated production systems.
 
 *Tags: .NET, C Sharp, Software Architecture, Testing, Clean Architecture*
 
-*Notes: verified facts (re-verified 2026-11-25 against MMCA.Common v1.319.0, `MMCA.Common/FACTS.md:14`,
-snapshot "As of: 2026-11-25" at `:4`). Changed in the 2026-11-25 run: fitness counts 160 -> **186** test
+*Notes: verified facts (re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`,
+snapshot "As of: 2026-12-11" at `:4`). Changed in the 2026-12-11 run: fitness counts 186 -> **218** test
+methods across 74 -> **87** abstract `*TestsBase` classes (`MMCA.Common/FACTS.md:98`) and 767 -> **1020**
+executed by MMCA.Common's own build (`:101`), swept in the key-design-idea paragraph and Step 1. Scaffold
+callout 46 -> **65** sealed `*TestsBase` subclasses (counted this run with the same method as below): 28 in
+`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` (`:5` through
+`:248`, `StronglyTypedIdTests`) plus 37 sibling files, each with one: `AnonymousEndpointTests.cs:17`,
+`Caching/HelpdeskCacheInvalidationConventionTests.cs:11`, `ContractImplementationTests.cs:12`, eight under
+`Cqrs/`, `DecoratorPipelineOrderTests.cs:38-39` (wrapped base list), `DeleteBehaviorConventionTests.cs:20`,
+four under `Domain/`, five under `Governance/` (including `Deployment/WebAssetsRestoreTests.cs:8`),
+`Layering/CrossModuleReferenceTests.cs:9`, `Layering/NamespaceCycleTests.cs:10`, `Layout/FolderWidthTests.cs:8`,
+`Layout/SourceFileLengthTests.cs:8`, `MiddlewarePipelineOrderTests.cs:15`, four under `Security/`,
+`ServiceContractPurityTests.cs:9`, `Tenancy/TenantResolutionTests.cs:14`,
+`Tickets/TicketsModuleTests.cs:13` (`ModuleConformanceTestsBase<TicketsModule>`) and three under `Ui/`; the
+other sealed classes in the folder (`HelpdeskArchitectureMap`, `TicketsExportScopeTests`,
+`DesignTimeFactoryHostSettingsTests`, `Hosting/`, `Persistence/`, `Registrations/` and the remaining
+`Tickets/` tests) take no `*TestsBase` base and are not counted; whether `stage.ps1` drops any of the 65
+from the generated template was not checked. CI floors: ADC 5000 -> **6800** on both CI.slnf legs,
+net11.0 `MMCA.ADC/.github/workflows/deploy.yml:507` (solution-wide rationale `:497-503`) and net10.0
+`:690`; ADC live-judge step carries no floor (`:798`); Store 2650 -> **3800** on its one CI.slnf run
+(`MMCA.Store/.github/workflows/deploy.yml:429`, rationale `:421`); MMCA.Common 11250 per leg re-anchored
+to `MMCA.Common/.github/workflows/ci.yml:193`, Helpdesk canary 40 to `:835` (its UI E2E job floors at 145,
+`:531`, not stated in the body). ADR-015 layer count three -> **four**: the Decision names the framework
+compile-time guard, the consumer compile-time guard, the runtime fitness functions and the public API gate
+(`Website/docs-src/adr/015-architecture-fitness-functions.md:101-103`, items `:105-135`, Revision
+2026-12-06 at `:1143-1158`); the Rationale bullet reads "Layers at different speeds." (`:164-167`), so the
+"two speeds" quote is replaced in Step 5 and in the third-gate paragraph. The consumer guard is new in the
+body (third-gate paragraph, Step 5, closing summary): `MMCA.Common.Shared.targets` packed to
+`buildTransitive/` (`MMCA.Common/Source/Core/MMCA.Common.Shared/MMCA.Common.Shared.csproj:14`), naming
+convention and six suffixes (`MMCA.Common/Source/Build/MMCA.Common.Shared.targets:14-21`, `:33-35`,
+`:48-53`), on by default (`:44`), per-project opt-out (`:37-39`), target
+`MmcaEnforceConsumerLayerBoundaries` with `BeforeTargets="ResolveProjectReferences"` (`:67-68`); also
+`MMCA.Common/AGENTS.md` "Two enforcement gates". ADR-015 anchors moved: `FrameworkSanityTests` at `:176`,
+the earlier "two layers is wrong" correction at `:333`. The rest of this ledger is the 2026-11-25 run;
+its CI-floor and ADR-015 line anchors are superseded by the ones above. Changed in the 2026-11-25 run: fitness counts 160 -> **186** test
 methods across 64 -> **74** abstract `*TestsBase` classes (`MMCA.Common/FACTS.md:98`) and 479 -> **767**
 executed by MMCA.Common's own build (`:101`), swept in the key-design-idea paragraph and the Step 1 package
 description; published packages 26 -> **30** (`:20`), with `MMCA.Common.Testing.Architecture` at item 25
@@ -325,22 +373,15 @@ list wraps, `DeleteBehaviorConventionTests.cs:20`, four under `Domain/`, `Folder
 widened to the real list: `MassTransit`, `RabbitMQ.Client`, `Azure.Messaging.ServiceBus`, `Amazon.SQS`,
 `Amazon.SimpleNotificationService`, `Grpc` and `Google.Protobuf`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:14-23`,
-doc comment `:5-13`). CI floors re-read this run: MMCA.Common floors each framework leg at
-`--minimum-expected-tests 11250` (`MMCA.Common/.github/workflows/ci.yml:185`, rationale `:170-174`, which
-also names the 22500 two-framework floor in `release.yml`; ADR-015 records the single 2000 floor as replaced
-at `:60-61`); its Helpdesk canary carries 40 (`:816`) and its UI E2E job 1 (`:496`, not stated in the body).
-ADC carries 5000 on both CI.slnf legs, net11.0 (`MMCA.ADC/.github/workflows/deploy.yml:448`, solution-wide
-rationale `:438-444`) and net10.0 (`:611`), so the body reads "each of ADC's two framework legs"; Store's
-2650 sits on one CI.slnf run (`MMCA.Store/.github/workflows/deploy.yml:375`). The ADC live-judge no-floor
-sentence was confirmed by this run's audit and not re-anchored here. Step 5 target count ten -> **fourteen**,
+doc comment `:5-13`). CI floors: see the 2026-12-11 run above (ADR-015 records the single 2000 floor as
+replaced at `:60-61`). Step 5 target count ten -> **fourteen**,
 each `BeforeTargets="ResolveProjectReferences"`
 (`MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:20-21`, `EnforceSharedLayerBoundary`, through
 `:327-328`, `EnforceAzureStartupBoundary`). Re-anchored this run: the compile-time import and its two-part
 condition `MMCA.Common/Directory.Build.props:189-190`; the public-API ItemGroup excluding
 `MMCA.Common.UI.Maui` by name `:134` (rationale `:126-130`, RS0016 / RS0017 at `:38` and `:126`),
 `PublicAPI.Shipped.txt` / `PublicAPI.Unshipped.txt` as `AdditionalFiles` `:139-140`; README package row
-quoted verbatim from `MMCA.Common/README.md:92`; ADR-015 frames "two layers, two speeds" at `:130`, names
-`FrameworkSanityTests` at `:140` and records the three-layer correction at `:297`. The runtime engine is the
+quoted verbatim from `MMCA.Common/README.md:92` (ADR-015 anchors: see the 2026-12-11 run above). The runtime engine is the
 package's own metadata-based `ArchitectureTypes` (`MMCA.Common/AGENTS.md` "Two enforcement gates");
 NetArchTest left the framework in v1.318.0 (ADR-015 amendment 2026-11-24, `:65-69`), so the old
 `Directory.Packages.props` NetArchTest anchor is dropped and the body's only NetArchTest mention is the

@@ -30,7 +30,7 @@ dashboard, and then look at exactly what the framework wired for you.
 
 You need a few things in place before the first run:
 
-- **.NET 11 SDK** (`global.json` pins 11.0.100). The framework libraries multi-target `net10.0` and
+- **.NET 11 SDK** (`global.json` pins 11.0.101). The framework libraries multi-target `net10.0` and
   `net11.0` with C# 15.0; ADC runs on `net11.0`, and Store stays on `net10.0`.
 - **Docker** (or a compatible container runtime) running locally. Aspire provisions SQL Server, Redis,
   RabbitMQ, and a mail interceptor as containers.
@@ -98,7 +98,7 @@ three things you would otherwise hand-roll:
    metrics cover ASP.NET Core, `HttpClient`, and the .NET runtime unless a host turns those cost knobs
    off (Step 6); tracing instruments ASP.NET Core and `HttpClient` and subscribes
    five activity sources: the application's own, `MMCA.Common.Outbox`, `MMCA.Common.Messaging` (the
-   broker transport), `MMCA.Common.InternalCommands`, and `MMCA.Common.AI`. It also registers eleven
+   broker transport), `MMCA.Common.InternalCommands`, and `MMCA.Common.AI`. It also registers thirteen
    MMCA-specific meters
    by literal name: `MMCA.Common.Outbox` (a dead-letter counter, a processed counter, a dispatch-lag
    histogram, a pending-depth gauge, and an oldest-pending-age gauge), `MMCA.Common.Cqrs` (RED
@@ -111,7 +111,9 @@ three things you would otherwise hand-roll:
    eviction consumer's failed tag evictions), `MMCA.Common.BestEffort` (the swallowed failures of
    best-effort side effects), `MMCA.Common.InternalCommands` (the durable internal-command runner),
    `MMCA.Common.Persistence` (the optimistic-concurrency conflict counter, tagged by entity type),
-   `MMCA.Common.Auth` (password sign-in outcomes), and `MMCA.Common.AI` (the optional AI package's token spend and call duration, inert until a host
+   `MMCA.Common.Auth` (password sign-in outcomes, refresh-token reuse, account lockouts, and admin
+   actions), `MMCA.Common.Mcp` (MCP tool calls and refusals), `MMCA.Common.OriginSigning` (origin
+   signature verifications), and `MMCA.Common.AI` (the optional AI package's token spend and call duration, inert until a host
    adds that package and enables `Ai:Enabled`). Polly's own `Polly` meter is subscribed alongside
    them, so retries, timeouts, and circuit transitions leave the process instead of looking like
    plain latency from the outside.
@@ -125,7 +127,10 @@ three things you would otherwise hand-roll:
    budget but use their own, tighter timeouts (8 seconds per attempt, 20 seconds total).
 
 It also installs a `SocketsHttpHandler` tuned for Azure Container Apps and a startup warm-up gate (the
-gate is covered in Step 3, the handler in Step 7). The point of Step 2 is simply this: the moment a
+gate is covered in Step 3, the handler in Step 7), redacts classified values (a `[Pii]` member logged
+through a source-generated logger) before any logging provider writes them, strips Kestrel's `Server`
+response header, and registers a startup tripwire that fails the host when configuration asks for a
+vendor integration (an Application Insights connection string, say) that no adapter call registered. The point of Step 2 is simply this: the moment a
 service calls `AddServiceDefaults()`, it has production-grade telemetry and resilience without writing any
 of it.
 
@@ -296,14 +301,14 @@ That filtering only matters because of where the telemetry actually flows, and t
 that by environment, not by code. `AddServiceDefaults()` enables the OTLP exporter when
 `OTEL_EXPORTER_OTLP_ENDPOINT` is set, which is exactly the variable the Aspire dashboard injects into
 every process, so the dashboard on your laptop lights up with no configuration. OTLP is the one built-in,
-vendor-neutral exporter (`Extensions.Telemetry.cs:153-173`). A vendor exporter is an adapter package's
+vendor-neutral exporter (`Extensions.Telemetry.cs:206-226`). A vendor exporter is an adapter package's
 single call made after `AddServiceDefaults()`: `AddAzureMonitorExporter()` from the
 `MMCA.Common.Azure.Startup` adapter (namespace `MMCA.Common.Azure`, also reachable through
 `MMCA.Common.Azure`, which references it) enables Azure Monitor (through `UseAzureMonitor`) when
 `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, which the cloud deployment supplies, so production ships
-to workspace-based Application Insights (`AzureMonitorExporterExtensions.cs:42`, `:65`), and it refuses
+to workspace-based Application Insights (`AzureMonitorExporterExtensions.cs:55`, `:86`), and it refuses
 to run ahead of the service defaults, whose filter processors must sit before its batch processor
-(`:50-51`). Both exporters can run at once, each
+(`:57-64`). Both exporters can run at once, each
 shipping its own copy, so the same pipeline feeds the local dashboard and the cloud with no code change
 between them ([how the adapters work](cloud-neutral-vendor-adapters.md)).
 
@@ -322,7 +327,10 @@ observability line item. `Telemetry:TracesSampleRatio` is unset by default, so a
 and behavior does not change. A deployed host sets a ratio in the open interval (0,1), for example `0.1`
 to keep one trace in ten, and the framework wraps a `TraceIdRatioBasedSampler` in a `ParentBasedSampler`
 so a sampled-in request keeps its whole trace intact across service boundaries instead of being shredded
-hop by hop. The fallback is deliberately biased toward data: a key that is absent, unparseable, or
+hop by hop. Under the Azure Monitor adapter the distro installs its own sampler in place of that one,
+so `AddAzureMonitorExporter()` hands the same ratio to the distro as `AzureMonitorOptions.SamplingRatio`
+(fixed-percentage sampling) and switches the distro's trace-based log sampler off, so a sampled-out
+trace never takes its error logs with it. The fallback is deliberately biased toward data: a key that is absent, unparseable, or
 outside (0,1) reverts to sampling everything, so a typo can raise the bill but can never silently drop
 all telemetry.
 
@@ -368,33 +376,40 @@ services.AddOptions<ConnectionStringSettings>()
 
 `ValidateOnStart()` is the load-bearing link. `ValidateDataAnnotations()` on its own defers evaluation to
 the first resolution, which for a section only a background service reads can be minutes after the replica
-started taking traffic; pairing the two converts "configured wrong" into "did not start". Thirty-five
-framework sections bind with both links: the twenty-three Infrastructure sections (connection strings,
-SMTP, persistence, outbox, login protection, password reset, refresh sessions, view-as, message bus, JWKS,
+started taking traffic; pairing the two converts "configured wrong" into "did not start". Thirty-seven
+framework sections bind with both links: the twenty-five Infrastructure sections (connection strings,
+SMTP, persistence, outbox, inbox, login protection, password reset, refresh sessions, view-as, message bus, JWKS,
 tenancy, cache, query-cache pipeline, feature-flag overrides, scheduler, audit trail, internal commands,
-two-factor, email confirmation, sign-in links, permission grants, push notifications, outbound webhooks),
+two-factor, email confirmation, sign-in links, permission grants, notifications, push notifications,
+outbound webhooks),
 plus idempotency, JWT, API rate limiting, UI rate limiting, the Blazor circuit limit, the health-report
 cache, the host-edge security headers, the gateway settings, gateway rate limiting, the gRPC service-token
 settings, and the optional AI package's settings and content policy, including the
 ones behind opt-in features. Two of them, UI rate limiting and the Blazor circuit limit, bind through
 `BindConfiguration(...)` instead of `Bind(GetSection(...))`, and the security headers attach the
-validation chain first and bind their section only when the host passes its configuration. Six more
+validation chain first and bind their section only when the host passes its configuration. Nine more
 sections call `ValidateOnStart()` without `ValidateDataAnnotations()` and validate another way: the UI's
 API settings, whose annotations a source-generated `ApiSettingsValidator` checks so a WebAssembly client
-needs no reflection; the machine-client and passkey settings, each with its own `IValidateOptions<T>`
-validator; the MCP endpoint's settings, with an inline `Validate` rule; and two Blazor-host sections, the
-CSP settings and the same-origin API proxy settings (the proxy section also runs a `PostConfigure` that
-fills its gateway address from the API settings). The webhook delivery registration adds one more
-startup check on the already validated webhook settings, which fails, naming `AddWebhooks(configuration)`,
-when the host registered no subscription store.
-The two sections every host needs, `ApplicationSettings` and `ModulesSettings`, bind on the identical chain
-inside the framework's module-host wiring, so a consuming app inherits them instead of repeating them and
-adds only its module-level sections, such as Store's Stripe configuration.
+needs no reflection; the cache-key prefix, whose `CacheKeyPrefixOptionsValidator` requires a non-empty
+prefix to end in `:` (it is concatenated verbatim into every key); the machine-client, passkey and
+origin-signing settings, each with its own `IValidateOptions<T>` validator; the MCP endpoint's settings,
+with an inline `Validate` rule; the Google Cloud Storage adapter's settings, which build the storage client
+at start so missing credentials fail the boot rather than the first upload; and two Blazor-host sections,
+the CSP settings and the same-origin API proxy settings (the proxy section also runs a `PostConfigure` that
+fills its gateway address from the API settings). Two registrations add a startup check on a section that
+is already validated: webhook delivery fails, naming `AddWebhooks(configuration)`, when the host
+registered no subscription store, and the notification pipeline fails, naming the registration, when
+the host registered no recipient provider.
+The section every host needs, `ApplicationSettings`, binds on the identical chain inside the framework's
+module-host wiring, so a consuming app inherits it instead of repeating it and adds only its module-level
+sections, such as Store's Stripe configuration. `ModulesSettings` is bound eagerly there and handed
+straight to the module loader: nothing resolves it as `IOptions<T>` and the type carries no annotations, so
+it is never registered for validation.
 
 Validation lives on the settings type, as data annotations extended by `IValidatableObject` where a rule
 spans fields. `JwtSettings` marks `Issuer` and `Audience` required and then checks key material
-conditionally on the selected algorithm: HS256 demands a secret of at least 32 characters, RS256 demands an
-RSA private key. So a host configured for RS256 with no private key fails to boot rather than failing to
+conditionally on the selected algorithm: HS256 demands a Base64 secret that decodes to at least 32 bytes
+(256 bits), RS256 and PS256 demand an RSA private key, and ES384 demands an EC private key. So a host configured for RS256 with no private key fails to boot rather than failing to
 sign its first token.
 
 The second half of the contract is uniformity. A section binds in exactly one place and is read through
@@ -406,7 +421,7 @@ at startup would fail every host that never applies the filter; validating on fi
 in front of the host that actually uses it, and the call site says so. `LegalAcceptanceOptions` binds with
 no validation at all, because its one setting has no invalid value (any version string turns the feature on,
 null or whitespace turns it off), which its call site also states. A set of optional sections binds without
-the validation chain: the cache-key prefix, the UI's layout, legal-link, registration, sign-in and
+the validation chain: the UI's layout, legal-link, registration, sign-in and
 notification-bell options (where the call sites note that an absent section leaves the defaults), and the
 vendor adapters' own settings, such as Azure Blob file storage and Azure Notification Hubs push. The hybrid cache options have no section of their own: they are configured from the
 validated cache settings.
@@ -435,9 +450,11 @@ A single-command stack is a force multiplier, but it has edges worth naming:
   reference to the assemblies that define `MMCA.Common.Outbox`, `MMCA.Common.Messaging`,
   `MMCA.Common.Cqrs`, `MMCA.Common.Idempotency`, `MMCA.Common.Scheduler`, `MMCA.Common.Broker`,
   `MMCA.Common.OutputCache`, `MMCA.Common.BestEffort`, `MMCA.Common.InternalCommands`,
-  `MMCA.Common.Persistence`, `MMCA.Common.Auth`, and `MMCA.Common.AI` (nor to Polly's own
-  assemblies for the `Polly` meter), those source and meter names are duplicated string literals.
-  Rename a source in one place and you must rename it in the other; the code comments flag this.
+  `MMCA.Common.Persistence`, `MMCA.Common.Auth`, `MMCA.Common.Mcp`, `MMCA.Common.OriginSigning`, and
+  `MMCA.Common.AI` (nor to Polly's own assemblies for the `Polly` meter), those source and meter names
+  are duplicated string literals. Fitness tests hold the two framework lists equal to the meters and
+  activity sources the Common packages actually create, in both directions, so a rename on one side
+  alone, or a new meter nobody added to the list, fails the build instead of shipping unexported.
 - **Nothing gates the fail-fast chain.** No fitness test asserts that a new `AddOptions<T>` call carries
   `ValidateDataAnnotations().ValidateOnStart()`. The uniformity in Step 8 is convention held by review,
   not an enforced gate, so a section added without the chain fails silently, which is to say it fails
@@ -489,45 +506,60 @@ the AppHost wiring you just met.
 
 *Tags: .NET, C Sharp, Microservices, DevOps, Observability*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`). Paths are under
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Paths are under
 `MMCA.Common/Source/` unless stated. Every anchor below was re-read this pass unless marked "carried", which
-means it keeps its 2026-10-29 value and was not re-opened.
-Prerequisites: SDK 11.0.100 pinned at `MMCA.ADC/global.json:3` and `MMCA.Common/global.json:3`; libraries
+means it keeps its 2026-11-25 value and was not re-opened this pass.
+Prerequisites: SDK 11.0.101 pinned at `MMCA.ADC/global.json:3` and `MMCA.Common/global.json:3`; libraries
 multi-target `net10.0;net11.0`, default `net11.0` (`MMCA.Common/build/Frameworks.props:23-24`); `LangVersion`
 15.0 at `MMCA.Common/Directory.Build.props:18`, `MMCA.ADC/Directory.Build.props:50` and
 `MMCA.Store/Directory.Build.props:47`; ADC and Store take `TargetFramework` from `$(MmcaNet)`
 (`MMCA.ADC/Directory.Build.props:42`, `MMCA.Store/Directory.Build.props:39`), ADC on net11.0 and Store on
-net10.0 per ADR-141.
-Baseline (`Hosting/MMCA.Common.Aspire/Extensions.cs`): `AddServiceDefaults` `:35`, `AddWarmupReadiness` called
-`:39` and defined `:130` with `OpenIdConnectMetadataWarmupTask` at `:135`, host-integration tripwire `:50`,
-`ConfigureHttpClientDefaults` with the YARP-forwarder exclusion comment `:54-57`, `AddStandardResilienceHandler`
-`:68` (timeouts and retry budget `:70-73`, POST/PATCH never retried `:82`), `SocketsHttpHandler` `:107` (tuning
-comment `:96`). Values in `Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:15,18,21` (30s / 60s /
-90s), `MaxRetryAttempts = 1` `:32`, `GrpcAttemptTimeout` 8s `:72`, `GrpcTotalRequestTimeout` 20s `:75`, applied
+net10.0 per ADR-141 (all carried except the two `global.json` pins).
+Baseline (`Hosting/MMCA.Common.Aspire/Extensions.cs`): `AddServiceDefaults` `:45` (doc comment naming the
+`Server` header and log redaction `:31-43`), `AddClassifiedLogRedaction` `:52`, `AddWarmupReadiness` called
+`:54` and defined `:153` with `OpenIdConnectMetadataWarmupTask` at `:158`, `AddServerHeader = false` `:59`,
+host-integration tripwire `:65` (validator `:66-67`, comment `:61-64`), `ConfigureHttpClientDefaults` `:72` with
+the YARP-forwarder exclusion comment `:69-71`, `AddStandardResilienceHandler` `:83` (timeouts and retry budget
+`:85-88`, POST/PATCH never retried `:99`), `SocketsHttpHandler` `:130` (tuning comment `:117-129`). Carried:
+`Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:15,18,21` (30s / 60s / 90s),
+`MaxRetryAttempts = 1` `:32`, `GrpcAttemptTimeout` 8s `:72`, `GrpcTotalRequestTimeout` 20s `:75`, applied
 to typed gRPC clients at `Presentation/MMCA.Common.Grpc/DependencyInjection.cs:142-146`.
-Telemetry (`Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`): five trace sources `:82-86`
-(`MMCA.Common.Messaging` is `BrokerWire.ActivitySourceName`,
-`Core/MMCA.Common.Infrastructure/Messaging/BrokerWire.cs:19`; `AiTelemetryName = "MMCA.Common.AI"` `:43`);
-`ConfigureMetrics` defined `:240`, calling `ConfigureAspNetCoreMetrics` `:242`; eleven MMCA meters by literal
-name `:310-320`, `MMCA.Common.Auth` at `:319` (defined `Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1102`);
-Polly meter `:327` (literal because Aspire holds no Polly reference, comment `:27-28`), duration View `:339`
-unless `Telemetry:EnablePollyDurationMetrics`; `OutboxPollFilterProcessor` `:124`, `ProbeTelemetryFilterProcessor`
-`:131`, `ParentBasedSampler(TraceIdRatioBasedSampler)` `:140-141`; OTLP `AddOpenTelemetryExporters` doc and body
-`:153-173`, `OTEL_EXPORTER_OTLP_ENDPOINT` read `:166`. The Aspire project references only `MMCA.Common.Shared`
-(`Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:59`), which is why the source and meter names are literals.
-The three metric-knob anchors (`DisableAspNetCoreMetrics`, `DisableHttpClientMetrics`, `DisableRuntimeMetrics`)
-and `FilterProbeTelemetryConfigKey` are carried. Azure Monitor:
+Telemetry (`Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`): `FrameworkActivitySourceNames` `:87-93`
+(four entries) plus the application name, subscribed `:132-133`, five trace sources in all (`MMCA.Common.Messaging`
+is `BrokerWire.ActivitySourceName`, `Core/MMCA.Common.Infrastructure/Messaging/BrokerWire.cs:19`, carried;
+`AiTelemetryName = "MMCA.Common.AI"` `:43`); `FrameworkMeterNames` `:59-74`, thirteen MMCA meters by literal
+name (doc comment `:45-58`), `MMCA.Common.Auth` `:70`, `MMCA.Common.Mcp` `:71`, `MMCA.Common.OriginSigning` `:72`,
+subscribed `:353`; `ConfigureMetrics` defined `:293`; Polly meter `:360` (`PollyMeterName` `:30`, literal because
+Aspire holds no Polly reference, comment `:26-29`), the duration View and the `EnablePollyDurationMetrics` gate
+are carried; `OutboxPollFilterProcessor` `:171`, `ProbeTelemetryFilterProcessor` `:184`,
+`ParentBasedSampler(TraceIdRatioBasedSampler)` `:193-194`, `TryGetTraceSampleRatio` fallback `:235-248`; OTLP
+`AddOpenTelemetryExporters` doc and body `:206-226`, `OTEL_EXPORTER_OTLP_ENDPOINT` read `:220`. The Aspire project
+references only `MMCA.Common.Shared` (`Hosting/MMCA.Common.Aspire/MMCA.Common.Aspire.csproj:73`), which is why the
+source and meter names are literals. Fitness tests hold both lists equal to what Common creates, in both
+directions: `Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:17-32`
+(`:18` every meter exported, `:29` list names only real meters) and `FrameworkActivitySourceExportTests.cs:28`/`:34`
+and `:39`/`:46`. `MMCA.Common.Auth` instruments: sign-in `Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:257`
+(meter `:224`), refresh reuse `:288`; lockout `Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:68`
+(meter `:59`); admin action `Presentation/MMCA.Common.API/Controllers/Administration/AdminActionMetrics.cs:46`
+(meter `:20`). `MMCA.Common.Mcp` `Presentation/MMCA.Common.Mcp/McpToolAudit.cs:31` (tool calls `:51`);
+`MMCA.Common.OriginSigning` `Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningMetrics.cs:12`
+(verifications `:23`). The three metric-knob anchors (`DisableAspNetCoreMetrics`, `DisableHttpClientMetrics`,
+`DisableRuntimeMetrics`) and `FilterProbeTelemetryConfigKey` are carried. Azure Monitor:
 `Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs` (namespace `MMCA.Common.Azure` `:6`,
-`ConnectionStringKey` `:18`, `AddAzureMonitorExporter` `:42`, order guard `:50-51`, `UseAzureMonitor()` `:65`);
-`MMCA.Common.Azure` references it (`Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`).
-Health (`Hosting/MMCA.Common.Aspire/Extensions.Health.cs`): `MapDefaultEndpoints` `:143`, `/health` cached
-`:154`, `/health/ready` cached with the `Live`/`Optional` exclusion `:174-176`; the `/alive` mapping and the
-"self" check tag are carried. Carried unchanged: the poll filter (`OutboxPollFilterProcessor.cs:26-29`, `:49`,
-`:60-64`), the outbox and CQRS meter instruments (`OutboxMetrics.cs:41,47,57,75,98`;
-`CqrsMetrics.cs:29,35,41,47,53,59`), `CorrelationIdMiddleware.cs:23,26,40-50,61-65`, the security headers
-(`SecurityHeaders.cs:268`, `:288`, `:296`, `:299`, `CspPolicy` `:78`; its `:276-277` chain was re-read) and
-`JwtSettings.cs:53,57,79,81,88`.
-Step 4 vocabulary, twenty-six helper names across twenty-seven methods (`Hosting/MMCA.Common.Aspire.Hosting/`):
+`ConnectionStringKey` `:18`, `AddAzureMonitorExporter` `:55`, order guard `:57-64`, `UseAzureMonitor()` `:86`,
+sampler hand-off to `AzureMonitorOptions.SamplingRatio` `:78-96` (doc `:35-40`), `EnableTraceBasedLogsSampler = false`
+`:91` (doc `:41-47`)); `MMCA.Common.Azure` references it (`Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`,
+carried).
+Health (`Hosting/MMCA.Common.Aspire/Extensions.Health.cs`), carried: `MapDefaultEndpoints` `:143`, `/health`
+cached `:154`, `/health/ready` cached with the `Live`/`Optional` exclusion `:174-176`, the `/alive` mapping and the
+"self" check tag. Also carried: the poll filter (`OutboxPollFilterProcessor.cs:26-29`, `:49`, `:60-64`), the
+outbox meter instruments (`OutboxMetrics.cs:41,47,57,75,98`), `CorrelationIdMiddleware.cs:23,26,40-50,61-65` and
+the security headers (`SecurityHeaders.cs:268`, `:288`, `:296`, `:299`, `CspPolicy` `:78`; its `:276-277` chain
+was re-read). Re-read: CQRS instruments `Core/MMCA.Common.Application/UseCases/Decorators/CqrsMetrics.cs:34,40,46,52,58,64`;
+`Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs` `[Required]` `Issuer` `:84` and `Audience` `:88`,
+`MinimumHmacKeyBytes = 32` `:26`, algorithm summary `:9-13`, `Validate` doc `:107-108`, HS256 check `:114`,
+RS256/PS256 RSA key `:121`, ES384 EC key `:128`, 256-bit message `:168`.
+Step 4 vocabulary (carried), twenty-six helper names across twenty-seven methods (`Hosting/MMCA.Common.Aspire.Hosting/`):
 `Extensions.cs` `AddMailDev` `:201`, `AddMessageBroker` `:220` (`AddRabbitMQ(name).WithManagementPlugin()` `:224`),
 `AddServiceBusEmulatorBroker` `:261`, `WithBroker` `:312` (`MessageBus__Provider=RabbitMq` `:321`) and `:341`
 (`AzureServiceBus` plus the emulator connection string and admin endpoint `:350-352`), `WithJwksDiscovery` `:370`,
@@ -542,53 +574,71 @@ persistent RabbitMQ `:71-72`) and `WithSelectedBroker` `:82` (the static `IsServ
 `MmcaReplicas.cs` `WithMmcaReplicas` `:63`; `ServiceInfrastructureExtensions.cs` `WithMmcaServiceInfrastructure`
 `:57` (chain `:73-78`, probe choice `:80-84`, endpoints-stay-internal doc `:28-31`, no-project-reference doc
 `:39-42`); `ServiceTokenExtensions.cs` `AddServiceTokenSigningKey` `:46`, `WithServiceTokenSigningKey` `:67`.
-ADC AppHost (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`): 15672 comment `:50`,
+ADC AppHost (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs`, carried): 15672 comment `:50`,
 `AddSelectedBroker("ADC_BROKER", sqlServer)` `:98`, `AddMailDev()` `:106`, shared-chain comment `:118-122`, every
 service calls `WithMmcaServiceInfrastructure` (`:137-138`, `:159`, `:197`, `:222`); the Step 4 source is the
 Conference chain `:191-201` (`AddDotnetProject` `:191-194`, infrastructure `:197`; the snippet omits its
 `Seeding__IncludeSampleConferenceData` variable, `:201`); the Step 5 gRPC snippet shows the edges at `:267`,
 `:269`, `:276` (further edges at `:273`, `:284`, `:294-295`, `:300`, `:308`); `WithMmcaGateway(6001, ...)` `:364`;
 JWKS `:373-375`; `WithMmcaUi(gateway, 6002, ...)` `:394`. Store's AppHost project path is carried.
-Step 8 (ADR-070): canonical chain `Core/MMCA.Common.Infrastructure/DependencyInjection.cs:74-76`. A Grep of
-`ValidateOnStart()` under `Source/` returns 47 hits: 35 sections with `ValidateDataAnnotations().ValidateOnStart()`,
-the two module-host chains, six sections validated another way, the webhook-delivery registration check, the two
-startup tripwires and the service-token default-scheme guard. Infrastructure (23):
-`DependencyInjection.cs:76,102,148,153,158,164,172,196,218,223,325`, `.Auth.cs:52,85,112,180`, `.Caching.cs:51,56`,
-`.FeatureFlags.cs:67`, `.Jobs.cs:41,112,147`, `.Notifications.cs:46`, `Webhooks/WebhookServiceCollectionExtensions.cs:74`.
-Others (12): `Presentation/MMCA.Common.API/DependencyInjection.cs:81` (idempotency),
-`API/Startup/WebApplicationBuilderExtensions.Authentication.cs:139` (JWT), `WebApplicationBuilderExtensions.RateLimiting.cs:410`,
-`UI.Web/Hardening/UiRateLimitingExtensions.cs:223-225` and `BlazorCircuitLimitExtensions.cs:56-58` (both
-`BindConfiguration`), `Hosting/MMCA.Common.Aspire/Extensions.Health.cs:36` (HealthReportCacheOptions),
+Step 8 (ADR-070): canonical chain `Core/MMCA.Common.Infrastructure/DependencyInjection.cs:80-83`. A Grep of
+`ValidateOnStart()` under `Source/` (`*.cs`) returns 52 hits: 37 sections with `ValidateDataAnnotations().ValidateOnStart()`,
+the one module-host chain (`ApplicationSettings`), nine sections validated another way, the webhook-delivery and
+notification-recipient registration checks, the two startup tripwires and the service-token default-scheme guard.
+Infrastructure (25): `DependencyInjection.cs:83,109,160,165,171,182,188,196,226,256,261,379` (`:168-171` is the new
+`InboxSettings`, `:373-379` tenancy), `.Auth.cs:54,90,122,190`, `.Caching.cs:56,61`, `.FeatureFlags.cs:70`,
+`.Jobs.cs:42,118,161`, `.Notifications.cs:40` (`NotificationSettings`, `:37-40`) and `:67` (push),
+`Webhooks/WebhookServiceCollectionExtensions.cs:76`.
+Others (12): `Presentation/MMCA.Common.API/DependencyInjection.cs:84` (idempotency),
+`API/Startup/WebApplicationBuilderExtensions.Authentication.cs:147` (JWT), `WebApplicationBuilderExtensions.RateLimiting.cs:420`,
+`UI.Web/Hardening/UiRateLimitingExtensions.cs:204` and `BlazorCircuitLimitExtensions.cs:58` (both `BindConfiguration`,
+carried), `Hosting/MMCA.Common.Aspire/Extensions.Health.cs:36` (HealthReportCacheOptions),
 `Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:276-277`, `Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:66`,
-`Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:383`,
-`Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:113`,
+`Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:361`,
+`Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:116`,
 `Core/MMCA.Common.AI/DependencyInjection.cs:129`, `Core/MMCA.Common.AI/Guardrails/GuardrailServiceCollectionExtensions.cs:72`.
-Validated another way (6): `Presentation/MMCA.Common.UI/DependencyInjection.cs:48-51` (`ApiSettingsValidator`,
-comment `:45-47`), `Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:41-45`,
-`Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:41-44`, `Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:58-63`,
-`UI.Web/DependencyInjection.cs:69-71` (BlazorCspSettings) and `UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:65`
-(its `PostConfigure` is carried). Webhook-delivery check: `Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98-99`
-(doc comment `:89-91`). Tripwires: `Core/MMCA.Common.Infrastructure/DependencyInjection.cs:244`,
-`Hosting/MMCA.Common.Aspire/Extensions.cs:50`; default-scheme guard ending `ServiceTokenServiceCollectionExtensions.cs:85`;
-module host `Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:62-64`, `:70-72`. Store Stripe
-(`SalesModule.cs:51-54`) is carried. Exclusions: `OwnerOrAdminFilterOptions` (`API/DependencyInjection.cs:90-95`),
-`LegalAcceptanceOptions` (`Infrastructure/DependencyInjection.Auth.cs:145-146`), `CacheKeyPrefixOptions` (`Configure`
-at `.Caching.cs:46`), `HybridCacheOptions` (`.Caching.cs:170`; configured from `CacheSettings`, carried), the UI's
-`LayoutSettings` / `LegalSettings` / `RegistrationSettings` / `SignInSettings` / `NotificationBellOptions`
-(`UI/DependencyInjection.cs:54-55`, `:59-60`, `:64-65`, `:69-70`, `:73-74`, optional-section comments `:53`,
-`:57-58`, `:62-63`, `:67-68`, `:72`), and vendor adapter settings such as `AzureBlobFileStorageSettings` and
-`AzureNotificationHubSettings` (`Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:48`, `:99`; no
-`ValidateOnStart()` hit in that package). `.Notifications.cs` (91 lines) binds no native-push or file-storage section.
-"Nothing gates the chain" re-run: no `ValidateOnStart` or `AddOptions` hit in `Hosting/MMCA.Common.Testing.Architecture`;
-the `ValidateOnStart` hits under `MMCA.Common/Tests/` are nine behavior-test files, none a governance test.
-Broker trade-off: Basic rejected because each event publishes on its own topic with a forwarding subscription and
-Basic supports only queues (`MMCA.ADC/infra/main.bicep:1484-1486`); Standard sku `:1494-1496`; MassTransit is banned
-(ADR-118, `MMCA.Common/AGENTS.md`). ADR cells unchanged (ADR-023 / 025 / 041 / 070), range 001-147 per
-`Website/docs-src/adr/README.md:6`. The headless-launch caveat is a known operational note, not a code limitation,
-and is not determinable from source.
-Flag (2026-11-25): the scaffold sentence (`dotnet new install MMCA.Templates`, then `dotnet new mmca-app`, generating
-an AppHost wired to SQL Server plus an API and a Blazor UI) is not verified this pass: the template source is not
-in this workspace, so the generated output could not be read. Text left as is.
+Validated another way (9): `Presentation/MMCA.Common.UI/DependencyInjection.cs:58` (`ApiSettingsValidator`, carried),
+`Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:47-51` (`CacheKeyPrefixOptionsValidator`, trailing-colon
+comment `:45-46`), `DependencyInjection.MachineClients.cs:44`, `Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:43`,
+`Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs:27-31` (`OriginSigningSettingsValidator`),
+`Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:63`, `Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:68-70`
+(`GcsFileStorageSettings`, storage client built at start, comment `:65-67`), `UI.Web/DependencyInjection.cs:78-79`
+(BlazorCspSettings) and `UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:65` (its `PostConfigure` is carried).
+Webhook-delivery check: `Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98`. Notification-recipient check:
+`Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98-99` (comment `:96-97`). Tripwires:
+`Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289`, `Hosting/MMCA.Common.Aspire/Extensions.cs:65`; default-scheme
+guard ending `ServiceTokenServiceCollectionExtensions.cs:88`. Module host
+`Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:61-64` (`ApplicationSettings` chain); `ModulesSettings`
+bound eagerly with `GetSection().Get<ModulesSettings>()` and never registered as `IOptions<T>` `:69-73`. Store Stripe
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/SalesModule.cs:43-46` (validator `:48-50`).
+Exclusions: `OwnerOrAdminFilterOptions` (`API/DependencyInjection.cs:93-97`), `LegalAcceptanceOptions`
+(`Infrastructure/DependencyInjection.Auth.cs:155-156`), `HybridCacheOptions` (`.Caching.cs:208`; configured from
+`CacheSettings`, carried), the UI's `LayoutSettings` / `LegalSettings` / `RegistrationSettings` / `SignInSettings` /
+`NotificationBellOptions` (`UI/DependencyInjection.cs`, carried), and vendor adapter settings such as
+`AzureBlobFileStorageSettings` and `AzureNotificationHubSettings` (`Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs`,
+carried; no `ValidateOnStart()` hit in that package).
+"Nothing gates the chain" re-run: the `ValidateOnStart` hits under `MMCA.Common/Tests/` are twelve behavior-test files,
+none under `Tests/Architecture/`, so none a governance test; the `Testing.Architecture` check is carried.
+Broker trade-off (carried): Basic rejected because each event publishes on its own topic with a forwarding subscription
+and Basic supports only queues (`MMCA.ADC/infra/main.bicep:1484-1486`); Standard sku `:1494-1496`; MassTransit is banned
+(ADR-118, `MMCA.Common/AGENTS.md`). ADR cells unchanged (ADR-023 / 025 / 041 / 070), range 001-149 per
+`Website/docs-src/adr/README.md:6`. The headless-launch caveat is a known operational note (`MMCA.ADC/AGENTS.md`,
+"interactive terminal only"), not a code limitation, and is not determinable from source.
+Flag (2026-12-11): the scaffold sentence (`dotnet new install MMCA.Templates`, then `dotnet new mmca-app`, generating
+an AppHost wired to SQL Server plus an API and a Blazor UI) is still not verified against the template source, which
+is not in this workspace. The docs corroborate it: `Website/docs-src/guides/common-TEMPLATES.md:17` (`dotnet new
+mmca-app`), `:52` (default `--database sqlserver`), `:53` (an AppHost unless `--no-aspire`). Text left as is.
+Changed 2026-12-11: SDK pin 11.0.100 to 11.0.101; meters eleven to thirteen (`MMCA.Common.Mcp`,
+`MMCA.Common.OriginSigning`), both also in the literal-name trade-off, and `MMCA.Common.Auth` names refresh reuse,
+lockouts and admin actions beside sign-in; Step 2 names log redaction, the stripped `Server` header and the
+host-integration tripwire; the literal-name trade-off says fitness tests enforce the lists instead of code comments;
+the sampling paragraph adds the Azure Monitor sampler hand-off and the disabled log sampler; OTLP cite `:153-173` to
+`:206-226`; Azure Monitor cites `:42`/`:65`/`:50-51` to `:55`/`:86`/`:57-64`; Step 8 dual-chain sections 35 to 37
+(Infrastructure 23 to 25: inbox, notifications), validated-another-way 6 to 9 (cache-key prefix, origin signing,
+Google Cloud Storage), the cache-key prefix leaves the unvalidated list, the notification-recipient check joins the
+webhook check, and only `ApplicationSettings` (not `ModulesSettings`) binds on the module-host chain; the JWT sentence
+names the Base64 32-byte HS256 key and the PS256 and ES384 rules; `ValidateOnStart()` hits 47 to 52; behavior-test
+files 9 to 12; ADR range 001-147 to 001-149; anchors re-stamped.
 Changed 2026-11-25: prerequisite .NET 10 SDK with C# preview to .NET 11 SDK 11.0.100, net10.0/net11.0 multi-target,
 C# 15.0; trace sources four to five (`MMCA.Common.Messaging`); meters ten to eleven (`MMCA.Common.Auth`), both
 also added to the literal-name trade-off; the resilience bullet names the one retry, the POST/PATCH exclusion,

@@ -4,7 +4,7 @@
 > Status: grounded in `Website/docs-src/adr/035-optimistic-concurrency.md`, `MMCA.Common.Shared/DTOs/IConcurrencyAware.cs`,
 > `MMCA.Common.Domain/Entities/AuditableBaseEntity.cs`, `MMCA.Common.Application/.../Persistence/IRepository.cs`,
 > `MMCA.Common.Infrastructure/.../EFRepository.cs`, `MMCA.Common.Application/.../MutateEntityHandlerBase.cs`,
-> `ApplicationDbContext.cs` (`ConfigureConcurrencyTokens`), `DataSources/Engines/RowVersionStrategy.cs` and the four
+> `ApplicationDbContext.QueryFilters.cs` (`ConfigureConcurrencyTokens`), `DataSources/Engines/RowVersionStrategy.cs` and the four
 > engine capability declarations, `CosmosDbContext.cs`, `AuditSaveChangesInterceptor.cs`,
 > `MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs`, `MMCA.Common.API/Controllers/ApiControllerBase.cs`,
 > `MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs`, `MMCA.Common.Shared/Http/ConcurrencyETag.cs`,
@@ -172,8 +172,9 @@ The write consumes it. `[SupportsIfMatch]` is a sealed attribute that implements
 directly, so unlike the DI-resolved `[Idempotent]` filter it needs no host registration. It is also an
 action and controller model convention: it goes on an action or on a whole controller, and it documents
 its own two answers, a ProblemDetails `412` and `428`, in the action's response metadata. A fitness rule,
-`ConditionalActionsDoNotRedeclarePreconditionResponses`, fails the build on a guarded action that declares
-either status by hand. Before the action runs the filter decodes `If-Match` and places the token in
+`ConditionalActionsDoNotRedeclarePreconditionResponses`, run over each consumer's module controllers, fails
+the build on a guarded action there that declares either status by hand (the framework's own
+`CrudEntityControllerBase.UpdateAsync` declares both itself and sits outside the rule's reach). Before the action runs the filter decodes `If-Match` and places the token in
 `HttpContext.Items` under `TokenItemKey`, where the action reads it back with
 `SupportsIfMatchAttribute.RequiredToken`. Most actions never make that call themselves: `ApiControllerBase`
 carries two conditional-write helpers that read the token, build the command from it and dispatch it,
@@ -210,16 +211,16 @@ If-Match: W/"AAAAAAAAB9E="
 ```
 
 The generic `UpdateAsync` on `CrudEntityControllerBase` carries the attribute, so every CRUD `PUT`
-inherits the precondition without anyone remembering it. Beyond that it is applied by hand, on 45 actions
-across 25 controllers in the three consumer apps today: 26 across twelve controllers in Store (in Sales,
-two in `OrdersController`, one in `GuestOrdersController`, three in `OrderFulfillmentController` and two
+inherits the precondition without anyone remembering it. Beyond that it is applied by hand, on 48 actions
+across 27 controllers in the three consumer apps today: 27 across twelve controllers in Store (in Sales,
+two in `OrdersController`, one in `GuestOrdersController`, three in `OrderFulfillmentController` and three
 in `InventoryItemsController`; in Catalog, four each in
 `ProductAttributesController` and `ProductVariantsController`, two each in `CategoriesController` and
 `ReviewModerationController`, and one each in `ProductsController`, `ProductImagesController` and
-`ReviewsController`; in Identity, three in `CustomersController`) and 16 across twelve in ADC (three in
+`ReviewsController`; in Identity, three in `CustomersController`) and 18 across fourteen in ADC (three in
 Engagement's `SessionQuestionsController`, two in its `LivePollsController`, two in Conference's
-`EventLifecycleController`, and one each in nine more Conference controllers), and three in Helpdesk's
-`TicketsController`. All but three of those 45 run through the `ApiControllerBase` helpers; Store's
+`EventLifecycleController`, and one each in eleven more Conference controllers), and three in Helpdesk's
+`TicketsController`. All but three of those 48 run through the `ApiControllerBase` helpers; Store's
 `GuestOrdersController.CancelAsync` and the ADC `EventsController` and `SessionsController` updates read
 the token with `RequiredToken` themselves, as the generic `UpdateAsync` does. Nothing here decides
 conditional GET. The tag exists to be stated back on the next write, and there is no `If-None-Match`
@@ -228,38 +229,46 @@ handling and no 304 path.
 ## The invariant: one source for the precondition
 
 A convention that lives only in a code-review checklist rots. So the one-transport rule is enforced
-mechanically. `ArchitectureRules.UpdateRequestsAreNotConcurrencyAware` scans each module's Application
-assemblies for every type whose simple name ends in `UpdateRequest` and flags any that *does* implement
-`IConcurrencyAware`, because a token in the body would give the same check a second, competing source.
-`ConcurrencyConventionTestsBase` exposes it as a single `[Fact]`,
+mechanically. `ArchitectureRules.UpdateRequestsAreNotConcurrencyAware` scans each module's Shared,
+Application and API assemblies for every class or struct whose simple name ends in `UpdateRequest` and
+flags any that *does* implement `IConcurrencyAware`, because a token in the body would give the same check
+a second, competing source. `ConcurrencyConventionTestsBase` exposes it as a single `[Fact]`,
 `UpdateRequests_ShouldNotImplement_IConcurrencyAware`, and all three consumers subclass it: ADC, Store
 and Helpdesk each supply their own `IArchitectureMap`. The rule only has something to check where a
-mapped module Application assembly declares an `*UpdateRequest` type. ADC's Conference Application layer
-declares nine, so ADC's run is the one that exercises it. Store declares none, and Helpdesk's one,
-`TicketUpdateRequest`, lives in the Tickets Shared assembly, which its map registers as a Shared layer,
-so both runs pass vacuously. So does MMCA.Common's own subclass: the framework's map declares no module
-Application assemblies. This is invariant-over-discipline (ADR-015), and it is the type-level half of the
+mapped module layer declares an `*UpdateRequest` type. ADC's Conference Application layer declares nine,
+and Helpdesk's one, `TicketUpdateRequest`, lives in the Tickets Shared assembly its map registers, so
+both of those runs exercise it. Store declares none, so its run passes vacuously. MMCA.Common's own
+inherited run is vacuous too, because the framework's map declares no module layers; the same test class
+carries fixture facts that register a body-token request under each scanned module layer and assert that
+the rule bites. This is invariant-over-discipline (ADR-015), and it is the type-level half of the
 rule, narrow by construction: it matches the name suffix plus the interface, so a request named
 otherwise, or one carrying a plain token property without implementing `IConcurrencyAware`, passes it.
 The 428 is the caller-level half, and that half holds on every guarded action: a client cannot skip the
-precondition. Which actions are guarded is a separate question that no rule answers: the attribute is
-opt-in per action, and an unguarded write is still last-write-wins.
+precondition. Which actions are guarded is a separate question the framework leaves to each consumer:
+the attribute is opt-in per action, and an unguarded write is still last-write-wins. ADC answers it for
+its Conference API with its own test, `ConditionalWriteConventionTests`, which fails any PUT that lacks
+`[SupportsIfMatch]` unless an allow-list names it with a reason, and fails an allow-list entry that no
+longer names an unconditional PUT.
 
 Both apps have adopted the pattern end to end. In ADC, `UpdateSessionHandler` overrides `RowVersion` to
 report the token that arrived on `UpdateSessionCommand`, `SessionDTO` implements `IConcurrencyAware`, and
 `SessionUpdateRequest` implements only its field contract. In Store, the same shape runs across all three
 modules: Catalog and Identity edits are appliers over the shared handler base (changing a customer's
 email, changing a product's brand), and the Sales order transitions (`PayOrderHandler`,
-`DeliverOrderHandler`, `CancelOrderHandler`, `ShipOrderHandler`, `UpdateShipmentHandler`) each report the
-command's token the same way. Two of them, `PayOrderHandler` and `CancelOrderHandler`, also compare the
-token by hand (`OrderConcurrency.EnsureCurrent`) before they call the payment provider, because the
-framework's check runs at the save, after the mutation, and a provider call cannot be taken back. That
+`DeliverOrderHandler`, `CancelOrderHandler`, `GuestCancelOrderHandler`, `ShipOrderHandler`,
+`UpdateShipmentHandler`) each report the command's token the same way. Three of them also compare the
+token by hand (`OrderConcurrency.EnsureCurrent`) before they call the payment provider: `PayOrderHandler`
+directly, and the two cancel handlers through the cancellation sequence they share,
+`OrderCancellation.CancelAsync`. The framework's check runs at the save, after the mutation, and a
+provider call cannot be taken back. That
 compare is an early refusal, not the guard: the `WHERE`-clause check still runs on the save. A stale
 token caught early is an `Error.Conflict` with code `Order.Concurrency.Stale`, which the filter relabels
 to 412, so the `/orders/42/pay` exchange above answers 412 under that code rather than
-`Concurrency.PreconditionFailed`. The guest cancel route, `GuestOrdersController.CancelAsync`, runs the
-same `CancelOrderHandler` but answers every handler failure as a 404, so there an early stale refusal is
-a 404; only a thrown `DbUpdateConcurrencyException` still becomes a 412 through the filter. Both apps run
+`Concurrency.PreconditionFailed`. The guest cancel route, `GuestOrdersController.CancelAsync`, dispatches
+a `GuestCancelOrderCommand` to `GuestCancelOrderHandler`, which finds the order by its access token and
+then runs that same shared cancellation, but the route answers every handler failure as a 404, so there an
+early stale refusal is a 404; only a thrown `DbUpdateConcurrencyException` still becomes a 412 through the
+filter. Both apps run
 one database per service (ADR-006), and every table mapped
 from an auditable entity carries the `RowVersion` column from the migration that creates it: Store's
 Catalog `InitialCreate` adds it to the aggregate tables (its inbox and outbox tables carry none), and the
@@ -272,11 +281,12 @@ later `AddProductReviews` migration adds it with the review tables.
   path: a write with no `If-Match` is a 428 and stops there. Scripts and generic REST tools have to do a
   GET first, and a client that drops the header sees an immediate error instead of a silent overwrite.
   That is the trade the framework makes, deliberately.
-- **Opt-in per action.** `[SupportsIfMatch]` has to be applied, and no fitness rule requires it anywhere,
+- **Opt-in per action.** `[SupportsIfMatch]` has to be applied, and no framework fitness rule requires it,
   so a conditional write exists exactly where someone annotated one. The handler base's `RowVersion`
   override defaults to no token, and with no token it skips the stamp, so an endpoint nobody guarded is
-  last-write-wins with no error. The fitness rule covers what an update request must not carry, not which
-  actions are guarded.
+  last-write-wins with no error. The framework's fitness rule covers what an update request must not
+  carry, not which actions are guarded; a consumer that wants a conditional default writes that check
+  itself, as ADC does for its Conference PUTs.
 - **The 409 is coarse, and only the guarded concurrency path escapes it.** Every `DbUpdateException`
   that reaches the global handler maps to one 409 with a generic message, so on an unguarded endpoint a
   client cannot tell a concurrency conflict from a unique-constraint or foreign-key violation. That is
@@ -293,18 +303,23 @@ later `AddProductReviews` migration adds it with the review tables.
   on every insert and update and by `EFRepository` on a set-based `ExecuteUpdateAsync`. Cosmos gets no framework concurrency token at all: its engine declares
   `RowVersionStrategy.None` and its context skips `ConfigureConcurrencyTokens`, so `[SupportsIfMatch]`
   over a Cosmos-mapped entity stamps an original value on a property EF does not compare.
-- **A child-level precondition costs a second field.** `If-Match` names exactly one version, and that slot
-  belongs to the aggregate root, so a write that needs to condition on a child row states that second
-  precondition in the body: Store's `ProductVariantChangePriceRequest` carries a required
-  `VariantRowVersion` (and no product token at all), which the child-typed `SetOriginalRowVersion` overload
-  stamps on the tracked variant. A conflicting edit to the *same* variant then fails the precondition even
-  when the product row was untouched. Two preconditions on one write is the price of keeping the aggregate
-  boundary intact.
-- **Every conditional write that saves touches the root.** `TouchConcurrencyToken` marks the aggregate
-  root modified so the precondition is actually evaluated, which means a conditional write emits a root
-  UPDATE and advances the root's token, even when only a child row changed. (An idempotent no-op that calls
-  `SkipSave` writes nothing, so it neither touches the root nor evaluates the token.) Correctness over a spared
-  statement: the cost is that every other editor holding that aggregate's tag now has a stale one.
+- **A child-level precondition costs a second field or the root's guard.** `If-Match` names exactly one
+  version, so a write that conditions on a child row decides which version that slot carries. Store keeps
+  it for the aggregate root and states the child's precondition in the body: its
+  `ProductVariantChangePriceRequest` carries a required `VariantRowVersion` (and no product token at all),
+  which the child-typed `SetOriginalRowVersion` overload stamps on the tracked variant. A conflicting edit
+  to the *same* variant then fails the precondition even when the product row was untouched. Two
+  preconditions on one write is the price of conditioning both rows. ADC's room and category-item PUTs give
+  the slot to the child instead: the handler stamps the header's token on the tracked room or category
+  item through the same overload and reports no root token, so the child's UPDATE is guarded and the
+  aggregate root is not conditioned by that write at all.
+- **A write that conditions the root also touches it.** When the handler reports a root token,
+  `TouchConcurrencyToken` marks an otherwise unchanged aggregate root modified so the precondition is
+  actually evaluated, which means the write emits a root UPDATE and advances the root's token, even when
+  only a child row changed. (An idempotent no-op that calls `SkipSave` writes nothing, so it neither
+  touches the root nor evaluates the token, and a child-token write such as ADC's room PUT reports no
+  root token, so it leaves the root alone.) Correctness over a spared statement: the cost is that every
+  other editor holding that aggregate's tag now has a stale one.
 - **Adoption is a schema step per database.** Every auditable table needs the `RowVersion` column for the
   token to exist there, so a new database, or a table added later, has no version to condition on until
   its migration carries the column.
@@ -360,59 +375,86 @@ registered before the modules that need it.
 
 *Tags: .NET, C Sharp, Software Architecture, Entity Framework, Concurrency*
 
-*Notes: 2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`).
-Changed this run: (1) the ETag emitter is the protected `ApiControllerBase.SetConcurrencyETag`
+*Notes: 2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`).
+Changed this run: (1) the guest cancel route dispatches `GuestCancelOrderCommand` to its own
+`GuestCancelOrderHandler` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/GuestOrdersController.cs:191-193`,
+`[SupportsIfMatch]` `:174`, every failure mapped to 404 at `:195-197`), and both cancel handlers run the shared
+`OrderCancellation.CancelAsync`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Cancel/OrderCancellation.cs:44`,
+shared-sequence doc `:9-15`, `EnsureCurrent` call `:56`; callers `CancelOrderHandler.cs:48` and
+`GuestOrders/GuestCancelOrderHandler.cs:65`), while `PayOrderHandler.cs:60` still calls `EnsureCurrent` itself;
+(2) `GuestCancelOrderHandler` joins the token-reporting list (`RowVersion` override `GuestCancelOrderHandler.cs:35`;
+`CancelOrderHandler.cs:38`, `PayOrderHandler.cs:44`); (3) explicit `[SupportsIfMatch]` adoption is 48 actions across
+27 controllers (Store 27/12 with `InventoryItemsController.cs` at `:137`, `:163`, `:189`; ADC 18/14 adding
+`Controllers/Events/RoomsController.cs` and `Controllers/Categories/CategoryItemsController.cs`; Helpdesk 3/1;
+Grep count `^\s*\[SupportsIfMatch\]\s*$` over `*.cs` in each repo's `Source`), 45 of them through the
+`ApiControllerBase` helpers (Store 26 of 27, ADC 16 of 18 with `SessionQuestionsController.cs:222-228` serving three
+actions through `ModerateAsync`, Helpdesk 3 of 3), and the three direct `RequiredToken` callers are Store
+`GuestOrdersController.cs:192`, ADC `Conference.API/Controllers/Events/EventsController.cs:187` and
+`Sessions/SessionsController.cs:291`; (4) `UpdateRequestsAreNotConcurrencyAware` scans module Shared, Application
+and API layers and matches classes and structs, so Helpdesk's run is no longer vacuous (anchors in the catalog
+below); (5) ADC's `ConditionalWriteConventionTests` makes a conditional Conference PUT the default
+(`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Conventions/ConditionalWriteConventionTests.cs:50`,
+allow-list `:26-34`, stale-entry fact `:63`; ADR-035 revision 2026-12-01 `:477-485`); (6) the child-precondition
+trade-off now records ADC's child-token PUTs (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomHandler.cs:36-41`,
+no-root-token remark `:25-30`; `Categories/UseCases/UpdateCategoryItem/UpdateCategoryItemHandler.cs:46`; ADR-035
+revision 2026-12-01 `:461-471`); (7) the root-touch trade-off is scoped to writes that report a root token
+(`MutateEntityHandlerBase.cs:305-310`, touch `:327-328`; `EFRepository.cs:81-89` touches only an `Unchanged` root);
+(8) `ConditionalActionsDoNotRedeclarePreconditionResponses` is scoped to consumer module controllers
+(`ArchitectureRules.Controllers.cs:141`, `DeclaredOnly` `:146`, `ModuleApiConcreteClasses` `:159`, fed at
+`Bases/Api/ControllerConventionTestsBase.cs:40`; the framework's `CrudEntityControllerBase.cs:91` declares 412 and
+428 at `:96-97`); (9) `ConfigureConcurrencyTokens` moved with the partial split of `ApplicationDbContext`, and
+`TouchConcurrencyToken` is a required interface member (catalog below). The title and the HTTP block are unchanged.
+Earlier entries: the 2026-11-25 refresh at v1.319.0 (the `ApiControllerBase.SetConcurrencyETag` emitter, the two
+conditional-write helpers, `[SupportsIfMatch]` as a model convention, the no-redeclare fitness rule, the
+intervening write in the HTTP block, the direct-read code comment); the 2026-10-29 refresh (adoption 45/25 with
+Helpdesk counted, the guest-cancel 404, vacuous Store and Helpdesk fitness runs, the set-based re-stamp, the
+conflict metric); the 2026-10-08 refresh at v1.233.0 (three fitness-rule consumers, the `SkipSave` exit, Store's
+pre-provider compare); the 2026-10-02 refresh at v1.221.0 (guarded-action conflict path, Cosmos, per-engine
+`RowVersionStrategy`, opt-in trade-off, the narrowed invariant).
+Anchors marked (carried) were not re-read in this run and were not flagged as moved by the same-day audit.
+Prior run detail, kept for its anchors (ApiControllerBase and SupportsIfMatchAttribute, carried): (a) the ETag emitter is the protected `ApiControllerBase.SetConcurrencyETag`
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:125`, `ReadRowVersion`
 `:239`, shaped dictionary `:241-245`), called on the read from `EntityControllerBase.cs:383`, and a
 successful conditional write that answers with the value emits the refreshed tag too
-(`CrudEntityControllerBase.cs:113`, `ApiControllerBase.cs:229`); (2) the conditional-write helpers are
-described: `HandleConditionalCommandAsync` (`ApiControllerBase.cs:153`, `RequiredToken` `:163`, 204 `:212`)
+(`CrudEntityControllerBase.cs:120`, re-read; `ApiControllerBase.cs:229`); (b) the conditional-write helpers:
+`HandleConditionalCommandAsync` (`ApiControllerBase.cs:153`, `RequiredToken` `:163`, 204 `:212`)
 and `HandleConditionalCommandWithResponseAsync` (`:184`, `RequiredToken` `:193`, 200 plus `ETag`
-`:229-230`); 42 of the 45 guarded actions use them (Grep for the helper calls over each repo's
-`Source/*.cs`: Store 25 of 26, ADC 14 of 16 with `SessionQuestionsController.cs:220-227` serving three
-actions through `ModerateAsync`, Helpdesk 3 of 3 at `TicketsController.cs:133`, `:156`, `:220`), and the
-three direct `RequiredToken` callers are Store `GuestOrdersController.cs:187`, ADC
-`Conference.API/Controllers/Events/EventsController.cs:201` and `Sessions/SessionsController.cs:313`;
-(3) `[SupportsIfMatch]` is also an action and controller model convention (`SupportsIfMatchAttribute.cs:58`,
+`:229-230`), with Helpdesk's three calls at `TicketsController.cs:133`, `:156`, `:220`;
+(c) `[SupportsIfMatch]` is also an action and controller model convention (`SupportsIfMatchAttribute.cs:58`,
 `AttributeUsage(Method | Class)` `:57`) that appends the ProblemDetails 412 and 428 response types itself
 (`Apply(ActionModel)` `:96-110`, `Apply(ControllerModel)` `:117-125`, remark `:50-55`), and
 `ArchitectureRules.ConditionalActionsDoNotRedeclarePreconditionResponses`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.Controllers.cs:141`,
 message `:153-155`, run by `Bases/Api/ControllerConventionTestsBase.cs:40`) forbids declaring either by
-hand (ADR-035 status `:13`, revision 2026-11-12); (4) the HTTP block shows the intervening write that
-makes the stated tag stale (the same-day audit flagged the 412 as unreachable without one); (5) the
-code-block comment names `SessionsController.UpdateAsync` as the direct-read case
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:305-317`);
-(6) moved anchors corrected in the catalog below. Adoption counts are unchanged at 45 actions across 25
-controllers (Store 26/12, ADC 16/12, Helpdesk 3/1; Grep count `^\s*\[SupportsIfMatch\]\s*$` over `*.cs` in
-each repo's `Source`). Anchors marked (carried) were not re-read in this run and were not flagged as moved
-by the same-day audit.
-Earlier entries: the 2026-10-29 refresh (adoption 45/25 with Helpdesk counted, the guest-cancel 404,
-vacuous Store and Helpdesk fitness runs, the set-based re-stamp, the conflict metric); the 2026-10-08
-refresh at v1.233.0 (three fitness-rule consumers, the `SkipSave` exit, Store's pre-provider compare); the
-2026-10-02 refresh at v1.221.0 (guarded-action conflict path, Cosmos, per-engine `RowVersionStrategy`,
-opt-in trade-off, the narrowed invariant).
+hand within consumer module controllers (ADR-035 status `:13`, revision 2026-11-12); (d) the code-block
+comment names `SessionsController.UpdateAsync` as the direct-read case
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:283-295`,
+re-read).
 Evidence catalog. `IConcurrencyAware` at `Source/Core/MMCA.Common.Shared/DTOs/IConcurrencyAware.cs:15`
 declares a non-nullable `byte[] RowVersion { get; init; }` at `:19`; the remarks at `:10-13` state that the
 token is never optional and that "Update requests carry no token: the precondition travels in the header
 alone" (carried). `RowVersion` private-setter property on the audit base at
 `Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:55` (re-read; the base implements
 `IRowVersioned` at `:13`, carried). `IWriteRepository` lives at
-`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs` (carried): the
-root overload `void SetOriginalRowVersion(TEntity entity, byte[] rowVersion)` at `:396`, the child overload
-`SetOriginalRowVersion(Domain.Interfaces.IRowVersioned childEntity, byte[] rowVersion)` at `:407`, and
-`TouchConcurrencyToken(TEntity entity)` as a default no-op at `:430` (SEC-Common-77). EF implementations at
-`Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs` (carried): root `:49-57`
-(`OriginalValue` write `:54-56`), child `:60-68`, `TouchConcurrencyToken` `:71`; both overloads reject a
-null token with `ArgumentNullException.ThrowIfNull(rowVersion)` (`:52`, `:63`); set-based re-stamp at
-`:101` (call `:130`, `StampRowVersion` `:141-148`). The shared write pipeline
-`Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs` (carried) declares
-`protected virtual byte[]? RowVersion(TCommand command) => null` at `:91`, stamps only when the override
-reports a non-empty token (`:298`, `SetOriginalRowVersion` `:300`), returns early on the idempotent no-op
-when `context.SaveSkipped` (`:310-311`), and otherwise calls `TouchConcurrencyToken` at `:320` (inside
-`if (conditionalWrite)` at `:319`). Per-engine mapping: `ConfigureConcurrencyTokens` at
-`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:737`, called from
-`OnModelCreating` at `:556` (both re-read). `RowVersionStrategy` (`None`, `StoreGenerated`, `ClientStamped`)
+`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs` (re-read): the
+root overload `void SetOriginalRowVersion(TEntity entity, byte[] rowVersion)` at `:412`, the child overload
+`SetOriginalRowVersion(Domain.Interfaces.IRowVersioned childEntity, byte[] rowVersion)` at `:423`, and
+`TouchConcurrencyToken(TEntity entity)` at `:446`, a required member with no default body (doc `:441-443`:
+every implementer provides it; SEC-Common-77). EF implementations at
+`Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFRepository.cs` (re-read): root `:50-58`
+(`OriginalValue` write `:55-57`), child `:61-69`, `TouchConcurrencyToken` `:72` (touches only an `Unchanged`
+root, `:81-89`); both overloads reject a null token with `ArgumentNullException.ThrowIfNull(rowVersion)`
+(`:53`, `:64`); set-based re-stamp at `:101` (call `:130`, `StampRowVersion` `:141-148`) (carried). The shared
+write pipeline `Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs` declares
+`protected virtual byte[]? RowVersion(TCommand command) => null` at `:91` (carried), stamps only when the
+override reports a non-empty token (`:306`, `SetOriginalRowVersion` `:308`, `conditionalWrite` `:305-310`),
+returns early on the idempotent no-op when `context.SaveSkipped` (`:318-319`), and otherwise calls
+`TouchConcurrencyToken` at `:328` (inside `if (conditionalWrite)` at `:327`) (re-read). Per-engine mapping:
+`ConfigureConcurrencyTokens` at
+`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:142`
+(non-owned `IAuditableEntity` filter `:148`, `IsRowVersion` `:155`, `IsConcurrencyToken` `:159`), called at
+`ApplicationDbContext.Model.cs:167` inside `OnModelCreating` at `:158` (re-read). `RowVersionStrategy` (`None`, `StoreGenerated`, `ClientStamped`)
 at `.../Persistence/DataSources/Engines/RowVersionStrategy.cs:8-18`; declarations at
 `SQLServerDataSourceEngine.cs:46` (`StoreGenerated`), `PostgreSQLDataSourceEngine.cs:44` and
 `SqliteDataSourceEngine.cs:43` (`ClientStamped`), `CosmosDataSourceEngine.cs:46` (`None`) (carried).
@@ -428,7 +470,7 @@ full log at `Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHan
 HTTP transport: `ConcurrencyETag` at `Source/Core/MMCA.Common.Shared/Http/ConcurrencyETag.cs:24` formats
 the weak tag `W/"<base64>"` at `:40-45` (`If-Match` header name `:27`, `ETag` `:30`, wildcard `:33`)
 (carried); the class sits in the Shared package so the UI can format the header too (the header-only
-transport landed in Common v1.173.0, `CHANGELOG.md:4096`, re-read). The read side: `EntityControllerBase.cs:383`
+transport landed in Common v1.173.0, `CHANGELOG.md:4761`, header-only text `:4772`, re-read). The read side: `EntityControllerBase.cs:383`
 calls the emitter `ApiControllerBase.SetConcurrencyETag` (`:125`; reads the token through `ReadRowVersion`
 `:239`, the shaped dictionary under `fields=` at `:241-245`, otherwise the typed `RowVersion` property at
 `:248-249`). The write side is `Source/Presentation/MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs`
@@ -444,60 +486,68 @@ answers with `PreconditionFailedResult` (`:237-246`, code `Concurrency.Precondit
 returned 409 has only its status relabeled (`:192-205`; outcome-keyed remark `:38-43`).
 The generic conditional `PUT` is `CrudEntityControllerBase.UpdateAsync`: `[SupportsIfMatch]` at
 `Source/Presentation/MMCA.Common.API/Controllers/CrudEntityControllerBase.cs:91`, `RequiredToken` read at
-`:104`, refreshed `ETag` at `:113`, with 409/412/428 `ProducesResponseType` at `:95-97` (re-read).
-Explicit `[SupportsIfMatch]` adoption (re-read, Grep count over `*.cs`) is 45 actions across 25
-controllers: 26 across twelve in `MMCA.Store/Source` (Sales `OrdersController.cs` 2 at `:299`, `:352`;
-`GuestOrdersController.cs` 1 at `:173`; `OrderFulfillmentController.cs` 3 at `:55`, `:81`, `:122`;
-`InventoryItemsController` 2; Catalog `ProductAttributesController` 4, `ProductVariantsController` 4,
-`CategoriesController` 2, `ReviewModerationController` 2, `ProductsController` 1, `ProductImagesController`
-1, `ReviewsController` 1; Identity `CustomersController` 3) and 16 across twelve in `MMCA.ADC/Source`
-(`Engagement.API/Controllers/SessionQuestionsController.cs` 3, `LivePollsController.cs` 2;
-`Conference.API/Controllers/Events/EventLifecycleController.cs` 2; one each in the `Events`, `Sponsors`,
-`Speakers`, `Sessions`, `SessionAssets`, `Questions`, `Partners`, `ConferenceCategories` and `Activities`
-Conference controllers), plus 3 in Helpdesk `TicketsController.cs` (`:122`, `:145`, `:208`). The guest
-cancel route answers every handler failure as a 404 (`GuestOrdersController.cs:190-192`, re-read).
+`:104`, refreshed `ETag` at `:120`, with 409/412/428 `ProducesResponseType` at `:95-97` (re-read).
+Explicit `[SupportsIfMatch]` adoption (re-read, Grep count over `*.cs`) is 48 actions across 27
+controllers: 27 across twelve in `MMCA.Store/Source` (Sales `OrdersController.cs` 2 at `:263`, `:316`;
+`GuestOrdersController.cs` 1 at `:174`; `OrderFulfillmentController.cs` 3 at `:55`, `:81`, `:122`;
+`InventoryItemsController.cs` 3 at `:137`, `:163`, `:189`; Catalog `ProductAttributesController` 4,
+`ProductVariantsController` 4, `CategoriesController` 2, `ReviewModerationController` 2, `ProductsController` 1,
+`ProductImagesController` 1, `ReviewsController` 1; Identity `CustomersController` 3) and 18 across fourteen in
+`MMCA.ADC/Source` (`Engagement.API/Controllers/SessionQuestionsController.cs` 3, `LivePollsController.cs` 2;
+`Conference.API/Controllers/Events/EventLifecycleController.cs` 2; one each in the `Events`, `Rooms`, `Sponsors`,
+`Speakers`, `Sessions`, `SessionAssets`, `Questions`, `Partners`, `ConferenceCategories`, `CategoryItems` and
+`Activities` Conference controllers), plus 3 in Helpdesk `TicketsController.cs` (`:122`, `:145`, `:208`, carried).
 Fitness rule `UpdateRequestsAreNotConcurrencyAware` at
-`Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:24-35`
-(reads only `map.ModuleApplication()` and the `UpdateRequest` suffix, `:26-30`; violation message
-`:30-34`) (carried); single `[Fact]` base
-`ConcurrencyConventionTestsBase.UpdateRequests_ShouldNotImplement_IConcurrencyAware` at
-`.../Bases/Domain/ConcurrencyConventionTestsBase.cs:14` (carried); three consumers subclass it (ADC and
-Store `Domain/ConcurrencyConventionTests.cs:3`, Helpdesk `ArchitectureTests.cs:56`) (carried); only ADC's
-run is non-vacuous (Store declares no `*UpdateRequest` in a mapped Application assembly, and Helpdesk's
+`Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:30` (scope doc
+`:24-27`; classes and structs with the `UpdateRequest` suffix `:36-37`; violation message `:41-42`) reads
+`UpdateRequestScanAssemblies` (`:76-80`: module layers of kind Shared, Application or Api, filter `:78`)
+(re-read); single `[Fact]` base `ConcurrencyConventionTestsBase.UpdateRequests_ShouldNotImplement_IConcurrencyAware`
+at `.../Bases/Domain/ConcurrencyConventionTestsBase.cs:14` (carried); three consumers subclass it (ADC and
+Store `Domain/ConcurrencyConventionTests.cs:3`, Helpdesk `ArchitectureTests.cs:56`) (carried). ADC's run is
+non-vacuous (nine `*UpdateRequest` records under `MMCA.ADC.Conference.Application`, Grep), and so is Helpdesk's:
 `TicketUpdateRequest` at
-`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketUpdateRequest.cs:11` sits
-in an assembly mapped as `Layer.Shared`, `HelpdeskArchitectureMap.cs:25`), and MMCA.Common's own subclass
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:13`)
-is vacuous because the rule reads only module Application assemblies (carried).
+`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketUpdateRequest.cs:11` (carried)
+sits in the assembly mapped as `Module("Tickets", Layer.Shared, ...)` at `HelpdeskArchitectureMap.cs:25`
+(re-read). Store declares no `*UpdateRequest` type in `Source` (Grep, zero), so its run is vacuous. MMCA.Common's
+own subclass (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/ConcurrencyConventionTests.cs:16`,
+vacuous-run doc `:7-15`) carries fixture facts proving the rule bites in each scanned module layer (`:20-33`) and
+skips a framework layer (`:35-41`) (re-read); ADR-035 status `:15` (2026-12-06).
+ADC conditional-PUT default: `ConditionalWriteConventionTests.EveryPut_AcceptsTheConcurrencyTokenFromIfMatch_UnlessAllowListed`
+(`ConditionalWriteConventionTests.cs:50`, allow-list `:26-34`, `TheAllowList_NamesOnlyExistingUnconditionalPuts`
+`:63`) (re-read). ADC child-token PUTs: `UpdateRoomHandler.cs:36-41` stamps the room through the child overload
+and reports no root token (remark `:25-30`); `UpdateCategoryItemHandler.cs:46` does the same for the category
+item (re-read).
 ADC adoption: `UpdateSessionHandler.cs:35` overrides `RowVersion(command) => command.RowVersion`;
 `UpdateSessionCommand.cs:16` declares `byte[] RowVersion` on the command (doc `:11-15`: "read from the
 request's `If-Match` header ... It is required"); `SessionDTO.cs:15` implements `IConcurrencyAware`;
-`SessionUpdateRequest.cs:6` implements only `ISessionFieldsRequest` (carried); `SessionsController.cs:313`
-reads the token and `:316` builds `UpdateSessionCommand` (re-read). Store adoption: Sales transitions
-override the same template method with `command.RowVersion` (`DeliverOrderHandler.cs:38` re-read;
-`PayOrderHandler.cs:44`, `CancelOrderHandler.cs:46`, `ShipOrderHandler.cs:32`, `UpdateShipmentHandler.cs:24`
-carried); `PayOrderHandler.cs:60` and `CancelOrderHandler.cs:68` run the pre-provider compare
+`SessionUpdateRequest.cs:6` implements only `ISessionFieldsRequest` (carried); `SessionsController.cs:291`
+reads the token and `:294` builds `UpdateSessionCommand` (re-read). Store adoption: Sales transitions
+override the same template method with `command.RowVersion` (`PayOrderHandler.cs:44`, `CancelOrderHandler.cs:38`,
+`GuestCancelOrderHandler.cs:35` re-read; `DeliverOrderHandler.cs:38`, `ShipOrderHandler.cs:32`,
+`UpdateShipmentHandler.cs:24` carried); `PayOrderHandler.cs:60` and `OrderCancellation.cs:56` (run by both cancel
+handlers) call the pre-provider compare
 `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/OrderConcurrency.cs:34`
 (`EnsureCurrent`), whose stale result is `Error.Conflict` code `Order.Concurrency.Stale` (`:41-45`) (carried);
 Catalog and Identity edits are appliers over the shared base (`CustomerChangeEmailApplier.cs`,
 `ProductChangeBrandApplier.cs`); `ProductVariantChangePriceRequest.cs:15` implements nothing and carries a
 single `public required byte[] VariantRowVersion { get; init; }` at `:24`, stamped by
-`ChangeVariantPriceHandler.cs:48` through the child overload (guarded by `trackedVariant is not null` `:44`)
-(carried).
+`ChangeVariantPriceHandler.cs:48` through the child overload (guarded by `trackedVariant is not null` `:44`),
+while the handler reports the header token for the root (`:32`) (re-read `:24`, `:32`, `:48`).
 Schema (carried): in
 `MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Catalog/Migrations/20260621192800_InitialCreate.cs`
 the aggregate tables carry a `rowversion` column (`:34`, `:98`, `:128`, `:158`, `:184`) and
 `InboxMessages` (`:48`) and `OutboxMessages` (`:63`) carry none; the review tables get theirs from
 `20260906030347_AddProductReviews.cs` (`:52`, `:77`).
-The HTTP block is an illustrative exchange over the real `[HttpPut("{id}/pay")]` (`OrdersController.cs:298`)
-+ `[SupportsIfMatch]` (`:299`) action, whose body is `HandleConditionalCommandAsync` (`:308`);
-`OrdersController` emits the ETag on its read at `:183` (re-read).
+The HTTP block is an illustrative exchange over the real `[HttpPut("{id}/pay")]` (`OrdersController.cs:262`)
++ `[SupportsIfMatch]` (`:263`) action, whose body is `HandleConditionalCommandAsync` (`:272`);
+`OrdersController` emits the ETag on its read at `:186` (re-read).
 Rubric §8 = "Data Architecture" (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:276`)
 (carried); Group G07 persistence covers both `SetOriginalRowVersion` overloads under its `IWriteRepository`
 section (`Website/docs-src/onboarding/group-07-persistence-ef-core.md`). Design in
-`Website/docs-src/adr/035-optimistic-concurrency.md` (re-read): Accepted 2026-07-02 and revised eight times,
-status `:3-14` (2026-11-12 at `:13`, 2026-11-23 at `:14`); trade-offs from `:226`; revision sections
-2026-09-07 `:282`, 2026-10-01 `:309`, 2026-10-06 `:325`, 2026-10-07 `:345`, 2026-10-21 `:371`, 2026-10-26
-`:390`, 2026-11-23 `:421`. The C# code block is illustrative of the documented shape (composed from the
+`Website/docs-src/adr/035-optimistic-concurrency.md` (re-read): Accepted 2026-07-02 and revised ten times
+in its status, `:3-16` (2026-11-12 at `:13`, 2026-11-23 at `:14`, 2026-12-06 at `:15`, 2026-12-08 at `:16`);
+trade-offs from `:233`; revision sections 2026-09-07 `:289`, 2026-10-01 `:316`, 2026-10-06 `:332`, 2026-10-07
+`:352`, 2026-10-21 `:378`, 2026-10-26 `:397`, 2026-11-23 `:428`, 2026-12-01 `:456` (not listed in the status),
+2026-12-06 `:487`, 2026-12-08 `:534`. The C# code block is illustrative of the documented shape (composed from the
 real `SessionDTO`, `SessionUpdateRequest`, `UpdateSessionCommand`, `UpdateSessionHandler` and
 `SessionsController`); neither block is a verbatim copy of one file.*

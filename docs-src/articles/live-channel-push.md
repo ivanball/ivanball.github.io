@@ -142,7 +142,8 @@ the new connection with no groups, so the client has to rejoin or it goes silent
 
 The join is not a free-for-all. `JoinChannelAsync` on the hub validates the requested key against
 `PushNotificationSettings.ChannelKeyPattern` (default `NotificationScopeKey.Pattern`, which is
-`^(event|session):[0-9]+$`) and throws a `HubException` on a miss, so a client cannot subscribe itself to
+`^(event|session):[0-9]+\z`, anchored with `\z` rather than `$` so a trailing newline cannot slip
+through) and throws a `HubException` on a miss, so a client cannot subscribe itself to
 `admin:secrets` by inventing a group name. The pattern is a configurable regex (compiled once and cached,
 with a one-second match timeout), so the framework closes the obvious abuse vector without hardcoding any
 app's channel vocabulary.
@@ -445,28 +446,46 @@ pattern, or `dotnet add package MMCA.Common.Infrastructure` and try it.*
 
 *Tags: .NET, C Sharp, SignalR, Real Time, Software Architecture*
 
-*Notes: 2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0. Body changes, each
+*Notes: 2026-12-11 refresh (MMCA.Common v1.344.0), audit run wf_8bed0277-173. Body change, read in
+source this run: the channel-key pattern is quoted as `^(event|session):[0-9]+\z`
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`, the `\z`-not-`$`
+rationale `:33-34`), still the `ChannelKeyPattern` default (`PushNotificationSettings.cs:37`). Ledger
+anchors re-pinned this run (values unchanged): `LiveChannelPublishQueue.cs` `Capacity = 1024` `:35`,
+`CreateBounded` `:57` (options `:58-64`, comment `:55-56`); `LiveChannelPublishProcessor.cs`
+`ShutdownDrainBudget` `:52`; Notification `Program.cs` `MapGrpcService<LiveChannelGrpcService>` with
+`ServiceCallerPolicy` `:167` (rationale `:159-166`), `MapNotificationHub` `:157`,
+`AddServiceTokenAuthentication` `:139`; `ScheduledJobRunner.cs` `MinimumWait` `:74`,
+`RenewLeaseWhileRunningAsync` defined `:669` and started `:523`; `NotificationHub.cs` method-name
+constants `:42,45,48,51`; `OutboxSettings.cs` `ProcessingDelaySeconds` `:50` (no initializer, so 0).
+The Engagement composition-root claim is re-proven: `AddScheduledJobs` at
+`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:125` (in the services callback) sits
+earlier in the file than `.Register(s => s.AddNotificationLiveChannelClient())` at `:229` (in
+`ConfigurePipeline`), registration comment item 4 `:163-174`, `AddServiceTokenClient` `:239`. The
+sub-anchors in the older entries below that were not named here (for example the processor's
+`StopAsync` range, the queue's remarks and `OnItemDropped`, the runner's renewal internals) are carried,
+not re-pinned.
+2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0. Body changes, each
 read in source this run: (1) the cold open no longer prices the outbox as a 5 s hold:
-`Outbox:ProcessingDelaySeconds` defaults to 0 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:45`,
+`Outbox:ProcessingDelaySeconds` defaults to 0 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:50`, re-pinned 2026-12-11,
 doc `:33-43`, the post-save signal wake `:35-36`; ADR-003 Revision (2026-11-18),
 `Website/docs-src/adr/003-outbox-dual-dispatch.md:708`, item 1 `:714-723`), so the cost is restated as the
 durable hop plus the per-user inbox row. (2) The gRPC edge is authenticated: Notification maps
 `LiveChannelGrpcService` with `RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:160`, rationale `:152-159`,
-`AddServiceTokenAuthentication` `:137`), Engagement's client attaches a service token
+(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`, rationale `:159-166`,
+`AddServiceTokenAuthentication` `:139`, all re-pinned 2026-12-11), Engagement's client attaches a service token
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`), and the
 validation still runs on every admitted call (`.../Notification.Service/Grpc/LiveChannelGrpcService.cs:54-56`,
 caps `:34-36`, charset `:43-44`, doc `:25-28`). (3) The bounded-channel census is narrowed to the two
-ADR-121 work queues: Grep for `CreateBounded` this run finds `LiveChannelPublishQueue.cs:33` and
+ADR-121 work queues: Grep for `CreateBounded` this run finds `LiveChannelPublishQueue.cs:57` (re-pinned 2026-12-11) and
 `BookmarkCacheEvictionSignal.cs:27` in ADC, one in MMCA.Common
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:41`,
 a `Channel<bool>` of capacity 1 with `DropWrite`) and none in MMCA.Store; none is `Wait` mode. (4) The
 scheduler lease is renewed while a job runs: `RenewLeaseWhileRunningAsync`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:556-614`, started
-`:488`, half-lease interval `:575`, token-guarded renewal `:586-589`, cancel on a lost row `:591-595`,
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs`, defined `:669` and
+started `:523` as re-pinned 2026-12-11; the sub-anchors that follow are as read 2026-11-25: half-lease interval `:575`, token-guarded renewal `:586-589`, cancel on a lost row `:591-595`,
 retry sooner on a failed renewal `:605-612`), and the lost-lease cancellation is caught without a stamp
 (`:495-499`). Source-prose notes, reported and not edited: `LiveChannelGrpcService.cs:17` and
-`Notification.Contracts/DependencyInjection.cs:43` name the `InternalCaller` policy while `Program.cs:160`
+`Notification.Contracts/DependencyInjection.cs:43` name the `InternalCaller` policy while `Program.cs:167`
 maps `ServiceCaller` (the body follows the mapping); per the 2026-11-25 audit (not re-read here), ADR-039
 Context (`039-live-channel-push.md:24`) still speaks of seconds of outbox latency and ADR-074
 (`074-recurring-job-scheduler.md:187-190`) still describes the lease without renewal.
@@ -565,13 +584,13 @@ run). The 2026-10-02 pass: `AddPushNotifications` moved out of `DependencyInject
 revision (2026-09-07) and a re-anchor note (2026-09-25); `CastVoteHandler`'s constructor grew two
 dependencies, still with no queue and no publisher.
 Framework (MMCA.Common). `NotificationHub` anchors, re-pinned 2026-10-22:
-method-name constants (`Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:30,33,36,39`),
+method-name constants (`Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:42,45,48,51`, re-pinned 2026-12-11; the other hub anchors in this sentence are carried),
 optional `IChannelJoinAuthorizer` constructor parameter (`:27`), 1s match timeout (`:44`) and regex cache (`:47`),
 per-user cap read in `OnConnectedAsync` (`:63`, method `:61`), `JoinChannelAsync`/`LeaveChannelAsync` (`:128`, `:145`),
 `EnsureValidChannelKey` (`:174`) throwing `HubException` on a miss (`:182`).
 `PushNotificationSettings.ChannelKeyPattern` defaults to `NotificationScopeKey.Pattern`
 (`Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:37`), which is
-`^(event|session):[0-9]+$` (`Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:32`);
+`^(event|session):[0-9]+\z` (`Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`, re-pinned 2026-12-11);
 `MaxConnectionsPerUser` defaults to 20 (`PushNotificationSettings.cs:50`). `SignalRLiveChannelPublisher`
 (`Source/Core/MMCA.Common.Infrastructure/Notifications/Live/SignalRLiveChannelPublisher.cs:11-18`, eight lines).
 DI, re-read 2026-10-22: `NullLiveChannelPublisher` is the `TryAddTransient` default
@@ -584,8 +603,8 @@ UI `NotificationHubService` (`Source/Presentation/MMCA.Common.UI/Services/Notifi
 re-read 2026-10-22: single-subscriber `NotificationCallback` (`:77`), `Reconnected` re-joins via
 `RejoinChannelsAsync` (`:227`, method `:699`), `JoinChannelAsync` (`:320`), `LeaveChannelAsync` (`:353`),
 multicast `OnChannelEvent` (`:383`).
-Outbox delay, re-read 2026-11-25: `Outbox:ProcessingDelaySeconds` defaults to 0 at
-`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:45` (doc `:33-43`); ADR-039
+Outbox delay, re-read 2026-12-11: `Outbox:ProcessingDelaySeconds` defaults to 0 at
+`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:50` (no initializer; doc range `:33-43` carried); ADR-039
 names the setting without a value (`Website/docs-src/adr/039-live-channel-push.md:20`).
 ADR-039 (status and section headings re-read 2026-10-22; the sub-item anchors inside each revision
 move with their headings and are not individually re-read): status `:3-13` (Accepted 2026-07-09, revised
@@ -599,11 +618,12 @@ post-commit enqueue via domain-event handlers on `LivePollVoteChanged`/`SessionQ
 backplane prefix (`:121-124`), and ADC's live-poll read scope (`:125-134`, ADC-side, outside this
 article's scope). **Revision (2026-10-21)** `:151-165`: anchor-only; **Revision (2026-10-26)** `:166` links ADR-135 for the backplane namespace.
 ADC Engagement live path. Queue `.../Engagement.Application/Live/LiveChannelPublishQueue.cs`, re-read
-2026-10-22: `Capacity = 1024` (`:18`), the itemDropped comment (`:30-32`), `CreateBounded` with `DropOldest`,
-`SingleReader = true`, `SingleWriter = false`, `itemDropped: OnItemDropped` (`:33-40`), `DroppedCount`
+2026-10-22 (the first two anchors re-pinned 2026-12-11, the rest carried): `Capacity = 1024` (`:35`), the
+TryWrite comment (`:55-56`), `CreateBounded` with `DropOldest`,
+`SingleReader = true`, `SingleWriter = false`, `itemDropped: OnItemDropped` (`:57-64`), `DroppedCount`
 (`:47`), the never-fails-until-`Complete` remarks (`:51-54`), the private `_channel.Writer.TryWrite` (`:59`),
 `Complete` (`:66`), `OnItemDropped` (`:68`). `CreateBounded` (Grep 2026-11-25) appears in two ADC files
-(this one at `:33` and `BookmarkCacheEvictionSignal.cs:27`), once in MMCA.Common (`PostgreSqlReceiver.cs:41`)
+(this one at `:57`, re-pinned 2026-12-11, and `BookmarkCacheEvictionSignal.cs:27`), once in MMCA.Common (`PostgreSqlReceiver.cs:41`)
 and nowhere in MMCA.Store.
 The queue is registered as one concrete singleton exposed through the interface
 (`.../Engagement.Application/DependencyInjection.cs:53-54`). Handler anchors in the next block are
@@ -629,24 +649,25 @@ payload switch built OUTSIDE the guard so an unknown action faults loudly (`:126
 `BestEffort.ExecuteAsync` `:146`, enqueue `:148`, count read `:154-156`, count enqueue `:162`.
 Drain worker `LiveChannelPublishProcessor` (`.../Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs`):
 re-read 2026-10-22: class `:41-44` (a `BackgroundService`), BestEffort rationale `:22-27`, shutdown
-rationale `:30-38`, operation prefix `"live-channel-publish:"` `:47`, `ShutdownDrainBudget` `:50`,
+rationale `:30-38`, operation prefix `"live-channel-publish:"` `:47`, `ShutdownDrainBudget` `:52` (re-pinned 2026-12-11; the other processor anchors here are carried),
 `StopAsync` `:53-82`, shutdown-only `OperationCanceledException` catch `:100`, `BestEffort.ExecuteAsync`
 `:125`, per-item `ILiveChannelPublisher` resolution `:131`; registered `AddHostedService`
 (`.../Engagement.Infrastructure/DependencyInjection.cs:23`).
 Engagement's composition root states the no-await rule in a comment
 (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs`, item 4 of the registration comment
-from `:156`, service-token note `:166`) and registers `AddNotificationLiveChannelClient()` at `:222`, after
-`AddScheduledJobs` at `:118`, with `AddServiceTokenClient` at `:232` (all re-read 2026-11-25 by Grep).
+`:163-174`, service-token note `:172-174`) and registers `AddNotificationLiveChannelClient()` at `:229`
+(in `ConfigurePipeline`), after `AddScheduledJobs` at `:125` (in the services callback), with
+`AddServiceTokenClient` at `:239` (all re-read 2026-12-11).
 gRPC ingress, re-read 2026-11-25: `AddNotificationLiveChannelClient` defaults to `_grpc.notification`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:49`), attaches the
 service token (`WithServiceToken()` `:51`) and `Replace`s the port with the adapter (`:55`); `LiveChannelPublisherGrpcAdapter` (`.../Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:29`,
 2s `PushDeadline` `:34` applied `:48`, propagate-not-swallow doc `:14-21`); `LiveChannelGrpcService` takes
 the host's `ILiveChannelPublisher` (`.../Notification.Service/Grpc/LiveChannelGrpcService.cs:31`) and
 delegates at `:58-60` after validation (re-read 2026-11-25). Notification maps it under
-`ServiceTokenDefaults.ServiceCallerPolicy` (`.../Notification.Service/Program.cs:160`). Notification's Kestrel profile: mixed-endpoint comment
+`ServiceTokenDefaults.ServiceCallerPolicy` (`.../Notification.Service/Program.cs:167`, re-pinned 2026-12-11). Notification's Kestrel profile: mixed-endpoint comment
 `.../Notification.Service/Program.cs:57-67` (the dedicated Http2-only endpoint named `grpc` is declared in
 the `Kestrel:Endpoints` config section, `:61-64`) and default `Http1AndHttp2` endpoint `:73`;
-`MapGrpcService<LiveChannelGrpcService>` `:160` (`MapNotificationHub` `:150`), both re-read 2026-11-25; the
+`MapGrpcService<LiveChannelGrpcService>` `:167` (`MapNotificationHub` `:157`), both re-read 2026-12-11; the
 Kestrel comment and endpoint lines above are carried, not re-pinned.
 Recurring job scheduler, grounded in `Website/docs-src/adr/074-recurring-job-scheduler.md` (smart-wait
 section heading `:79`, job-store field list naming `LastError` `:66`, and the revision headings
@@ -654,13 +675,14 @@ section heading `:79`, job-store field list naming `LastError` `:66`, and the re
 `:30-35`, `:37-42`, `:67-71`, `:164-167`, `:177-180` are carried from 2026-09-19) plus MMCA.Common
 source. `ScheduledJobRunner` (`Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs`),
 re-read 2026-10-22: Cronos alias `:12`, class `:39-44` (a `BackgroundService` taking an optional
-`TimeProvider`, `:44`), `MinimumWait` 1s `:73` (re-read 2026-11-25), cycle loop feeding `earliestNextRun` into
+`TimeProvider`, `:44`), `MinimumWait` 1s `:74` (re-read 2026-12-11), cycle loop feeding `earliestNextRun` into
 `ComputeWaitTime` `:102-134`, `ComputeWaitTime` `:146-160` (doc `:137-141`; returns the lesser of the
 time until due and the polling interval, `:159`), `GetNextOccurrence(afterUtc, inclusive: false)` `:195`,
 `RunCycleAsync` `:213` (its earliest-due read covers only this host's registered job names, `:229-235`), the claim's `ExecuteUpdateAsync` `:444` (block quoted from `:438-447`, re-read 2026-11-25, comment
 and statement, `.ConfigureAwait(false)` dropped). Re-read 2026-11-25: missed-run policy comment
 `:517-519`, token-guarded outcome stamp `:530-545`, `InvokeJobAsync` `:621` opening a fresh scope per run
-`:625`, lease renewal `:556-614` (started `:488`). Carried from 2026-10-02, not re-read: due-row read
+`:625`, lease renewal `RenewLeaseWhileRunningAsync` defined `:669` (started `:523`; both re-pinned 2026-12-11, the
+neighboring runner anchors in this block are carried and have likely moved too). Carried from 2026-10-02, not re-read: due-row read
 `:417-424`. `SchedulerSettings.PollingIntervalSeconds`
 defaults to 30 and `LeaseSeconds` to 300 (`Source/Core/MMCA.Common.Infrastructure/Scheduling/SchedulerSettings.cs:34`,
 `:43`, re-read 2026-10-22). `ScheduledJobEntry` columns re-read 2026-10-22 (`.../Scheduling/ScheduledJobEntry.cs:26-74`, `LastError` `:57`),

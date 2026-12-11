@@ -3,7 +3,7 @@
 > Series: MMCA.Common · Article #1 (cornerstone) · Pillar P1/P4 · Rubric: all
 > Status: grounded in `MMCA.Common/README.md`, `MMCA.Common/AGENTS.md`, `MMCA.Common/FACTS.md`,
 > `MMCA.Common/build/Frameworks.props`, `Website/docs-src/governance/common-ArchitectureScorecard.md`,
-> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 147 ADRs, two-axis index
+> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 149 ADRs, two-axis index
 > M 97.3% / I 85.1%).
 
 **Subtitle:** A .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, built as a modular monolith
@@ -114,7 +114,7 @@ The inward-pointing dependency rule (Domain must never reference EF Core or ASP.
 
 Those fitness functions do not live as copy-pasted test code in each repo. They live once, in a
 shipped package, `MMCA.Common.Testing.Architecture`, which exposes a reusable rule library and abstract
-test bases (**186 test methods across 74 base classes**). MMCA.Common's own build executes 767 fitness
+test bases (**218 test methods across 87 base classes**). MMCA.Common's own build executes 1,020 fitness
 tests built on them. MMCA.ADC and MMCA.Store subclass the same bases and supply their own architecture
 map, and so does MMCA.Helpdesk, the reference app the templates are staged from, so the rules are
 literally identical in every codebase that runs them.
@@ -167,13 +167,17 @@ proof living downstream in a consumer app, or carries a named in-repo residual t
 down.** Clean Architecture, microservices readiness, CQRS, and testability all sit at Maturity 4 /
 Implementation 9, and all of them are enforced automatically. SOLID sits lower, at Maturity 3 /
 Implementation 8, for exactly that reason: the principles are applied throughout, and SRP, DIP and the
-throw half of LSP are enforced automatically, but OCP and ISP have no automated gate. Its Implementation
-8 is held by named code gaps (a base context that resolves about nineteen collaborators through
+throw half of LSP are enforced automatically, but OCP, ISP and the type-sniffing half of LSP have no
+automated gate. Its Implementation 8 is held by named code gaps (nineteen live sites that dispatch by
+sniffing for an optional capability interface, a base context that resolves nine service types through
 `GetService`, one SQL Server-named unique-violation detector serving every engine, a few very large
 classes). Messaging holds at Implementation 8 the same way: the shared receive pipeline dead-letters a
-poison message but never replays it, and no shipped alert watches its fault counter; the live-broker CI
-tiers (PostgreSql, RabbitMQ, SQS/SNS against LocalStack, and Azure Service Bus against its emulator) are
-not required checks; and a framework saga orchestrator stays a documented deferral (ADR-086).
+poison message but never replays it, and the library ships no alert on its fault counter (the reference
+sample deployment does, and the replay runbooks live in the consumers); of the four live-broker CI tiers
+only RabbitMQ is a required check, while PostgreSql, SQS/SNS against LocalStack, and Azure Service Bus
+against its emulator run outside the required contexts; and while an opt-in process-manager primitive
+covers a long-running flow whose state fits one aggregate (ADR-143), a framework saga orchestrator stays a
+documented deferral (ADR-086).
 
 Implementation is the weaker axis on purpose. A framework ships mature, well-governed mechanisms whose
 full execution often completes in the apps that consume it. Deployment and resilience recovery both
@@ -197,9 +201,9 @@ is more than **12,000 fast tests** per target framework in a correct pyramid wit
 dependency, held above an 11,250-test zero-discovery floor on each framework leg by CI, so the inner
 loop stays quick and a filter regression that silently drops tests fails the build.
 
-## What this series will cover
+## What this series covers
 
-Over the coming weeks I will take one pattern per article and go deep:
+The series takes one pattern per article and goes deep:
 
 - The `Result<T>` railway that retired exceptions-as-control-flow.
 - The transactional outbox, in full.
@@ -229,9 +233,26 @@ why that extraction point is something you build now, not a migration you surviv
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Open Source*
 
-*Notes / honest gaps: every figure below was re-verified from source on 2026-11-25 against MMCA.Common v1.319.0
-(`MMCA.Common/FACTS.md:4,14`). The 2026-11-25 pass changed owned figures, anchors and three source-derived
-sentences. The package count moved from 26 to 30 (`FACTS.md:20`; the new entries are `MMCA.Common.Passkeys` `:29`,
+*Notes / honest gaps: every figure below was re-verified from source on 2026-12-11 against MMCA.Common v1.344.0
+(`MMCA.Common/FACTS.md:4,14`). The 2026-12-11 pass changed owned figures, two source-derived sentences, one
+section opener and the ledger anchors. The fitness suite moved from 186 / 74 / 767 to 218 / 87 / 1,020
+(`FACTS.md:98,101`). The header ADR count moved from 147 to 149 (`Website/docs-src/adr/README.md:6`). The SOLID
+sentence was rewritten from the category 1 row (`Website/docs-src/governance/common-ArchitectureScorecard.md:65`):
+the row's 19 counts live optional-capability type-sniffing dispatch sites (the ungated half of LSP, which the row
+also gives as a Maturity 3 reason), not `GetService` collaborators, and `ApplicationDbContext` resolves 9 distinct
+service types through 11 `GetService` calls (`ApplicationDbContext.Model.cs:26-207`, cited by the row). The
+Messaging sentence was rewritten from the category 10 row (`common-ArchitectureScorecard.md:74`): the library ships
+no `broker.fault.count` alert, but the reference sample deployment does
+(`MMCA.Common/samples/deployment/main.bicep:47-48,371-379`), and the replay runbooks live in the consumers; the
+RabbitMQ tier IS a required check (`rabbitmq-integration`, named `RabbitMQ integration (Testcontainers)`,
+`MMCA.Common/.github/workflows/ci.yml:1197-1198`, in the 12 required contexts at `MMCA.Common/AGENTS.md:39`), while
+`postgresql-integration` (`ci.yml:1137`), `aws-integration` (`:1308`) and `azure-integration` (`:1434`) run outside
+the required contexts (`MMCA.Common/AGENTS.md:38`); and the ADR-143 process-manager primitive is acknowledged beside
+the ADR-086 deferral (`Website/docs-src/adr/README.md:156`, opt-in through `AddProcessManagers()` at
+`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ProcessManagers.cs:24`; ADR-086 at
+`README.md:99`). The "What this series will cover" heading and its "Over the coming weeks" opener became present
+tense, because the series is published (a rollout-status residual, not a source contradiction). The 2026-11-25 pass
+(against v1.319.0) changed owned figures, anchors and three source-derived sentences. The package count moved from 26 to 30 (`FACTS.md:20`; the new entries are `MMCA.Common.Passkeys` `:29`,
 `MMCA.Common.Mcp` `:33`, `MMCA.Common.Azure.Startup` `:42` and `MMCA.Common.ServiceHost` `:45`), so the metapackage
 is the thirtieth (`FACTS.md:52`), the opt-in list names the four, and a new sentence places them: `Passkeys`
 references `Application` (`FACTS.md:67`; ADR-139 at `Website/docs-src/adr/README.md:152`), `Mcp` references `API`
@@ -240,60 +261,57 @@ references `Application` (`FACTS.md:67`; ADR-139 at `Website/docs-src/adr/README
 follows its csproj `<Description>` (`MMCA.Common/Source/{Core/MMCA.Common.Passkeys,Presentation/MMCA.Common.Mcp,
 Hosting/MMCA.Common.ServiceHost,Hosting/MMCA.Common.Azure.Startup}/*.csproj:4`). The framework-target wording moved
 from ".NET 10" to ".NET 10 and .NET 11 from one source tree" (`MMCA.Common/build/Frameworks.props:23`,
-`MmcaNetVersions` = `net10.0;net11.0`; ADR-141 at `Website/docs-src/adr/README.md:154`). The fitness suite moved from
-160 / 64 / 479 to 186 / 74 / 767 (`FACTS.md:98,101`). The ADR count moved from 136 to 147
-(`Website/docs-src/adr/README.md:6`). The Implementation index moved from 85.4% (700/820) to 85.1% (698/820)
-(`common-ArchitectureScorecard.md:11`); Maturity holds at 97.3% = 319/328 (`:10`). Category 16 AI-Native moved from
-Implementation 9 to 8 (`:81`; held at 8 on the partial guardrail and evaluation criteria, `:16`). The SOLID
-`GetService` count moved from about thirteen to about nineteen (`:66`). The Messaging held-at-8 sentence was
-rewritten from the category 10 row (`:75`): the row records the opt-in RabbitMQ delayed redelivery as gone
-(per-interval delay queues), live-broker CI tiers for all four transports (`postgresql-integration`,
-`rabbitmq-integration`, `aws-integration` and `azure-integration`, cited by the row at
-`MMCA.Common/.github/workflows/ci.yml:1080,1140,1251,1377`, none of them a required check per the CI section of
-`MMCA.Common/AGENTS.md`), and the reasons that remain (the pipeline dead-letters but never replays,
-`broker.fault.count` drives no shipped alert, and the ADR-086 orchestrator deferral). The `IMessageBus` bullet, which
+`MmcaNetVersions` = `net10.0;net11.0`; ADR-141 at `Website/docs-src/adr/README.md:154`). That pass also moved
+the fitness suite from 160 / 64 / 479, the ADR count from 136, the Implementation index from 85.4% (700/820) to 85.1%
+(698/820) and category 16 AI-Native from Implementation 9 to 8, and rewrote the SOLID and Messaging held-at-8
+sentences, each of which the 2026-12-11 pass then updated as listed above. The Implementation index stands at 85.1% =
+698/820 (`common-ArchitectureScorecard.md:10`) and Maturity at 97.3% = 319/328 (`:9`); AI-Native sits at
+Implementation 8 (`:80`; held at 8 on the partial guardrail and evaluation criteria, `:15`). The `IMessageBus` bullet, which
 the audit marked UNVERIFIABLE because "the same code dispatches" read as if application code called `IMessageBus`,
 was reworded and is settled from source: application code publishes through `IEventBus.PublishAsync`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:13,20`; the SaveChanges flow
-section of `MMCA.Common/AGENTS.md`), `IMessageBus` (`Application/Messaging/IMessageBus.cs:29`) is the transport the
+section of `MMCA.Common/AGENTS.md`), `IMessageBus` (`Application/Messaging/IMessageBus.cs:30`) is the transport the
 outbox processor publishes through (`Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:26,107`),
 selected by `MessageBus:Provider` (`Infrastructure/Messaging/BrokerMessageBus.cs:15`), and both
 `InProcessMessageBus` (`Infrastructure/Messaging/InProcessMessageBus.cs:18`) and `BrokerMessageBus` (`:46`) exist.
-The fast-test figure moved from "more than 9,000" to "more than 12,000 per target framework", and the
-zero-discovery floor from 2,000 to 11,250 on each framework leg (`--minimum-expected-tests 11250`,
-`MMCA.Common/.github/workflows/ci.yml:185`); the suite size is the CI comment's measured 12579 on net10.0 and 25161
-across both frameworks (`ci.yml:170-171`, a local measurement dated 2026-11-22, not a CI run summary read this
-pass), and `release.yml:102` keeps a 22500 floor for its combined two-framework run; both numbers keep moving, so
-re-read before publishing. The lockstep pins moved from 1.265.1 to 1.319.0.
+The fast-test figure is "more than 12,000 per target framework", and the zero-discovery floor is 11,250 on each
+framework leg (`--minimum-expected-tests 11250`, `MMCA.Common/.github/workflows/ci.yml:193`); the suite size is the
+CI comment's measured 12579 on net10.0 and 25161 across both frameworks (`ci.yml:178-179`, a local measurement
+dated 2026-11-22, not a CI run summary), and `MMCA.Common/.github/workflows/release.yml:150` keeps a 22500 floor for
+its combined two-framework run. The 2026-12-11 audit marked the 12,000 figure UNVERIFIABLE and it stays as written:
+the `ci.yml:178` comment puts the floor about 10 percent under the measured suite (11250 is 89.4 percent of 12579,
+consistent), while the CI section of `MMCA.Common/AGENTS.md:28` says about 5 percent under, which would imply about
+11,850; no CI run summary was read, so re-read before publishing. The lockstep pins read 1.344.0 (below).
 The two-axis scores are the current indices in the canonical `Website/docs-src/governance/common-ArchitectureScorecard.md`
-(Maturity `:10`, Implementation `:11`), evidence dated 2026-11-23 at v1.315.0 with facts re-verified 2026-11-24 at
-v1.318.0 (`:5,6`). The article keeps its deliberate framing (scored against the original committed snapshot, then
-fixed, then re-scored): category 1 SOLID sits at Maturity 3 / Implementation 8 (`:66`) as one of four categories
-below Maturity 4 (`:13`), so SOLID stays off the top-marks list and is named as the counter-example. The SOLID
-sentence follows that row: SRP, DIP and the throw half of LSP are enforced automatically, Maturity 3 because OCP and
-ISP have no automated gate, and Implementation 8 held by `ApplicationDbContext` resolving about 19 distinct
-collaborators through `GetService`, one SqlServer-named unique-violation detector for every engine, and very large
-classes (all `:66`). 18 categories sit at Implementation 8 or below (`:14`), most of the weight is consumer-owned
-(categories 17, 29, 30 and 31, `:16`), and the rest carry named in-repo residuals, Messaging among them with no lever
-identified yet (`:16`). Implementation stays the weaker axis by about 12.2 points (`:12`). The denominators are rubric
-version 2's (ADR-110, `common-ArchitectureScorecard.md:3,5`, `Website/docs-src/adr/README.md:123`), which keeps all
-34 categories and scores category 10 as Messaging & Integration Architecture at Maturity 4 / Implementation 8 (`:75`)
-and category 16 as AI-Native Application Architecture at Maturity 4 / Implementation 8 (`:81`); those two names are
-the rubric's own headings (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:329,469`). No category is
-excluded as N/A (`common-ArchitectureScorecard.md:105`), and ADR-027 multi-locale i18n (en-US plus Spanish)
-supersedes the single-locale ADR-011 (`Website/docs-src/adr/README.md:40,24`). The top-marks paragraph names
-category 3 Clean Architecture (`common-ArchitectureScorecard.md:68`), category 6 CQRS & Event-Driven (`:71`),
-category 7 Microservices Readiness (`:72`) and category 14 Testability & Test Strategy (`:79`), all at Maturity 4 /
+(Maturity `:9`, Implementation `:10`), evidence dated 2026-12-08 at v1.341.0 (`:5`). The article keeps its
+deliberate framing (scored against the original committed snapshot, then fixed, then re-scored): category 1 SOLID
+sits at Maturity 3 / Implementation 8 (`:65`) as one of four categories below Maturity 4 (`:12`), so SOLID stays off
+the top-marks list and is named as the counter-example. The SOLID sentence follows that row: SRP, DIP and the throw
+half of LSP are enforced automatically, Maturity 3 because OCP, ISP and the type-sniffing half of LSP have no
+automated gate, and Implementation 8 held by the 19 live optional-capability dispatch sites, `ApplicationDbContext`
+resolving 9 distinct service types through 11 `GetService` calls, one SqlServer-named unique-violation detector for
+every engine, and very large classes (all `:65`). 18 categories sit at Implementation 8 or below (`:13`), most of the
+weight is consumer-owned (categories 17, 29, 30 and 31, `:15`), and the rest carry named in-repo residuals,
+Messaging among them with no lever identified yet (`:15`). Implementation stays the weaker axis by about 12.2 points
+(`:11`). The denominators are rubric version 2's (ADR-110, `common-ArchitectureScorecard.md:3,5`,
+`Website/docs-src/adr/README.md:123`), which keeps all 34 categories and scores category 10 as Messaging &
+Integration Architecture at Maturity 4 / Implementation 8 (`:74`) and category 16 as AI-Native Application
+Architecture at Maturity 4 / Implementation 8 (`:80`); those two names are the rubric's own headings
+(`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:329,469`). No category is excluded as N/A
+(`common-ArchitectureScorecard.md:104`), and ADR-027 multi-locale i18n (en-US plus Spanish) supersedes the
+single-locale ADR-011 (`Website/docs-src/adr/README.md:40,24`). The top-marks paragraph names category 3 Clean
+Architecture (`common-ArchitectureScorecard.md:67`), category 6 CQRS & Event-Driven (`:70`), category 7
+Microservices Readiness (`:71`) and category 14 Testability & Test Strategy (`:78`), all at Maturity 4 /
 Implementation 9; it claims those scores rather than exclusivity, because 4/9 is a band shared with other rows,
-category 8 Data Architecture among them (`:73`). The weaker-axis paragraph cites category 17 DevOps & Deployment at
-Maturity 3 / Implementation 8 (`:82`, full CD machinery in consumer repos) and category 29 Resilience & Business
-Continuity at Maturity 4 / Implementation 8 (`:94`, production recovery targets against real cloud backups are
+category 8 Data Architecture among them (`:72`). The weaker-axis paragraph cites category 17 DevOps & Deployment at
+Maturity 3 / Implementation 8 (`:81`, full CD machinery in consumer repos) and category 29 Resilience & Business
+Continuity at Maturity 4 / Implementation 8 (`:93`, production recovery targets against real cloud backups are
 consumer infrastructure). The scorecard is canonical in the Website docs site and MMCA.Common carries only a link to
-it (`MMCA.Common/README.md:56`, `MMCA.Common/AGENTS.md:178`).
+it (`MMCA.Common/README.md:56`, `MMCA.Common/AGENTS.md:180`).
 The package list (`FACTS.md:20-52`, the CI-gated source of truth) carries `MMCA.Common.AI` (`:23`), the provider
 adapters `AI.Anthropic` and `AI.OpenAI` (`:24-25`, each referencing `MMCA.Common.AI` at
 `MMCA.Common/Source/Core/MMCA.Common.AI.{Anthropic,OpenAI}/*.csproj:12` and registering one `IAiProviderFactory` per
-`MMCA.Common/AGENTS.md:61`), `AI.Testing` (`:37`), the cloud vendor adapters `MMCA.Common.Aws`, `.Azure` and `.Gcp`
+`MMCA.Common/AGENTS.md:63`), `AI.Testing` (`:37`), the cloud vendor adapters `MMCA.Common.Aws`, `.Azure` and `.Gcp`
 (`:40,41,44`, each referencing `Infrastructure` and `Aspire` per `:78,79,82`; the capability list in the body follows
 each adapter's csproj `<Description>`), `Azure.Startup` (`:42`), `MMCA.Common.Gateway` (`:43`), six `Testing.*`
 packages (`:46-51`) and the `MMCA.Common` metapackage (`:52`). Gateway is the YARP edge of ADR-008
@@ -303,11 +321,11 @@ vendor adapters are ADR-134 (`:147`), and the metapackage that ships no assembly
 `Grpc` depend on `Shared` only and `UI.Maui` (the one MAUI-target package) depends on `UI` (`FACTS.md:70,72,73`;
 ADR-042 at `Website/docs-src/adr/README.md:55`); `UI.Web` references `UI`, `API`, `Aspire` and `Shared` directly
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/MMCA.Common.UI.Web.csproj:42-44,48`), so it sits above the layer
-stack, not beside it. Lockstep holds: every `MMCA.Common.*` pin reads 1.319.0 in Store (20 of 20,
-`MMCA.Store/Directory.Packages.props:28-129`), ADC (26 of 26, `MMCA.ADC/Directory.Packages.props:143-198`) and
+stack, not beside it. Lockstep holds: every `MMCA.Common.*` pin reads 1.344.0 in Store (20 of 20,
+`MMCA.Store/Directory.Packages.props:28-130`), ADC (26 of 26, `MMCA.ADC/Directory.Packages.props:144-199`) and
 Helpdesk (14 of 14, `MMCA.Helpdesk/Directory.Packages.props:82-98`). "Two deployed apps are built on it" stands in
-place of a shared package count, because neither app pins every published package. The 186 test methods across 74
-abstract `*TestsBase` classes and the 767 fitness tests MMCA.Common's own build executes are `FACTS.md:98` and
+place of a shared package count, because neither app pins every published package. The 218 test methods across 87
+abstract `*TestsBase` classes and the 1,020 fitness tests MMCA.Common's own build executes are `FACTS.md:98` and
 `FACTS.md:101`. `FACTS.md:99-100` names Common, ADC and Store as the subclassing repos; MMCA.Helpdesk is added from
 source, with its own map at `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ServiceContractPurityTests.cs:11`
 (`HelpdeskArchitectureMap`); no per-repo executed counts are claimed for the consumers. The twelve-projects and

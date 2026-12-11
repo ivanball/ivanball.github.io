@@ -137,7 +137,9 @@ public static Result<Speaker> Create(
     var result = Result.Combine(
         SpeakerInvariants.EnsureFirstNameIsValid(firstName, nameof(Create)),
         SpeakerInvariants.EnsureLastNameIsValid(lastName, nameof(Create)),
-        SpeakerInvariants.EnsureOptionalFieldsAreValid(/* tagLine, links, */ nameof(Create)));
+        SpeakerInvariants.EnsureEmailFitsColumn(emailVO, nameof(Create)),
+        SpeakerInvariants.EnsureOptionalFieldsAreValid(/* bio, tagLine, profilePicture, links, */ nameof(Create)),
+        SpeakerInvariants.EnsureProfilePictureIsHttpsUrl(profilePicture, nameof(Create)));
     if (result.IsFailure)
         return Result.Failure<Speaker>(result.Errors);
 
@@ -189,8 +191,10 @@ ProblemDetails body carrying *all* the errors. When that status is 429 or 503 an
 winning, so a client waits out a lockout or an outage instead of guessing. `UnhandledResultFailureFilter` is the safety net: a global
 filter that catches an action which accidentally returns a failed `Result` as a 200 body and rewrites it
 into the same ProblemDetails structure (the same status and the same `errors` extension, under its own
-title) via the same mapping. A third caller, the `If-Match` concurrency
-attribute, reuses the same class for the errors projection alone. Because the dictionary lives in one
+title) via the same mapping. Four more callers reuse the same class for the errors projection alone:
+the `If-Match` concurrency attribute, the commit-outcome-unknown 500 in the exception chain, and the
+two authorization refusals (the multi-factor refusal handler and the machine-client refusal
+attribute). Because the dictionary lives in one
 place, the controller base and the filter can never drift apart.
 
 The gRPC layer does the equivalent over the wire (`GrpcResultExceptionInterceptor`, ADR-007), so a remote
@@ -204,7 +208,7 @@ of failure occurred; each table only translates it for one transport.
 
 The payoff at the framework level: the domain layer throws zero exceptions for business outcomes. The
 scorecard credits §15 for "consistent Result-based error handling"; the domain reserves exceptions for
-the genuinely exceptional (EF Core materialization), with no business-logic throws.
+argument guards (a null or blank input is a caller bug, not an outcome), with no business-logic throws.
 
 ### The read-side envelopes: collection and pagination results
 
@@ -244,11 +248,14 @@ The Result pattern is not free, and ADR-013 names the rough edges rather than hi
   well-behaved caller reasonably trigger this?" If yes, return a `Result`; if no, throw. MMCA.Common
   ships no domain exception type: a broken business rule is a returned `Error`. The framework still
   catches what escapes, though. An ordered
-  `IExceptionHandler` chain converges every escaped exception onto the same RFC 9457 ProblemDetails
-  contract: a cancellation handler (499), a `DbUpdate` handler (409),
+  `IExceptionHandler` chain converges every escaped exception onto an RFC 9457 ProblemDetails
+  response: a cancellation handler (499), a `DbUpdate` handler (409),
   a validation handler (400), and a catch-all (500, except 400 for a refused cross-tenant write and the
-  status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order. So the
-  failure shape stays identical whether it arrived as a `Result` or as a throw.
+  status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order. The
+  envelope is shared, the payload is not: only a `Result` failure and the catch-all's
+  commit-outcome-unknown 500 carry the MMCA `errors` array, the validation handler groups its messages
+  by property name, and the other responses carry no error list. A client that needs the exact
+  `ErrorType` reads it from those two.
 - **One status has to stand for a whole list of errors.** Every error serializes into the
   ProblemDetails body, but the status code can only be one number, so it is resolved by ranking: the
   most severe `ErrorType` present wins (`Unexpected` over `Unavailable` over `Unauthorized` over `Forbidden` over
@@ -297,34 +304,41 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Error Handling*
 
-*Notes: re-verified 2026-11-30 against MMCA.Common v1.323.0 for the `ErrorType`, `Error`, `Result`, `ErrorTypeSeverity`,
-`ErrorHttpMapping`, `Retry-After`, gRPC table and exception-registration anchors, each read that run; every other anchor
-carries the 2026-11-25 reading against v1.319.0 (`MMCA.Common/FACTS.md:4,14`). `ErrorType` is a ten-member enum
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`) for the `Result`,
+`Speaker.Create`, `BuildErrorsExtension` caller, `GlobalExceptionHandler`, `ValidationExceptionHandler`, `RetryAfter` producer,
+controller, UI service, gRPC table, client reverse table, ADR-013, scorecard and `AGENTS.md` anchors, each read that run. The
+`ErrorType`, `Error`, `ErrorTypeSeverity`, `ErrorHttpMapping`, `ApiControllerBase` and exception-registration anchors carry the
+2026-11-30 reading against v1.323.0 (the ADR-013 Decision text read this run cites the same `ErrorType`, `Error.cs:31-38`,
+`ApiControllerBase` and `ErrorHttpMapping` lines); every other anchor carries the 2026-11-25 reading against v1.319.0. `ErrorType` is a ten-member enum
 (`Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:24`, `TooManyRequests` `:59`, `Unavailable` `:67`; value 7 is
 retired per the doc comment `:17`). `Error` (`.../Abstractions/Error.cs`) is `public record Error(Code, Message,
 Type, Source, Target)` at `:15-20` with an init-only `TimeSpan? RetryAfter` at `:38` (doc comment `:31-37`: set with
 `with { RetryAfter = ... }` on a `TooManyRequests` or `Unavailable` error, answered by `HandleFailure` as `Retry-After` on a
-429 or a 503; the sign-in lockout sets it at `Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:107`,
-not re-read), and ten factories: `Validation` `:46`, `Invariant` `:55`, `NotFoundError` `:64`, `Conflict` `:73`,
+429 or a 503; the sign-in lockout sets it at `Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:74`,
+and the registration rate limit (`LoginProtectionService.cs:105`), `EmailConfirmationTokenService.cs:72`,
+`PasswordResetTokenService.cs:82` and `SignInLinks/SignInLinkTokenService.cs:78` set it too), and ten factories: `Validation` `:46`, `Invariant` `:55`, `NotFoundError` `:64`, `Conflict` `:73`,
 `Unauthorized` `:82`, `Forbidden` `:91`, `UnprocessableEntity` `:100`, `TooManyRequests` `:112`, `Unavailable` `:125`,
-`Unexpected` `:140`. `Result`/`Result<T>` (`.../Abstractions/Result.cs`): value-bearing constructors `internal` (`:220`,
-`:226`); factories `Success` `:69`/`:75`, `Failure` `:81`/`:90`/`:101`/`:108`; implicit conversions `Error` to `Result`
-(`:50`, via `FromError` `:56`), `Error` to `Result<T>` (`:242`) and `T` to `Result<T>` (`:258`, calls `Success`). On
-`Result<T>`: `Match` `:269`, `Map` `:285`, `BindAsync` `:298`, `Bind` `:311`, and `TryGetValue([MaybeNullWhen(false)] out T
-value)` at `:206` deciding on `IsFailure` at `:208`; the type's doc comment names the early return through `TryGetValue` as
-the house idiom (`:187-188`). On the non-generic `Result`: `Combine(params ReadOnlySpan<Result>)` `:131` (failure check
-`:142`), `Match` `:162`, `Bind` `:176`. ADR-013: the four exception costs `:46-48`, the `Error` record with
-`RetryAfter` `:54-58`, the category list `:59-60`, `TooManyRequests` to 429 and `ResourceExhausted` `:68-72`, the combinator
-surface `:73-99` (`TryGetValue` `:84-87`), `HandleFailure` plus the `Retry-After` header `:100-110`, the severity ranking
-`:117-126` (`TooManyRequests` 45 at `:123`), the 2026-11-23 `RetryAfter` revision note `:34`, Trade-offs at `:362`. Controller
+`Unexpected` `:140`. `Result`/`Result<T>` (`.../Abstractions/Result.cs`): value-bearing constructors `internal` (`:223`,
+`:229`); factories `Success` `:72`/`:78`, `Failure` `:84`/`:93`/`:104`/`:111`; implicit conversions `Error` to `Result`
+(`:50`, via `FromError` `:56`), `Error` to `Result<T>` (`:245`) and `T` to `Result<T>` (`:261`, calls `Success`). On
+`Result<T>`: `Match` `:272`, `Map` `:288`, `BindAsync` `:301`, `Bind` `:314`, and `TryGetValue([MaybeNullWhen(false)] out T
+value)` at `:209` deciding on `IsFailure` at `:211`; the type's doc comment names the early return through `TryGetValue` as
+the house idiom (`:190-191`). On the non-generic `Result`: `Combine(params ReadOnlySpan<Result>)` `:134` (failure check
+`:145`), `Match` `:165`, `Bind` `:179`. ADR-013: the four exception costs `:62-64`, the `Error` record with
+`RetryAfter` `:70-76`, the category list `:77-78`, `TooManyRequests` to 429 and `ResourceExhausted` `:90-93`, the combinator
+surface `:101-120` (`TryGetValue` `:110-113`), `HandleFailure` plus the `Retry-After` header `:121-132`, the severity ranking
+`:139-152` (`TooManyRequests` 45 at `:145`), the 2026-11-23 `RetryAfter` revision note `:34`, Trade-offs at `:424` (the
+`errors`-array scope of escaped exceptions `:444-447`). Controller
 actions return `Task<ActionResult<...>>` or `Task<IActionResult>`, not `Result`
-(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:109`, `:157`, `:258`, `:321`, `:362`, `:408`,
-`:461`; `CrudEntityControllerBase.cs:99`); UI service methods return `Result`/`Result<T>`
-(`Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:52`, `:70`, `:116`, `:127`, `:146`, `:169`, `:199`),
-with production `.Map(...)` calls at `:66` and `:123`. The domain-factory snippet is condensed from the ADC `Speaker.Create`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:126`: `Email.Create` `:144`, early return
-`:146`, `Result.Combine` over the three `SpeakerInvariants` checks `:150`, `SpeakerChanged` `:179`, `Result.Success` `:181`);
-parameters after `email`, constructor arguments, id selection and social-link initializers are elided as comments. The
+(`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:110`, `:158`, `:267`, `:335`, `:376`, `:422`,
+`:475`; `CrudEntityControllerBase.cs:99`, not re-read); UI service methods return `Result`/`Result<T>`
+(`Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:59`, `:92`, `:138`, `:149`, `:168`, `:191`, `:221`),
+with production `.Map(...)` calls at `:88` and `:145`. The domain-factory snippet is condensed from the ADC `Speaker.Create`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:128`: `Email.Create` `:146`, early return
+`:148`, `Result.Combine` over the five `SpeakerInvariants` checks `:152` (`EnsureFirstNameIsValid` `:153`, `EnsureLastNameIsValid`
+`:154`, `EnsureEmailFitsColumn` `:155`, `EnsureOptionalFieldsAreValid` `:156`, `EnsureProfilePictureIsHttpsUrl` `:157`),
+`SpeakerChanged` `:180`, `Result.Success` `:182`); parameters after `email`, the optional-field arguments, constructor
+arguments, id selection and social-link initializers are elided as comments. The
 pipeline snippet is `CreateCoreAsync` (`Source/Core/MMCA.Common.Application/UseCases/Crud/CreateEntityHandlerBase.cs:77`:
 `ArgumentNullException` guard `:82` elided, `TryGetValue` guards `:85` and `:89`, mapper call `:88`, repository `:92`,
 `LogCreated` `:96`, `OnCreatedAsync` `:97`, `Result.Success` `:99`); its ADC leaf `CreateSpeakerHandler`
@@ -334,9 +348,12 @@ sealed partial class deriving from `CreateEntityHandlerBase<SpeakerCreateRequest
 A search of `MMCA.Common/Source` on 2026-11-30 found no `DomainException` type. Exception chain: `AddCommonExceptionHandlers`
 (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:157`, registrations `:162-165` in the order OperationCanceled,
 DbUpdate, Validation, Global); `OperationCanceledExceptionHandler.cs` answers 499 at `:46` and claims a post-disconnect
-`DbException` (`:17`, `:38`); `GlobalExceptionHandler.cs` answers 400 for `CrossTenantWriteException` (type check `:54`, status
-`:60`), passes a `BadHttpRequestException` through with its own status (`:74`, `:82`, the 413 "Payload Too Large" title and
-detail at `:90-93`) and falls back to 500 at `:102`. `ErrorHttpMapping` (`Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs`):
+`DbException` (`:17`, `:38`); `GlobalExceptionHandler.cs` answers 400 for `CrossTenantWriteException` (type check `:66`, status
+`:72`), passes a `BadHttpRequestException` through with its own status (`:86`, `:94`, the 413 "Payload Too Large" title and
+detail at `:102-107`), answers a `TransactionCommitAmbiguousException` (`:112`) with the commit-outcome-unknown 500 whose
+`errors` array comes from `BuildErrorsExtension` (`:139`, `:152-154`), and falls back to a plain 500 at `:119`, with no
+`errors` extension (`:120-130`). `ValidationExceptionHandler.cs` groups messages by property name into its `errors`
+dictionary (`:46-54`). `ErrorHttpMapping` (`Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs`):
 doc comment `:8-13` naming the controller base and the filter, the `FrozenDictionary` `:23-35` (`Unexpected` 500 `:32`,
 `TooManyRequests` 429 `:33`, `Unavailable` 503 `:34`), `GetStatusCode(ErrorType)` with its 400 fallback `:41-42`, the list
 overload over `ErrorTypeSeverity.MostSevere` `:54-55`, `BuildErrorsExtension` `:65`. `ErrorTypeSeverity`
@@ -346,23 +363,34 @@ and `Validation` 10), `MostSevere` `:72`, strict `>` at `:91` inside the scan fr
 `TooManyRequests` (429) at `:42`), `HandleFailure` `:50`, `SetRetryAfter` call `:75` and method `:89` (`TooManyRequests` hints on
 a 429 `:92-94`, `Unavailable` hints on a 503 `:96-98`, longest hint `:106-107`, header `:110`); the status, title "Operation
 failed" and `errors` extension lines inside `HandleFailure` carry the 2026-11-25 reading. `UnhandledResultFailureFilter.cs`: status `:36`, title "Unhandled result failure" `:42`, `errors` extension `:47`.
-`SupportsIfMatchAttribute.cs:268` (`.../Concurrency/`) reuses `BuildErrorsExtension` alone. gRPC:
-`GrpcResultExceptionInterceptor` (`Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcResultExceptionInterceptor.cs:19`);
-`Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs` keeps its own `FrozenDictionary` (`:38-51`),
-`TooManyRequests` to `ResourceExhausted` at `:49`, `Unavailable` to `Unavailable` at `:50`, `MostSevere` at `:125`; the
-client reverse table is `StatusCodeToErrorType` (`Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:96-107`, 429
-at `:105`). Read-side envelopes: `PaginationMetadata.cs` (`PaginationMetadata` `:12`, `[IgnoreDataMember]` `:74`/`:78`/`:82`,
+Four callers reuse `BuildErrorsExtension` alone (`Source/Presentation/MMCA.Common.API/`):
+`Concurrency/SupportsIfMatchAttribute.cs:268`, `Middleware/GlobalExceptionHandler.cs:152`,
+`Authorization/MultiFactor/MultiFactorRefusalResultHandler.cs:75` and `Authorization/RefuseMachineClientsAttribute.cs:72`
+(the controller base at `ApiControllerBase.cs:73` and the filter at `UnhandledResultFailureFilter.cs:47` are the other two).
+gRPC: `GrpcResultExceptionInterceptor` (`Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcResultExceptionInterceptor.cs:19`,
+not re-read); `Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs` keeps its own `FrozenDictionary` (`:41-54`),
+`TooManyRequests` to `ResourceExhausted` at `:52`, `Unavailable` to `Unavailable` at `:53`, `MostSevere` at `:110`; the
+client reverse table is `StatusCodeToErrorType` (`Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:100`, 503
+at `:104`, 429 at `:110`). Read-side envelopes: `PaginationMetadata.cs` (`PaginationMetadata` `:12`, `[IgnoreDataMember]` `:74`/`:78`/`:82`,
 `CollectionResult<T>` `:92`, `Items` `:110`, `PagedCollectionResult<T>` `:119`) and `KeysetPagination.cs` (`KeysetPageRequest`
 `:20`, cursor doc `:42`, `KeysetCollectionResult<T> : CollectionResult<T>` `:85`, `NextCursor` `:107`). Scorecard
-(`Website/docs-src/governance/common-ArchitectureScorecard.md`): table header `:64`, section 1 SOLID Principles `:66`, section 2
-Design Patterns `:67`, section 10 Messaging & Integration Architecture `:75`, section 15 Best Practices & Code Quality `:80`
-(quotes "consistent Result-based error handling"); the header stays sections 1 and 2. Section 1 is grounded independently by the
+(`Website/docs-src/governance/common-ArchitectureScorecard.md`): table header `:63`, section 1 `:65`, section 2 `:66`,
+section 10 `:74`, section 15 Best Practices & Code Quality `:79` (quotes "consistent Result-based error handling"; it carries
+no "materialization" text); the header stays sections 1 and 2. Section 1 is grounded independently by the
 SRP (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:127`) and ISP (`:130`) criteria. Header grounding:
-`MMCA.Common/AGENTS.md:123` (Entity Model, heading `:121`: `Create(...)` factories returning `Result<T>`, invariants composed with
-`Result.Combine()`). The "for business outcomes" qualifier rests on argument guards such as
-`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs:52`. Flag (2026-11-25): the per-test line anchors in
+`MMCA.Common/AGENTS.md:125` (Entity Model, heading `:123`: `Create(...)` factories returning `Result<T>`, invariants composed with
+`Result.Combine()`). The "for business outcomes" qualifier and the "argument guards" clause rest on the domain's throws being
+argument guards, such as `MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/Specification.cs:52` and the
+`ArgumentNullException.ThrowIfNull` guards (`Entities/AuditableAggregateRootEntity.cs:27`, `:40`); no EF Core
+materialization throw exists in `MMCA.Common.Domain`. Flag (2026-11-25): the per-test line anchors in
 `Tests/Core/MMCA.Common.Shared.Tests/Abstractions/ResultTests.cs` were not re-read (the search output was truncated), so unit
-coverage is cited by file only. Change history: the 2026-11-30 pass (MMCA.Common v1.323.0) drops `Failure` from the category list and the status and
+coverage is cited by file only. Change history: the 2026-12-11 pass (MMCA.Common v1.344.0) widens the snippet's
+`Result.Combine` from three to five `SpeakerInvariants` checks, counts four `BuildErrorsExtension` reusers instead of one,
+replaces the "identical failure shape" claim with the shared-envelope, different-payload statement ADR-013 makes at `:444-447`,
+replaces "(EF Core materialization)" with argument guards, and re-anchors `Result.cs` (+3), `Speaker.cs` (+1 or +2),
+`GlobalExceptionHandler.cs`, `EntityControllerBase.cs`, `EntityServiceBase.cs`, `ResultGrpcExtensions.cs`,
+`ProblemDetailsResultReader.cs`, ADR-013, the scorecard rows (-1), `AGENTS.md` (+2) and the lockout `RetryAfter` (moved to the
+`LoginProtectionService.Lockout.cs` partial). The 2026-11-30 pass (MMCA.Common v1.323.0) drops `Failure` from the category list and the status and
 rank tables, adds `Unavailable` (503, gRPC `Unavailable`, rank 65, `Retry-After`), narrows the combinator surface to `Match`,
 `Map`, `Bind`, `BindAsync`, `Combine` and `TryGetValue` (the `ResultExtensions` class, `Tap`, `Ensure`, `MatchAsync` and
 `OnFailure` no longer exist), and replaces the reserved `DomainInvariantViolationException` and the domain-exception handler

@@ -123,7 +123,7 @@
       <link>https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/feature-flags-in-the-cqrs-pipeline-gate-commands-not-code-e58b9ea8d098</guid>
       <pubDate>Fri, 14 Aug 2026 12:11:19 GMT</pubDate>
-      <description>Gate commands and queries at the outermost decorator, so a handler never checks a flag and a disabled feature is rejected before any work runs.</description>
+      <description>Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.</description>
       <category>Core patterns</category>
       <category>ADR 031</category>
     </item>
@@ -262,7 +262,7 @@
       <link>https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html</link>
       <guid isPermaLink="true">https://medium.com/@ivanball76/defending-the-api-edge-three-controls-that-cover-the-whole-surface-d958ecae1091</guid>
       <pubDate>Thu, 30 Jul 2026 12:20:41 GMT</pubDate>
-      <description>Two layers that cover the whole API edge: endpoint rate limits plus lockout-based brute-force defense on identity.</description>
+      <description>Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.</description>
       <category>Auth &amp; the edge</category>
       <category>ADR 019</category>
       <category>ADR 029</category>

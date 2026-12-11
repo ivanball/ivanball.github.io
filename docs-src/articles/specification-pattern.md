@@ -78,7 +78,8 @@ parameter onto the left-hand lambda's own parameter, and the two bodies are join
 alternative, `Expression.Invoke(spec.Criteria, parameter)`, is deliberately avoided, and the source
 says so in as many words: an `InvocationExpression` survives into the query tree, and while EF Core's
 relational providers can usually unwrap it, others (Cosmos in particular) throw at translation time, so
-an ANDed specification failed on exactly the engines the framework is meant to be portable across.
+an `Invoke`-based composition would fail on exactly the engines the framework is meant to be portable
+across.
 Substitution translates everywhere. Each combinator also builds its composed expression once per
 instance and caches it in a lazy field, because the query pipeline reads `Criteria` at least once per
 request. That is how both the source XML docs and the onboarding chapter describe it. There is a fluent
@@ -96,10 +97,11 @@ ANDs the public-session filter with the speaker-scoped one rather than substitut
 the public filter for a speaker-scoped request would leak non-accepted sessions to non-privileged
 callers; the paged speakers read ANDs the public-speaker filter with an event-scoped one for the same
 reason; a shared visibility helper ANDs the public-session status rule with an inline event-scope
-predicate before projecting session ids; the organizer user roster turns the grid's signed-in
-filter into a specification (an id `Contains` over the accounts holding a live session), negates it
-with `.Not()` for the not-signed-in case, and ANDs it with any specification the caller already
-supplied; and the conference reader behind ADC's MCP tools composes on two paths, ANDing the same
+predicate before projecting session ids; the organizer user roster takes the grid's signed-in
+filter as a ready-made predicate from the framework's user-sessions administration service (signed
+in or not signed in, built as one subquery when users and refresh sessions share a database), wraps
+it in an `InlineSpecification`, and ANDs it with any specification the caller already supplied; and
+the conference reader behind ADC's MCP tools composes on two paths, ANDing the same
 public-session filter with an event scope when it lists an event's sessions, and chaining the
 public-session, speaker-session and event filters with two `.And()` calls when it returns a speaker's
 sessions. Three are in MMCA.Store. The public product-reviews endpoint and the domain-event
@@ -108,14 +110,14 @@ published-reviews one, and the storefront product read is itself a `QuerySpecifi
 its optional search, category and on-sale filters into its own `Criteria` with `.And()`, so only the
 filters a request asks for reach the predicate and the shaped specification is never an operand.
 Each composed `Criteria` reaches the database as a single server-side `WHERE`.
-That is thirteen composing operations on twelve lines, twelve fluent `.And()` calls and one fluent
-`.Not()`, and the hand-built `new AndSpecification<...>(a, b)` form appears nowhere in the three
-consumer repositories. Thirteen operations in two applications is a narrow sample, though
-(MMCA.Helpdesk composes nothing), and `Or` ships without a caller.
+That is twelve composing operations on eleven lines, every one a fluent `.And()`, and the hand-built
+`new AndSpecification<...>(a, b)` form appears nowhere in the three consumer repositories. Twelve
+operations in two applications is a narrow sample, though (MMCA.Helpdesk composes nothing), and
+neither `Or` nor `Not` has a consumer caller.
 
 ```csharp
 // A named, reusable, server-authored visibility rule (ADC, BR-49): a session is publicly
-// visible when it is Accepted, or carries no status (organizer-created sessions never get one).
+// visible when it is Accepted, or carries no status (the organizer create form offers none).
 public sealed class PublicSessionStatusSpecification : Specification<Session, SessionIdentifierType>
 {
     // Exposed on its own because other public read paths compose this predicate into larger expressions.
@@ -128,10 +130,10 @@ public sealed class PublicSessionStatusSpecification : Specification<Session, Se
 
 // The paged sessions read. publicSpecification is the public filter (null for a privileged caller):
 // a specification built from StatusCriteria plus a published-event scope. The speaker scope (itself a
-// specification, a Session.Id IN (...) filter over the SessionSpeaker join) arrives as a Result; once
-// unwrapped it is ANDed with the public filter, never substituted for it.
-if (!speakerResult.TryGetValue(out var speakerSpecification))
-    return publicSpecification;
+// specification, a Session.Id IN (...) filter over the SessionSpeaker join) arrives as a Result; a
+// scope that could not be built fails closed to a match-nothing specification, never to the
+// unfiltered list. The scope is ANDed with the public filter, never substituted for it.
+var speakerSpecification = PublicReadScope.OrMatchNothing(speakerResult);
 
 return publicSpecification is null
     ? speakerSpecification
@@ -164,7 +166,8 @@ the role that is allowed to read everything.
 
 The other half of any list endpoint is user-driven shaping: the `?filter=...&sort=...&fields=...`
 querystring. This is *untrusted* and is handled completely separately. Each CLR type gets an
-`IFilterStrategy` (`StringFilterStrategy`, `IntFilterStrategy`, `DateTimeFilterStrategy`, and so on,
+`IFilterStrategy` (`StringFilterStrategy`, a generic `NumericFilterStrategy<TNumber>` shared by `int`,
+`long` and `decimal`, `DateTimeFilterStrategy`, and so on,
 plus one built on first use for a strongly typed identifier column) that knows which operators it
 supports, and a `QueryFilterService` registry dispatches by type. It runs in two phases:
 `ValidateFilters` checks every key and operator *before* the query (so a bad filter is a 400, not a SQL
@@ -182,17 +185,21 @@ string.
 ### 3. The pipeline and EntityQueryService (the orchestrator)
 
 `IEntityQueryPipeline` (implemented by `EntityQueryPipeline`) executes against an `IQueryable<TEntity>`
-and an immutable `EntityQueryParameters<TEntity>` bundle carrying the specification's `Criteria`, the
-dynamic filters, sort, fields, paging, and include flags. The pipeline applies the criteria plus the
-user filters as translated SQL `WHERE` clauses, sorts, counts before paging, applies `Skip`/`Take`,
-projects the requested columns, and materializes. An unpaginated query is capped at
+and an immutable `EntityQueryParameters<TEntity>` bundle carrying the dynamic filters, sort, fields,
+paging, include flags, and a default ordering. The specification does not travel in that bundle: it
+scopes the base query before the pipeline sees it, through the repository's `QueryFor`, which applies
+the specification's criteria, soft-delete scope, includes, and tracking, and the specification's own
+ordering becomes the default for a request that names no sort. The pipeline then applies the user
+filters as translated SQL `WHERE` clauses on top of that scoped query, sorts, counts before paging,
+applies `Skip`/`Take`, projects the requested columns, and materializes. An unpaginated query is capped at
 `MaxUnboundedResultLimit` (1000) so a caller who forgets paging can never trigger an unbounded
 full-table load.
 
 `EntityQueryService<TEntity, TEntityDTO, TIdentifierType>` is the public face that controllers inject.
 Its `GetAllAsync` is a three-step orchestration, and the source labels the steps: **validate** all
 parameters up front via `Result.Combine` (a bad `fields` is a 400 before any DB hit), **execute** the
-query pipeline (includes, criteria, filters, sort, pagination, field selection), and **shape** the
+query pipeline (includes, filters, sort, pagination, field selection) over the base query the
+specification scopes, and **shape** the
 output to the requested fields before wrapping the result in `PaginationMetadata`. Add a new entity and
 it inherits filtering, sorting, paging, sparse
 fieldsets, and eager-loading for free. The methods are `virtual`, so a module subclass can override one
@@ -232,7 +239,9 @@ premise of this whole article, that query intent belongs in an object, is what t
 itself assumes.
 `IReadRepository` composes exactly those two, and it alone
 exposes the raw queryables: `Table`, `TableNoTracking`, `TableNoTrackingSingleQuery`, and
-`TableNoTrackingSplitQuery`. A handler that declares the narrow dependency cannot reach an `IQueryable`
+`TableNoTrackingSplitQuery`, plus `QueryFor(specification)`, which returns the unordered, unpaged
+queryable a specification scopes so the generic list read can compose its own sort and paging on
+top. A handler that declares the narrow dependency cannot reach an `IQueryable`
 at all, because the member is not on the interface it asked for.
 
 Why ban the queryable from a use-case handler? Because a handler written against one is EF-coupled: its
@@ -267,7 +276,8 @@ glossing:
   override versus when to bypass is judgment.
 - **The queryable ban is a textual scan, and it is opt-in.** It skips only whole-line `//` comments, so
   a match inside a string literal or a trailing comment is a false positive, and it cannot see through
-  variable indirection or an alias that re-exposes a queryable. All four repositories subclass the rule,
+  variable indirection or an alias that re-exposes a queryable. It matches only the four `Table`
+  members, so a `.QueryFor(` call in Application code passes unflagged. All four repositories subclass the rule,
   but a new repository is scanned only once it subclasses the base too. The allowlisted files are real
   coupling, not paperwork: each one would need rework if its module moved behind a transport boundary.
 
@@ -323,166 +333,189 @@ transactions wrap every command and query without touching a handler.
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Entity Framework*
 
-*Notes (re-verified 2026-11-25 against MMCA.Common v1.319.0; ADC, Store and Helpdesk read at current
-`main`. Anchors marked "read this run" were opened in this pass; the 2026-11-25 audit confirmed the
-other sixteen claims, and anchors it did not move are carried from the 2026-10-29 pass):
-**2026-11-25 corrections (MMCA.Common v1.319.0):** (a) the composition paragraph moves from seven
-read paths to nine and from ten call sites to thirteen operations on twelve lines (twelve `.And()`,
-one `.Not()`). The two new ADC paths are in
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs` (read this
-run): `ListSessionsAsync` (`:102`) resolves the public-session filter from
-`GetPublicSessionFilterQuery` (`:127-128`) and ANDs it with `InEvent(...)` at `:133`; the speaker
-detail read resolves the public-session and by-speaker filters (`:272-274`) and chains
-`publicSessions.And(speakerSessions).And(InEvent(...))` at `:280`; both feed `ReadSessionsAsync`
-(`:426`), which passes the specification to `sessions.GetAllAsync` (`:430-438`, `specification:` at
-`:433`). The audit reports `Mcp:Enabled` true in Conference.Service `appsettings.json:103-104`; this
-pass did not read the production override, so the body says "live today", not "live in production".
-(b) MMCA.Helpdesk subclasses the raw-queryable rule
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:15`,
-`Map` `:17`, `AllowedFiles` deliberately not overridden with the reason at `:9-12`, read this run), so
-all four repositories run it; the contract paragraph and the trade-off bullet are restated. (c) The
-textual-scan parenthetical follows the base's own words: the package "deliberately carries no Roslyn
-dependency (this rule does not use the IL reader the call-graph rules use)"
-(`RawQueryableConventionTestsBase.cs:15-16`); the earlier "no Roslyn or IL dependency" wording
-overstated it. (d) The stale-entry clause comes from the `AllowedFiles` summary (`:37-39`) and the
-stale check (`:97-100`, message `:100`). ADR-055 records (a) and (b) in its Revision (2026-11-23)
-(`055-repository-and-specification-contract.md:802`, items `:807-812` and `:846-854`).
-**Earlier passes (carried):** 2026-10-29 added the storefront `QuerySpecification` path and the
-`FindIncludingDeletedAsync` wording; 2026-10-22 added the organizer roster `.And()`/`.Not()` path;
-2026-10-08 added the criteria-only rule and `QuerySpecification`; 2026-10-02 narrowed the public
-visibility rule to the `GetPublicSessionFilterHandler` result and added the fail-closed owner gate and
-the response-contract filter check.
-**Public filter path (2026-10-29 anchors, not re-read):** `SessionsController.GetReadSpecificationAsync`
-(`MMCA.ADC/.../Conference.API/Controllers/Sessions/SessionsController.cs:80`, read this run) returns
-`null` for a privileged caller and otherwise the specification from `GetPublicSessionFilterHandler`,
-which calls `CrossSourceSpecification.BuildAsync`
+*Notes (re-verified 2026-12-11 against MMCA.Common v1.344.0; ADC, Store and Helpdesk read at current
+`main`. Anchors marked "read this run" were opened in this pass; anchors marked "audit" come from the
+2026-12-11 audit (run wf_8bed0277-173) and were not reopened here; anchors marked "carried" were not
+flagged by that audit and were not re-read):
+**2026-12-11 corrections (MMCA.Common v1.344.0):** (a) The organizer roster does not call `.Not()`
+and does not build an id `Contains` itself. `UserListEntityQueryService.BuildSignedInSpecificationAsync`
+(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:160`)
+takes the predicate from `UserSessions.GetSignedInFilterAsync<User>(signedIn, ...)` (`:164`) and wraps
+it in an `InlineSpecification` (`:172`); the summary at `:154-159` states the single-subquery case; the
+ternary AND with the caller's specification is `:110-112`; all read this run. The signed-in or
+not-signed-in predicate is built in Common: `UserSessionsAdministrationService.GetSignedInFilterAsync`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:88`,
+`Contains` / `!Contains` at `:99-100`, bounded-list fallback at `:117-118`, read this run). (b) The
+composition count is twelve operations on eleven lines, all `.And()`, with no `.Or(`, `.Not(` or
+hand-built combinator in any consumer (Grep of the three `Source` trees, run this pass), matching
+ADR-055 `:78-82` and `:186-201` (read this run). The closing sentence says neither `Or` nor `Not` has
+a consumer caller. (c) The paged-sessions snippet: `SessionsController.cs:137` is
+`var speakerSpecification = PublicReadScope.OrMatchNothing(speakerResult);` and the ternary is
+`:139-141` (read this run); `PublicReadScope.OrMatchNothing`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadScope.cs:27`,
+match-nothing `InlineSpecification` at `:36`, read this run); the fail-closed remark is
+`SessionsController.cs:115-119` (read this run). (d) The snippet comment follows
+`PublicSessionStatusSpecification.cs:9-11` (the organizer create form offers no status, so the session
+starts unset unless the API request or a later edit supplies one; read this run). (e) There is no
+`IntFilterStrategy`: `int`, `long` and `decimal` (nullable forms too) share
+`NumericFilterStrategy<TNumber>` (`Application/Services/Filtering/QueryFilterService.cs:67-74`, read
+this run). (f) The specification scopes the base query through `IReadRepository.QueryFor`
+(`Application/Interfaces/Infrastructure/Persistence/IRepository.cs:363`, remarks `:349-360`, read this
+run), called from `EntityQueryService.ListBaseQuery` (`Application/Services/Query/EntityQueryService.cs:719-729`,
+called at `:389`, read this run). The parameters built at `:374-387` (read this run) set no
+`Criteria`, and the specification's `OrderBy` becomes `DefaultOrdering` (`:376`); the by-id
+construction at `:782-794` sets none either (audit). `EntityQueryPipeline` still applies
+`parameters.Criteria` when it is set (`EntityQueryPipeline.cs:75-76`, `:140-141`, read this run), but no
+framework caller sets it. The Step 2 label (`EntityQueryService.cs:368`) lists no criteria, and
+`:369-373` explains the `QueryFor` scoping (read this run). (g) `IReadRepository` declares `QueryFor`
+beside the four `Table` members, and the raw-queryable regex
+(`RawQueryableConventionTestsBase.cs:130`, read this run) matches only
+`.Table(NoTracking(SingleQuery|SplitQuery)?)?`, so a `.QueryFor(` call is not flagged; the contract
+paragraph and the trade-off bullet say so. No consumer `Source` calls `QueryFor` (audit Grep). (h) The
+Cosmos sentence follows the source's conditional wording ("an Invoke-based composition would fail",
+`Specification.cs:66-69`, read this run).
+**Earlier passes (carried):** 2026-11-25 added the two ADC MCP read paths and the MMCA.Helpdesk
+raw-queryable subclass; 2026-10-29 added the storefront `QuerySpecification` path and the
+`FindIncludingDeletedAsync` wording; 2026-10-22 added the organizer roster path; 2026-10-08 added the
+criteria-only rule and `QuerySpecification`; 2026-10-02 narrowed the public visibility rule to the
+`GetPublicSessionFilterHandler` result and added the fail-closed owner gate and the response-contract
+filter check.
+**Public filter path:** `SessionsController.GetReadSpecificationAsync`
+(`MMCA.ADC/.../Conference.API/Controllers/Sessions/SessionsController.cs:78`, audit) returns `null`
+for a privileged caller and otherwise the specification from `GetPublicSessionFilterHandler`, which
+calls `CrossSourceSpecification.BuildAsync`
 (`MMCA.ADC/.../Conference.Application/Sessions/UseCases/GetPublicSessionFilter/GetPublicSessionFilterHandler.cs:29-34`)
 with `principalPredicate: e => e.IsPublished` (`:32`) and `localPredicate:
 PublicSessionStatusSpecification.StatusCriteria` (`:34`); `BuildAsync`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:39`)
-returns an `InlineSpecification` (`:62`). The question-answer controllers bind
+returns an `InlineSpecification` (`:62`) (carried). The question-answer controllers bind
 `OwnedByUserSpecification` per caller with the `Organizer` bypass and pair it with
-`RequireResolvableOwner`; ADR-055's Revision (2026-11-23) re-anchors `EventQuestionAnswersController.cs`
-at override `:111-116`, `OwnershipHelper` `:112`, `OwnedByUserSpecification` `:115` (`:865-866`).
+`RequireResolvableOwner`, per ADR-055 Revision (2026-11-23) (carried; ADR line numbers not re-read).
 The filter contract: `EntityQueryService.FieldContract` is `QueryFieldContract.For<TEntityDTO>()`
-(`Application/Services/EntityQueryService.cs:123`, read this run) and is passed to
-`QueryFilterService.ValidateFilters` in Step 1 (`:304`); that overload (`QueryFilterService.cs:183`,
-read this run) validates against the contract before the entity, and `IsAdmissibleKey` (`:217`)
-refuses a client-authored navigation path or a field the contract does not declare and caps
-server-mapped depth.
+(`EntityQueryService.cs:167`, read this run) and is passed to `QueryFilterService.ValidateFilters` in
+Step 1 (`:353`, read this run); that overload (`QueryFilterService.cs:181`, audit) validates against the
+contract before the entity, and `IsAdmissibleKey` (`:224`, audit) refuses a client-authored navigation
+path or a field the contract does not declare and caps server-mapped depth.
 `ISpecification<TEntity, TIdentifierType>` exposes `Criteria`
 (`Domain/Interfaces/ISpecification.cs:17`) and `IsSatisfiedBy` (`:22`); the abstract base's `Criteria`
 is a get-only abstract property (`Domain/Specifications/Specification.cs:23`) and `IsSatisfiedBy`
-lazy-compiles and caches the delegate in a private field (`:25-27`, `_compiled ??=` at `:32`, read this
-run).
-**Composition mechanism** (`Specification.cs`, read this run unless noted): `AndSpecification`
-(`:80`), `OrSpecification` (`:106`), and `NotSpecification` (`:131`) use no `Expression.Invoke` at
-all. Each constructor runs `SpecificationComposer.RejectShaped` (`:87-88`, `:113-114`, `:137`;
-`RejectShaped` at `:164`) and delegates to the internal `SpecificationComposer` (`:150`): its
-`Combine` (`:197`, per ADR-055 `:859-860`) takes the LEFT lambda's existing parameter
-(`var parameter = left.Parameters[0];`, `:209`), rebinds the right-hand body onto it with
-`ParameterReplacer.Replace` (`:213`), and joins the two bodies with `Expression.AndAlso`/`OrElse`;
-`Negate` (`:223`, per ADR-055 `:860`) wraps the inner body in `Expression.Not` and keeps that lambda's
-own parameter. The lazy composed criteria are assigned with `??=` at `:93`, `:119` and `:142`. The
-Cosmos sentence quoted in the body is at `:68`. The rebinder is the internal `ExpressionVisitor`
-`ParameterReplacer` (`Domain/Specifications/ParameterReplacer.cs:24`, 2026-10-29 anchor).
-**Fluent forms:** `SpecificationExtensions` (`Domain/Specifications/SpecificationExtensions.cs:36`)
-declares an `extension<TEntity, TIdentifierType>(ISpecification<...> specification)` block (`:38`)
-exposing `And` (`:54`), `Or` (`:74`), and `Not` (`:91`) (2026-10-29 anchors).
+lazy-compiles and caches the delegate in a private field (`:25-27`, `_compiled ??=` at `:32`) (carried).
+**Composition mechanism** (`Specification.cs`): `AndSpecification` (`:80`), `OrSpecification`
+(`:106`), and `NotSpecification` (`:131`) use no `Expression.Invoke` at all (read this run). Each
+constructor runs `SpecificationComposer.RejectShaped` (`:87-88`, `:113-114`, `:137`, carried;
+`RejectShaped` at `:165`, audit) and delegates to the internal `SpecificationComposer` (`:151`, read
+this run): its `Combine` (`:198`, audit) takes the LEFT lambda's existing parameter
+(`var parameter = left.Parameters[0];`, `:210`, read this run), rebinds the right-hand body onto it
+with `ParameterReplacer.Replace` (`:214`, read this run), and joins the two bodies with
+`Expression.AndAlso`/`OrElse`; `Negate` (`:224`, audit) wraps the inner body in `Expression.Not` and
+keeps that lambda's own parameter. The lazy composed criteria are assigned with `??=` at `:93`, `:119`
+and `:142` (carried). The Cosmos sentence is at `:66-69` (read this run). The rebinder is the internal
+`ExpressionVisitor` `ParameterReplacer` (`Domain/Specifications/ParameterReplacer.cs:25`, audit).
+**Fluent forms:** `SpecificationExtensions` (`Domain/Specifications/SpecificationExtensions.cs:37`)
+declares an `extension<TEntity, TIdentifierType>(ISpecification<...> specification)` block (`:39`)
+exposing `And` (`:55`), `Or` (`:75`), and `Not` (`:92`) (audit).
 `Website/docs-src/onboarding/group-03-querying-specifications.md:17` documents the same mechanism.
 `Website/docs-src/governance/common-ArchitectureScorecard.md` (Rubric 2) cites Specification
 composition positively; its inline anchors are not relied on here.
-**Composition call sites, thirteen operations on twelve lines, each feeding a database read** (Grep of
+**Composition call sites, twelve operations on eleven lines, each feeding a database read** (Grep of
 `MMCA.ADC/Source`, `MMCA.Store/Source` and `MMCA.Helpdesk/Source` for `.And(`/`.Or(`/`.Not(` and
-`new And|Or|NotSpecification`, run this pass: seven ADC lines, five Store lines, none in Helpdesk, no
-`.Or(` and no hand-built combinator anywhere): (1) `SessionsController.cs:140` evaluates
-`publicSpecification.And(speakerSpecification)` inside `BuildPagedSessionSpecificationAsync` (`:118`),
-after the `TryGetValue` unwrap of the speaker scope (`:135`); its result is the `specification:`
-argument (`:196`) of the paged `QueryService.GetAllAsync(` call at `:193`; the never-substitute
-rationale opens that method's remarks at `:113`. (2)
-`.../Conference.API/Controllers/Speakers/SpeakersController.cs:181` ANDs the public-speaker
-specification with the event-scoped filter, feeding `GetAllAsync` at `:185` as its `specification:`
-argument at `:188` (never-substitute remark at `:137`). (3)
-`.../Conference.Application/Common/PublicConferenceVisibility.cs:148` ANDs
-`PublicSessionStatusSpecification` with an `InlineSpecification` event scope, and the composed
-specification feeds the spec-taking projecting `ListAsync` at `:153` (in `GetEligibleSessionIdsAsync`,
-`:140`, backing `GetVisibleSpeakerIdsAsync` at `:103`). (4) and (5) `ConferenceMcpReader.cs:133` and
-`:280` (two chained operations on the second line), above. (6)
-`MMCA.ADC/.../Identity.Application/Users/UserListEntityQueryService.cs:111` ANDs the caller's
-specification with the signed-in one, feeding `base.GetAllAsync`. (7) The same file calls
-`holdsLiveSession.Not()` at `:172`. (8) `MMCA.Store/.../Catalog.API/Controllers/ReviewsController.cs:106`
-passes `new ReviewsByProductSpecification(productId).And(new PublishedReviewsSpecification())` as the
-`specification:` argument of `publicQueryService.GetAllAsync`. (9)
+`new And|Or|NotSpecification`, run this pass: six ADC lines, five Store lines, none in Helpdesk, no
+`.Or(`, no `.Not(` and no hand-built combinator anywhere): (1) `SessionsController.cs:141` evaluates
+`publicSpecification.And(speakerSpecification)` inside `BuildPagedSessionSpecificationAsync` (`:121`),
+after the `OrMatchNothing` scope (`:137`); the never-substitute rationale is the remark at `:111-113`
+(all read this run); its result is the `specification:` argument (`:197`) of the paged
+`QueryService.GetAllAsync(` call at `:194` (audit). (2)
+`.../Conference.API/Controllers/Speakers/SpeakersController.cs:182` (read this run) ANDs the
+public-speaker specification with the event-scoped filter, feeding `GetAllAsync` at `:186` as its
+`specification:` argument at `:189` (never-substitute remark at `:138`, audit). (3)
+`.../Conference.Application/Common/PublicConferenceVisibility.cs:149-150` (`.And(` at `:150`, read this
+run) ANDs `PublicSessionStatusSpecification` with an `InlineSpecification` event scope, and the composed
+specification feeds the spec-taking projecting `ListAsync` at `:155` (in `GetEligibleSessionIdsAsync`,
+`:142`, backing `GetVisibleSpeakerIdsAsync` at `:105`; audit). (4) and (5)
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:133` ANDs the
+public-session filter with `InEvent(...)` when listing an event's sessions, and `:278` chains
+`publicSessions.And(speakerSessions).And(InEvent(...))` for a speaker's sessions (two operations on one
+line; both read this run; the file's other anchors were not re-read). (6)
+`MMCA.ADC/.../Identity.Application/Users/UserListEntityQueryService.cs:112` ANDs the caller's
+specification with the signed-in one, feeding `base.GetAllAsync` (`:118`) (read this run). (7)
+`MMCA.Store/.../Catalog.API/Controllers/ReviewsController.cs:104` passes
+`new ReviewsByProductSpecification(productId).And(new PublishedReviewsSpecification())` as the
+`specification:` argument of `publicQueryService.GetAllAsync`. (8)
 `MMCA.Store/.../Catalog.Application/Reviews/DomainEventHandlers/ProductReviewChangedHandler.cs:111`
-passes the same pair to the projecting `ListAsync` inside `RecomputeAsync`. (10) to (12)
+passes the same pair to the projecting `ListAsync` inside `RecomputeAsync`. (9) to (11)
 `MMCA.Store/.../Catalog.Application/Products/UseCases/Storefront/StorefrontProductsSpecification.cs:72`,
 `:78` and `:84` fold the search, category and on-sale `InlineSpecification` filters into the
 specification's own `Criteria`, which feeds `CountAsync` and `ListAsync` in
-`GetStorefrontProductsHandler.cs`. All line numbers in this paragraph were read this run.
+`GetStorefrontProductsHandler.cs`. Lines (7) to (11) were read this run via the Grep.
 The snippet quotes `PublicSessionStatusSpecification`
-(`MMCA.ADC/.../Conference.Application/Sessions/Specifications/PublicSessionStatusSpecification.cs:21`,
-`StatusCriteria` `:24`, `Criteria` override `:28`, 2026-10-29 anchors) and the tail of
-`BuildPagedSessionSpecificationAsync` (`SessionsController.cs:135-140`, read this run; the ternary is
-`:138-140`, matching ADR-055 `:866-867`); the speaker scope is the `Session.Id IN (...)`
-`InlineSpecification` built by `GetSessionsBySpeakerFilterHandler`
-(`.../Sessions/UseCases/GetSessionsBySpeakerFilter/GetSessionsBySpeakerFilterHandler.cs:42-43`).
-`OwnedByUserSpecification<TEntity, TIdentifierType>`
+(`MMCA.ADC/.../Conference.Application/Sessions/Specifications/PublicSessionStatusSpecification.cs:22`,
+`StatusCriteria` `:25-26`, `Criteria` override `:29`, read this run) and the tail of
+`BuildPagedSessionSpecificationAsync` (`SessionsController.cs:137-141`, read this run); the speaker
+scope is the `Session.Id IN (...)` `InlineSpecification` built by `GetSessionsBySpeakerFilterHandler`
+(`.../Sessions/UseCases/GetSessionsBySpeakerFilter/GetSessionsBySpeakerFilterHandler.cs:42-43`,
+carried). `OwnedByUserSpecification<TEntity, TIdentifierType>`
 (`Domain/Specifications/OwnedByUserSpecification.cs:20`), criteria `e => e.CreatedBy == UserId`
-(`:29-30`), constrained to the concrete `AuditableBaseEntity<TIdentifierType>` (`:12-16`, `:22`).
-**Pipeline and filtering:** `query.Where(parameters.Criteria)` at
-`Application/Services/Query/EntityQueryPipeline.cs:74` and `:149`; `MaxUnboundedResultLimit` (1000) at
-`:23`, applied via `Take` at `:99`/`:195`/`:250` (2026-10-29 anchors, audit-confirmed).
-`QueryFilterService` registry (`Application/Services/Filtering/QueryFilterService.cs:34-51`) holds
-eight built-in strategies (`String`/`Bool`/`Int`/`Long`/`DateTime`/`Decimal`/`Guid`, nullable forms
-included, plus the `Email` value object); a ninth, `StronglyTypedIdFilterStrategy`, is built on first
-use and memoized by `ResolveStrategy` (`QueryFilterService.cs:413`, `TryCreate` at `:421`, read this
-run). `EntityQueryService` overloads are `public virtual` (`EntityQueryService.cs:262`, `:283`); "Step
-1: Validate" `:296` (`Result.Combine` `:300`), "Step 2: Execute the query pipeline" `:319`, "Step 3:
-Shape output to requested fields" `:364`, `BuildPaginationMetadata` `:730` (called `:369`), all read
-this run. `IQueryableExecutor`
-(`Application/Interfaces/Infrastructure/Persistence/IQueryableExecutor.cs:7`, `Include` `:14`,
-`AsSplitQuery` `:26`, `ToListAsync` `:34`, `CountAsync` `:41`); MMCA.Common.Application has zero
+(`:29-30`), constrained to the concrete `AuditableBaseEntity<TIdentifierType>` (`:12-16`, `:22`)
+(carried).
+**Pipeline and filtering:** `query.Where(parameters.Criteria)` behind a null guard at
+`Application/Services/Query/EntityQueryPipeline.cs:75-76` and `:140-141`; `MaxUnboundedResultLimit` at
+`:25` is `KeysetPageRequest.MaxPageSize`, which is 1000
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs:27`), applied via `Take` at
+`:95`/`:181`/`:230` (all read this run). The `QueryFilterService` registry
+(`QueryFilterService.cs:61-78`, read this run) maps fourteen type keys onto six built-in strategy
+classes (`String`, `Bool`, `NumericFilterStrategy<T>` for `int`/`long`/`decimal`, `DateTime`, `Guid`,
+and the `Email` value object, nullable forms included); `StronglyTypedIdFilterStrategy` instances are
+built on first use into `IdentifierStrategies` (`:84`, read this run) and memoized by `ResolveStrategy`
+(`:438`, `TryCreate` at `:446`, audit). `EntityQueryService` overloads are `public virtual`
+(`EntityQueryService.cs:310`, `:331`); "Step 1: Validate" `:344` (`Result.Combine` `:349`), "Step 2:
+Execute the query pipeline" `:368`, "Step 3: Shape output to requested fields" `:418`,
+`BuildPaginationMetadata` `:821` (called `:423`), all read this run. `IQueryableExecutor`
+(`Application/Interfaces/Infrastructure/Persistence/IQueryableExecutor.cs`, `Include` `:18`,
+`AsSplitQuery` `:30`, `ToListAsync` `:38`, `CountAsync` `:45`, audit); MMCA.Common.Application has zero
 `using Microsoft.EntityFrameworkCore`.
-**Read contract** (`Application/Interfaces/Infrastructure/Persistence/IRepository.cs`, 2026-10-29
-anchors, audit-confirmed): `IEntityReader` `:21` (`GetByIdAsync` `:26`/`:31`, `GetByIdsAsync` `:48`,
-`ExistsAsync` `:56`/`:62`); `IEntityQuerier` `:80` (`GetAllAsync` `:85`, `GetProjectedAsync` `:105`,
-`FirstOrDefaultAsync(specification)` `:150`, `CountByAsync` `:169`, `SumByAsync` `:186`,
-`FindIncludingDeletedAsync` `:217` (active and soft-deleted halves, BR-135 rationale `:199-202`),
-`GetAllForLookupAsync` `:224`, `CountAsync` `:231`/`:234`, `CountAsync(specification)` `:245`,
-`ListAsync(specification)` `:262`, `ListAsync<TResult>` `:281`, `AnyAsync` `:293`,
-`GetPageByCursorAsync` `:318`). `IReadRepository` `:332` composes both halves and alone declares
+**Read contract** (`Application/Interfaces/Infrastructure/Persistence/IRepository.cs`; the members up
+to `GetPageByCursorAsync` are 2026-10-29 anchors the audit reports unchanged): `IEntityReader` `:21`
+(`GetByIdAsync` `:26`/`:31`, `GetByIdsAsync` `:48`, `ExistsAsync` `:56`/`:62`); `IEntityQuerier` `:80`
+(`GetAllAsync` `:85`, `GetProjectedAsync` `:105`, `FirstOrDefaultAsync(specification)` `:150`,
+`CountByAsync` `:169`, `SumByAsync` `:186`, `FindIncludingDeletedAsync` `:217` (active and
+soft-deleted halves, BR-135 rationale `:199-202`), `GetAllForLookupAsync` `:224`, `CountAsync`
+`:231`/`:234`, `CountAsync(specification)` `:245`, `ListAsync(specification)` `:262`,
+`ListAsync<TResult>` `:281`, `AnyAsync` `:293`, `GetPageByCursorAsync` `:318`). `IReadRepository`
+`:332` composes both halves and alone declares
 `Table`/`TableNoTracking`/`TableNoTrackingSingleQuery`/`TableNoTrackingSplitQuery` (`:338`, `:341`,
-`:344`, `:347`). `IUnitOfWork` hands out only the composites (`IUnitOfWork.cs:19`, `:29`); the
-container registers only the open generic `IRepository<,>`.
-**Build gate** (read this run):
-`RawQueryableConventionTestsBase.ApplicationLayer_DoesNotUseRawQueryableSurfaces`
-(`Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:64`,
-`[Fact]` `:63`), member-access regex `:121`, whole-line `//` skip `:111`, extraction rationale
-`:5-12`/`:103`, textual-scan limits `:13-24`, `AllowedFiles` ratchet `:41`/`:26-28`, stale rule
-`:37-39`/`:97-100`. Subclasses: MMCA.Helpdesk (`:15`, empty `AllowedFiles` by design, above), MMCA.ADC
+`:344`, `:347`) and `QueryFor(specification)` (`:363`) (read this run). `IUnitOfWork` hands out only
+the composites (`IUnitOfWork.cs:19`, `:29`, carried); the container registers only the open generic
+`IRepository<,>`.
+**Build gate:** `RawQueryableConventionTestsBase.ApplicationLayer_DoesNotUseRawQueryableSurfaces`
+(`Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:72`,
+`[Fact]` `:71`, audit), member-access regex `:130` and its line match `:121` (read this run), whole-line
+`//` skip `:120`, `AllowedFiles` ratchet `:44`, stale-entry summary `:40-42` and stale check
+`:106-109` (audit). The textual-scan parenthetical follows the base's own words: the package
+"deliberately carries no Roslyn dependency (this rule does not use the IL reader the call-graph rules
+use)" (class header, 2026-11-25 wording, line not re-read). Subclasses: MMCA.Helpdesk
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:15`,
+`AllowedFiles` deliberately not overridden with the reason at `:9-12`), MMCA.ADC
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:11`,
-`AllowedFiles` `:16`, six files `:20-30`, list closing `:31`), MMCA.Common (six files, per ADR-055
-`:817-818`) and MMCA.Store (empty `AllowedFiles`; ADR-055 `:817-821` counts twelve allowlisted files
-across the four, all in Common and ADC).
+`AllowedFiles` `:16`, six files), MMCA.Common (six files) and MMCA.Store (empty `AllowedFiles`); ADR-055
+Revision (2026-11-23) counts twelve allowlisted files across the four, all in Common and ADC (carried;
+ADR line numbers not re-read).
 **Editorial removal (carried forward):** the two adoption-status passages (the "honest part"
 paragraphs in the contract section and the "Half the composition surface still has no consumer"
 trade-off) were removed from the body at the author's direction, along with the recap clause that
 echoed them. Do not re-add them on a future pass.
-**Consumption of the narrow interfaces:** per ADR-055 Revision (2026-11-23) item 5 (`:840-845`),
-`IEntityReader<` / `IEntityQuerier<` appear seventy-six times across forty-two files under
-`MMCA.ADC/Source` (forty-one Application files plus the API controller local at
-`SessionSelectionController.cs:143`); the audit's own Grep returned the same 76 across 42. MMCA.Store
-carries five holders and MMCA.Helpdesk one (`GetTicketByIdHandler.cs:24`), per ADR-055 `:869-872`.
-Every holder is assigned from `GetReadRepository<...>()`; nothing constructor-injects a narrow
-interface. The read-only/compose convention lives in each consumer's `AGENTS.md` (Store
-`MMCA.Store/AGENTS.md:109`, read this run; ADC `MMCA.ADC/AGENTS.md:120`, the "Read-only data access
-states what it needs" bullet, line number from the audit), which each `CLAUDE.md` imports
-(`@AGENTS.md`, line 3).
+**Consumption of the narrow interfaces:** `IEntityReader<` / `IEntityQuerier<` appear seventy-three
+times across forty-one files under `MMCA.ADC/Source` (audit Grep; ADR-055 `:81`, read this run).
+MMCA.Store carries five holders and MMCA.Helpdesk one (`GetTicketByIdHandler.cs:24`), per ADR-055
+Revision (2026-11-23) (carried). Every holder is assigned from `GetReadRepository<...>()`; nothing
+constructor-injects a narrow interface. The read-only/compose convention lives in each consumer's
+`AGENTS.md` (ADC's "Read-only data access states what it needs" bullet, read this run; Store
+`MMCA.Store/AGENTS.md:109`, carried), which each `CLAUDE.md` imports (`@AGENTS.md`, line 3).
 **ADR-055 state** (`Website/docs-src/adr/055-repository-and-specification-contract.md`, headings read
-this run): Status `:3`; Revisions (2026-08-18) `:374`, (2026-08-21) `:537`, (2026-08-31) `:588`,
-(2026-10-01) `:643`, (2026-10-06) `:675`, (2026-10-21) `:709`, (2026-10-26) `:750`, (2026-10-28)
-`:762`, and (2026-11-23) `:802`, which records all four repositories running the raw-queryable rule
-(`:807-812`), the twelve-file allowlist total (`:817-821`), the 76-site/42-file ADC count
-(`:840-845`), the twelve composing call lines (`:846-854`) and the re-verified anchors (`:855-874`).*
+this run): Revisions (2026-08-18) `:395`, (2026-08-21) `:558`, (2026-08-31) `:609`, (2026-10-01)
+`:664`, (2026-10-06) `:696`, (2026-10-21) `:730`, (2026-10-26) `:771`, (2026-10-28) `:783`,
+(2026-11-23) `:823`, (2026-11-30) `:897`, (2026-12-06) `:941` and (2026-12-08) `:987`. The header
+summary records `QueryFor` (2026-11-30, `:72-77`), the eleven-line, twelve-operation, all-`.And()`
+count and the 73-site, 41-file ADC narrowing (2026-12-06, `:78-82`); the call-site enumeration is
+`:186-201`.*
 
 - Full series index: https://ivanball.github.io/writing.html

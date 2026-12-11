@@ -6,7 +6,8 @@
 
 **Subtitle:** A domain entity should not know which database engine stores it. Here is a design where
 the same entity moves between SQL Server, PostgreSQL, Cosmos DB, and SQLite by changing one attribute
-(plus the host's connection string for the target engine), with no edit to the domain entity, plus the
+(plus the host's connection string for the target engine), with no edit to the domain entity (the one
+exception: an entity with a store-generated key must assign its own id before it moves to Cosmos), plus the
 honest note that the plumbing runs in production while every production entity lives on SQL Server.
 
 ---
@@ -27,8 +28,9 @@ MMCA.Common makes it reversible. A domain entity carries no persistence-engine c
 plain class. What decides whether it is stored in SQL Server, PostgreSQL, Cosmos DB, or SQLite is a
 single `[UseDataSource(<engine>)]` attribute on its EntityConfiguration, carried for you by one of four
 thin base classes. Moving an entity between engines is a one-token change in that configuration, plus
-the target engine's connection string and its AppHost wiring, and the entity itself never has to know
-it happened.
+the target engine's connection string and its AppHost wiring. Between the three relational engines the
+entity itself never has to know it happened; Cosmos asks one thing of it, a key the entity assigns
+itself, covered below.
 
 ## Two axes, not one
 
@@ -80,15 +82,19 @@ enum value. The four mappings:
 - **SQLite**: `ToTable(Name)` with no schema, `HasKey(Id)`, and an identity column
   (`ValueGeneratedOnAdd().UseIdentityColumn(1, 1)`).
 - **Cosmos DB**: `ToContainer(moduleName).HasPartitionKey(Id)`, one container per module so a module's
-  entities and their relationships co-locate, `HasKey(Id)`, and a client-side
-  `CosmosIntIdValueGenerator` for keys (Cosmos has no server-side `IDENTITY`).
+  entities and their relationships co-locate, `HasKey(Id)`, and `ValueGeneratedNever()` for the key.
+  Cosmos has no server-side `IDENTITY`, and a client-side counter cannot be unique across instances,
+  so an entity marked `[IdValueGenerated]` is refused with `InvalidOperationException` at model build.
+  A Cosmos entity assigns its own id in its factory (a `Guid` is the usual choice).
 - **Anything else**: `DataSourceEngines.For` throws `InvalidOperationException` for a value with no
   registered strategy. An engine with no mapping fails loudly instead of falling through to a
   relational guess.
 
-Key generation is conditional in every strategy: the engine's generator applies only when the
-entity's identifier is store-generated (`typeof(TEntity).IsIdValueGenerated`), and otherwise the key
-is `ValueGeneratedNever()`, so an entity that supplies its own ids keeps them on every engine.
+Key generation is conditional in the three relational strategies: the engine's generator applies only
+when the entity opts into a store-generated identifier (`typeof(TEntity).IsIdValueGenerated`, read off
+the entity's `[IdValueGenerated]` attribute), and otherwise the key is `ValueGeneratedNever()`. Cosmos
+never generates a key and refuses the opt-in. An entity that supplies its own ids therefore keeps them
+on every engine, and only that entity can move to Cosmos.
 
 The registry is static on purpose: model-building code (this configuration base, the EF conventions,
 the soft-delete SQL builder) runs where no DI container is reachable, and the engine set is a closed
@@ -104,9 +110,9 @@ joins it only if it is relational. An engine that migrates gets a design-time en
 What keeps the engine *value* from spreading is a source-scanning fitness test,
 `DataSourceBranchingFitnessTests`, which fails the test run on any `DataSource.<engine>` reference, or
 any `is` / `is not` test against an engine context type, outside an allow-list where every file entry
-carries its reason, and also fails when an allow-list entry goes stale. That list is not short: 29
-files, the strategies, contexts and shim bases plus settings defaults, the design-time helper and ten
-call sites that ask for the framework-default engine. The scan is a text pattern with the four engine
+carries its reason, and also fails when an allow-list entry goes stale. That list is not short: 22
+files, the strategies, contexts and shim bases plus settings defaults, the design-time helper, the
+index-builder extensions, the resolver and three call sites that ask for the framework-default engine. The scan is a text pattern with the four engine
 names written into it, so a fifth engine extends that pattern too. A new `switch` over the engine
 value cannot quietly reappear in a call site; a `typeof`, an `as` cast or a declaration naming an
 engine context, and a branch on a connection-string key name, are outside what it scans.
@@ -165,7 +171,9 @@ public sealed class SessionConfiguration
 }
 ```
 
-The `Session` entity class does not change, and neither do the DTOs and mappers. The command and query
+The `Session` entity class does not change (it carries no `[IdValueGenerated]`, so its key is
+already self-assigned; an entity that does carry it drops the attribute and sets its id in its factory
+before a Cosmos move), and neither do the DTOs and mappers. The command and query
 handlers keep their code as long as they stay inside what the target engine supports: Cosmos has no
 database transactions, no raw SQL, no `.Include()` between entities of the same source, and no
 `Any(predicate)` translation, so a handler that leans on one of those needs attention before a Cosmos
@@ -186,8 +194,8 @@ rather than handed an empty connection string. `EntityTypeConfiguration` exposes
 `EffectiveEngine`, so any hand-written SQL in a configuration body, such as an index filter, targets
 the engine actually being built. The key and table mapping, by contrast, still follows the
 *declared* engine. Between SQL Server and PostgreSQL that is invisible, since they share one mapping;
-a Cosmos-declared configuration served from a relational host keeps its container mapping and
-client-side key generator, so substitution is a convenience for the relational pair rather than a
+a Cosmos-declared configuration served from a relational host keeps its container mapping and its
+never-generated key, so substitution is a convenience for the relational pair rather than a
 Cosmos fallback.
 
 ## When a relationship crosses an engine boundary
@@ -283,7 +291,10 @@ green.
 
 So treat PostgreSQL, Cosmos, and SQLite as supported, exercised extension points rather than dormant
 ones, but do not read this as "ADC is polyglot in production." It is not. The capability is real and
-has been trialed end to end, but no production entity routes to a non-SQL-Server engine today. Saying
+was trialed end to end, with one qualifier: the trial predates the rule that refuses a store-generated
+key on Cosmos, and the trial aggregate's `[IdValueGenerated]` children (`SessionSpeaker`, for one)
+would fail model build on Cosmos today, so Cosmos self-assigned ids are proven by tests alone. No
+production entity routes to a non-SQL-Server engine today. Saying
 so is the point of the §8 evaluation:
 plumbing that is load-bearing on one engine is a different thing from an entity that a second engine
 serves in daily production, and conflating them is how architecture diagrams start lying.
@@ -297,8 +308,9 @@ serves in daily production, and conflating them is how architecture diagrams sta
   Cosmos has no database transactions at all (nor raw SQL, nor `Any(predicate)` translation), so a
   handler that relies on one of them is not portable to Cosmos.
 - **`CrossSourceSpecification` fits bounded principal sets.** It materializes the matching principal
-  keys and embeds them in the predicate. That is ideal for "published events" or "active tenants," but
-  an unbounded principal set would inline a very large `IN` list. The class documents this limit
+  keys and carries them in the predicate as a query parameter rather than inlined literals. That is
+  ideal for "published events" or "active tenants," but an unbounded principal set would carry a very
+  large key list in that parameter. The class documents this limit
   explicitly; it is a tool for the common bounded shape, not a general join replacement.
 - **Concurrency tokens differ by engine.** Each strategy declares its row-version strategy. SQL Server
   maps `RowVersion` to a server-generated `rowversion`; SQLite has no server-generated equivalent, so
@@ -364,34 +376,62 @@ onboarding guide, or `dotnet add package MMCA.Common.Infrastructure` and try it.
 
 *Tags: .NET, C Sharp, Software Architecture, Databases, EF Core*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`) and the ADR
-record (findings `11.json` of the 2026-11-25 apply run); every claim the audit flagged was re-read at
-source. Changed this run, all in the fifth-engine paragraph: (1) the Aspire health-check registration
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`) and the ADR
+record (findings `11.md` of the 2026-12-11 apply run); every claim the audit flagged was re-read at
+source. Changed this run: (1) the Cosmos mapping has no client-side key generator
+(`CosmosIntIdValueGenerator` is gone); `CosmosDataSourceEngine.ApplyKeyAndTableMapping`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/CosmosDataSourceEngine.cs:92-114`)
+throws `InvalidOperationException` for an `[IdValueGenerated]` entity (`:98-105`, rationale `:85-90`),
+then maps the container per module and Id partition key (`:109-111`), `HasKey` (`:112`) and
+`ValueGeneratedNever()` (`:113`); the mapping bullet, the key-generation paragraph and the substitution
+nuance say so. (2) Key generation is conditional only in the relational strategies
+(`SQLServerDataSourceEngine.cs:103-106`, `PostgreSQLDataSourceEngine.cs:102-105`,
+`SqliteDataSourceEngine.cs:99-102`); the opt-in is the entity attribute read by
+`MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:48-50`. (3) "no edit to
+the domain entity" (subtitle, cold open, the "one token" section) is qualified for Cosmos per
+`Website/docs-src/adr/018-polyglot-persistence.md:103-106`; the worked-example `Session` carries no
+`[IdValueGenerated]`
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/Session.cs:22`) while its
+children do (`SessionSpeaker.cs:13`, `SessionCategoryItem.cs:13`, `SessionQuestionAnswer.cs:13`,
+`SessionAiScore.cs:12`). The takeaway and "Apply this" state the principle, not a no-edit claim, and
+are unchanged. (4) The adoption paragraph qualifies the trial: ADR-018 records it at
+`018-polyglot-persistence.md:8-10` and records at `:206-213` that it predates the Cosmos key rule, with
+Cosmos self-assigned ids proven by tests alone
+(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosGeneratedKeyTests.cs`).
+(5) The `DataSourceBranchingFitnessTests` allow-list is 22 entries
+(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:32-74`:
+four strategies `:35-38`, four contexts `:42-45`, four shim bases `:48-51`, four settings defaults
+`:54-57`, the design-time helper `:60`, `IndexBuilderExtensions` `:64`, `DataSourceResolver` `:67`, and
+three framework-default engine requests, `FrameworkTableTargets`, `EFRawSqlQueryExecutor` and
+`DbContextFactory`, `:71-73`), not 29 with ten requests. (6) `CrossSourceSpecification` carries the key
+list as a query parameter through a `KeyCarrier` member access, not inlined literals
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:20-23`,
+`:78-84`, carrier `:99-109`); the bounded-set note stays (`:18-19`), so the trade-off bullet names a
+large parameter rather than an inlined `IN` list. Anchors corrected in place below to this run's
+source. Pass of 2026-11-25 (v1.319.0) changed, all in the fifth-engine paragraph: (1) the Aspire health-check registration
 does not name every engine's key; it reads only `SQLServerConnectionString`,
 `PostgreSQLConnectionString` and `SqliteConnectionString`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Health.cs:243-245`, provider map
 `:330-331`, doc `:58-61`), so the paragraph names it as a relational-only touch point; the validator
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/ConnectionStringSettingsValidator.cs:58-61`,
 `:71-74`) and the AppHost helpers (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs`
-`WithSQLServerDataSource` `:587`, `WithPostgreSQLDataSource` `:617`, `WithCosmosDataSource` `:646`
-taking an `AzureCosmosDBDatabaseResource` `:647`, `WithSqliteDataSource` `:671`) still cover all
+`WithSQLServerDataSource` `:587`, `WithPostgreSQLDataSource` `:618`, `WithCosmosDataSource` `:648`
+taking an `AzureCosmosDBDatabaseResource` `:649`, `WithSqliteDataSource` `:674`) still cover all
 four. (2) `DataSourceBranchingFitnessTests` matches `DataSource.(CosmosDB|Sqlite|SQLServer|PostgreSQL)`
 anywhere but an engine context type only in an `is` / `is not` test
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:147-148`,
-detector cases `:101-115`), so "any reference to an engine context type" became that narrower
+(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:161-162`,
+detector cases `:102-109`), so "any reference to an engine context type" became that narrower
 statement and `typeof` / `as` / declarations are named as outside the scan. (3) "a short, reasoned
-allow-list" became the 29 reasoned file entries (`:24-73`: four strategies `:27-30`, four contexts
-`:34-37`, four shim bases `:40-43`, four settings defaults `:46-49`, the design-time helper `:52`,
-`IndexBuilderExtensions` `:56`, the resolver `:59`, ten framework-default engine requests `:63-72`).
+allow-list" became the reasoned file entries (22 at this run, itemized in (5) above).
 (4) The audit's UNVERIFIABLE point (the list omits that the fitness pattern hard-codes the four
-names) is settled from source: the regex at `:148` names the four engines, so the paragraph adds it,
-plus the design-time entry points (`.../Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:53`,
-`:38`) and the shim bases. Re-read and unchanged: the bounded core list (`IDataSourceService.cs:22`,
+names) is settled from source: the regex at `:161-162` names the four engines, so the paragraph adds it,
+plus the design-time entry points (`.../Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:64`,
+`:39`) and the shim bases. Re-read and unchanged: the bounded core list (`IDataSourceService.cs:22`,
 marker interface `SQLServerDataSourceEngine.cs:32`, per-engine settings reads `:52-69`, sealed context
-`:91`, registry `DataSourceEngines.cs:22-28`), the stale-entry gate (`DataSourceBranchingFitnessTests.cs:88-99`,
-fact `:76`, scan `:117-144`). Anchors corrected in place below: `EntityTypeConfiguration.cs` mapping
+`:91`, registry `DataSourceEngines.cs:26-32`), the stale-entry gate (`DataSourceBranchingFitnessTests.cs:88-100`,
+fact `:76`, scan `:131-159`). Anchors corrected in place below: `EntityTypeConfiguration.cs` mapping
 call `:78`, `ApplyEngineConventions` `:70`, comment `:74-77`; `ApplicationDbContext.cs` abstract class
-`:53`, degrade convention registration `:500`; `SessionsController.cs:86`; the fitness facts `:76` and
+`:29`, degrade convention registration `ApplicationDbContext.Model.cs:128`; `SessionsController.cs:84`; the fitness facts `:76` and
 `:88`; 33 ADC configurations, all `EntityTypeConfigurationSQLServer`, with zero PostgreSQL, Cosmos or
 Sqlite bases and zero non-SQL-Server `[UseDataSource]` under `MMCA.ADC/Source`. Pass of 2026-10-29
 changed: the fifth-engine paragraph gained the settings properties and connection-string touch points,
@@ -404,7 +444,7 @@ record. Changed in that pass: the fifth-engine sentence
 and "Apply this" step 3 follow ADR-018's list (a `DataSource` member, a context class, an
 `IDataSourceEngine` class, one line in `Registered`: `Website/docs-src/adr/018-polyglot-persistence.md:71-72`),
 which the code confirms (abstract `ApplicationDbContext`
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:53`,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:29`,
 each strategy builds its own sealed context `SQLServerDataSourceEngine.cs:87-91`, names its enum value
 `CosmosDataSourceEngine.cs:25`, and a per-engine marker interface `SQLServerDataSourceEngine.cs:32`
 that the engine-aware base implements `EntityTypeConfiguration.cs:29-32`). The
@@ -421,11 +461,11 @@ from `EntityTypeConfigurationSQLServer` (33 under `MMCA.ADC/Source`, zero Cosmos
 bases and zero non-SQL-Server `[UseDataSource]` in ADC or Store `Source/`) and so runs through the engine-aware base
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/EntityTypeConfiguration.cs:78`),
 the degrade convention is registered on every context
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:500`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:128`),
 and `CrossSourceSpecification.BuildAsync` runs on ADC read paths
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/GetPublicSessionFilter/GetPublicSessionFilterHandler.cs:29`,
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs:63`,
-called from `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:86`).
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs:65`,
+called from `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:84`).
 "That is the change" / "one-token change" now names the host side too: ADR-018 counts connection
 strings and one AppHost helper line (`018-polyglot-persistence.md:11-12`), and an unconfigured target
 engine is substituted (`DataSourceResolver.cs:128-129`). "Handlers do not change" is now conditional on
@@ -449,18 +489,18 @@ throws `InvalidOperationException` when `[UseDataSource]` is missing (`:43-46`),
 The contract is `IDataSourceEngine`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/IDataSourceEngine.cs:18`,
 `Capabilities` `:74`, `ApplyKeyAndTableMapping` `:95-97`); the static registry is `DataSourceEngines`
-(`DataSourceEngines.cs:19`, four engines in one array `:22-28`, frozen lookup `:30-31`, `For` throws
-`InvalidOperationException` for an unregistered value `:40-43`, static rather than DI `:9-12`; its
-"one class plus one line" fifth-engine comment at `:15-16` understates ADR-018's list, so the body
-follows the ADR). Per-engine mappings (all in `.../DataSources/Engines/`):
+(`DataSourceEngines.cs:23`, four engines in one array `:26-32`, frozen lookup `:34-35`, `For` throws
+`InvalidOperationException` for an unregistered value `:44-47`, static rather than DI `:9-12`; its
+fifth-engine comment at `:15-20` lists the full set the body follows). Per-engine mappings (all in `.../DataSources/Engines/`):
 `SQLServerDataSourceEngine.cs:94-107` (table + module schema `:101`, "Shared verbatim with PostgreSQL"
-`:100`, `ValueGeneratedOnAdd` `:104`), `PostgreSQLDataSourceEngine.cs:98-103` ("Deliberately identical
-to SQL Server" `:98`), `SqliteDataSourceEngine.cs:97-100` (no schema, `UseIdentityColumn(1, 1)`),
-`CosmosDataSourceEngine.cs:86-102` (container per module `:94-96`, `CosmosIntIdValueGenerator` `:99`).
+`:100`, `ValueGeneratedOnAdd` `:104`), `PostgreSQLDataSourceEngine.cs:98-105` ("Deliberately identical
+to SQL Server" `:98`, `ValueGeneratedOnAdd` `:103`), `SqliteDataSourceEngine.cs:97-102` (no schema,
+`UseIdentityColumn(1, 1)` `:100`), `CosmosDataSourceEngine.cs:92-114` (no generator, see (1) of the
+2026-12-11 pass).
 Capabilities: SQL Server `MigrationPolicy.Always` / `StoreGenerated` (`SQLServerDataSourceEngine.cs:42`,
 `:46`), PostgreSQL and SQLite `WhenAssemblyConfigured` / `ClientStamped`
 (`PostgreSQLDataSourceEngine.cs:40`, `:44`; `SqliteDataSourceEngine.cs:39`, `:43`), Cosmos `Never` /
-`IsRelational: false` / `RowVersionStrategy.None` (`CosmosDataSourceEngine.cs:42-46`); the policy enum
+`IsRelational: false` / `RowVersionStrategy.None` (`CosmosDataSourceEngine.cs:41-45`); the policy enum
 is `MigrationPolicy.cs:8-20`. The branching gate is
 `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DataSourceBranchingFitnessTests.cs:76`
 (stale allow-list entries `:88`). The four shims are semicolon-terminated declarations:
@@ -472,8 +512,8 @@ is built lazily and rescanned once on a miss (`:16-17`, `:61-63`) over a `Frozen
 `DataSourceKey` (`:25-28`). Engine substitution for an unconfigured engine is
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs:109-129`.
 Outbox gating is `context.Engine.Capabilities.IsRelational && outboxEnabled`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:259`,
-in-process-only branch `:294-300`, synchronous save path `:142-143`); `CosmosDbContext` ignores `OutboxMessage` (`CosmosDbContext.cs:124`);
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:283`,
+in-process-only `else` branch from `:319`, synchronous save path `:148-149`); `CosmosDbContext` ignores `OutboxMessage` (`CosmosDbContext.cs:124`);
 `SupportsOutbox` has no hit under `Persistence/DbContexts` and ADR-130 records its removal
 (`Website/docs-src/adr/130-per-engine-data-source-strategy.md:100`). The Cosmos engine test is
 `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosConfigurationPortabilityTests.cs:101-103`.
@@ -490,8 +530,8 @@ were added. Carried forward unread in the 2026-10-02 and 2026-10-08 passes and r
 2026-10-22 pass: `DataSource` ordinals (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs:22`;
 ADR-113 `:63-66`), `CrossDataSourceDegradeConvention` (`CrossDataSourceDegradeConvention.cs:34`),
 `CrossSourceSpecification.BuildAsync`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:39`,
-`InlineSpecification` `:62-63`, `Expression.AndAlso` with the rebound local predicate `:86-87`,
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Specifications/CrossSourceSpecification.cs:43`,
+`InlineSpecification` `:66-67`, `Expression.AndAlso` with the rebound local predicate `:92-93`,
 bounded-set note `:18-19`), `NamespaceConventions` (`NamespaceConventions.cs:20`, the segment before
 `Domain` `ModuleNameConventions.cs:41-45`), the four sealed context declarations
 (`SQLServerDbContext.cs:15`, `PostgreSQLDbContext.cs:24`, `CosmosDbContext.cs:15`,

@@ -280,7 +280,8 @@ liveChannelPublishQueue.Enqueue(<span class="hljs-keyword">new</span> LiveChanne
           the new connection with no groups, so the client has to rejoin or it goes silent after the first blip.</p>
           <p>The join is not a free-for-all. <code>JoinChannelAsync</code> on the hub validates the requested key against
           <code>PushNotificationSettings.ChannelKeyPattern</code> (default <code>NotificationScopeKey.Pattern</code>, which is
-          <code>^(event|session):[0-9]+$</code>) and throws a <code>HubException</code> on a miss, so a client cannot subscribe itself to
+          <code>^(event|session):[0-9]+\z</code>, anchored with <code>\z</code> rather than <code>$</code> so a trailing newline cannot slip
+          through) and throws a <code>HubException</code> on a miss, so a client cannot subscribe itself to
           <code>admin:secrets</code> by inventing a group name. The pattern is a configurable regex (compiled once and cached,
           with a one-second match timeout), so the framework closes the obvious abuse vector without hardcoding any
           app&#39;s channel vocabulary.</p>

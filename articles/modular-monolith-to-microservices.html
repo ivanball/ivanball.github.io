@@ -228,8 +228,9 @@
           <p>The third leak is the synchronous call between modules: &quot;how many bookmarks does this session have?&quot;
           needs an answer, not a fire-and-forget event. In the monolith that is a direct interface call. Across
           a process boundary it is gRPC, exposed through <code>MMCA.Common.Grpc</code>.</p>
-          <p>The convention is what makes extraction a registration change. Any project whose name ends in
-          <code>.Contracts</code> auto-compiles its <code>Protos/**/*.proto</code> with both server and client stubs. Each
+          <p>The convention is what makes extraction a registration change. It is a repo-level build block that
+          each consuming repo carries in its own <code>Directory.Build.props</code> (no package ships it): any project whose
+          name ends in <code>.Contracts</code> auto-compiles its <code>Protos/**/*.proto</code> with both server and client stubs. Each
           <code>.Contracts</code> project ships a hand-written adapter that implements <strong>the same C# interface the modules
           already used in-process.</strong> Concretely, a <code>BookmarkCountServiceGrpcAdapter</code> implements
           <code>IBookmarkCountService</code>, holds a generated gRPC client, and translates the interface call into a wire
@@ -240,8 +241,10 @@
           <code>Result</code> (raised as a <code>ResultFailureException</code>) into an <code>RpcException</code> carrying the errors as
           structured trailers. On the client, an adapter whose interface returns a <code>Result</code> catches that
           <code>RpcException</code> and calls <code>ToResult()</code> (or <code>ToResult&lt;T&gt;()</code>), which rebuilds <code>Result.Failure(errors)</code>
-          from the trailers and degrades a bare transport fault (a reset connection, a missed deadline) to a
-          single retryable <code>Unexpected</code> error coded <code>Grpc.{StatusCode}</code> that carries the RPC detail. Callers keep
+          from the trailers and degrades a bare transport fault to a single error coded <code>Grpc.{StatusCode}</code>. A
+          peer that is down, slow or past its deadline becomes <code>Unavailable</code> (HTTP 503, worth retrying later); a
+          rejected credential or a contract mismatch becomes <code>Unexpected</code> (HTTP 500), because waiting does not
+          cure it. The message is fixed text, and the RPC detail stays on the client call&#39;s trace span. Callers keep
           programming against <code>Result&lt;T&gt;</code> whether the answer came from an object or a network round-trip. This
           is &quot;Result over the wire,&quot; and it is why the wire hop does not poison your error handling.</p>
           <h3 id="4-federated-auth-a-gateway-and-aspire-hosting-adr-008">4. Federated auth, a gateway, and Aspire hosting (ADR-008)</h3>

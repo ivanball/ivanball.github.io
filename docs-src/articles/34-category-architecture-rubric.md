@@ -140,10 +140,11 @@ transport coupling, outbox behavior, an automated database restore drill. The fo
 capped at 3 have the right design but stop short of an automatic, always-on gate: SOLID enforces its
 single-responsibility and dependency-inversion rules and the throw half of Liskov substitution
 automatically, with no gate on open-closed or interface segregation, Compliance ships its audit-trail and
-data-export surfaces opt-in, Cost Efficiency / FinOps enforces exactly one cost convention (a shipped
-cost-tag attribution test that consumers subclass) while right-sizing stays with the consuming apps, and
+data-export surfaces opt-in, Cost Efficiency / FinOps enforces two cost conventions automatically (a
+shipped cost-tag attribution test that consumers subclass, and a check that keeps per-message pipeline
+logs below Information) while right-sizing stays with the consuming apps, and
 DevOps and Deployment is the cleanest illustration: the repo ships a
-reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the eight
+reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the twelve
 required contexts on the branch, and the deployment machinery itself lives in consumer repos, so the
 rule is trusted rather than gated. Performance and
 Scalability sits on the other side of exactly that line: a BenchmarkDotNet harness fails CI on latency or
@@ -219,61 +220,70 @@ gaps and all, and then score one of your own systems against the rubric.*
 
 *Tags: Software Architecture, .NET, Engineering Management, Code Quality, Technical Leadership*
 
-*Notes (2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0): the two-axis indices (Maturity
+*Notes (2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0): the two-axis indices (Maturity
 97.3% = 319/328, Implementation 85.1% = 698/820), the all-34-categories-scored / no-N/A status and the per-category
 scores are taken from the canonical two-axis scorecard, `Website/docs-src/governance/common-ArchitectureScorecard.md`
-(`:10` Maturity index, `:11` Implementation index, `:12` Implementation the weaker axis by about 12.2 points, `:105`
-"N/A (excluded from denominators): none", sigma-weight 82). Scorecard evidence stamp: 2026-11-23 at v1.315.0, git
-HEAD `4816b36d`, clean tree (`:5`); a separate facts re-verification on 2026-11-24 at v1.318.0 left scores, indices
-and bands unchanged until the next re-score (`:6`). The framework is v1.319.0 per `MMCA.Common/FACTS.md:4,14`, so
-the scorecard's evidence stamp trails FACTS; the article claims only that each re-score stamps the version and
-commit it read, which `:5` does. Thirty published packages (`FACTS.md:20`). Category row N sits at scorecard line
-65+N (`:66` to `:99`). Section 16 AI-Native Application Architecture is Maturity 4 / Implementation 8 on weight 2
-(`:81`), scored because `MMCA.Common.AI` ships a model-calling feature (`:105`); its two partial criteria are
-guardrails and evaluation (`:16`). The Maturity-3 categories are section 1 SOLID (`:66`: SRP, DIP and the throw
-half of LSP are enforced automatically; OCP and ISP have no automated gate), section 17 DevOps & Deployment
-(`:82`), section 30 Compliance (`:95`: audit trail and DSAR export are opt-in) and section 31 Cost Efficiency /
-FinOps (`:96`: one cost convention enforced, the shipped `CostTagConventionTestsBase`; nothing enforces cost
-discipline at review time per `:20`); the maturity band is at `:13` (four categories, all at 3, so no category
-sits below 3). Thirty of 34 categories sit at Maturity 4, "most of them on build-breaking gates" (`:16`), which is
-why the insight section says "most" rather than "every". The lowest Implementation is 8, held by 18 categories
-(`:14`); the structural-gap sentence paraphrases `:16`. At Maturity 4 / Implementation 9: Clean Architecture
-section 3 (`:68`), Microservices section 7 (`:72`), Testability section 14 (`:79`) and Supply-Chain section 32
-(`:97`, weight 3). Section 27 Internationalization is Maturity 4 / Implementation 8 on weight 1 (`:92`); ADR-027
-supersedes the single-locale ADR-011 (`Website/docs-src/adr/README.md:24,40`). Section 20 Design System is
-Implementation 8 (`:85`), section 21 Accessibility 9 (`:86`) and section 22 Responsive 9 (`:87`); the dark-theme
-WCAG AA contrast values are at `Source/Presentation/MMCA.Common.UI/Theme/MMCATheme.cs:66,71,95,98`
-(`PrimaryDarken`, `PrimaryContrastText`, `Error`, `ErrorContrastText`), locked by the `ui-e2e` job
-(`.github/workflows/ci.yml:339`, `browser: [chromium, firefox, webkit]` matrix at `:348`, all three required per
-`:349-351`). Section 14 Testability rests on a CI line-coverage floor of 68.3% (the `Enforce coverage floor
-(unit/arch/bUnit tier, generated code excluded)` step at `ci.yml:609`, `m="68.3"` at `:624`, 70.3% measured per
-`:607`). Section 9 API & Contract Design is Maturity 4 / Implementation 9 (`:74`), section 10 Messaging &
-Integration Architecture is weight 3, Maturity 4 / Implementation 8 (`:75`), section 11 Security is Maturity 4 /
-Implementation 8 (`:76`), section 23 Front-End Performance is Maturity 4 / Implementation 8 (`:88`), and slice
-cohesion section 5 (`:70`) and Resilience section 29 (`:94`) are Maturity 4. The insight section's
-convention-only survivor is section 17: `sample-deployment-validate` (`ci.yml:999`) runs two compile-only `az
-bicep build` steps (`:1011`, `:1015`) and is absent from the 8 required contexts (scorecard `:82`); section 12
-Performance & Scalability is the merge-enforced counterpart at Maturity 4 (`:77`), gated by the `performance-smoke`
-job (`ci.yml:514`, named `Performance gate (BenchmarkDotNet Short + baseline verify)` at `:515`) running `--filter
-"*" --job Short --exporters json` (`:550`) then `build/perfgate` against the committed `perf-baseline.json`
-(`:559`). The idempotency guard resolves an `IDistributedLock`
-(`Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:149`) and `AddCaching` registers
+(`:9` Maturity index, `:10` Implementation index, `:11` Implementation the weaker axis by about 12.2 points, `:104`
+"N/A (excluded from denominators): none", sigma-weight 82). Scorecard evidence stamp: 2026-12-08 at v1.341.0, git
+HEAD `b8fe87cf`, clean tree (`:5`). The framework is v1.344.0 per `MMCA.Common/FACTS.md:4,14`, so the scorecard's
+evidence stamp trails FACTS; the article claims only that each re-score stamps the version and commit it read,
+which `:5` does. Thirty published packages (`FACTS.md:20`). Category row N sits at scorecard line 64+N (`:65` to
+`:98`). Section 16 AI-Native Application Architecture is Maturity 4 / Implementation 8 on weight 2 (`:80`), scored
+because `MMCA.Common.AI` ships a model-calling feature (`:104`); its two partial criteria are guardrails and
+evaluation (`:15`). The Maturity-3 categories are section 1 SOLID (`:65`: SRP, DIP and the throw half of LSP are
+enforced automatically; OCP and ISP have no automated gate), section 17 DevOps & Deployment (`:81`), section 30
+Compliance (`:94`: audit trail and DSAR export are opt-in) and section 31 Cost Efficiency / FinOps (`:95`: "two
+cost conventions are enforced automatically", the shipped `CostTagConventionTestsBase` that ADC and Store subclass
+plus `PerMessageLogLevelTestsBase`, which keeps per-message pipeline logs below Information
+(`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/PerMessageLogLevelTests.cs:14`) and which
+no consumer subclasses yet per `:19`; the pull-request template and `CONTRIBUTING.md` carry no cost item per
+`:20`); the maturity band is at `:12` (four categories, all at 3, so no category sits below 3). Thirty of 34
+categories sit at Maturity 4, "most of them on build-breaking gates" (`:15`), which is why the insight section says
+"most" rather than "every". The lowest Implementation is 8, held by 18 categories (`:13`); the structural-gap
+sentence paraphrases `:15`. At Maturity 4 / Implementation 9: Clean Architecture section 3 (`:67`), Microservices
+section 7 (`:71`), Testability section 14 (`:78`) and Supply-Chain section 32 (`:96`, weight 3). Section 27
+Internationalization is Maturity 4 / Implementation 8 on weight 1 (`:91`); ADR-027 supersedes the single-locale
+ADR-011 (`Website/docs-src/adr/README.md:24,40`). Section 20 Design System is Implementation 8 (`:84`), section 21
+Accessibility 9 (`:85`) and section 22 Responsive 9 (`:86`); the dark-theme WCAG AA contrast values are at
+`Source/Presentation/MMCA.Common.UI/Theme/MMCATheme.cs:66,71,95,98` (`PrimaryDarken`, `PrimaryContrastText`,
+`Error`, `ErrorContrastText`), locked by the `ui-e2e` job (`.github/workflows/ci.yml:368`, `browser: [chromium,
+firefox, webkit]` matrix at `:377`, all three required per `:378-380`). Section 14 Testability rests on a CI
+line-coverage floor of 68.3% (the `Enforce coverage floor (unit/arch/bUnit tier, generated code excluded)` step at
+`ci.yml:644`, `m="68.3"` at `:659`, 70.3% measured per `:642`). Section 9 API & Contract Design is Maturity 4 /
+Implementation 9 (`:73`), section 10 Messaging & Integration Architecture is weight 3, Maturity 4 / Implementation
+8 (`:74`), section 11 Security is Maturity 4 / Implementation 8 (`:75`), section 23 Front-End Performance is
+Maturity 4 / Implementation 8 (`:87`), and slice cohesion section 5 (`:69`) and Resilience section 29 (`:93`) are
+Maturity 4. The insight section's convention-only survivor is section 17: `sample-deployment-validate`
+(`ci.yml:1052`) runs two compile-only `az bicep build` steps (`:1064`, `:1068`) and is not among the twelve
+required merge gates (`MMCA.Common/CONTRIBUTING.md:60`; scorecard `:81`, which states both "absent from the 8
+required status checks" and "absent from the 12 required contexts", the twelve matching CONTRIBUTING; the comment
+at `ci.yml:47` still says 9); section 12 Performance & Scalability is the merge-enforced counterpart at Maturity 4
+(`:76`), gated by the `performance-smoke` job (`ci.yml:549`, named `Performance gate (BenchmarkDotNet Short +
+baseline verify)` at `:550`) running `--filter "*" --job Short --exporters json` (`:585`) then `build/perfgate`
+against the committed `perf-baseline.json` (`:594`). The idempotency guard resolves an `IDistributedLock`
+(`Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:154`) and `AddCaching` registers
 `RedisDistributedLock` whenever a Redis multiplexer is present
-(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:109-122`, `RedisDistributedLock`
-constructed at `:117`, `InProcessDistributedLock` fallback at `:122`; SET with When.NotExists and an expiry plus
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:118-131`, `RedisDistributedLock`
+constructed at `:126`, `InProcessDistributedLock` fallback at `:131`; SET with When.NotExists and an expiry plus
 compare-and-delete at `Source/Core/MMCA.Common.Infrastructure/Concurrency/RedisDistributedLock.cs:37,67`). The
-SBOM release gate is `.github/workflows/release.yml:111` (the `Generate SBOM (CycloneDX)` step; hard-gate comment
-`:107-110`); the MassTransit guard is
-`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:11`, the ADR-118 ban
+SBOM release gate is `.github/workflows/release.yml:161` (the `Generate SBOM (CycloneDX)` step; hard-gate comment
+`:158-160`); the MassTransit guard is
+`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/DependencyVersionTests.cs:10`, the ADR-118 ban
 stated in its doc comment at `:6`. Rubric facts are from
 `Website/docs-src/governance/ArchitectureEvaluationCriteria.md`: rubric version 2 (`:15`, ADR-110), section 10
 Messaging & Integration Architecture (`:329`), section 16 AI-Native Application Architecture (`:469`), Level 4
 Optimized (`:39`), the Exemplary band "10 = almost perfect" (`:60`), section 30 red flags (`:805`, `:812`) and
-section 32 breaking-change policy (`:850`); the scorecard states Implementation 10 is awardable (`:108`). Kept on
+section 32 breaking-change policy (`:850`); the scorecard states Implementation 10 is awardable (`:107`). Kept on
 purpose as the original snapshot: the earlier single-axis baseline (80% / 218 of 272 / 28 applicable) and the
 first-scored lowest category (Compliance, soft-delete only, no erasure) are from MMCA.Common commit `f518099`,
 `ArchitectureScorecard.md:3` and `:42`; the "MassTransit will retry" comment and the `ServiceContractAttribute`
 claiming a nonexistent test are at `:100` and `:117` of the same commit. Neither is in the current scorecard.
+2026-12-11 run: section 31 "exactly one cost convention" to two enforced automatically (`:95`, `:19`); "eight
+required contexts" to twelve (`CONTRIBUTING.md:60`); every scorecard anchor moved up one line (category rows 65+N
+to 64+N); the separate facts re-verification line formerly cited at `:6` is gone from the scorecard; evidence stamp
+v1.315.0 `4816b36d` to v1.341.0 `b8fe87cf`; FACTS v1.319.0 to v1.344.0; `ci.yml`, `release.yml`,
+`IdempotencyFilter.cs`, `DependencyInjection.Caching.cs` and `DependencyVersionTests.cs` anchors re-read and moved
+as cited above; `MMCATheme.cs:66,71,95,98` unchanged.
 2026-11-25 run: Implementation index 85.4% (700/820) to 85.1% (698/820) in the header, body and summary (`:11`);
 section 16 Implementation 9 to 8 in the header and body (`:81`); body packages twenty-six to thirty
 (`FACTS.md:20`); the `DependencyVersionTests` clause rewritten from a MassTransit pin guard to the MassTransit ban

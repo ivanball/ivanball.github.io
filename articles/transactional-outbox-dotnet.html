@@ -373,17 +373,23 @@ AddDomainEvent(<span class="hljs-keyword">new</span> InventoryAdjusted(Id, oldAv
           in production) rather than anywhere in application code. Every broker transport takes its retry,
           redelivery and backpressure from one shared policy (<code>BrokerTransportPolicies</code>) over one settings
           object, read by the framework receive pipeline that <strong>ADR-118</strong>&#39;s native-transports amendment
-          records, so the products stay substitutable. ADR-066 also records the honest residual: the
-          production-only Azure Service Bus binding is exercised by a dedicated emulator test tier that runs on
-          the weekday nightly and gates deployment in both ADC and Store, so a Service-Bus-only regression
-          blocks the next deploy, though not the merge that introduced it.</p>
+          records, so the products stay substitutable. ADR-066 also records how the production-only Azure
+          Service Bus binding is exercised: a dedicated emulator test tier, authoritative and gating deployment
+          in both ADC and Store through a freshness check on its last weekday-nightly pass. The two apps differ
+          on the merge. ADC also runs the tier on every pull request as a required check, so a
+          Service-Bus-only regression cannot merge there. Store runs it on the nightly alone, so there the
+          honest residual remains: a Service-Bus-only regression blocks the next deploy, though not the merge
+          that introduced it.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// One abstraction, two transports. Application code depends only on IMessageBus.</span>
 <span class="hljs-comment">// InProcessMessageBus  -&gt; in-monolith, method-call delivery</span>
 <span class="hljs-comment">// BrokerMessageBus     -&gt; extracted service, IBrokerPublisher of the selected transport (RabbitMQ dev / Azure Service Bus prod)</span></code></pre>
           <p>Whether there is an outbox at all is resolved from that same mode. <code>MessageBus:EnableOutbox</code> is a
           <code>bool?</code> that defaults to unset, and <code>MessageBusSettings.IsOutboxEnabled</code> reads
-          <code>EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)</code>, character for character the rule
-          <code>IsInboxEnabled</code> uses two properties above it (a blank provider counts as <code>InProcess</code>). <code>AddInfrastructure</code> resolves that posture once, at
+          <code>EnableOutbox ?? !MessageBusProviders.IsInProcess(Provider)</code> (a blank provider counts as
+          <code>InProcess</code>). The inbox resolves the same unset default from the same provider, but it is not the
+          same rule: <code>IsInboxEnabled</code> is <code>!IsInProcess(Provider) &amp;&amp; (EnableInbox ?? true)</code>, so under <code>InProcess</code>
+          an explicit <code>EnableInbox: true</code> still leaves the inbox off, while an explicit <code>EnableOutbox: true</code>
+          turns the outbox on. <code>AddInfrastructure</code> resolves the outbox posture once, at
           registration: on the enabled path it registers <code>OutboxProcessor</code> and <code>OutboxCleanupService</code>, and on
           the disabled path it registers neither and adds <code>OutboxDisabledNoticeService</code>, which logs one startup
           line naming exactly what is not running. The one combination that cannot work is refused rather than
@@ -492,16 +498,19 @@ AddDomainEvent(<span class="hljs-keyword">new</span> InventoryAdjusted(Id, oldAv
           <code>IInboxStore</code> (<code>EfInboxStore</code> records processed messages in an <code>InboxMessages</code> table) dedups by
           <code>MessageId</code>, and <code>MessageBus:EnableInbox</code> is a <code>bool?</code> that resolves ON for any broker transport
           (RabbitMQ, PostgreSQL, Azure Service Bus, Amazon SQS) when unset. <code>NoOpInboxStore</code> is reached only through an explicit <code>EnableInbox=false</code>,
-          and that opt-out logs a startup Warning rather than staying silent. The generic
-          <code>IntegrationEventConsumer</code> stages the inbox row in the scope&#39;s unit of work before the handlers
-          run, abandons it when a handler throws, and writes it through <code>CompleteAsync</code> once every handler
-          has succeeded (<strong>ADR-021</strong>; every deployed service host also sets <code>EnableInbox: true</code> explicitly,
-          four in ADC and three in Store). Only a handler that saves through the consumer&#39;s own scope to the
-          same source commits the inbox row in its own transaction. The framework&#39;s persisting handlers do
-          not take that path: they derive from <code>ScopedIntegrationEventHandlerBase</code>, which opens a scope of
-          its own per delivery, so their saves never carry the staged row. The honest residual is therefore
-          the common case, not a narrow one: a crash between a handler&#39;s commit and the inbox write
-          redelivers the event, so handlers must still be idempotent.</li>
+          and that opt-out logs a startup Warning rather than staying silent. The inbox is keyed per
+          handler, not per message (<strong>ADR-021</strong>; every deployed service host also sets <code>EnableInbox: true</code>
+          explicitly, four in ADC and three in Store). The consumer skips any handler the inbox already
+          records for that message, runs the rest in order, and records each one as it returns; a throwing
+          handler stops the loop with nothing recorded for it, so the retry or redelivery runs only the
+          failed handler and the ones after it. The framework&#39;s persisting handlers derive from
+          <code>ScopedIntegrationEventHandlerBase</code>, which stages the handler&#39;s inbox row in the scope it opens
+          before the subclass runs, so the subclass&#39;s first save commits the row in the same transaction as
+          its own writes and a crash cannot separate them. If the subclass throws after saving, the base
+          revokes that row so the redelivery runs it again. The honest residual is narrower but real: a
+          handler that never saves on that scope has its row written after it returns, so a crash in that
+          window redelivers the event, and a handler that saves and then fails runs again over what its
+          earlier save wrote. Handlers must still be idempotent.</li>
           <li><strong>The table grows, but it self-purges.</strong> Processed outbox rows accumulate, and the serialized
           payloads can contain PII, so the framework ships an automatic <code>OutboxCleanupService</code> that sweeps every
           relational source and deletes processed rows whose <code>ProcessedOn</code> is older than <code>Outbox:RetentionDays</code>

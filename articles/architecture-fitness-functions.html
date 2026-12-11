@@ -211,7 +211,10 @@
           comprehensive and stops the subtle transitive one. The rubric explicitly rewards this: maturity level 4
           means &quot;enforced automatically,&quot; and two complementary gates are about as enforced as a rule gets. The
           guidance in the contributor doc is correspondingly blunt: when you add a new layer rule, add it in
-          <strong>both</strong> places.</p>
+          <strong>both</strong> places. A rule that consumer repos must obey goes into a third place as well:
+          <code>Source/Build/MMCA.Common.Shared.targets</code>, packed into the Shared package&#39;s <code>buildTransitive/</code>, applies
+          the layer rules at compile time to every <code>{App}.{Module}.{Layer}</code> consumer project, and never forbids
+          more than the runtime suite does.</p>
           <p>One boundary is worth naming: both gates assert structure and registration, never what a booted host
           actually does, so the conformance suites that prove the framework&#39;s runtime contracts against a host
           that really started are a separate shipped tier, covered in Article 35.</p>
@@ -225,7 +228,7 @@
           IDE-only style rules run in the command-line build too. Five third-party analyzer packages, Meziantou,
           Microsoft.VisualStudio.Threading, Roslynator, SonarAnalyzer and StyleCop, ride into every project except
           a Docker Compose <code>.dcproj</code> (<code>:153-170</code>), with their versions pinned through Central Package Management
-          (<code>MMCA.Common/Directory.Packages.props:317</code>, <code>:323-326</code>). The shared <code>.editorconfig</code> then sets
+          (<code>MMCA.Common/Directory.Packages.props:325</code>, <code>:331-334</code>). The shared <code>.editorconfig</code> then sets
           <code>dotnet_analyzer_diagnostic.severity = error</code> (<code>MMCA.Common/.editorconfig:314</code>): every diagnostic
           starts as an error, and a rule that does not apply here is turned off by name with its reason beside
           it, so the exception list is something a reviewer can read rather than something implied by silence.</p>
@@ -238,13 +241,13 @@
           a four-repo change.</p>
           <p><strong>An empty run is a failure.</strong> A green test step proves only that the tests which ran passed, and a
           broken filter or a discovery failure can turn a suite into zero tests and still report success. So the
-          solution-wide unit runs carry <code>--minimum-expected-tests</code>: 11250 per framework leg in MMCA.Common, set
-          about five percent under the measured per-framework total (<code>MMCA.Common/.github/workflows/ci.yml:185</code>),
-          5000 in MMCA.ADC (<code>MMCA.ADC/.github/workflows/deploy.yml:448</code>) and 2650 in MMCA.Store
-          (<code>MMCA.Store/.github/workflows/deploy.yml:375</code>). That is the same vacuity guard the form-count floor
+          solution-wide unit runs carry <code>--minimum-expected-tests</code>: 11250 per framework leg in MMCA.Common
+          (<code>MMCA.Common/.github/workflows/ci.yml:193</code>), set about 10 percent under one framework&#39;s measured suite
+          (<code>:178</code>), 6800 in MMCA.ADC (<code>MMCA.ADC/.github/workflows/deploy.yml:507</code>) and 3800 in MMCA.Store
+          (<code>MMCA.Store/.github/workflows/deploy.yml:429</code>). That is the same vacuity guard the form-count floor
           below applies to a single gate, applied to the whole run. The line-coverage floor that sits beside it
           belongs to the test pyramid and is covered in Article 35
-          (<a href="test-pyramid.html">The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker</a>).</p>
+          (<a href="test-pyramid.html">The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker</a>).</p>
           <p>The honest cost is suppression pressure: at error severity, suppressing a rule is the fastest way to
           green, and in a diff it looks exactly like a deliberate relaxation. Nothing in this layer stops that;
           review of <code>.editorconfig</code> and <code>NoWarn</code> changes does.</p>
@@ -257,7 +260,7 @@
           package defines:</p>
           <ul>
           <li><code>ArchitectureRules</code>, the reusable rule library that expresses the actual assertions.</li>
-          <li>A set of 74 abstract <code>*TestsBase</code> classes holding 186 test methods (for example
+          <li>A set of 87 abstract <code>*TestsBase</code> classes holding 218 test methods (for example
           <code>LayerDependencyTestsBase</code>, <code>DomainPurityTestsBase</code>, <code>MicroserviceExtractionTestsBase</code>,
           <code>PiiConventionTestsBase</code>, <code>FolderWidthTestsBase</code>, <code>DataResidencyTestsBase</code>,
           <code>RawSqlConventionTestsBase</code>, <code>ClockReadTestsBase</code>).</li>
@@ -299,9 +302,10 @@
           <p>A small honest detail: a few checks genuinely do not generalize, so they stay local. The
           <code>IMessageBus</code>, <code>IJwksProvider</code> and <code>ILiveChannelPublisher</code> placement checks live in
           <code>FrameworkSanityTests</code> in the Common repo only, because they are about Common&#39;s own internal structure.
-          And <code>DependencyVersionTests</code>, which parses <code>Directory.Packages.props</code> through the shipped
-          <code>DependencyVersionTestsBase</code> and fails the build on any <code>MassTransit*</code> package version (the outright
-          ban of ADR-118, since the broker transports are framework code), is subclassed only in Common.</p>
+          A supply-chain rule, by contrast, travels: <code>DependencyVersionTests</code> parses <code>Directory.Packages.props</code>
+          through the shipped <code>DependencyVersionTestsBase</code> and fails the build on any <code>MassTransit*</code> package
+          version (the outright ban of ADR-118, since the broker transports are framework code), and all four
+          repos subclass it.</p>
           <h2 id="the-rules-that-matter-most">The rules that matter most</h2>
           <p>Three example rule families show what fitness functions actually assert.</p>
           <p><strong><code>LayerDependencyTests</code>.</strong> The inward-dependency rule: API reaches down to Infrastructure,
@@ -392,8 +396,10 @@
           <p>The counting rules are the decision, not an implementation detail, and they are what keeps the gate
           credible. A <code>.razor</code> component and its co-located code-behind count as one unit, so a component folder
           is measured in components rather than in files; a <code>.resx</code> does not count at all; generated files never
-          count; and whole trees whose shape nobody chose are skipped outright by path segment, <code>bin</code>, <code>obj</code>,
-          <code>Migrations</code>, <code>Platforms</code>, <code>Resources</code> and <code>wwwroot</code> among them. Without those exclusions an EF
+          count; and whole trees whose shape nobody chose are skipped outright by path segment (<code>bin</code>, <code>obj</code>,
+          <code>Migrations</code>, <code>node_modules</code>, <code>wwwroot</code> and <code>.git</code>), plus a <code>Platforms</code> tree directly beneath a MAUI
+          head. A <code>Resources</code> folder is walked like any other: its <code>.resx</code> files never count, and the
+          hand-written code beside them does. Without those exclusions an EF
           <code>Migrations/</code> folder would go red every month for a reason no author controls, and a rule that fires on
           something nobody chose is a rule teams learn to suppress.</p>
           <p>All four repos subclass it, and every exemption is code rather than a note in a doc: only MMCA.Common
@@ -436,30 +442,39 @@
           <p>The framework freezes both halves of that surface. <code>IntegrationEventContractTestsBase</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/IntegrationEventContractTestsBase.cs:18</code>)
           pins every integration-event payload against a committed contract. <code>ProtoContractTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:19</code>) does
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:27</code>) does
           the same for the synchronous half, the gRPC protos, so a renumbered field, a retyped one, a renamed rpc
           or a flipped streaming flag fails a build instead of reaching a release on code review alone. Both ship
           in the <code>MMCA.Common.Testing.Architecture</code> package (ADR-015).</p>
-          <p>The subclass is three declarations and one inherited <code>[Fact]</code>: the solution file that marks the repo root
-          (<code>:22</code>), the <code>.proto</code> files to pin as repo-root-relative paths (<code>:25</code>), and the committed snapshot itself
-          (<code>:30</code>), with the fact at <code>:32-34</code>. The rule body,
-          <code>ArchitectureRules.ProtoContractsMatchFrozenList</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs:38</code>), resolves
-          the repo root (<code>:46</code>), re-reads the real files from the working tree, rebuilds the contract, and diffs it
-          against the frozen list <strong>in both directions</strong>: a line present in the protos but not frozen, and a line
-          frozen but no longer present, are each a violation with its own prefix (<code>:68-71</code>). That is the same
-          both-directions discipline the navigation-doc gate uses below, aimed at a wire format instead of a table.</p>
+          <p>The subclass is three declarations: the solution file that marks the repo root (<code>:30</code>), the <code>.proto</code>
+          files to pin as repo-root-relative paths (<code>:36</code>), and the committed snapshot itself (<code>:41</code>). It inherits
+          three <code>[Fact]</code>s. The first, <code>ProtoContracts_ShouldMatch_TheFrozenSnapshot</code> (<code>:57-59</code>), runs the rule
+          body, <code>ArchitectureRules.ProtoContractsMatchFrozenList</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Protos.cs:38</code>), which
+          resolves the repo root (<code>:46</code>), re-reads the real files from the working tree and hands them to
+          <code>AssertProtoContract</code> (<code>:117</code>). That rebuilds the contract and diffs it against the frozen list <strong>in both
+          directions</strong>: a line present in the protos but not frozen, and a line frozen but no longer present, are
+          each a violation with its own prefix (<code>:126-129</code>). That is the same both-directions discipline the
+          navigation-doc gate uses below, aimed at a wire format instead of a table. The second,
+          <code>ProtoFiles_ShouldList_EveryContractsProto</code> (<code>ProtoContractTestsBase.cs:65-67</code>), fails when a
+          <code>*.Contracts</code> project compiles a <code>.proto</code> the list omits, so a new contract file cannot escape the
+          snapshot. The third exists because a snapshot regenerated in the same commit as the change cannot tell
+          an addition from a removal (<code>:16-18</code>): <code>ProtoContracts_ShouldNotBreak_ThePublishedContract</code> (<code>:73-97</code>)
+          reads the published contract from git, <code>origin/&lt;base&gt;</code> in a pull-request job and <code>PublishedContractRef</code>
+          (default <code>origin/main</code>, <code>:47</code>) elsewhere, and fails on any removed, renumbered, retyped or renamed rpc,
+          field or enum value. In a pull-request job an unreadable base fails closed; elsewhere the fact skips and
+          names the reason (<code>:20-25</code>).</p>
           <p>What gets pinned is exactly what a peer can observe: the <code>package</code>, every rpc with its name, request and
-          response types and <strong>both</strong> streaming flags (<code>:293-304</code>), every message field with its name, declared
-          type, label and <strong>number</strong> (<code>:314-322</code>), and every enum value with its number (<code>:306-312</code>). Nested
-          messages and enums are qualified under their parent, while a <code>oneof</code> contributes no name segment because
-          on the wire it does not (<code>:271-273</code>). Deliberately not pinned: <code>syntax</code>, <code>import</code> and every <code>option</code>,
+          response types and <strong>both</strong> streaming flags (<code>ArchitectureRules.Protos.cs:351-362</code>), every message field
+          with its name, declared type, label and <strong>number</strong> (<code>:372-380</code>), and every enum value with its number
+          (<code>:364-370</code>). Nested messages and enums are qualified under their parent, while a <code>oneof</code> contributes no
+          name segment because on the wire it does not (<code>:329-331</code>). Deliberately not pinned: <code>syntax</code>, <code>import</code> and every <code>option</code>,
           <code>csharp_namespace</code> included (<code>:28-31</code>). The line is drawn at &quot;would a deployed peer notice.&quot; Pin the
           file-level options and a reordered import turns into a red build, which is the fastest way to teach a
           team to regenerate the snapshot without reading it.</p>
-          <p>Adoption is the shape this tier always uses. MMCA.ADC&#39;s subclass pins the ten protos its four
-          <code>*.Contracts</code> projects compile, against 128 frozen lines
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs:9-21</code>, list at <code>:23-153</code>);
+          <p>Adoption is the shape this tier always uses. MMCA.ADC&#39;s subclass pins the eleven protos its four
+          <code>*.Contracts</code> projects compile, against 144 frozen lines
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs:9-22</code>, list at <code>:24-170</code>);
           MMCA.Store&#39;s pins four
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs:13-19</code>). MMCA.Common
           ships no <code>.proto</code> of its own, because it supplies the gRPC plumbing and not the contracts, so it
@@ -467,14 +482,18 @@
           and a deliberately drifted twin, which is the only way a repo can test a rule whose subject lives
           somewhere else: the clean file proves the parser accepts a real contract, and the drifted one proves the
           rule actually fails, reporting both sides of a renumbered field
-          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ProtoContractFitnessTests.cs:52-64</code>) and
-          naming a missing file explicitly rather than silently pinning an empty contract (<code>:76-87</code>).</p>
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ProtoContractFitnessTests.cs:53-65</code>) and
+          naming a missing file explicitly rather than silently pinning an empty contract (<code>:77-88</code>).</p>
           <p>Two honest costs. The frozen list is another committed baseline, the same obligation as the performance
           baseline further down: an intended contract change means regenerating the snapshot by printing
           <code>ArchitectureRules.BuildProtoContract(...)</code> for the same files, coordinating the peer rollout, and
           committing the new list in that same change, never editing one line to turn a red test green. MMCA.Store&#39;s
           file says precisely that in a comment above its list
-          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs:21-24</code>). And the
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs:21-24</code>). A
+          deliberate removal, renumbering or retyping also needs an <code>AcceptedBreakingChanges</code> entry naming the
+          published line with its written reason, and the entry stays after the removal ships as the record of
+          the decision
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs:49-55</code>). And the
           unpinned options are not entirely harmless: changing <code>csharp_namespace</code> breaks the generated client code
           in every consumer while the wire stays byte-identical, and this gate passes it. The rule protects the
           protocol, not the compile, and that distinction is easy to misread as &quot;protos are gated.&quot;</p>
@@ -543,18 +562,20 @@ phantom.Should().BeEmpty(
           base reads those resources from <code>ResourceAssembly</code>, which defaults to the <em>derived</em> type&#39;s assembly
           (<code>:51</code>), because resolving against its own would look for the consumer&#39;s template inside the
           framework package and always throw. MMCA.Common, which deploys nothing, runs the base against its
-          framework deployment sample through <code>SampleDeploymentObservabilityTests</code>, with a floor of 4 and
+          framework deployment sample through <code>SampleDeploymentObservabilityTests</code>, with a floor of 6, one per
+          alert the sample provisions
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/SampleDeploymentObservabilityTests.cs:44</code>), and
           <code>RequireWorkbook</code> stated as true explicitly, because the sample is the deployment consumers copy. The
           two consumers inherit the default, so the workbook fact runs for both. MMCA.Helpdesk declares no subclass at all: an
           inapplicable gate rather than an unadopted one. The honest limits are two. This is a text gate over
           infrastructure-as-code: it proves the two files agree, not that the deployment ran or that the query
           behind an alert measures what it claims. And it pairs only the SLO alerts declared between the parse
-          anchors. MMCA.ADC declares fifteen further operational alerts and MMCA.Store ten (dead-lettered
+          anchors. MMCA.ADC declares eighteen further operational alerts and MMCA.Store fourteen (dead-lettered
           outbox messages, a failed revision activation, the gateway availability probe among them) outside that
-          loop, and the gate neither requires nor forbids a runbook section for any of those twenty-five; each
-          has written triage today, kept by review rather than by the build (ADR-062). Three of Store&#39;s ten are
-          security-signal rules that provision only when a repository variable switches them on (the template
-          default is off). The alerting mechanism itself sits with the
+          loop, and the gate neither requires nor forbids a runbook section for any of those thirty-two; each
+          has written triage today, kept by review rather than by the build (ADR-062). Nine of the thirty-two,
+          three on ADC and six on Store, are security-signal rules that provision only when a repository variable
+          switches them on (the template default is off). The alerting mechanism itself sits with the
           telemetry it watches, in Article 48.</p>
           <h2 id="the-third-kind-a-fitness-function-for-cost">The third kind: a fitness function for cost</h2>
           <p>Structural rules assert shape. Documentation rules assert honesty. There is a third thing worth failing
@@ -570,8 +591,10 @@ phantom.Should().BeEmpty(
           somebody sees and questions in the same PR as the code that spends it. A gate comparing against the
           previous run would ratchet silently, every PR only slightly worse than the last, and the sum invisible.</p>
           <p>The interesting decision is what gets an absolute number and what does not.</p>
-          <p><strong>Allocations are gated absolutely.</strong> Eight per-benchmark ceilings, one for every benchmark in the
-          suite, in managed bytes per operation, compared strictly: measured above the ceiling is a violation.
+          <p><strong>Allocations are gated absolutely.</strong> Eight per-benchmark ceilings, in managed bytes per operation,
+          compared strictly: measured above the ceiling is a violation. The suite runs ten benchmarks, and the
+          checker reads only the ones the baseline names, so the two JWT freshness benchmarks run without a
+          ceiling.
           Bytes per operation do not depend on how busy the runner is, which is exactly why an absolute number is
           legitimate there. The committed values carry roughly 25% headroom over the measurement, so the gate is a
           ratchet with slack rather than a tripwire.</p>
@@ -617,7 +640,8 @@ phantom.Should().BeEmpty(
           <li><strong>A cost gate is only as sharp as its measurement.</strong> The performance job runs the Short configuration
           (three warmup plus three iterations) to fit a 15-minute budget, which is plenty for a 1000x ratio floor
           and for counting bytes and useless for spotting a five-percent slowdown. Add roughly 25% headroom in
-          the ceilings and exactly one ratio floor across the eight benchmarks, and the honest claim is that it
+          the ceilings, exactly one ratio floor across the ten benchmarks and two benchmarks with no ceiling at
+          all, and the honest claim is that it
           catches collapses and new allocations, not creep. Nothing but review stops someone raising a ceiling to
           turn a red gate green.</li>
           <li><strong>Prose masquerading as enforcement is the real trap.</strong> A version pin held only by a comment is
@@ -626,9 +650,10 @@ phantom.Should().BeEmpty(
           and that gate, not a comment, is what keeps the &quot;blanket update reintroduces known-bad dependency&quot;
           red flag from recurring. A fitness-function culture must be ruthless that a comment describing a
           check is not a check.</li>
-          <li><strong>Two gates mean two places to update.</strong> Add a layer rule and you maintain both the MSBuild target and
-          the runtime rule suite. That is the cost of catching both direct and transitive violations, and the
-          contributor doc calls it out so nobody forgets the second one.</li>
+          <li><strong>Two gates mean two places to update, and sometimes three.</strong> Add a layer rule and you maintain both
+          the MSBuild target and the runtime rule suite, and a rule consumers must obey also goes into the
+          consumer-facing <code>MMCA.Common.Shared.targets</code>. That is the cost of catching both direct and transitive
+          violations in every repo, and the contributor doc names each place so nobody forgets one.</li>
           </ul>
           <p>None of these argue against fitness functions. They argue for treating &quot;is this rule actually enforced,
           or do I just believe it is&quot; as a question you keep asking.</p>
@@ -662,7 +687,7 @@ phantom.Should().BeEmpty(
           severity-correct runbook section, how the same idea extends to cost through a committed benchmark baseline
           that gates allocations absolutely and latency only as a ratio, and the honest limit that you only
           enforce what you write a rule for.</p>
-          <p><strong>Next in the series:</strong> the test pyramid behind these fitness functions, more than 13,000 fast tests per framework leg with
+          <p><strong>Next in the series:</strong> the test pyramid behind these fitness functions, more than 15,000 fast tests per framework leg with
           no Docker and no database.</p>
           <p><em>MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the Architecture section
           of the contributor guide, or add one NetArchTest rule to your own codebase this week and watch it catch

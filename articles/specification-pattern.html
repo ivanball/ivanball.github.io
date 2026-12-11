@@ -223,7 +223,8 @@
           alternative, <code>Expression.Invoke(spec.Criteria, parameter)</code>, is deliberately avoided, and the source
           says so in as many words: an <code>InvocationExpression</code> survives into the query tree, and while EF Core&#39;s
           relational providers can usually unwrap it, others (Cosmos in particular) throw at translation time, so
-          an ANDed specification failed on exactly the engines the framework is meant to be portable across.
+          an <code>Invoke</code>-based composition would fail on exactly the engines the framework is meant to be portable
+          across.
           Substitution translates everywhere. Each combinator also builds its composed expression once per
           instance and caches it in a lazy field, because the query pipeline reads <code>Criteria</code> at least once per
           request. That is how both the source XML docs and the onboarding chapter describe it. There is a fluent
@@ -241,10 +242,11 @@
           the public filter for a speaker-scoped request would leak non-accepted sessions to non-privileged
           callers; the paged speakers read ANDs the public-speaker filter with an event-scoped one for the same
           reason; a shared visibility helper ANDs the public-session status rule with an inline event-scope
-          predicate before projecting session ids; the organizer user roster turns the grid&#39;s signed-in
-          filter into a specification (an id <code>Contains</code> over the accounts holding a live session), negates it
-          with <code>.Not()</code> for the not-signed-in case, and ANDs it with any specification the caller already
-          supplied; and the conference reader behind ADC&#39;s MCP tools composes on two paths, ANDing the same
+          predicate before projecting session ids; the organizer user roster takes the grid&#39;s signed-in
+          filter as a ready-made predicate from the framework&#39;s user-sessions administration service (signed
+          in or not signed in, built as one subquery when users and refresh sessions share a database), wraps
+          it in an <code>InlineSpecification</code>, and ANDs it with any specification the caller already supplied; and
+          the conference reader behind ADC&#39;s MCP tools composes on two paths, ANDing the same
           public-session filter with an event scope when it lists an event&#39;s sessions, and chaining the
           public-session, speaker-session and event filters with two <code>.And()</code> calls when it returns a speaker&#39;s
           sessions. Three are in MMCA.Store. The public product-reviews endpoint and the domain-event
@@ -253,12 +255,12 @@
           its optional search, category and on-sale filters into its own <code>Criteria</code> with <code>.And()</code>, so only the
           filters a request asks for reach the predicate and the shaped specification is never an operand.
           Each composed <code>Criteria</code> reaches the database as a single server-side <code>WHERE</code>.
-          That is thirteen composing operations on twelve lines, twelve fluent <code>.And()</code> calls and one fluent
-          <code>.Not()</code>, and the hand-built <code>new AndSpecification&lt;...&gt;(a, b)</code> form appears nowhere in the three
-          consumer repositories. Thirteen operations in two applications is a narrow sample, though
-          (MMCA.Helpdesk composes nothing), and <code>Or</code> ships without a caller.</p>
+          That is twelve composing operations on eleven lines, every one a fluent <code>.And()</code>, and the hand-built
+          <code>new AndSpecification&lt;...&gt;(a, b)</code> form appears nowhere in the three consumer repositories. Twelve
+          operations in two applications is a narrow sample, though (MMCA.Helpdesk composes nothing), and
+          neither <code>Or</code> nor <code>Not</code> has a consumer caller.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// A named, reusable, server-authored visibility rule (ADC, BR-49): a session is publicly</span>
-<span class="hljs-comment">// visible when it is Accepted, or carries no status (organizer-created sessions never get one).</span>
+<span class="hljs-comment">// visible when it is Accepted, or carries no status (the organizer create form offers none).</span>
 <span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">PublicSessionStatusSpecification</span> : <span class="hljs-title">Specification</span>&lt;<span class="hljs-title">Session</span>, <span class="hljs-title">SessionIdentifierType</span>&gt;
 {
     <span class="hljs-comment">// Exposed on its own because other public read paths compose this predicate into larger expressions.</span>
@@ -271,10 +273,10 @@
 
 <span class="hljs-comment">// The paged sessions read. publicSpecification is the public filter (null for a privileged caller):</span>
 <span class="hljs-comment">// a specification built from StatusCriteria plus a published-event scope. The speaker scope (itself a</span>
-<span class="hljs-comment">// specification, a Session.Id IN (...) filter over the SessionSpeaker join) arrives as a Result; once</span>
-<span class="hljs-comment">// unwrapped it is ANDed with the public filter, never substituted for it.</span>
-<span class="hljs-keyword">if</span> (!speakerResult.TryGetValue(<span class="hljs-keyword">out</span> <span class="hljs-keyword">var</span> speakerSpecification))
-    <span class="hljs-keyword">return</span> publicSpecification;
+<span class="hljs-comment">// specification, a Session.Id IN (...) filter over the SessionSpeaker join) arrives as a Result; a</span>
+<span class="hljs-comment">// scope that could not be built fails closed to a match-nothing specification, never to the</span>
+<span class="hljs-comment">// unfiltered list. The scope is ANDed with the public filter, never substituted for it.</span>
+<span class="hljs-keyword">var</span> speakerSpecification = PublicReadScope.OrMatchNothing(speakerResult);
 
 <span class="hljs-keyword">return</span> publicSpecification <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>
     ? speakerSpecification
@@ -301,7 +303,8 @@
           <h3 id="2-dynamic-filtering-the-untrusted-input">2. Dynamic filtering (the untrusted input)</h3>
           <p>The other half of any list endpoint is user-driven shaping: the <code>?filter=...&amp;sort=...&amp;fields=...</code>
           querystring. This is <em>untrusted</em> and is handled completely separately. Each CLR type gets an
-          <code>IFilterStrategy</code> (<code>StringFilterStrategy</code>, <code>IntFilterStrategy</code>, <code>DateTimeFilterStrategy</code>, and so on,
+          <code>IFilterStrategy</code> (<code>StringFilterStrategy</code>, a generic <code>NumericFilterStrategy&lt;TNumber&gt;</code> shared by <code>int</code>,
+          <code>long</code> and <code>decimal</code>, <code>DateTimeFilterStrategy</code>, and so on,
           plus one built on first use for a strongly typed identifier column) that knows which operators it
           supports, and a <code>QueryFilterService</code> registry dispatches by type. It runs in two phases:
           <code>ValidateFilters</code> checks every key and operator <em>before</em> the query (so a bad filter is a 400, not a SQL
@@ -316,16 +319,20 @@
           string.</p>
           <h3 id="3-the-pipeline-and-entityqueryservice-the-orchestrator">3. The pipeline and EntityQueryService (the orchestrator)</h3>
           <p><code>IEntityQueryPipeline</code> (implemented by <code>EntityQueryPipeline</code>) executes against an <code>IQueryable&lt;TEntity&gt;</code>
-          and an immutable <code>EntityQueryParameters&lt;TEntity&gt;</code> bundle carrying the specification&#39;s <code>Criteria</code>, the
-          dynamic filters, sort, fields, paging, and include flags. The pipeline applies the criteria plus the
-          user filters as translated SQL <code>WHERE</code> clauses, sorts, counts before paging, applies <code>Skip</code>/<code>Take</code>,
-          projects the requested columns, and materializes. An unpaginated query is capped at
+          and an immutable <code>EntityQueryParameters&lt;TEntity&gt;</code> bundle carrying the dynamic filters, sort, fields,
+          paging, include flags, and a default ordering. The specification does not travel in that bundle: it
+          scopes the base query before the pipeline sees it, through the repository&#39;s <code>QueryFor</code>, which applies
+          the specification&#39;s criteria, soft-delete scope, includes, and tracking, and the specification&#39;s own
+          ordering becomes the default for a request that names no sort. The pipeline then applies the user
+          filters as translated SQL <code>WHERE</code> clauses on top of that scoped query, sorts, counts before paging,
+          applies <code>Skip</code>/<code>Take</code>, projects the requested columns, and materializes. An unpaginated query is capped at
           <code>MaxUnboundedResultLimit</code> (1000) so a caller who forgets paging can never trigger an unbounded
           full-table load.</p>
           <p><code>EntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code> is the public face that controllers inject.
           Its <code>GetAllAsync</code> is a three-step orchestration, and the source labels the steps: <strong>validate</strong> all
           parameters up front via <code>Result.Combine</code> (a bad <code>fields</code> is a 400 before any DB hit), <strong>execute</strong> the
-          query pipeline (includes, criteria, filters, sort, pagination, field selection), and <strong>shape</strong> the
+          query pipeline (includes, filters, sort, pagination, field selection) over the base query the
+          specification scopes, and <strong>shape</strong> the
           output to the requested fields before wrapping the result in <code>PaginationMetadata</code>. Add a new entity and
           it inherits filtering, sorting, paging, sparse
           fieldsets, and eager-loading for free. The methods are <code>virtual</code>, so a module subclass can override one
@@ -361,7 +368,9 @@
           itself assumes.
           <code>IReadRepository</code> composes exactly those two, and it alone
           exposes the raw queryables: <code>Table</code>, <code>TableNoTracking</code>, <code>TableNoTrackingSingleQuery</code>, and
-          <code>TableNoTrackingSplitQuery</code>. A handler that declares the narrow dependency cannot reach an <code>IQueryable</code>
+          <code>TableNoTrackingSplitQuery</code>, plus <code>QueryFor(specification)</code>, which returns the unordered, unpaged
+          queryable a specification scopes so the generic list read can compose its own sort and paging on
+          top. A handler that declares the narrow dependency cannot reach an <code>IQueryable</code>
           at all, because the member is not on the interface it asked for.</p>
           <p>Why ban the queryable from a use-case handler? Because a handler written against one is EF-coupled: its
           query shape means something only to the provider that will translate it, so the same call cannot be
@@ -393,7 +402,8 @@
           override versus when to bypass is judgment.</li>
           <li><strong>The queryable ban is a textual scan, and it is opt-in.</strong> It skips only whole-line <code>//</code> comments, so
           a match inside a string literal or a trailing comment is a false positive, and it cannot see through
-          variable indirection or an alias that re-exposes a queryable. All four repositories subclass the rule,
+          variable indirection or an alias that re-exposes a queryable. It matches only the four <code>Table</code>
+          members, so a <code>.QueryFor(</code> call in Application code passes unflagged. All four repositories subclass the rule,
           but a new repository is scanned only once it subclasses the base too. The allowlisted files are real
           coupling, not paperwork: each one would need rework if its module moved behind a transport boundary.</li>
           </ul>

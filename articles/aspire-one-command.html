@@ -183,7 +183,7 @@
           <h2 id="prerequisites">Prerequisites</h2>
           <p>You need a few things in place before the first run:</p>
           <ul>
-          <li><strong>.NET 11 SDK</strong> (<code>global.json</code> pins 11.0.100). The framework libraries multi-target <code>net10.0</code> and
+          <li><strong>.NET 11 SDK</strong> (<code>global.json</code> pins 11.0.101). The framework libraries multi-target <code>net10.0</code> and
           <code>net11.0</code> with C# 15.0; ADC runs on <code>net11.0</code>, and Store stays on <code>net10.0</code>.</li>
           <li><strong>Docker</strong> (or a compatible container runtime) running locally. Aspire provisions SQL Server, Redis,
           RabbitMQ, and a mail interceptor as containers.</li>
@@ -238,7 +238,7 @@ app.MapDefaultEndpoints();      <span class="hljs-comment">// health + liveness 
           metrics cover ASP.NET Core, <code>HttpClient</code>, and the .NET runtime unless a host turns those cost knobs
           off (Step 6); tracing instruments ASP.NET Core and <code>HttpClient</code> and subscribes
           five activity sources: the application&#39;s own, <code>MMCA.Common.Outbox</code>, <code>MMCA.Common.Messaging</code> (the
-          broker transport), <code>MMCA.Common.InternalCommands</code>, and <code>MMCA.Common.AI</code>. It also registers eleven
+          broker transport), <code>MMCA.Common.InternalCommands</code>, and <code>MMCA.Common.AI</code>. It also registers thirteen
           MMCA-specific meters
           by literal name: <code>MMCA.Common.Outbox</code> (a dead-letter counter, a processed counter, a dispatch-lag
           histogram, a pending-depth gauge, and an oldest-pending-age gauge), <code>MMCA.Common.Cqrs</code> (RED
@@ -251,7 +251,9 @@ app.MapDefaultEndpoints();      <span class="hljs-comment">// health + liveness 
           eviction consumer&#39;s failed tag evictions), <code>MMCA.Common.BestEffort</code> (the swallowed failures of
           best-effort side effects), <code>MMCA.Common.InternalCommands</code> (the durable internal-command runner),
           <code>MMCA.Common.Persistence</code> (the optimistic-concurrency conflict counter, tagged by entity type),
-          <code>MMCA.Common.Auth</code> (password sign-in outcomes), and <code>MMCA.Common.AI</code> (the optional AI package&#39;s token spend and call duration, inert until a host
+          <code>MMCA.Common.Auth</code> (password sign-in outcomes, refresh-token reuse, account lockouts, and admin
+          actions), <code>MMCA.Common.Mcp</code> (MCP tool calls and refusals), <code>MMCA.Common.OriginSigning</code> (origin
+          signature verifications), and <code>MMCA.Common.AI</code> (the optional AI package&#39;s token spend and call duration, inert until a host
           adds that package and enables <code>Ai:Enabled</code>). Polly&#39;s own <code>Polly</code> meter is subscribed alongside
           them, so retries, timeouts, and circuit transitions leave the process instead of looking like
           plain latency from the outside.</li>
@@ -265,7 +267,10 @@ app.MapDefaultEndpoints();      <span class="hljs-comment">// health + liveness 
           budget but use their own, tighter timeouts (8 seconds per attempt, 20 seconds total).</li>
           </ol>
           <p>It also installs a <code>SocketsHttpHandler</code> tuned for Azure Container Apps and a startup warm-up gate (the
-          gate is covered in Step 3, the handler in Step 7). The point of Step 2 is simply this: the moment a
+          gate is covered in Step 3, the handler in Step 7), redacts classified values (a <code>[Pii]</code> member logged
+          through a source-generated logger) before any logging provider writes them, strips Kestrel&#39;s <code>Server</code>
+          response header, and registers a startup tripwire that fails the host when configuration asks for a
+          vendor integration (an Application Insights connection string, say) that no adapter call registered. The point of Step 2 is simply this: the moment a
           service calls <code>AddServiceDefaults()</code>, it has production-grade telemetry and resilience without writing any
           of it.</p>
           <h2 id="step-3-read-the-health-endpoints-from-mapdefaultendpoints">Step 3: read the health endpoints from <code>MapDefaultEndpoints()</code></h2>
@@ -416,14 +421,14 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           that by environment, not by code. <code>AddServiceDefaults()</code> enables the OTLP exporter when
           <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set, which is exactly the variable the Aspire dashboard injects into
           every process, so the dashboard on your laptop lights up with no configuration. OTLP is the one built-in,
-          vendor-neutral exporter (<code>Extensions.Telemetry.cs:153-173</code>). A vendor exporter is an adapter package&#39;s
+          vendor-neutral exporter (<code>Extensions.Telemetry.cs:206-226</code>). A vendor exporter is an adapter package&#39;s
           single call made after <code>AddServiceDefaults()</code>: <code>AddAzureMonitorExporter()</code> from the
           <code>MMCA.Common.Azure.Startup</code> adapter (namespace <code>MMCA.Common.Azure</code>, also reachable through
           <code>MMCA.Common.Azure</code>, which references it) enables Azure Monitor (through <code>UseAzureMonitor</code>) when
           <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is set, which the cloud deployment supplies, so production ships
-          to workspace-based Application Insights (<code>AzureMonitorExporterExtensions.cs:42</code>, <code>:65</code>), and it refuses
+          to workspace-based Application Insights (<code>AzureMonitorExporterExtensions.cs:55</code>, <code>:86</code>), and it refuses
           to run ahead of the service defaults, whose filter processors must sit before its batch processor
-          (<code>:50-51</code>). Both exporters can run at once, each
+          (<code>:57-64</code>). Both exporters can run at once, each
           shipping its own copy, so the same pipeline feeds the local dashboard and the cloud with no code change
           between them (<a href="cloud-neutral-vendor-adapters.html">how the adapters work</a>).</p>
           <p>A dashboard is only as readable as the trail through it, and one id ties that trail together.
@@ -440,7 +445,10 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           and behavior does not change. A deployed host sets a ratio in the open interval (0,1), for example <code>0.1</code>
           to keep one trace in ten, and the framework wraps a <code>TraceIdRatioBasedSampler</code> in a <code>ParentBasedSampler</code>
           so a sampled-in request keeps its whole trace intact across service boundaries instead of being shredded
-          hop by hop. The fallback is deliberately biased toward data: a key that is absent, unparseable, or
+          hop by hop. Under the Azure Monitor adapter the distro installs its own sampler in place of that one,
+          so <code>AddAzureMonitorExporter()</code> hands the same ratio to the distro as <code>AzureMonitorOptions.SamplingRatio</code>
+          (fixed-percentage sampling) and switches the distro&#39;s trace-based log sampler off, so a sampled-out
+          trace never takes its error logs with it. The fallback is deliberately biased toward data: a key that is absent, unparseable, or
           outside (0,1) reverts to sampling everything, so a typo can raise the bill but can never silently drop
           all telemetry.</p>
           <h2 id="step-7-harden-the-response-headers-and-reuse-connections">Step 7: harden the response headers, and reuse connections</h2>
@@ -475,32 +483,39 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
     .ValidateOnStart();</code></pre>
           <p><code>ValidateOnStart()</code> is the load-bearing link. <code>ValidateDataAnnotations()</code> on its own defers evaluation to
           the first resolution, which for a section only a background service reads can be minutes after the replica
-          started taking traffic; pairing the two converts &quot;configured wrong&quot; into &quot;did not start&quot;. Thirty-five
-          framework sections bind with both links: the twenty-three Infrastructure sections (connection strings,
-          SMTP, persistence, outbox, login protection, password reset, refresh sessions, view-as, message bus, JWKS,
+          started taking traffic; pairing the two converts &quot;configured wrong&quot; into &quot;did not start&quot;. Thirty-seven
+          framework sections bind with both links: the twenty-five Infrastructure sections (connection strings,
+          SMTP, persistence, outbox, inbox, login protection, password reset, refresh sessions, view-as, message bus, JWKS,
           tenancy, cache, query-cache pipeline, feature-flag overrides, scheduler, audit trail, internal commands,
-          two-factor, email confirmation, sign-in links, permission grants, push notifications, outbound webhooks),
+          two-factor, email confirmation, sign-in links, permission grants, notifications, push notifications,
+          outbound webhooks),
           plus idempotency, JWT, API rate limiting, UI rate limiting, the Blazor circuit limit, the health-report
           cache, the host-edge security headers, the gateway settings, gateway rate limiting, the gRPC service-token
           settings, and the optional AI package&#39;s settings and content policy, including the
           ones behind opt-in features. Two of them, UI rate limiting and the Blazor circuit limit, bind through
           <code>BindConfiguration(...)</code> instead of <code>Bind(GetSection(...))</code>, and the security headers attach the
-          validation chain first and bind their section only when the host passes its configuration. Six more
+          validation chain first and bind their section only when the host passes its configuration. Nine more
           sections call <code>ValidateOnStart()</code> without <code>ValidateDataAnnotations()</code> and validate another way: the UI&#39;s
           API settings, whose annotations a source-generated <code>ApiSettingsValidator</code> checks so a WebAssembly client
-          needs no reflection; the machine-client and passkey settings, each with its own <code>IValidateOptions&lt;T&gt;</code>
-          validator; the MCP endpoint&#39;s settings, with an inline <code>Validate</code> rule; and two Blazor-host sections, the
-          CSP settings and the same-origin API proxy settings (the proxy section also runs a <code>PostConfigure</code> that
-          fills its gateway address from the API settings). The webhook delivery registration adds one more
-          startup check on the already validated webhook settings, which fails, naming <code>AddWebhooks(configuration)</code>,
-          when the host registered no subscription store.
-          The two sections every host needs, <code>ApplicationSettings</code> and <code>ModulesSettings</code>, bind on the identical chain
-          inside the framework&#39;s module-host wiring, so a consuming app inherits them instead of repeating them and
-          adds only its module-level sections, such as Store&#39;s Stripe configuration.</p>
+          needs no reflection; the cache-key prefix, whose <code>CacheKeyPrefixOptionsValidator</code> requires a non-empty
+          prefix to end in <code>:</code> (it is concatenated verbatim into every key); the machine-client, passkey and
+          origin-signing settings, each with its own <code>IValidateOptions&lt;T&gt;</code> validator; the MCP endpoint&#39;s settings,
+          with an inline <code>Validate</code> rule; the Google Cloud Storage adapter&#39;s settings, which build the storage client
+          at start so missing credentials fail the boot rather than the first upload; and two Blazor-host sections,
+          the CSP settings and the same-origin API proxy settings (the proxy section also runs a <code>PostConfigure</code> that
+          fills its gateway address from the API settings). Two registrations add a startup check on a section that
+          is already validated: webhook delivery fails, naming <code>AddWebhooks(configuration)</code>, when the host
+          registered no subscription store, and the notification pipeline fails, naming the registration, when
+          the host registered no recipient provider.
+          The section every host needs, <code>ApplicationSettings</code>, binds on the identical chain inside the framework&#39;s
+          module-host wiring, so a consuming app inherits it instead of repeating it and adds only its module-level
+          sections, such as Store&#39;s Stripe configuration. <code>ModulesSettings</code> is bound eagerly there and handed
+          straight to the module loader: nothing resolves it as <code>IOptions&lt;T&gt;</code> and the type carries no annotations, so
+          it is never registered for validation.</p>
           <p>Validation lives on the settings type, as data annotations extended by <code>IValidatableObject</code> where a rule
           spans fields. <code>JwtSettings</code> marks <code>Issuer</code> and <code>Audience</code> required and then checks key material
-          conditionally on the selected algorithm: HS256 demands a secret of at least 32 characters, RS256 demands an
-          RSA private key. So a host configured for RS256 with no private key fails to boot rather than failing to
+          conditionally on the selected algorithm: HS256 demands a Base64 secret that decodes to at least 32 bytes
+          (256 bits), RS256 and PS256 demand an RSA private key, and ES384 demands an EC private key. So a host configured for RS256 with no private key fails to boot rather than failing to
           sign its first token.</p>
           <p>The second half of the contract is uniformity. A section binds in exactly one place and is read through
           <code>Microsoft.Extensions.Options</code> at the point of consumption, so there is no second path by which an
@@ -511,7 +526,7 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           in front of the host that actually uses it, and the call site says so. <code>LegalAcceptanceOptions</code> binds with
           no validation at all, because its one setting has no invalid value (any version string turns the feature on,
           null or whitespace turns it off), which its call site also states. A set of optional sections binds without
-          the validation chain: the cache-key prefix, the UI&#39;s layout, legal-link, registration, sign-in and
+          the validation chain: the UI&#39;s layout, legal-link, registration, sign-in and
           notification-bell options (where the call sites note that an absent section leaves the defaults), and the
           vendor adapters&#39; own settings, such as Azure Blob file storage and Azure Notification Hubs push. The hybrid cache options have no section of their own: they are configured from the
           validated cache settings.</p>
@@ -538,9 +553,11 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           reference to the assemblies that define <code>MMCA.Common.Outbox</code>, <code>MMCA.Common.Messaging</code>,
           <code>MMCA.Common.Cqrs</code>, <code>MMCA.Common.Idempotency</code>, <code>MMCA.Common.Scheduler</code>, <code>MMCA.Common.Broker</code>,
           <code>MMCA.Common.OutputCache</code>, <code>MMCA.Common.BestEffort</code>, <code>MMCA.Common.InternalCommands</code>,
-          <code>MMCA.Common.Persistence</code>, <code>MMCA.Common.Auth</code>, and <code>MMCA.Common.AI</code> (nor to Polly&#39;s own
-          assemblies for the <code>Polly</code> meter), those source and meter names are duplicated string literals.
-          Rename a source in one place and you must rename it in the other; the code comments flag this.</li>
+          <code>MMCA.Common.Persistence</code>, <code>MMCA.Common.Auth</code>, <code>MMCA.Common.Mcp</code>, <code>MMCA.Common.OriginSigning</code>, and
+          <code>MMCA.Common.AI</code> (nor to Polly&#39;s own assemblies for the <code>Polly</code> meter), those source and meter names
+          are duplicated string literals. Fitness tests hold the two framework lists equal to the meters and
+          activity sources the Common packages actually create, in both directions, so a rename on one side
+          alone, or a new meter nobody added to the list, fails the build instead of shipping unexported.</li>
           <li><strong>Nothing gates the fail-fast chain.</strong> No fitness test asserts that a new <code>AddOptions&lt;T&gt;</code> call carries
           <code>ValidateDataAnnotations().ValidateOnStart()</code>. The uniformity in Step 8 is convention held by review,
           not an enforced gate, so a section added without the chain fails silently, which is to say it fails

@@ -180,8 +180,9 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           nowhere except the sequence of lines a human typed. That is a fragile place to keep an invariant.</p>
           <h2 id="why-ordering-is-a-correctness-concern-not-a-style-one">Why ordering is a correctness concern, not a style one</h2>
           <p>In MMCA.Common the registration order is not cosmetic. The CQRS pipeline wraps command and query
-          handlers with decorators (logging, caching, validation, transactions) using Scrutor&#39;s <code>TryDecorate</code>,
-          which wraps registrations that <strong>already exist</strong> in the container. If a module&#39;s concrete handlers are
+          handlers with decorators (logging, validation, transactions, and caching when the host opts in) using
+          the framework&#39;s own <code>TryDecorateWith</code> helper, which wraps registrations that <strong>already exist</strong> in the
+          container. If a module&#39;s concrete handlers are
           not registered before the decorators run, there is nothing to wrap and the cross-cutting behavior
           silently does not apply. So &quot;register A before B&quot; is not a preference. It is the difference between a
           handler that gets a transaction and one that does not.</p>
@@ -201,9 +202,10 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
 }</code></pre>
           <p>Two of the four members ship with default implementations, so a minimal module implements only
           <code>Name</code> and <code>Register</code>. A real one is barely more than a dozen lines: ADC&#39;s <code>ConferenceModule</code> declares
-          its name, forwards <code>Register</code> to an <code>AddConferenceModule(applicationSettings)</code> extension method,
-          and declares no dependencies (it is a foundational module the others build on). A module that <em>does</em> depend on another, like <code>EngagementModule</code>, simply adds
-          <code>Dependencies =&gt; [&quot;Conference&quot;]</code> with <code>RequiresDependencies =&gt; true</code>. The module never says &quot;register me
+          its name, forwards <code>Register</code> to a parameterless <code>AddConferenceModule()</code> extension method, and
+          declares no dependencies of its own. A module that <em>does</em> depend on another, like <code>EngagementModule</code>, simply adds
+          <code>Dependencies =&gt; [&quot;Conference&quot;]</code> with <code>RequiresDependencies =&gt; true</code> (ADC&#39;s <code>NotificationModule</code> does the
+          same with <code>[&quot;Identity&quot;]</code>). The module never says &quot;register me
           third.&quot; It says &quot;my name is Engagement and I depend on Conference.&quot; Position is derived, not declared.</p>
           <h2 id="the-engine-moduleloader-and-kahns-algorithm">The engine: ModuleLoader and Kahn&#39;s algorithm</h2>
           <p><code>ModuleLoader</code> is the piece that turns those declarations into an order. Its <code>DiscoverAndRegister</code>
@@ -249,7 +251,7 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
         .Register(moduleHost.RegisterModules),
 });
 
-<span class="hljs-comment">// Inside AddMmcaServiceHost: AddModuleHost binds and validates ApplicationSettings and ModulesSettings,</span>
+<span class="hljs-comment">// Inside AddMmcaServiceHost: AddModuleHost binds and validates ApplicationSettings, binds ModulesSettings,</span>
 <span class="hljs-comment">// builds the ModuleLoader (logging through a bootstrap logger factory) and registers it as a</span>
 <span class="hljs-comment">// singleton, deliberately without running discovery. Later, AddMmcaApplicationPipeline hands the</span>
 <span class="hljs-comment">// pipeline builder and that ModuleHostContext to ConfigurePipeline.</span></code></pre>
@@ -257,15 +259,16 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           <code>AddApplication()</code> does for you, and an ADC or Store service host calls neither <code>AddModuleHost</code> nor
           <code>DiscoverAndRegister</code> by hand. Both values the host supplies are required options, and
           <code>AddMmcaServiceHost</code> rejects an empty <code>ModuleAssemblies</code> list before it does anything else. It then
-          calls <code>AddModuleHost</code>, which captures the configuration, the bound settings, the environment name and
-          the module assemblies, and hands back a <code>ModuleHostContext</code> whose <code>RegisterModules</code> method is the
-          delegate that calls <code>DiscoverAndRegister</code> with those five values plus the <code>IServiceCollection</code> the
-          pipeline passes in. The host&#39;s <code>ConfigurePipeline</code> callback registers that delegate as a pipeline step,
-          which is what puts the modules in the right place in the sequence. Helpdesk&#39;s monolith host runs
-          issuer-less, and <code>AddMmcaServiceHost</code> accepts only a forwarded JWT bearer or the token issuer&#39;s own authentication, so it
-          composes the same step by hand: it builds its own
-          <code>ModuleLoader</code>, registers it as a singleton, and calls <code>DiscoverAndRegister</code> inside a pipeline
-          <code>Register</code> step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
+          calls <code>AddModuleHost</code>, which captures the configuration, the two bound settings objects and the module
+          assemblies, and hands back a <code>ModuleHostContext</code> whose <code>RegisterModules</code> method is the delegate that
+          calls <code>DiscoverAndRegister</code> with those four values plus the <code>IServiceCollection</code> the pipeline passes in.
+          It then fails startup when discovery found modules but every one of them is disabled, because a host
+          that serves nothing would otherwise look like a successful deploy. The host&#39;s <code>ConfigurePipeline</code>
+          callback registers that delegate as a pipeline step, which is what puts the modules in the right place
+          in the sequence. Helpdesk&#39;s monolith host runs issuer-less, and <code>AddMmcaServiceHost</code> accepts only a
+          forwarded JWT bearer or the token issuer&#39;s own authentication, so it composes the same sequence by hand:
+          it calls <code>AddModuleHost</code> itself and registers <code>moduleHost.RegisterModules</code> as a pipeline <code>Register</code>
+          step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
           drives startup seeding through <code>SeedAllAsync</code> (which invokes each enabled module&#39;s
           <code>IModuleSeeder.SeedAsync</code> once a real <code>IServiceProvider</code> exists, for example to seed a default admin
           user).</p>
@@ -300,7 +303,7 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           sources as the host (Key Vault and environment variables included) rather than shipping a file of its own.</p>
           <h2 id="convention-scanning-what-a-modules-register-actually-wires">Convention scanning: what a module&#39;s Register actually wires</h2>
           <p>Modules do not hand-register every handler. <code>ScanModuleApplicationServices&lt;TAssemblyMarker&gt;()</code> is the
-          Scrutor-based convention scan that a module&#39;s <code>Add{X}Module</code> calls to register, by assembly, every kind
+          convention scan (the framework&#39;s own assembly scanning, no third-party container extension) that a module&#39;s <code>Add{X}Module</code> calls to register, by assembly, every kind
           of application service a slice ships:</p>
           <ul>
           <li><strong>Domain event handlers and integration event handlers</strong> as <strong>singletons</strong>.</li>
@@ -328,7 +331,7 @@ services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
     .Register(moduleHost.RegisterModules)     <span class="hljs-comment">// every discovered module, in Kahn order</span>
     .ScanModule&lt;ModuleBClassRef&gt;());          <span class="hljs-comment">// or a single module named by its marker type</span></code></pre>
           <p><code>AddApplicationDecorators()</code> is last on purpose. The concrete handlers from every module must already be
-          in the container, or <code>TryDecorate</code> has nothing to wrap. Sealing is what makes that checkable instead of
+          in the container, or <code>TryDecorateWith</code> has nothing to wrap. Sealing is what makes that checkable instead of
           hopeful: a <code>ScanModuleApplicationServices</code> (or <code>AddEntityCrud</code>, or <code>AddEntityUpdate</code>) call that arrives
           after the decorators throws an <code>InvalidOperationException</code> naming the caller, rather than quietly
           registering a handler nothing wraps, and <code>VerifyDecoratorPipeline()</code> hands a fitness test the same

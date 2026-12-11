@@ -275,7 +275,9 @@
     <span class="hljs-keyword">var</span> result = Result.Combine(
         SpeakerInvariants.EnsureFirstNameIsValid(firstName, <span class="hljs-keyword">nameof</span>(Create)),
         SpeakerInvariants.EnsureLastNameIsValid(lastName, <span class="hljs-keyword">nameof</span>(Create)),
-        SpeakerInvariants.EnsureOptionalFieldsAreValid(<span class="hljs-comment">/* tagLine, links, */</span> <span class="hljs-keyword">nameof</span>(Create)));
+        SpeakerInvariants.EnsureEmailFitsColumn(emailVO, <span class="hljs-keyword">nameof</span>(Create)),
+        SpeakerInvariants.EnsureOptionalFieldsAreValid(<span class="hljs-comment">/* bio, tagLine, profilePicture, links, */</span> <span class="hljs-keyword">nameof</span>(Create)),
+        SpeakerInvariants.EnsureProfilePictureIsHttpsUrl(profilePicture, <span class="hljs-keyword">nameof</span>(Create)));
     <span class="hljs-keyword">if</span> (result.IsFailure)
         <span class="hljs-keyword">return</span> Result.Failure&lt;Speaker&gt;(result.Errors);
 
@@ -323,8 +325,10 @@
           winning, so a client waits out a lockout or an outage instead of guessing. <code>UnhandledResultFailureFilter</code> is the safety net: a global
           filter that catches an action which accidentally returns a failed <code>Result</code> as a 200 body and rewrites it
           into the same ProblemDetails structure (the same status and the same <code>errors</code> extension, under its own
-          title) via the same mapping. A third caller, the <code>If-Match</code> concurrency
-          attribute, reuses the same class for the errors projection alone. Because the dictionary lives in one
+          title) via the same mapping. Four more callers reuse the same class for the errors projection alone:
+          the <code>If-Match</code> concurrency attribute, the commit-outcome-unknown 500 in the exception chain, and the
+          two authorization refusals (the multi-factor refusal handler and the machine-client refusal
+          attribute). Because the dictionary lives in one
           place, the controller base and the filter can never drift apart.</p>
           <p>The gRPC layer does the equivalent over the wire (<code>GrpcResultExceptionInterceptor</code>, ADR-007), so a remote
           call looks like a local <code>Result&lt;T&gt;</code> to application code (<code>TooManyRequests</code>, for instance, travels as
@@ -336,7 +340,7 @@
           of failure occurred; each table only translates it for one transport.</p>
           <p>The payoff at the framework level: the domain layer throws zero exceptions for business outcomes. The
           scorecard credits §15 for &quot;consistent Result-based error handling&quot;; the domain reserves exceptions for
-          the genuinely exceptional (EF Core materialization), with no business-logic throws.</p>
+          argument guards (a null or blank input is a caller bug, not an outcome), with no business-logic throws.</p>
           <h3 id="the-read-side-envelopes-collection-and-pagination-results">The read-side envelopes: collection and pagination results</h3>
           <p><code>Result&lt;T&gt;</code> is what every <em>write</em> returns. Reads need a shape too, and returning a bare JSON array is a
           trap: the moment you want to add pagination metadata, a top-level array forces a breaking change on every
@@ -371,11 +375,14 @@
           well-behaved caller reasonably trigger this?&quot; If yes, return a <code>Result</code>; if no, throw. MMCA.Common
           ships no domain exception type: a broken business rule is a returned <code>Error</code>. The framework still
           catches what escapes, though. An ordered
-          <code>IExceptionHandler</code> chain converges every escaped exception onto the same RFC 9457 ProblemDetails
-          contract: a cancellation handler (499), a <code>DbUpdate</code> handler (409),
+          <code>IExceptionHandler</code> chain converges every escaped exception onto an RFC 9457 ProblemDetails
+          response: a cancellation handler (499), a <code>DbUpdate</code> handler (409),
           a validation handler (400), and a catch-all (500, except 400 for a refused cross-tenant write and the
-          status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order. So the
-          failure shape stays identical whether it arrived as a <code>Result</code> or as a throw.</li>
+          status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order. The
+          envelope is shared, the payload is not: only a <code>Result</code> failure and the catch-all&#39;s
+          commit-outcome-unknown 500 carry the MMCA <code>errors</code> array, the validation handler groups its messages
+          by property name, and the other responses carry no error list. A client that needs the exact
+          <code>ErrorType</code> reads it from those two.</li>
           <li><strong>One status has to stand for a whole list of errors.</strong> Every error serializes into the
           ProblemDetails body, but the status code can only be one number, so it is resolved by ranking: the
           most severe <code>ErrorType</code> present wins (<code>Unexpected</code> over <code>Unavailable</code> over <code>Unauthorized</code> over <code>Forbidden</code> over

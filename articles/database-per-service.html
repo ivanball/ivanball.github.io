@@ -201,10 +201,29 @@
           instance carries a different connection string and builds a different EF model that contains only its
           own database&#39;s entities. The piece that stops EF from reusing the first model for all four is
           <code>DataSourceModelCacheKeyFactory</code>, which keys EF&#39;s internal model cache by the context type plus the
-          physical source name (along with the other inputs that shape a model: the settings-gated tables, the
-          declared strongly typed identifiers, and the design-time flag) rather than by context type alone.
-          Without the source name, the first model built would silently be reused for every database, which is
-          a quiet and catastrophic bug.</p>
+          physical source name (along with the other inputs that shape a model: the applying model
+          contributors, which carry the opt-in framework tables, the declared strongly typed identifiers, and the
+          design-time flag) rather than by context type alone. Without the source name, the first model built
+          would silently be reused for every database, which is a quiet and catastrophic bug.</p>
+          <h3 id="optional-tables-model-contributors">Optional tables: model contributors</h3>
+          <p>The same key answers a second question. Several framework features own an optional table (stored
+          permission grants, feature-flag overrides, the job store, the change trail, and others). How does such a
+          table land in one database&#39;s model and nowhere else, when there is only one context class per engine
+          and that class must not know the feature exists? ADR-148 answers with <code>IModelContributor</code>, registered
+          as a singleton by the same call that turns its feature on. A contributor has three members: a <code>Phase</code>
+          that runs it either before the soft-delete, tenant, and concurrency passes (so those passes see its
+          entity) or after them, an <code>AppliesTo(PhysicalDataSource)</code> gate, and a <code>Configure(ModelBuilder, DataSource)</code> that adds the mapping. In <code>OnConfiguring</code> each context instance keeps only the
+          contributors whose <code>AppliesTo</code> accepts its own physical source, orders them by phase, and
+          <code>OnModelCreating</code> runs them on either side of the framework passes.</p>
+          <p>Stored permission grants are the plain example. Their contributor applies only when the context&#39;s
+          source name equals the <code>DataSourceName</code> the grant settings name (<code>Default</code> unless configured), so the
+          grants table joins that one database&#39;s model, and every other database&#39;s model and migrations stay
+          byte-identical. The cache key carries the applying set as <code>ModelContributorKey</code>, the contributors&#39; type
+          names in application order, so two differently opted-in hosts in one process never share a cached
+          model. That holds because <code>Configure</code> must be a pure function of the contributor&#39;s type and the engine:
+          anything a host&#39;s settings change belongs in <code>AppliesTo</code>, where it decides whether the type joins the
+          key at all. A new optional table is a new contributor, never an edit to the base context. Contributors
+          are relational only: Cosmos never runs the base model pipeline, so none is consulted there.</p>
           <h3 id="routing-where-does-an-entity-live">Routing: where does an entity live?</h3>
           <p>An entity&#39;s home database is never declared on the entity. It is derived at startup from its EF
           configuration class. Three cooperating pieces do this:</p>
@@ -282,38 +301,43 @@
           gets a required 64-character <code>TenantId</code> column, on a relational engine an index on it that widens to
           (<code>TenantId</code>, <code>IsDeleted</code>) when the entity is soft-deletable too, so it matches the composed
           predicate instead of handing deleted rows back for the server to discard, and the predicate
-          <code>e =&gt; CurrentTenantId == null || e.TenantId == CurrentTenantId</code>, applied to every matching entity
+          <code>e =&gt; IsAllTenantsScope || e.TenantId == CurrentTenantId</code>, applied to every matching entity
           type by <code>ApplyTenantFilters</code> beside the soft-delete pass in <code>OnModelCreating</code>. EF10 lets a global
           filter carry a name, so <code>Tenant</code> composes with <code>SoftDelete</code> by AND and neither one knows the other
           exists. The predicate embeds the context itself as a typed constant rather than closing over the
           tenant string, and that detail is load-bearing: EF rewrites a context-typed constant to the executing
           context at query-compile time, so <strong>one cached model per source serves every tenant</strong> and the tenant
-          value travels as a SQL parameter instead of baking a compiled model per customer. A null tenant is
-          the system context and sees everything, which is what keeps the outbox processor, the seeders, and
-          the retention jobs working: they have no request, so they have no claim. Outbox delivery narrows
-          again per row: each <code>OutboxMessage</code> records the tenant its raising request resolved to, and the
+          value travels as a SQL parameter instead of baking a compiled model per customer. A null tenant sees
+          nothing: a required <code>TenantId</code> never equals null, so a scope that resolved no tenant reads no
+          tenant-owned rows, and seeing every tenant takes an explicit <code>ITenantContext.SetAllTenants()</code> on the
+          scope, a decision made in code that no request can make for itself. Outbox delivery works per row
+          instead: each <code>OutboxMessage</code> records the tenant its raising request resolved to, and the
           processor restores that tenant (with the user, roles, permissions, and correlation id) onto a fresh scope for each
           row before dispatch, so a handler reads and writes the same tenant&#39;s rows the original request did.</p>
-          <p>Resolution reads the signed claim by default (a host opts into the header by listing it in
-          <code>Tenancy:ResolutionOrder</code>, with the claim first as the recommended order rather than a startup rule),
-          and it fails closed. <code>TenantResolutionMiddleware</code> runs immediately after <code>UseAuthentication</code>
+          <p>Resolution reads the signed claim by default, and it fails closed. A host opts into the header only by
+          listing it in <code>Tenancy:ResolutionOrder</code> and also setting <code>Tenancy:TrustTenantHeader</code>: listing <code>Header</code>
+          without that flag fails startup validation, because a caller-supplied header lets any caller name any
+          tenant (the claim first is the recommended order, not a startup rule). <code>TenantResolutionMiddleware</code> runs immediately after <code>UseAuthentication</code>
           (the claim needs <code>HttpContext.User</code> already populated), is registered unconditionally, and passes every request straight through until
           <code>Tenancy:Enabled</code> is on. With <code>RequireTenant</code> (true by default) a request that resolves no tenant on
-          a non-excluded path is answered with a 400 ProblemDetails rather than allowed through unscoped,
-          because an unscoped request reads across every tenant, which is the exact outcome tenancy exists to
-          prevent.</p>
+          a non-excluded path is answered with a 400 ProblemDetails rather than allowed through unscoped: an
+          unscoped request reads no tenant-owned rows, so it could reach only endpoints over global data and
+          would answer every tenant-owned read with an empty result instead of an error.</p>
           <p>Writes sit on an invariant rather than on discipline. A dedicated <code>TenantSaveChangesInterceptor</code>,
           separate from the audit and domain-event interceptors and registered between them, stamps <code>TenantId</code>
           on inserts and throws <code>CrossTenantWriteException</code> on any added, modified, or deleted entry belonging
-          to a different tenant. With no tenant resolved it lets an already-tenanted row through as-is (that is
-          how a background worker drains one tenant&#39;s work) and refuses only the insert that has no tenant to
-          supply. Reads through the repository are narrowed the same way: its <code>ignoreQueryFilters: true</code>
+          to a different tenant. With no tenant resolved, only a scope declared all-tenants through
+          <code>SetAllTenants()</code> writes an already-tenanted row as-is (the path a seeder or a per-tenant job takes); a
+          scope that merely resolved nothing is refused on any insert, update, or delete of a tenanted row, and
+          an insert with no tenant to supply is refused in both. Reads through the repository are narrowed the same way: its <code>ignoreQueryFilters: true</code>
           drops the named <code>SoftDelete</code> filter only, through one shared array used at all eight call sites, so a
-          soft-delete-inclusive repository read still carries the tenant filter. Outside the repository, reads
-          sit on discipline where writes sit on an invariant: EF&#39;s own parameterless <code>IgnoreQueryFilters()</code> on a
-          raw <code>Table</code> surface drops the tenant filter along with soft-delete. The framework source has one such
-          call site, the feature-flag override store&#39;s lookup before an upsert, over an entity that is not an
-          <code>ITenantEntity</code>, and no build gate holds that count where it is.</p>
+          soft-delete-inclusive repository read still carries the tenant filter. Outside the repository, EF&#39;s own
+          parameterless <code>IgnoreQueryFilters()</code> on a raw <code>Table</code> surface would drop the tenant filter along with
+          soft-delete, and a build gate holds that line: the <code>NoParameterlessIgnoreQueryFilters</code> architecture
+          rule, run through <code>SoftDeleteEnforcementTestsBase</code> by both Common&#39;s and Helpdesk&#39;s architecture tests,
+          fails any call that does not name the filter it drops, outside an allow-list the subclass declares
+          (empty by default). The framework source has no such call site; the feature-flag override store, for
+          one, drops <code>SoftDelete</code> by name.</p>
           <p>Database-per-tenant is then the smallest possible extension of everything above. A per-tenant entry
           overrides the connection string for one source and keeps the <strong>same <code>DataSourceKey</code></strong>, so the scoped
           <code>DbContextFactory</code> clones the resolver&#39;s <code>PhysicalDataSource</code> with the override, EF&#39;s model cache key
@@ -350,7 +374,9 @@
           tenants on purpose, one per isolation mode: <code>acme</code> shares the pooled database behind the filter,
           <code>globex</code> gets its own. ADC and Store, both single-tenant products, do not adopt it and pay nothing.
           The honest costs are the mirror image of the design: shared-schema means a forgotten <code>ITenantEntity</code>
-          marker fails no build and silently includes that entity&#39;s rows in every tenant&#39;s queries, and
+          marker silently includes that entity&#39;s rows in every tenant&#39;s queries unless the host subclasses
+          <code>TenantScopeConventionTestsBase</code>, whose architecture test fails any module entity that is neither
+          tenant-scoped nor declared global (Helpdesk does), and
           fail-closed means an identity provider that stops emitting the claim returns 400 on every non-excluded
           route rather than degrading to a reduced view.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
@@ -403,7 +429,8 @@
           <hr>
           <p><strong>What we covered:</strong> why a shared database quietly forecloses extraction (and the literal shared-outbox
           race that prompted ADR-006), how one <code>SQLServerDbContext</code> class becomes one model per database via
-          <code>DataSourceModelCacheKeyFactory</code>, how <code>DataSourceResolver</code> and <code>EntityDataSourceRegistry</code> route
+          <code>DataSourceModelCacheKeyFactory</code>, how optional framework tables join only the models their
+          <code>IModelContributor</code> applies to, how <code>DataSourceResolver</code> and <code>EntityDataSourceRegistry</code> route
           entities, the collapse property that makes monolith and distributed the same code,
           <code>CrossDataSourceDegradeConvention</code> reshaping cross-source relationships, how the same routing extends to
           a third axis (a second named query filter for the tenant, and database-per-tenant as a connection-string

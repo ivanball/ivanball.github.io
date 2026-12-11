@@ -106,7 +106,8 @@ an unreadable cache all answer 401. That is a deliberate contrast with `SoftDele
 which fails open, and the remarks on the class give the reason: the exposure here is one staff user's
 support session, so an outage costs a support view, never a write in someone else's name.
 
-The command layer is `ViewAsCommandDecorator`, registered last with `TryDecorate` so it runs first:
+The command layer is `ViewAsCommandDecorator`, listed first in the command pipeline that
+`AddApplicationDecorators` declares outermost first, so it runs first:
 the outermost decorator of the standard command pipeline, wrapped only by the optional MiniProfiler
 decorator that `AddApplicationProfiling` adds when `UseMiniProfiler` is on. While the caller carries `act_sub` it returns `Auth.ViewAsReadOnly`
 (Forbidden) and the command does no feature-flag lookup, permission check, logging, validation or
@@ -348,9 +349,11 @@ Next: Article 55, "Your App as an MCP Server: Read-Only Tools Over the Queries Y
 
 *Tags: .NET, C Sharp, Authentication, Security, OAuth*
 
-*Notes: verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`, per the run's
-shared anchor facts); every type, member, default and adopter claim below was read with path:line
-this run. New article (2026-11-25). The code block is illustrative of the documented shape rather
+*Notes: verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); the
+2026-12-11 refresh re-read every changed claim and moved line anchor at its path:line (the
+registration wording, the ADC adoption anchors, the `[RefuseMachineClients]` anchors and the Store
+OpenAPI anchor); the remaining anchors were confirmed by the same run's audit. Earlier verification:
+2026-11-25 against v1.319.0. New article (2026-11-25). The code block is illustrative of the documented shape rather
 than a compilable extract: it splices `ViewAsGuardMiddleware.InvokeAsync` (`:53-88`, logging calls
 and the `ArgumentNullException` guard dropped, braces condensed, literal status codes in place of
 `StatusCodes.Status401Unauthorized` / `Status403Forbidden`), `ViewAsCommandDecorator.HandleAsync`
@@ -362,12 +365,14 @@ error codes are faithful. Flag (2026-11-25): the brief stated both features ship
 production; the source shows view-as switched ON in all four ADC service hosts (see the adoption
 bullet), so the article says so and states only machine clients as off.*
 - *Verifier fixes (2026-11-25): `ViewAsCommandDecorator` is the outermost decorator of the standard
-  command pipeline (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:159`),
-  wrapped by `ProfilingCommandDecorator` when `AddApplicationProfiling` runs (`:179-182`, `:181`);
+  command pipeline (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:174`),
+  wrapped by `ProfilingCommandDecorator` when `AddApplicationProfiling` runs (`:241-247`,
+  `TryDecorateWith` at `:243-244`);
   ADC is the one consumer that "enables" view-as or machine clients rather than "carries" them,
   because MMCA.Store's Identity service lists the inherited `/Admin/Users/{userId}/view-as` route
-  (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/openapi/MMCA.Store.Identity.Service.json:1841`)
-  and sets no `ViewAs` section, so the action answers 404
+  (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/openapi/MMCA.Store.Identity.Service.json:1901`,
+  re-read 2026-12-11)
+  and sets no `ViewAs` section in any `appsettings*.json` under `MMCA.Store/Source`, so the action answers 404
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:178-180`);
   the revocation marker sizing through `MarkerDurationFor` was already stated and is confirmed at
   `MachineClientService.cs:231-233`, no change; both footer lines now quote the exact titles of
@@ -418,10 +423,11 @@ bullet), so the article says so and states only machine clients as off.*
 - *`ViewAsCommandDecorator<TCommand, TResult>`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ViewAsCommandDecorator.cs:21`):
   the summary on the second layer and the outermost position (`:8-18`); `HandleAsync` with the
-  `IsViewAs` pass-through and the `Auth.ViewAsReadOnly` Forbidden refusal (`:36-45`); registered
-  through `services.TryDecorate(typeof(ICommandHandler<,>), typeof(ViewAsCommandDecorator<,>))`, the
-  "outermost" comment on the line
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:159`).*
+  `IsViewAs` pass-through and the `Auth.ViewAsReadOnly` Forbidden refusal (`:36-45`); registered as
+  the first entry of the `DecorateInExecutionOrder(services, typeof(ICommandHandler<,>), [...])` list
+  under the "Command pipeline, outermost first." comment
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:171-182`, the entry at
+  `:174`). Corrected 2026-12-11: the prose previously described a `TryDecorate` call registered last.*
 - *`ViewAsService`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:42`): the raw-signer
   remark, no `sid`/`mfa`, `act_sub` and `vag`, min(15 minutes, configured lifetime), nothing renews it
@@ -480,33 +486,36 @@ bullet), so the article says so and states only machine clients as off.*
   `ErrorCode = "MachineClients.EndpointRefused"` (`:37`); `OnAuthorization` (`:40-50`); the 403
   problem response (`:57-77`).*
 - *MMCA.ADC adoption, from searches of `MMCA.ADC/Source` this run. View-as on:
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:121-124` (`Enabled` true at
-  `:122`, the explanatory comment naming organizers, 15 minutes, 90-day retention, the
-  Identity-holds-the-store and shared-Redis-marker topology at `:113-120`);
-  `MMCA.ADC.Conference.Service/appsettings.json:68-71`, `MMCA.ADC.Engagement.Service/appsettings.json:80-83`
-  and `MMCA.ADC.Notification.Service/appsettings.json:92-95` (each `Enabled` true, `HostsGrantStore`
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:118-121` (`Enabled` true at
+  `:119`, the explanatory comment naming organizers, 15 minutes, 90-day retention, the
+  Identity-holds-the-store and shared-Redis-marker topology at `:110-117`);
+  `MMCA.ADC.Conference.Service/appsettings.json:63-65`, `MMCA.ADC.Engagement.Service/appsettings.json:86-88`
+  and `MMCA.ADC.Notification.Service/appsettings.json:89-91` (each `Enabled` true, `HostsGrantStore`
   false); no `ViewAs` override in any other `appsettings*.json`, `*.bicep` or `*.yml` under
   `MMCA.ADC`. `IViewAsSubjectResolver` registered
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:53`) and
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:47`;
+  `IServiceAccountProvisioner` at `:51`) and
   implemented over `User` (`.../Users/Administration/ViewAsSubjectResolver.cs:24`);
   `IdentityPermissions.UsersViewAs` aliasing `AdministrationPermissions.ViewAsUsers`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Authorization/IdentityPermissions.cs:52`)
   granted in `IdentityPermissionGrants.cs:48`; `<ViewAsButton UserId="_user.Id" />`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor:127`);
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor:128`);
   `AdminViewAsGrantsController : ViewAsGrantsAdminControllerBase`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AdminViewAsGrantsController.cs:20`);
   `<SupportAccessLog />` (`.../Identity.UI/Pages/Users/SupportAccess.razor:10`) and
   `AddSupportAccessLogUI()` (`.../Identity.UI/DependencyInjection.cs:41`). Machine clients off:
-  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:148-152` (`Enabled` false at
-  `:149`, `AccessTokenMinutes` 15 at `:150`, the ships-switched-off comment at `:140-147`); on only in
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:145-149` (`Enabled` false at
+  `:146`, `AccessTokenMinutes` 15 at `:147`, the ships-switched-off comment at `:137-144`); on only in
   `appsettings.Development.json:39-40` and the AppHost's
   `identityService.WithEnvironment("MachineClients__Enabled", "true")`
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:488`); the `AddMachineClients` call and the
-  provisioner per ADR-140 `:183-204`. `[RefuseMachineClients]` at class level on
-  `Engagement.API/Controllers/BookmarksController.cs:36`, `CheckInsController.cs:41`,
-  `LivePollVotingController.cs:36`, `PointsController.cs:36`, `SessionQuestionsController.cs:38`,
-  `TicketsController.cs:41`, and `Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:81`
-  and `Controllers/Events/EventQuestionAnswersController.cs:81`.*
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:491`); the `AddMachineClients` call
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:183`) and the provisioner
+  (`.../Identity.Application/Users/Administration/ServiceAccountProvisioner.cs:25`; ADR-140
+  `:183-204`). `[RefuseMachineClients]` at class level on
+  `Engagement.API/Controllers/BookmarksController.cs:36`, `CheckInsController.cs:46`,
+  `LivePollVotingController.cs:38`, `PointsController.cs:37`, `SessionQuestionsController.cs:39`,
+  `TicketsController.cs:46`, and `Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:67`
+  and `Controllers/Events/EventQuestionAnswersController.cs:67`.*
 - *Mapping: Pillar, Group and Rubric follow the neighbouring identity article, Article 52
   (`Website/docs-src/articles/README.md:62`, P2/P4, G08, §11); Article 16 is
   `jwks-cross-service-auth.md` (`README.md:26`) and Article 53 is `cloud-neutral-vendor-adapters.md`

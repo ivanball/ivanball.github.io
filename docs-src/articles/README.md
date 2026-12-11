@@ -17,13 +17,13 @@ functions, and more. Every technical claim traces to real source, an ADR, or a s
 | 7 | [The CQRS decorator pipeline](cqrs-decorator-pipeline.md) | P2 | G05 | §1,§6,§10 | 014/079 | deep-dive |
 | 8 | [Compose validators, don't copy them](validation-kit.md) | P2 | G06 | §24,§33 | - | deep-dive |
 | 9 | [The transactional outbox](transactional-outbox-dotnet.md) | P2/P3 | G04 | §6,§8 | 003/066/075/087/100/107/118 | deep-dive ★ |
-| 10 | [Database-per-service inside a monolith](database-per-service.md) | P3 | G07 | §7,§8 | 006/073 | deep-dive ★ |
+| 10 | [Database-per-service inside a monolith](database-per-service.md) | P3 | G07 | §7,§8 | 006/073/148 | deep-dive ★ |
 | 11 | [Polyglot persistence: one model, four engines](polyglot-persistence.md) | P3 | G07,G03 | §8 | 018/113/130 | deep-dive |
 | 12 | [Navigation populators](navigation-populators.md) | P2/P3 | G11 | §8 | 002 | deep-dive |
 | 13 | [Optimistic concurrency: RowVersion to a required If-Match](optimistic-concurrency-rowversion.md) | P2/P3 | G07 | §8 | 035 | deep-dive |
 | 14 | [Self-ordering modules](self-ordering-modules.md) | P2 | G14 | §7 | 059 | deep-dive |
 | 15 | [Event-schema versioning](event-schema-versioning.md) | P3 | G04 | §6 | 010/083/090 | deep-dive |
-| 16 | [JWKS cross-service auth](jwks-cross-service-auth.md) | P3 | G08 | §11 | 004/007/122 | deep-dive ★ |
+| 16 | [JWKS cross-service auth](jwks-cross-service-auth.md) | P3 | G08 | §11 | 004/007/122/149 | deep-dive ★ |
 | 17 | [Password hashing done right](password-hashing.md) | P2/P4 | G08 | §11 | 133 | deep-dive |
 | 18 | [Idempotency in one attribute](idempotency-attribute.md) | P2 | G12 | §6,§9,§10,§29 | 017/021/144 | deep-dive |
 | 19 | [The self-invalidating cache](self-invalidating-cache.md) | P2 | G09 | §10,§12 | 026/040/073/077/135 | deep-dive |
@@ -46,11 +46,11 @@ functions, and more. Every technical claim traces to real source, an ADR, or a s
 | 36 | [Soft-delete vs the right to erasure](soft-delete-vs-erasure.md) | P3/P4 | G07,G23 | §30 | 005/047/076/095/119 | deep-dive ★ |
 | 37 | [A reusable Blazor UI framework](reusable-blazor-ui-framework.md) | P2/P5 | G15 | §18,§19,§20,§22,§23 | 056/067/136/146 | deep-dive |
 | 38 | [i18n and theming on one preference pipeline](i18n-and-theming.md) | P2/P5 | G15 | §27 | 027/028 | deep-dive |
-| 39 | [Build your first module](build-your-first-module.md) | P5 | G02,G05,G14 | §33 | 065/137 | tutorial |
+| 39 | [Build your first module](build-your-first-module.md) | P5 | G02,G05,G14 | §33 | 026/065/137 | tutorial |
 | 40 | [Write your first fitness test](write-your-first-fitness-test.md) | P5 | G25 | §34 | 015 | tutorial |
-| 41 | [Two real apps on one framework](two-real-apps-case-study.md) | P6 | - | proof,§4,§5,§7,§10,§32 | 016/118/141 | case study |
+| 41 | [Two real apps on one framework](two-real-apps-case-study.md) | P6 | - | proof,§4,§5,§7,§10,§32 | 016/026/118/141 | case study |
 | 42 | [One Blazor UI, two hosts: a device-capability layer](device-capability-abstraction.md) | P2/P5 | G27 | §18 | 042/043/071/144 | deep-dive |
-| 43 | [Managed file storage: uploads you don't have to trust](managed-file-storage-avatars.md) | P2/P4 | G07 | §8,§11,§30 | 045 | deep-dive |
+| 43 | [Managed file storage: uploads you don't have to trust](managed-file-storage-avatars.md) | P2/P4 | G07 | §8,§11,§30 | 045/123 | deep-dive |
 | 44 | [HTTP API versioning, proven not just claimed](http-api-versioning.md) | P2/P3 | G12,G13 | §9 | 046 | deep-dive |
 | 45 | [Feature flags in the CQRS pipeline](feature-flags-cqrs-pipeline.md) | P2 | G05 | §6 | 031 | deep-dive |
 | 46 | [Field-level encryption in EF Core](field-level-encryption-ef-core.md) | P3 | G07 | §11,§30 | 037 | deep-dive |
@@ -59,11 +59,11 @@ functions, and more. Every technical claim traces to real source, an ADR, or a s
 | 49 | [Undo is a feature: saga compensation and the reconciliation backstop](saga-compensation-reconciliation.md) | P2/P3 | G04 | §6,§29 | 054/084/086/143 | deep-dive |
 | 50 | [The LLM is a dependency: a bounded, guarded, metered boundary for chat completions](governed-llm-boundary.md) | P2/P4 | G28 | §16 | 120/111 | deep-dive |
 | 51 | [Four ways to do work later: channels, cron, the outbox and durable internal commands](durable-internal-commands.md) | P2/P3 | G04 | §6,§10 | 114/121/143 | deep-dive |
-| 52 | [Finishing identity: second factor, email confirmation and stored permission grants](identity-completions.md) | P2/P4 | G08 | §11 | 091/116/139 | deep-dive |
+| 52 | [Finishing identity: second factor, email confirmation and stored permission grants](identity-completions.md) | P2/P4 | G08 | §11 | 091/116/139/148 | deep-dive |
 | 53 | [One framework, three clouds: a cloud-neutral core with vendor adapter packages](cloud-neutral-vendor-adapters.md) | P3 | G29 | §7,§10,§32 | 134 | deep-dive |
 | 54 | [Borrowed and machine identities: read-only view-as and OAuth client credentials](borrowed-and-machine-identities.md) | P2/P4 | G08 | §11 | 137/140 | deep-dive |
 | 55 | [Your app as an MCP server: read-only tools over the queries you already govern](app-as-mcp-server.md) | P2/P4 | G28 | §16 | 138 | deep-dive |
-| 56 | [Sending webhooks without opening a door: signed delivery, connect-time SSRF defense and a lane of its own](outbound-webhooks.md) | P2/P3 | G04 | §10 | 142 | deep-dive |
+| 56 | [Sending webhooks without opening a door: signed delivery, connect-time SSRF defense and a lane of its own](outbound-webhooks.md) | P2/P3 | G04 | §10 | 142/148 | deep-dive |
 | 57 | [Series index (hub)](series-index.md) | P6 | all | all | - | index |
 
 ★ = cornerstone pillar (publish first; everything links up to these).

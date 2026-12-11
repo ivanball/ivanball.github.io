@@ -1,9 +1,9 @@
 # Sending Webhooks Without Opening a Door: Signed Delivery, Connect-Time SSRF Defense and a Lane of Its Own
 
-> Series: MMCA.Common · Article #56 (deep-dive) · Pillar P2/P3 · Group G04 · Rubric §10 · ADR-142 ·
+> Series: MMCA.Common · Article #56 (deep-dive) · Pillar P2/P3 · Group G04 · Rubric §10 · ADR-142, ADR-148 ·
 > Status: grounded in `Website/docs-src/adr/142-outbound-webhooks-and-delivery-lane.md`,
 > `MMCA.Common/.../Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs`,
-> `.../WebhookConnectCallback.cs`, `.../WebhookDeliveryLane.cs`,
+> `.../WebhookConnectCallback.cs`, `.../WebhookDeliveryLane.cs`, `.../DnsWebhookTargetValidator.cs`,
 > `MMCA.Common/.../Infrastructure/Http/OutboundAddressPolicy.cs`,
 > `MMCA.Common/.../Application/Webhooks/WebhookSettings.cs`,
 > `.../Webhooks/Delivery/WebhookSignature.cs`, `.../WebhookDeliveryId.cs`, `.../WebhookFanOutHandler.cs`,
@@ -41,7 +41,7 @@ and without a stable delivery id it cannot tell your retry from a second event.
 
 **ADR-142** is the record of answering all four: stored subscriptions, HMAC-signed delivery scheduled as
 internal commands the framework already had, an outbound address policy enforced at validation time and
-again at connect time, and a dedicated delivery lane (`ADR-142:35-37`). It is the outbound twin of
+again at connect time, and a dedicated delivery lane (`ADR-142:37-39`). It is the outbound twin of
 the inbound webhook edge in Article 49 (`Website/docs-src/articles/saga-compensation-reconciliation.md`),
 and it builds directly on the durable internal commands of Article 51
 (`Website/docs-src/articles/durable-internal-commands.md`), which this article assumes rather than
@@ -51,17 +51,18 @@ re-teaches.
 
 The whole feature is opt-in, and registering it turns nothing on by itself.
 
-`AddWebhooks(configuration)` (`WebhookServiceCollectionExtensions.cs:67`) binds the `Webhooks` section
-with data-annotation validation at startup (`:71-74`) and registers the subscription store, the
-administration service, the target validator, the signed sender, the secret protector, the DNS resolver
-and the event catalog (`:76-82`), plus data protection (`:85`), the hardened `MMCA.Webhooks` HTTP client
-(`:87-102`), a startup notice for an ignored development switch (`:104`) and the delivery lane (`:106`).
+`AddWebhooks(configuration)` (`WebhookServiceCollectionExtensions.cs:69`) binds the `Webhooks` section
+with data-annotation validation at startup (`:73-76`), adds the subscription table's model contributor
+(ADR-148, `:80`) and registers the subscription store, the administration service, the target validator,
+the signed sender, the secret protector, the DNS resolver and the event catalog (`:82-88`), plus data
+protection (`:91`), the hardened `MMCA.Webhooks` HTTP client (`:94-109`), a startup notice for an ignored
+development switch (`:111`) and the delivery lane (`:113`).
 Its own remarks spell out what else turning it on needs: `pipeline.AddWebhookDelivery()` inside
 `AddMmcaApplicationPipeline`, one `AddWebhookEvent<TEvent>(name)` per published event, the migration on
 the `Webhooks:DataSourceName` database, and a controller deriving from `WebhookSubscriptionsControllerBase`
-granted `webhooks:manage` (`:33-39`). With `Webhooks:Enabled` false, which is the default
+granted `webhooks:manage` (`:37-41`). With `Webhooks:Enabled` false, which is the default
 (`WebhookSettings.cs:16-17`), the fan-out stays inert, every administration endpoint answers 404 and no
-context maps the subscription table (`WebhookServiceCollectionExtensions.cs:33-35`).
+context maps the subscription table (`WebhookServiceCollectionExtensions.cs:35-37`).
 
 MMCA.Helpdesk is the one adopter, and its wiring is the shape:
 
@@ -84,7 +85,7 @@ One integration event, published under one webhook type name, to whatever subscr
 created. That is the entire adopter surface. Said plainly, because it matters for how much weight to put
 on the rest of this article: Helpdesk is the only adopter, and the record states that nothing has been
 exercised against a real third-party receiver or a Standard Webhooks library on the receiving side; the
-evidence is the framework's unit and integration tiers (`ADR-142:338-340`).
+evidence is the framework's unit and integration tiers (`ADR-142:345-347`).
 
 ## Fan-out: one event, one durable row per subscriber
 
@@ -93,7 +94,7 @@ When the event arrives, `WebhookFanOutHandler<TEvent>` does four things in order
 registered in the catalog (`:62-67`). It lists the enabled subscriptions of the event's tenant and keeps
 the ones that subscribe to this event type (`:69-78`). It serializes the event once and skips the whole
 event with one warning when the payload is over `MaxPayloadBytes` (`:80-86`), default 65536, range 1024
-to 1048576 (`WebhookSettings.cs:51-56`). And it schedules one `DeliverWebhookInternalCommand` per
+to 1048576 (`WebhookSettings.cs:52-57`). And it schedules one `DeliverWebhookInternalCommand` per
 matching subscription, all inside **one** transaction (`WebhookFanOutHandler.cs:88-115`).
 
 The failure branch is the part worth copying. If any schedule fails, the handler **throws**
@@ -123,7 +124,7 @@ travel in the `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-sign
 
 The signature header is a **space-separated list** (`:24-25`), and that is what makes rotation painless.
 After a secret rotates, the previous secret keeps signing beside the new one for
-`PreviousSecretGraceHours`, default 24, range 0 to 168 (`WebhookSettings.cs:58-60`); the delivery
+`PreviousSecretGraceHours`, default 24, range 0 to 168 (`WebhookSettings.cs:59-61`); the delivery
 handler asks the subscription for its signing secrets as of now (`DeliverWebhookInternalCommandHandler.cs:64`).
 A receiver that still holds the old secret keeps verifying during the window, and one that already holds
 the new secret verifies too.
@@ -156,9 +157,9 @@ if (!ok) return Results.Unauthorized();
 ```
 
 The secrets are stored protected by the host's data-protection key ring (`DataProtectionWebhookSecretProtector`
-registered at `WebhookServiceCollectionExtensions.cs:80`, data protection at `:85`), which is why the
+registered at `WebhookServiceCollectionExtensions.cs:86`, data protection at `:91`), which is why the
 registration remarks say a multi-replica host needs the shared key ring of ADR-069 to read a secret
-another replica wrote (`:44-45`). A replica that cannot read the secret does not throw: the outcome is
+another replica wrote (`:46-47`). A replica that cannot read the secret does not throw: the outcome is
 `SecretUnreadable`, the row fails and retries (`DeliverWebhookInternalCommandHandler.cs:113-120`).
 
 ## SSRF: the check that counts is the one where the socket opens
@@ -172,14 +173,16 @@ so a range nobody listed, including one added to the address architecture later,
 (`:124-125`).
 
 The obvious place to apply that rule is when the subscription is saved, and MMCA does: the registered
-target validator is `DnsWebhookTargetValidator` (`WebhookServiceCollectionExtensions.cs:78`), which the
-record describes as resolving the host at create and update and refusing when any answer is not public
-(`ADR-142:132-135`). But the record is explicit that this answer is **early feedback only**
-(`ADR-142:135`), because a validation-time check is defeated by DNS rebinding: the name resolves to a
-public address when you check it and to `10.0.0.5` when you connect.
+target validator is `DnsWebhookTargetValidator` (`WebhookServiceCollectionExtensions.cs:84`), which
+applies the URI rule, resolves the host and refuses when the answer is empty or any address is not public
+(`DnsWebhookTargetValidator.cs:31-34`, `:45`, `:52-54`), and the record places it at create and update
+(`ADR-142:139-142`). But the record is explicit that this answer is **early feedback only**
+(`ADR-142:142`; the validator's own summary says the same, `DnsWebhookTargetValidator.cs:14-15`), because
+a validation-time check is defeated by DNS rebinding: the name resolves to a public address when you
+check it and to `10.0.0.5` when you connect.
 
 So the authoritative check lives in the HTTP client's `ConnectCallback`, wired into the primary
-`SocketsHttpHandler` (`WebhookServiceCollectionExtensions.cs:95-99`). `WebhookConnectCallback` resolves
+`SocketsHttpHandler` (`WebhookServiceCollectionExtensions.cs:102-106`). `WebhookConnectCallback` resolves
 the host **itself** (`WebhookConnectCallback.cs:37-40`), refuses with `WebhookTargetRefusedException`
 **before opening a socket** when any resolved address is not public (`:48-53`), and then dials only the
 addresses it just checked, in order, returning the first that connects (`:55-70`). It never dials an
@@ -197,15 +200,15 @@ https is refused by the sender before anything is sent, under its own fixed reas
 
 `AllowInsecureTargetsInDevelopment` lifts the scheme, localhost and private-address rules for local
 work, honoured only when the environment is Development and otherwise ignored with one startup warning
-(`WebhookSettings.cs:69-73`; the notice service at `WebhookServiceCollectionExtensions.cs:104`).
+(`WebhookSettings.cs:70-74`; the notice service at `WebhookServiceCollectionExtensions.cs:111`).
 Helpdesk sets it in its Development file only (`appsettings.Development.json:10-11`).
 
 ## A client that does exactly one thing
 
 The `MMCA.Webhooks` client's primary handler sets `AllowAutoRedirect = false`, `UseProxy = false`,
-`UseCookies = false` and `ActivityHeadersPropagator = null` (`WebhookServiceCollectionExtensions.cs:89-94`),
+`UseCookies = false` and `ActivityHeadersPropagator = null` (`WebhookServiceCollectionExtensions.cs:96-101`),
 then clears every additional handler a host default adds and removes the client's default loggers
-(`:101-102`). Each of those is a deliberate refusal, and the remarks give the reasons (`:47-55`):
+(`:108-109`). Each of those is a deliberate refusal, and the remarks give the reasons (`:44-56`):
 
 - **No redirect.** A 3xx is not followed; the handler treats it as a failed status that retries
   (`DeliverWebhookInternalCommandHandler.cs:113-114`), so the only address ever dialled is the stored one.
@@ -216,7 +219,7 @@ then clears every additional handler a host default adds and removes the client'
 - **No trace context to a third party.** No `traceparent`, `tracestate` or `baggage` header leaves the
   host.
 
-The request timeout is `TimeoutSeconds` (`:87-88`), default 10, range 1 to 30 (`WebhookSettings.cs:25-34`).
+The request timeout is `TimeoutSeconds` (`:94-95`), default 10, range 1 to 30 (`WebhookSettings.cs:25-34`).
 
 The outcome mapping is short and every branch is a decision (`DeliverWebhookInternalCommandHandler.cs:79-125`).
 A 2xx completes the row (`:85-90`). A 410 Gone records the failure, **disables the subscription** and
@@ -262,11 +265,11 @@ the attempt failed, not from when the scheduler got round to it (`:495-500`, `Op
 
 Why charge? Because the alternative, deferring a cooling receiver's rows for free, lets a permanently
 dead receiver cost one real attempt per cooldown per replica forever, and a subscription receiving
-events faster than that accumulates pending rows without bound (`ADR-142:297-304`). Charging keeps each
+events faster than that accumulates pending rows without bound (`ADR-142:304-311`). Charging keeps each
 row on the normal retry timeline, so a dead receiver's backlog dead-letters on the normal attempt budget.
 
 The obvious objection is that charging could dead-letter a row without ever really trying it. The clamp
-answers that. `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs:43-49`) is not
+answers that. `ReceiverCooldownSeconds` (default 60, range 5 to 120, `WebhookSettings.cs:43-50`) is not
 applied as configured: the effective cooldown is `min(configured, S - attemptTimeout - 1 s)`, never below
 1 second, where `S` is the shortest possible span from a row's first attempt to its last under the
 queue's backoff settings, and the cooldown is off when `S` is zero (`InternalCommandLaneProcessor.cs:89-116`).
@@ -276,9 +279,9 @@ dead-letter, unless the 1-second floor applied (`:93-96`).
 
 ## Trade-offs, honestly
 
-- **It has not met a real receiver.** Helpdesk is the only adopter (`Program.cs:107`, `:160`;
-  `DependencyInjection.cs:60`), and nothing has been exercised against a real third-party receiver or a
-  Standard Webhooks library on the receiving side (`ADR-142:338-340`). The signature format follows the
+- **It has not met a real receiver.** Helpdesk is the only adopter (`Program.cs:118`, `:153`;
+  `DependencyInjection.cs:58`), and nothing has been exercised against a real third-party receiver or a
+  Standard Webhooks library on the receiving side (`ADR-142:345-347`). The signature format follows the
   scheme as the source documents it; interoperability is asserted, not observed.
 - **The whole event is the payload.** There is no projection step: the fan-out serializes the event as
   it is (`WebhookFanOutHandler.cs:80`), so registering an event publishes every member of its contract to
@@ -287,7 +290,7 @@ dead-letter, unless the 1-second floor applied (`:93-96`).
   each spend a real attempt per window on a failing receiver.
 - **Recovery after an outage costs a window.** Because cooling rows are charged, a row whose receiver
   comes back too close to the row's last attempt can dead-letter without another real try. That is the
-  stated price of the charged fail-fast (`ADR-142:264-266`), and the dead letter is requeue-able from the
+  stated price of the charged fail-fast (`ADR-142:271-273`), and the dead letter is requeue-able from the
   internal-command console.
 - **Only 410 disables a subscription** (`DeliverWebhookInternalCommandHandler.cs:106-111`). A receiver
   that fails forever with a 500 keeps being retried and dead-lettered event by event, bounded by the
@@ -297,14 +300,14 @@ dead-letter, unless the 1-second floor applied (`:93-96`).
   its backlog drains at one row per response time per replica.
 - **Many distinct failing receivers still fill the lane.** A hanging receiver holds a slot for up to
   `TimeoutSeconds`, so `DeliveryConcurrency` or more of them can occupy every slot; one tenant can hold up
-  to `MaxSubscriptionsPerTenant` subscriptions (default 25, a soft limit, `WebhookSettings.cs:62-67`). One
+  to `MaxSubscriptionsPerTenant` subscriptions (default 25, a soft limit, `WebhookSettings.cs:63-68`). One
   tenant can delay other tenants' deliveries. It cannot delay the shared queue.
 - **Every replica needs the same `Webhooks:Enabled`.** A replica that drains the queue with webhooks off
   registers no lane (`WebhookDeliveryLane.cs:64-67`), and its handler fails delivery rows without sending
   (`DeliverWebhookInternalCommandHandler.cs:41-50`), spending attempts toward the dead letter.
 - **The client trace still records the URL path.** Loggers and trace headers are removed, but the HTTP
   client span is not, so a host exporting traces to a shared backend filters the `MMCA.Webhooks` spans
-  itself (`WebhookServiceCollectionExtensions.cs:53-54`).
+  itself (`WebhookServiceCollectionExtensions.cs:55-56`).
 
 ## Apply this even without MMCA
 
@@ -362,30 +365,36 @@ place"](series-index.md).*
 
 *Tags: .NET, C Sharp, Security, Distributed Systems, Software Architecture*
 
-*Notes: verified type/behavior names with path:line (verified 2026-11-25 against MMCA.Common v1.319.0,
-`MMCA.Common/FACTS.md:14`). New article this run (2026-11-25). The two code blocks are illustrative of
+*Notes: verified type/behavior names with path:line (verified 2026-12-11 against MMCA.Common v1.344.0,
+`MMCA.Common/FACTS.md:14`). New article 2026-11-25. The two code blocks are illustrative of
 the documented shape: the registration block quotes `services.AddWebhooks(builder.Configuration);`
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:107`), `.AddWebhookDelivery()` (`:160`) and
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:118`), `.AddWebhookDelivery()` (`:153`) and
 `services.AddWebhookEvent<TicketOpenedIntegrationEvent>("ticket.opened");`
-(`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:60`)
+(`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58`)
 verbatim, while the surrounding `AddMmcaApplicationPipeline` lambda is condensed and the two appsettings
-lines are paraphrased as comments (`appsettings.json:29` opens the `Webhooks` section;
+lines are paraphrased as comments (`appsettings.json:40-41` holds the `Webhooks` section;
 `appsettings.Development.json:10-11` sets `AllowInsecureTargetsInDevelopment`); the receiver block is
 invented sample code calling the real `WebhookSignature.DecodeSecret` (`WebhookSignature.cs:38`) and
 `WebhookSignature.Verify` (`:84-91`, parameter names verbatim).*
 - *ADR-142 (`Website/docs-src/adr/142-outbound-webhooks-and-delivery-lane.md`), Accepted 2026-11-12,
-  revised 2026-11-23 (`:4-9`), read 2026-11-25: validation-time DNS check described `:132-135` and called
-  early feedback only `:135`; free-deferral alternative rejected `:297-304`; recovery-after-outage
-  trade-off `:264-266`; "What is not verified" `:338-340`; the Helpdesk adopter list `:313-322`.*
+  revised 2026-11-23, 2026-12-06 and 2026-12-08 (`:3-11`), read 2026-12-11: four-part decision
+  `:37-39`; validation-time DNS check at create and update `:139-142`, called early feedback only `:142`;
+  recovery-after-outage trade-off `:271-273`; free-deferral alternative rejected `:304-311`; the
+  Helpdesk adopter list `:320-329`; "What is not verified" `:345-347`. The ADR's own Helpdesk anchors
+  (`Program.cs:115`, `:150`; `appsettings.json:29-31`) are stale against the current `Program.cs:118`,
+  `:153` and `appsettings.json:40-41`; this article cites the source.*
 - *Infrastructure (paths rooted at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/`):
-  `Webhooks/WebhookServiceCollectionExtensions.cs:67` (`AddWebhooks`), options bind and validate
-  `:71-74`, service registrations `:76-82` (`DnsWebhookTargetValidator` `:78`,
-  `DataProtectionWebhookSecretProtector` `:80`), `AddDataProtection` `:85`, client timeout `:87-88`,
-  primary handler `:89-100` (`AllowAutoRedirect`/`UseProxy`/`UseCookies`/`ActivityHeadersPropagator`
-  `:91-94`, `ConnectCallback` `:95-99`), handlers cleared and loggers removed `:101-102`,
-  `InsecureWebhookTargetsNoticeService` `:104`, `WebhookDeliveryLane.Register` `:106`; remarks: inert
-  when disabled `:33-35`, what else is needed `:35-39`, key ring `:44-45`, client refusals `:47-55`,
-  span still records the path `:53-54`. `Webhooks/WebhookConnectCallback.cs`: summary `:7-15`
+  `Webhooks/WebhookServiceCollectionExtensions.cs:69` (`AddWebhooks`), options bind and validate
+  `:73-76`, `WebhookSubscriptionModelContributor` (ADR-148) `:80`, service registrations `:82-88`
+  (`DnsWebhookTargetValidator` `:84`, `DataProtectionWebhookSecretProtector` `:86`), `AddDataProtection`
+  `:91`, client timeout `:94-95`, primary handler `:96-107` (`AllowAutoRedirect`/`UseProxy`/`UseCookies`/
+  `ActivityHeadersPropagator` `:98-101`, `ConnectCallback` `:102-106`), handlers cleared `:108` and
+  loggers removed `:109`, `InsecureWebhookTargetsNoticeService` `:111`, `WebhookDeliveryLane.Register`
+  `:113`; remarks: inert when disabled `:35-37`, what else is needed `:37-41`, client and key ring
+  `:44-47` (key ring `:46-47`), client refusals `:50-56`, span still records the path `:55-56`.
+  `Webhooks/DnsWebhookTargetValidator.cs`: summary `:11-16` (early answer, connect-time check
+  authoritative `:14-15`), URI rule `:31-34`, resolve `:45`, refuse on empty or non-public answer
+  `:52-54`. `Webhooks/WebhookConnectCallback.cs`: summary `:7-15`
   (never dials an unchecked address `:11-12`, rebinding and URI rewrite `:12-14`), own resolution
   `:37-40`, empty answer is a retryable `SocketException` `:42-46`, refusal before connect `:48-53`,
   checked-addresses-only dial loop `:55-70`. `Http/OutboundAddressPolicy.cs`: `168.63.129.16` `:15`,
@@ -401,9 +410,9 @@ invented sample code calling the real `WebhookSignature.DecodeSecret` (`WebhookS
 - *Application (paths rooted at `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/`):
   `WebhookSettings.cs`: retries from `InternalCommands:*` `:8-9`, `Enabled` default false `:16-17`,
   `TimeoutSeconds` 10 [1,30] `:25-34`, `DeliveryConcurrency` 4 [1,16] `:36-41`, `ReceiverCooldownSeconds`
-  60 [5,120] `:43-49` (per-replica `:44-46`), `MaxPayloadBytes` 65536 [1024,1048576] `:51-56`,
-  `PreviousSecretGraceHours` 24 [0,168] `:58-60`, `MaxSubscriptionsPerTenant` 25 [1,500] soft `:62-67`,
-  `AllowInsecureTargetsInDevelopment` `:69-73`. `Delivery/WebhookSignature.cs`: scheme summary `:8-13`,
+  60 [5,120] `:43-50` (per-replica `:44-46`), `MaxPayloadBytes` 65536 [1024,1048576] `:52-57`,
+  `PreviousSecretGraceHours` 24 [0,168] `:59-61`, `MaxSubscriptionsPerTenant` 25 [1,500] soft `:63-68`,
+  `AllowInsecureTargetsInDevelopment` `:70-74`. `Delivery/WebhookSignature.cs`: scheme summary `:8-13`,
   `SecretPrefix` `:16`, header names `:18-25`, 32-byte key `:28`, `GenerateSecret` `:32-33`,
   `DecodeSecret` `:38-53`, `Compute` `:61-69`, `Verify` `:71-108` (`FixedTimeEquals` `:107`), saturating
   tolerance `:110-124`, `SecretUnreadable` failure `:126-130`. `Delivery/WebhookDeliveryId.cs:5-27`.
@@ -413,21 +422,29 @@ invented sample code calling the real `WebhookSignature.DecodeSecret` (`WebhookS
   `:12-16`, refusal reasons `:33-34`, disabled-host failure `:41-50`, nothing-to-deliver `:52-57`,
   signing secrets `:64`, own save `:69`, `ApplyOutcome` `:79-125` (2xx `:85-90`, refused `:92-98`, 410
   disable `:101-111`, retry branch and `SecretUnreadable` `:113-124`), `RefusedReason` `:133-140`.*
-- *MMCA.Helpdesk adoption: `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:107` and `:160`;
-  `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:60`;
-  `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:29`;
+- *MMCA.Helpdesk adoption: `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:118` and `:153`;
+  `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:58`;
+  `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:40-41`;
   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.Development.json:10-11`.*
 - *Placement: Pillar P2/P3, Group G04 and Rubric §10 follow the neighboring Article 51 row in
   `Website/docs-src/articles/README.md:61`; the onboarding chapter covering these types is
   `Website/docs-src/onboarding/group-04-events-outbox.md` (`### WebhookDeliveryLane` at `:3371`).
   Article 49's inbound webhook section is "The inbound edge: a webhook is a delivery contract, not an
   API call" (`saga-compensation-reconciliation.md:332`).*
-- *Flag (2026-11-25): the validation-time `DnsWebhookTargetValidator` behavior, the free-deferral
-  rejection and the recovery-after-outage trade-off are cited from ADR-142 only; the validator source,
-  `ReceiverCooldowns.cs`, `InternalCommandProcessor.cs` (the shared-loop exclusion predicate) and
-  `HttpWebhookSender.cs` were not re-read within this run's budget, so the article states the scheme
-  rule only through the handler's own remark (`DeliverWebhookInternalCommandHandler.cs:133-140`) and
-  omits the delivery command's stored name and the secret-protection purpose string.*
+- *Flag (2026-12-11): the free-deferral rejection, the recovery-after-outage trade-off and the
+  create-and-update placement of the validator are cited from ADR-142 only. The validator's behavior is
+  now cited from its source (`DnsWebhookTargetValidator.cs`, read 2026-12-11). `ReceiverCooldowns.cs`,
+  `InternalCommandProcessor.cs` (the shared-loop exclusion predicate) and `HttpWebhookSender.cs` were
+  still not re-read, so the article states the scheme rule only through the handler's own remark
+  (`DeliverWebhookInternalCommandHandler.cs:133-140`) and omits the delivery command's stored name and
+  the secret-protection purpose string. `WebhookFanOutHandler.cs` was spot-checked only by the
+  2026-12-11 audit.*
+- *Refresh (2026-12-11): re-anchored `WebhookServiceCollectionExtensions.cs` (a model contributor line
+  shifted every registration anchor), `WebhookSettings.cs`, the Helpdesk wiring and ADR-142 (revised
+  2026-12-06 and 2026-12-08); added the model contributor to the registration sentence. The
+  `InternalCommandLaneProcessor.cs` anchors (`ApplyOutcome` `:495-517`, `ChargeAsync` `:519-540`,
+  `ReleaseAsync` `:542-558`, `OpenCooldown` `:560-576`, `EffectiveCooldown` `:89-116`) were re-read and
+  are unchanged: each range starts at the member's doc comment.*
 - *Verifier fixes (2026-11-25): cold-open ADR summary softened to the four new pieces the record names
   (subscriptions, signed delivery as internal commands, address policy at validation and connect time,
   delivery lane), `ADR-142:35-37`; lane settings corrected to `ReceiverCooldownSeconds`,

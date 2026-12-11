@@ -177,8 +177,8 @@
           that declares its own dependencies so the host can assemble everything in the right order.</p>
           <p>The framework ships a <code>dotnet new</code> pack, so you type none of that plumbing (ADR-065). Hand-rolling it
           costs a day before you write a line of business logic, and ADR-065 measures that starting cost against
-          the framework&#39;s reference app: 12 projects, 178 files, and 15,128 lines of plumbing, an 803-line
-          <code>.editorconfig</code> and the 101-line <code>Directory.Packages.props</code> that carries every package pin among
+          the framework&#39;s reference app: 13 projects, 207 files, and 17,794 lines of plumbing, an 804-line
+          <code>.editorconfig</code> and the 100-line <code>Directory.Packages.props</code> that carries every package pin among
           them, several of those lines load-bearing in ways nothing tells you about until much later.</p>
           <p>That changes what a tutorial like this is for. Step 0 gets you a green solution in a few minutes.
           Steps 1 through 7 are the reasoning behind code you already have, which is what you need before you
@@ -210,9 +210,9 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           <p>Three names, all independent: the solution (also your root namespace), the first module in plural
           PascalCase, and its aggregate root in singular PascalCase. Everything derived from them follows, from
           the routes and the identifier alias to the cache-key prefix and the Blazor pages.</p>
-          <p>You get twelve projects in the default shape: five module layers, a REST API host, a Blazor Server and
-          MudBlazor UI host, an Aspire AppHost (<code>--no-aspire</code> leaves it out), a per-database migrations project,
-          and three test projects. The aggregate arrives fully worked, in the same shape the rest of this article
+          <p>You get thirteen projects in the default shape: five module layers, a REST API host, a Blazor Server
+          and MudBlazor UI host, an Aspire AppHost (<code>--no-aspire</code> leaves it out), a per-database migrations
+          project, and four test projects (domain, application, architecture, and the UI host&#39;s). The aggregate arrives fully worked, in the same shape the rest of this article
           explains.</p>
           <p>Get that green <strong>before</strong> you change anything. It is the line you bisect against later, and if it is
           not green that is a template bug rather than yours: the pack is generated from the framework&#39;s runnable
@@ -414,32 +414,37 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx  
           depends on a now-remote module keeps compiling and resolving because the gRPC client stands in for the
           in-process implementation.</p>
           <h2 id="step-6-register-in-the-exact-di-sequence">Step 6: register in the exact DI sequence</h2>
-          <p>This is the step the most experienced developers still get wrong, because one ordering rule is
-          load-bearing. <code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, because Scrutor&#39;s
-          <code>TryDecorate</code> can only wrap handlers that are already registered. That is the only constraint that
-          matters here. Registrations that are not handlers (infrastructure, API, telemetry, options) can sit on
-          either side of it: DI dependencies resolve at runtime, not at registration time, so the infrastructure
-          that backs the decorated handlers can be registered before or after them. The generated host composes
-          the handler registrations inside <code>AddMmcaApplicationPipeline</code>, which runs <code>AddApplication()</code> first and
-          <code>AddApplicationDecorators()</code> last, and keeps everything else outside the call:</p>
+          <p>This is the step the most experienced developers still get wrong, because ordering is load-bearing
+          in two places. <code>AddApplicationDecorators()</code> must run after every module&#39;s handler scan, because the
+          framework&#39;s own decoration helper (<code>TryDecorateWith</code>, no third-party container extension) can only
+          wrap handlers that are already registered. And <code>AddQueryCaching()</code>, the host&#39;s opt-in to the caching
+          decorators (ADR-026), is a flag that <code>AddApplicationDecorators()</code> reads, so it must run before the
+          pipeline is built: after the seal it throws. Every other registration that is not a handler
+          (infrastructure, API, telemetry, options) can sit on either side: DI dependencies resolve at runtime,
+          not at registration time, so the infrastructure that backs the decorated handlers can be registered
+          before or after them. The generated host composes the handler registrations inside
+          <code>AddMmcaApplicationPipeline</code>, which runs <code>AddApplication()</code> first and <code>AddApplicationDecorators()</code>
+          last, and keeps everything else outside the call:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Host composition root: the generated Web/Program.cs, abridged (representative module names)</span>
+<span class="hljs-keyword">var</span> moduleHost = builder.AddModuleHost(                 <span class="hljs-comment">// binds settings, builds the ModuleLoader; no discovery yet</span>
+    [<span class="hljs-meta">typeof(OrdersModule).Assembly, typeof(PromotionsModule).Assembly</span>], <span class="hljs-comment">// the assemblies discovery scans</span>
+    loggerFactory.CreateLogger&lt;ModuleLoader&gt;());
+<span class="hljs-comment">// ...CORS, API versioning, rate limiting, compression and authentication sit here</span>
 services.AddCommonExceptionHandlers();                  <span class="hljs-comment">// ProblemDetails exception handlers</span>
 services.AddInfrastructure(builder.Configuration);      <span class="hljs-comment">// repos, UoW, DbContexts, caching, outbox</span>
 services.AddStronglyTypedIds(identifierAssemblies);     <span class="hljs-comment">// one Shared assembly per module (ADR-115)</span>
 <span class="hljs-comment">// ...the opt-ins (AddAuditTrail, AddScheduledJobs, AddMultiTenancy, AddWebhooks) sit here</span>
-services.AddAPI(modulesSettings);                       <span class="hljs-comment">// controllers, idempotency, feature flags, error localization</span>
+services.AddAPI(moduleHost.ModulesSettings);            <span class="hljs-comment">// controllers, idempotency, feature flags, error localization</span>
 services.AddErrorResources&lt;OrdersErrorResources&gt;();     <span class="hljs-comment">// one per module: error-code translations</span>
 services.AddErrorResources&lt;PromotionsErrorResources&gt;();
+services.AddQueryCaching();                             <span class="hljs-comment">// caching opt-in: BEFORE the pipeline, or it throws</span>
 
 services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline <span class="hljs-comment">// AddApplication() first, decorators LAST, then sealed</span>
-    .Register(s =&gt; moduleLoader.DiscoverAndRegister(
-        s, builder.Configuration, applicationSettings, modulesSettings,
-        builder.Environment.EnvironmentName,
-        [<span class="hljs-meta">typeof(OrdersModule).Assembly, typeof(PromotionsModule).Assembly</span>])) <span class="hljs-comment">// each module scans itself</span>
+    .Register(moduleHost.RegisterModules)               <span class="hljs-comment">// ModuleLoader.DiscoverAndRegister: each module scans itself</span>
     .Register(s =&gt; s.AddBrokerMessaging(builder.Configuration))
     .AddWebhookDelivery());                             <span class="hljs-comment">// the decorated webhook delivery handler</span>
 
-services.AddModuleHealthChecks(moduleLoader);           <span class="hljs-comment">// not a handler registration: stays outside</span></code></pre>
+services.AddModuleHealthChecks(moduleHost.ModuleLoader); <span class="hljs-comment">// not a handler registration: stays outside</span></code></pre>
           <p>The rules embedded in that order:</p>
           <ul>
           <li><strong><code>ScanModuleApplicationServices&lt;TMarker&gt;()</code></strong> runs once per module, from inside that module&#39;s own
@@ -448,8 +453,9 @@ services.AddModuleHealthChecks(moduleLoader);           <span class="hljs-commen
           projectors and update appliers (scoped), command and query handlers (scoped), and FluentValidation
           validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
           hand: convention scanning found them by the marker type&#39;s assembly.</li>
-          <li><strong><code>AddApplicationDecorators()</code> must be last</strong> of the Application registrations. It uses Scrutor&#39;s
-          <code>TryDecorate</code> to wrap every already-registered handler, then <strong>seals</strong> the pipeline. A module scan
+          <li><strong><code>AddApplicationDecorators()</code> must be last</strong> of the Application registrations. It wraps every
+          already-registered handler through the framework&#39;s own <code>TryDecorateWith</code>, then <strong>seals</strong> the
+          pipeline. A module scan
           that runs after the seal throws an <code>InvalidOperationException</code> naming the call, so a misplaced scan
           fails at startup instead of running undecorated. A handler registered by hand after the seal is the
           one case that still slips through: it runs with no transactions, no caching, no logging, and no error
@@ -460,6 +466,10 @@ services.AddModuleHealthChecks(moduleLoader);           <span class="hljs-commen
           loader&#39;s, then the outbound webhook delivery handler, so the decorators wrap it like every other
           command handler), then <code>AddApplicationDecorators()</code>, so the handler registrations cannot land on the
           wrong side of the decorators.</li>
+          <li><strong><code>AddQueryCaching()</code> must come before that call</strong> (or run inside its callback as a <code>Register</code>
+          step). All it registers is a marker singleton, the flag that tells <code>AddApplicationDecorators()</code> to
+          put the caching pair into both chains. Leave it out and nothing is cached or evicted; call it after
+          the seal and it throws an <code>InvalidOperationException</code>.</li>
           </ul>
           <h2 id="step-7-watch-the-decorator-pipeline-kick-in-for-free">Step 7: watch the decorator pipeline kick in, for free</h2>
           <p>With the sequence correct, every command and query handler is now wrapped, in this execution order:</p>
@@ -474,15 +484,16 @@ Queries:  FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; Vali
           when the feature flag for that command or query is turned off.</li>
           <li><strong>Authorization</strong> comes next, and sits outside caching on purpose. Commands and queries that
           implement <code>IRequiresPermission</code> are checked against the permission registry for the current user&#39;s
-          roles (and those that implement <code>IRequiresMfa</code> against the <code>mfa</code> claim), and a denial short-circuits
-          with a <code>Forbidden</code> error, so a denied query never reads from or populates the cache.</li>
+          roles, and a denial short-circuits with a <code>Forbidden</code> error, so a denied query never reads from or populates the cache.</li>
           <li><strong>Logging</strong> logs every command and query that passed the gates outside it, with its duration and
           the correlation id it reads from <code>ICorrelationContext</code>, with no per-handler code. It times only what
           runs inside it (Caching down to the handler), so ViewAs, FeatureGate and Authorization fall outside
           the recorded duration.</li>
-          <li><strong>Caching</strong> runs for queries that implement <code>IQueryCacheable</code> (supplying <code>CacheKey</code> + <code>CacheDuration</code>),
-          and invalidates for commands that implement <code>ICacheInvalidating</code> (on success, outside the transaction
-          boundary).</li>
+          <li><strong>Caching</strong> is in the chain because the generated host opts in with <code>AddQueryCaching()</code> (Step 6).
+          It runs for queries that implement <code>IQueryCacheable</code> (supplying <code>CacheKey</code> + <code>CacheDuration</code>), and
+          invalidates for commands that implement <code>ICacheInvalidating</code> (on success, outside the transaction
+          boundary). A host without the opt-in has no caching pair at all: both markers are inert, and every
+          other position stays where it is.</li>
           <li><strong>Validating</strong> runs FluentValidation on both sides. On a command it runs before the transaction
           opens. On a query it sits inside Caching by design, because a cached entry was already validated
           when it was produced, so a cache hit skips the validator along with the handler.</li>
@@ -522,7 +533,7 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           already exist, so the <code>mmca-module</code> template on its own <strong>prints seven numbered wire-ups it cannot
           perform</strong>, and until they are done the module is invisible to the host and to the fitness rules. The
           script is why an <code>mmca-app</code> solution types none of them: it invokes the template, then performs all
-          seven itself, plus the first migration and one edit the list does not name: it appends the new
+          seven itself (the seventh is the first migration), plus one edit the list does not name: it appends the new
           module&#39;s event to the frozen <code>ExpectedContract</code>, so your next test run stays green. Run the template
           first by mistake and its printed text opens by telling you to undo that run (delete
           <code>Source/Modules/&lt;Module&gt;</code>, <code>Tests/Modules/&lt;Module&gt;</code> and the module&#39;s migrations project) and use the
@@ -546,7 +557,7 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           from the map is silently not covered by the layering and isolation rules.</strong> No error, no warning:
           the rules simply stop watching the code you just added.</li>
           <li><strong>Host.</strong> Three edits in the Web host&#39;s <code>Program.cs</code>. Add <code>typeof(BillingModule).Assembly</code> to the
-          list handed to <code>ModuleLoader.DiscoverAndRegister</code>: discovery scans only the assemblies the host
+          list handed to <code>builder.AddModuleHost</code>: discovery scans only the assemblies the host
           names, so a module left out of that list registers nothing. Then add one
           <code>services.AddErrorResources&lt;BillingErrorResources&gt;();</code> next to the existing ones. Last, add the
           module&#39;s Shared assembly to the list handed to <code>AddStronglyTypedIds</code>: the generated child
@@ -578,7 +589,8 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           host&#39;s <code>Program.cs</code>, so a handler the host registers by hand after the seal is still silent (the next
           article covers fitness tests).</li>
           <li><strong>Markers are easy to forget.</strong> <code>ITransactional</code> and <code>ICacheInvalidating</code> are opt-in by presence.
-          Forget the marker and you lose the behavior silently. The upside (no behavior you did not ask for) is
+          Forget the marker and you lose the behavior silently, and the caching markers do nothing at all in a
+          host that never calls <code>AddQueryCaching()</code>. The upside (no behavior you did not ask for) is
           also the trap (no behavior you forgot to ask for).</li>
           <li><strong>Validation lives in two places by design.</strong> Cheap structural checks in the FluentValidation
           validator, business invariants in the domain factory. That is intentional layering, not duplication,
@@ -601,7 +613,8 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           domain event with <code>AddDomainEvent</code>, a thin command handler marked <code>ITransactional</code>, a FluentValidation
           validator, the <code>IModule</code> contract with <code>Name</code> and <code>Dependencies</code>, the DI sequence (each module&#39;s
           <code>ScanModuleApplicationServices&lt;T&gt;()</code> reached through <code>ModuleLoader.DiscoverAndRegister</code>, then
-          <code>AddApplicationDecorators()</code> last, sealing the pipeline), the decorator pipeline that wraps every
+          <code>AddApplicationDecorators()</code> last, sealing the pipeline, with the <code>AddQueryCaching()</code> opt-in ahead of
+          it), the decorator pipeline that wraps every
           handler automatically, and the seven wire-ups <code>mmca-module</code> prints because <code>dotnet new</code> cannot patch
           files that already exist (a solution generated by <code>mmca-app</code> applies all seven for you through its own
           <code>build/add-module.ps1</code>).</p>

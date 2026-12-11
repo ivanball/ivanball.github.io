@@ -4,7 +4,7 @@
 > Status: grounded in `Website/docs-src/adr/005-soft-delete-vs-erasure.md`,
 > `Website/docs-src/adr/047-soft-deleted-user-session-revocation.md`,
 > `Website/docs-src/adr/095-soft-delete-unique-indexes.md`,
-> `Website/docs-src/adr/119-restrict-delete-by-default.md`, `Website/docs-src/governance/common-ArchitectureScorecard.md:95`
+> `Website/docs-src/adr/119-restrict-delete-by-default.md`, `Website/docs-src/governance/common-ArchitectureScorecard.md:94`
 > (§30, Maturity 3 / Implementation 8), `Website/docs-src/onboarding/00-primer.md:193`, and
 > `Website/docs-src/onboarding/group-24-identity-module.md`.
 > No em dashes.
@@ -103,8 +103,8 @@ already holding is cut off separately, at runtime, which is its own section belo
 anonymization rather than overwrite, ADR-005 offers an AES-256-GCM `EncryptedStringConverter`, so
 "keep this usable" and "protect it at rest" need not be in tension. ADC's `User` takes the simpler
 route: `Anonymize()` overwrites every stored `[Pii]` field (`Email`, `FirstName`, `LastName`, the
-external-login `LoginProvider` and `ProviderKey`, and `AvatarUrl`; the
-computed `FullName` follows the two names) in place and keeps none, so it does not wire the converter
+`LinkedSpeakerId` that points the account at a public speaker profile, the external-login
+`LoginProvider` and `ProviderKey`, and `AvatarUrl`; the computed `FullName` follows the two names) in place and keeps none, so it does not wire the converter
 at all. The converter is a framework capability for the
 service that needs it, not a default.
 
@@ -115,17 +115,22 @@ do. The classification (`[Pii]`) and the obligation (an anonymize path) are wire
 by an executable rule, not left to a code review to remember. That is the §34 "executable governance"
 idea applied to privacy: the rule that protects data subjects is a test, not a paragraph in a wiki.
 
-The `[Pii]` marker carries a second duty: log and telemetry redaction. `PiiRedactor` masks every
-`[Pii]`-marked member with a `[REDACTED]` token before an entity that holds personal data is written to
-a structured log, and a `PiiErasureContractFitnessTests` build gate runs a `[Pii]`-bearing sample
-through both the redactor and `Anonymize()` end to end, so neither half of the `[Pii]` contract can be
-advertised without being exercised. The framework wires the redactor into one production path of
-its own: the opt-in field-level audit trail, whose save-changes interceptor asks the redactor whether a
-type carries personal data and, for the properties that do, writes the redaction token in place of both
-the old and the new value of the recorded change. One honest caveat for logging: `PiiRedactor` is still
-an opt-in utility you call at the log site, not an auto-wired Serilog/ILogger destructuring policy. It
-protects the call sites that adopt it, not every log line by default, so wiring it in is still the
-consumer's job.
+The `[Pii]` marker carries a second duty: log redaction. `[Pii]` is a .NET
+`DataClassificationAttribute`, and `AddServiceDefaults` enables classified log redaction on every host that
+calls it, with an erasing fallback redactor that writes nothing at all in place of a classified value, before
+any provider (console, Serilog, OpenTelemetry) sees it. A `PiiErasureContractFitnessTests` build gate
+forces a `[Pii]`-bearing sample through the framework's own machinery: `PiiRedactor.HasPii` must
+recognise it as personal data, and `Anonymize()` must erase it, idempotently. The audit trail is the
+other place the marker is enforced: the opt-in field-level audit trail, whose save-changes interceptor
+asks `PiiRedactor` whether a type carries personal data and, for the properties that do, writes the
+`[REDACTED]` token in place of both the old and the new value of the recorded change (its own
+interceptor tests prove that masking). One honest caveat for logging: the redaction covers
+source-generated logging only, a `[LoggerMessage]` method that takes the object with
+`[LogProperties]`, and the project declaring that method has to reference the extended logging
+generator directly. A `[Pii]` value passed to an ad-hoc `logger.Log*` call, destructured by a logging
+library, interpolated into a message or serialized by hand carries no classification and is written as
+it is. The protection covers the logging a consumer routes through the generator, not every log line by
+default.
 
 ## The delete that really removes rows: restrict by default
 
@@ -141,7 +146,7 @@ ADR-119 inverts it. `RestrictDeleteByDefaultConvention`
 (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/RestrictDeleteByDefaultConvention.cs:42`)
 is an `IModelFinalizingConvention` that makes `DeleteBehavior.Restrict` the default for every
 relationship nobody configured, registered per engine by the shared `ApplicationDbContext` at model
-finalization (`Persistence/DbContexts/ApplicationDbContext.cs:513`). A delete that would orphan rows
+finalization (`Persistence/DbContexts/ApplicationDbContext.Model.cs:141`). A delete that would orphan rows
 fails loudly instead of quietly taking the children with it, and a genuine cascade becomes a decision
 somebody recorded with `.OnDelete(DeleteBehavior.Cascade)` in an entity configuration. Two things are
 deliberately left alone: an ownership foreign key keeps the cascade EF requires, and any behavior a
@@ -180,7 +185,7 @@ act on, because the conflicting row is invisible to them.
 ADR-095 makes the fix a convention rather than a per-index habit. `SoftDeleteUniqueIndexConvention`
 (`Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:34`)
 is a model-finalizing convention registered once by the shared `ApplicationDbContext`
-(`Persistence/DbContexts/ApplicationDbContext.cs:506`), so it reaches every module, every database and
+(`Persistence/DbContexts/ApplicationDbContext.Model.cs:134`), so it reaches every module, every database and
 every consumer with nothing to opt into. At finalization it walks every non-owned `IAuditableEntity`
 type (`:46-47`) and filters every unique index on it (`:61-64`) on that engine's soft-delete
 predicate (`= false` on PostgreSQL, `= 0` on the other relational engines), built by the same
@@ -209,9 +214,11 @@ their personal data could still be sitting in old, processed outbox payloads for
 
 ADR-005 closes that too: `OutboxCleanupService` purges processed outbox rows older than
 `Outbox:RetentionDays` (default 7, set 0 to disable) across every relational data source. A row whose
-retries are exhausted is never marked processed, so the same service sweeps those dead-lettered rows
-on their own window, `Outbox:DeadLetterRetentionDays`, which falls back to `RetentionDays` when left
-at 0 and runs from the row's last failed attempt; a payload that never delivered is not retained forever either. Bounded retention without
+retries are exhausted, or whose event type cannot be resolved, is never marked processed, so the same
+service sweeps those dead-lettered rows on their own window, `Outbox:DeadLetterRetentionDays`, which
+falls back to `RetentionDays` when left at 0 and runs from the moment the row was dead-lettered (a
+replay clears that stamp, so a replayed row gets a full window again); a payload that never delivered
+is not retained forever either. Bounded retention without
 changing delivery semantics. It is worth flagging as a deliberate **behavior change**:
 consumers upgrading the framework start purging processed outbox rows older than seven days unless they
 opt out, which is the kind of thing that belongs in a CHANGELOG and an ADR rather than a surprise in
@@ -222,7 +229,7 @@ production.
 Anonymizing the aggregate and committing the soft-delete shuts two doors: no future logins, and no
 silent re-mint of a fresh access token, because the refresh flow re-fetches the account through the
 same soft-delete query filter, and the erasure's own save revokes every live refresh session besides
-(`Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:172-179`).
+(`Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:171-178`).
 There is a third door, though, and stateless auth
 holds it open by design. Authentication is stateless JWT (ADR-004): every service validates an access
 token by signature and expiry, with no per-request lookup against the account store. That is exactly
@@ -231,50 +238,50 @@ already issued. A bearer credential keeps passing validation until it expires on
 can be minutes after the account was deactivated.
 
 ADR-047 closes that door. `SoftDeletedUserMiddleware`
-(`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:40`, business rule
+(`Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:41`, business rule
 BR-133 named in its class doc at `:11`) runs in the shared pipeline **after authentication and before authorization**.
 That ordering is a declarative step list (ADR-079):
-`Startup/Pipeline/MiddlewarePipelineBuilder.cs` registers `UseAuthentication()` at `:104`, the
-`SoftDeletedUserFilter` step that adds the middleware at `:123-124`, and `UseAuthorization()` at `:137`
-(with the read-only view-as guard of ADR-137 between them, at `:126-133`).
+`Startup/Pipeline/MiddlewarePipelineBuilder.cs` registers `UseAuthentication()` at `:95-97`, the
+`SoftDeletedUserFilter` step that adds the middleware at `:115-117`, and `UseAuthorization()` at `:128-130`
+(with the read-only view-as guard of ADR-137 between them, at `:119-126`).
 So `HttpContext.User` is already populated and the check
 gates every downstream endpoint. For an authenticated caller whose account has been soft-deleted, it
 returns HTTP 401 mid-flight, before the endpoint runs.
 
 The check reads a shared deleted-user marker first. The erasure handler writes that marker itself,
 right after the erasure is saved, through an injected `ISoftDeletedUserMarkerWriter`
-(`DeleteUserHandlerBase.cs:214`), and the marker lasts at least 20 minutes
-(`SoftDeletedUserCache.MarkerDuration`, `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:41`):
+(`DeleteUserHandlerBase.cs:207`), and the marker lasts at least 20 minutes
+(`SoftDeletedUserCache.MarkerDuration`, `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:44`):
 the default 15-minute access-token lifetime plus the 5-minute default JWT clock skew, because it has to
 outlive every token issued before the delete, and a token is accepted until its expiry plus that skew.
 A host that raises the token lifetime writes a correspondingly longer marker
-(`SoftDeletedUserCache.MarkerDurationFor`, `:51-55`, called by
+(`SoftDeletedUserCache.MarkerDurationFor`, `:54-58`, called by
 `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:16-21`).
-Every host honors it (`SoftDeletedUserMiddleware.cs:108-115`), so on any host that shares that cache
+Every host honors it (`SoftDeletedUserMiddleware.cs:109-116`), so on any host that shares that cache
 the deleted user's token is refused on its next request, not at its own expiry. On a cache miss, a
 host that runs Identity falls back to `ISoftDeletedUserValidator`
-(`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:7`,
-one `IsUserSoftDeletedAsync` method at `:15`), which the framework implements once as
+(`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:8`,
+one `IsUserSoftDeletedAsync` method at `:16`), which the framework implements once as
 `SoftDeletedUserValidator<TUser>` (`Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs:20`),
 a single filter-bypassing existence query that an Identity module closes over its own `User` at
 registration. Only a "deleted" answer is ever cached, written back as a marker with the same lifetime rule
-(`SoftDeletedUserMiddleware.cs:155-172`, duration at `:163`). A "not deleted" answer is never cached (`:136-138`, class
+(`SoftDeletedUserMiddleware.cs:147-168`, duration at `:154-155`). A "not deleted" answer is never cached (`:128-130`, class
 doc `:20-22`): every replica keeps its own local copy of a cached value, so a cached live answer would
 outlive a delete made on another replica. The price is paid on the Identity host: one shared-store
 read plus one validator query per authenticated request.
 
 The marker write is best effort: a failure is logged and the erasure still succeeds
-(`DeleteUserHandlerBase.cs:216-219`). That failure is the one case with a residual window, and only
+(`DeleteUserHandlerBase.cs:209-212`). That failure is the one case with a residual window, and only
 one kind of host feels it. An Identity host finds no marker, queries the validator on the next
-request and rejects the deleted account there (`SoftDeletedUserMiddleware.cs:136-176`); a host with
+request and rejects the deleted account there (`SoftDeletedUserMiddleware.cs:128-168`); a host with
 no validator has nothing to fall back to, so the existing access token stays usable until it expires,
-which is exactly what the logged warning says (`DeleteUserHandlerBase.cs:265-266`).
+which is exactly what the logged warning says (`DeleteUserHandlerBase.cs:258-259`).
 
 Two honest edges. Anonymous requests pass straight through with no lookup
-(`SoftDeletedUserMiddleware.cs:75-83`), so unauthenticated traffic pays nothing. And the validator is
-resolved lazily (`SoftDeletedUserMiddleware.cs:117`) rather than injected as a parameter, so a host that
+(`SoftDeletedUserMiddleware.cs:76-84`), so unauthenticated traffic pays nothing. And the validator is
+resolved lazily (`SoftDeletedUserMiddleware.cs:118`) rather than injected as a parameter, so a host that
 does not register one (a non-Identity extracted service, or MMCA.Helpdesk's single Tickets host) still
-honors the marker and passes a cache miss, or an unreachable cache, through (`:118-125`): Identity is the source of truth,
+honors the marker and passes a cache miss, or an unreachable cache, through (`:119-126`): Identity is the source of truth,
 and the marker carries what it decided. Lazy
 resolution is what keeps one pipeline correct in both Identity-hosting and non-Identity hosts without a
 per-host variant.
@@ -288,19 +295,23 @@ separate databases, that request is a fan-out across services rather than one qu
 The shape MMCA.ADC uses starts where you would expect, with the fan-out itself living in the
 framework. `ExportUserDataHandlerBase` assembles a shared `UserDataExportDTO` envelope; the
 app fills in the two genuinely app-specific parts. ADC projects its own account fields into a
-`UserDataExportSubjectDTO`, deliberately excluding credentials (password hash and salt, refresh token,
-external-provider key), since a data export that ships a password hash has turned a privacy feature
-into a breach. The cross-service personal data arrives beside it as sections: ADC registers one
-`IUserDataExportSection` per peer, in the order they appear in the export (Engagement, Notification,
-then Conference, which carries the session and event feedback answers the user wrote), and over a
+`UserDataExportSubjectDTO`, deliberately excluding credentials (password hash and salt, and the opaque
+external-provider key; refresh tokens are not on the account aggregate at all), since a data export
+that ships a password hash has turned a privacy feature into a breach. The cross-service personal data
+arrives beside it as sections: ADC registers one `IUserDataExportSection` per peer, in the order they
+appear in the export (Engagement, Notification, then Conference, which carries the session and event
+feedback answers the user wrote and the speaker profile linked to the account), and over a
 process boundary those contracts are the same gRPC adapters everything else uses.
 
 The interesting decision is what happens when a peer is down:
 
 ```csharp
-catch (Exception ex) when (ex is not OperationCanceledException)
+catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 {
-    // Best-effort: the contributor failed after whatever resilience pipeline it uses.
+    // Best-effort: the contributor failed after whatever resilience pipeline it uses. Only the
+    // CALLER's cancellation propagates; a section's own timeout (an HttpClient.Timeout or a
+    // linked token surfacing as an OperationCanceledException while this token is still live)
+    // is a contributor failure like any other and degrades just that section.
     // Degrade the section instead of failing the whole export. The reason handed back is
     // deliberately generic; the exception detail goes to the log, never to the subject.
     ExportSectionUnavailable(logger, ex, sectionName, userId);
@@ -327,9 +338,11 @@ availability blip into a compliance failure. Marking the section explicitly unav
 honest than both alternatives, because it neither pretends the data is absent nor blocks the parts
 that are ready.
 
-Two details keep it honest rather than sloppy. `OperationCanceledException` is deliberately excluded
-from the catch, so a genuine cancellation propagates instead of being silently recorded as a missing
-section. And the degradation is logged at warning with the section name and user id, so "this export
+Two details keep it honest rather than sloppy. Cancellation is split deliberately: only the caller's
+own cancellation propagates, so an abandoned request stops instead of being silently recorded as a
+missing section, while a section's own timeout (an `OperationCanceledException` raised while the
+caller's token is still live) is a contributor failure like any other and degrades just that section.
+And the degradation is logged at warning with the section name and user id, so "this export
 was incomplete" is an operational event someone can find later, not a silent gap in a file the user
 already downloaded.
 
@@ -401,131 +414,139 @@ decision, or read the §30 scorecard entry, the most honest one on the board.*
 *Tags: .NET, C Sharp, Software Architecture, GDPR, Data Privacy*
 
 *Notes (verified 2026-07-28, corrected 2026-08-07, re-verified 2026-09-19, refreshed 2026-10-02,
-2026-10-08, 2026-10-22 and 2026-10-29; re-verified 2026-11-25 against MMCA.Common v1.319.0
-(`MMCA.Common/FACTS.md:14`)). Anchors with no marker were reopened in source by the editor on
-2026-11-25; anchors marked (audit) were confirmed by the 2026-11-25 audit pass and not reopened by
-the editor; anchors marked (earlier) were last read by a run before 2026-11-25.
-2026-11-25 REFRESH (Common v1.319.0):
-FIX: ADC `User` declares no `Device*` members (device metadata travels with the refresh-session rows,
-class doc `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:18-19`). Its `[Pii]`
-attributes are seven: `Email` `:55`, `FirstName` `:59`, `LastName` `:63`, `LoginProvider` `:93`,
-`ProviderKey` `:97`, `AvatarUrl` `:111`, the computed `FullName` `:172`. The body drops "the seven
-device fields".
-FIX: `User` does not override `Delete()`; the inherited soft-delete raises no domain event
-(`User.cs:27-29`). The cross-service `UserDeleted` integration event is raised on the aggregate by ADC
-`DeleteUserHandler.OnAfterSoftDeleteAsync`
-(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:54-85`,
-`user.AddDomainEvent(new UserDeleted(...))` at `:70`, rationale `:64-69`), so its outbox row is written
-by the save that commits the erasure. The body says so.
-ADDED: the shared erasure also blanks the email snapshot on every view-as grant naming the account
-(`Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:181-188`,
-ADR-137) and schedules `DeleteUserPushInstallationsInternalCommand` (`:190-204`, a scheduling failure
-fails the erasure), both before the one save (`:206`). ADC forwards the grant store and the scheduler
-(`DeleteUserHandler.cs:44`, remarks `:33-34`).
-FIX: the erasure writes the marker through the injected `ISoftDeletedUserMarkerWriter`
-(`markerWriter.MarkDeletedAsync`, `DeleteUserHandlerBase.cs:214`, try `:212-215`, best-effort catch
-`:216-219`); the implementation calls `SoftDeletedUserCache.MarkDeletedForAsync` with
-`MarkerDurationFor(tokenService.AccessTokenLifetime)`
-(`Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:16-21`).
-FIX: the marker lasts 20 minutes, not 15: `MarkerDuration => TimeSpan.FromMinutes(20)` at
-`Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:41`, rationale `:27-40` (the default
-15-minute access-token lifetime plus the 5-minute default JWT clock skew, `DefaultClockSkew` `:22`);
-`MarkerDurationFor` `:51-55` returns the longer of `MarkerDuration` and lifetime plus skew.
-`AccessTokenExpirationMinutes = 15` at `Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:66`.
-The middleware's write-back uses the same rule through its own `MarkerDurationFor(context.RequestServices)`
-(`SoftDeletedUserMiddleware.cs:163`, helper `:186-189`). ADR-047 states 20 minutes
-(`Website/docs-src/adr/047-soft-deleted-user-session-revocation.md:21-22`, `:110`).
-FIX: a `ViewAsGuard` step (`MiddlewarePipelineBuilder.cs:126-133`, ADR-137) sits between the
-`SoftDeletedUserFilter` step and `UseAuthorization()`, which is at `:137`; "after authentication and
-before authorization" still holds.
-RE-ANCHORED (behavior unchanged): scorecard section 30 row `:94` to `:95`; `ApplicationDbContext.cs`
-registrations `:393` / `:400` to `:506` / `:513`; `DeleteUserHandlerBase.cs` session revoke `:150-157`
-to `:172-179`, warning `:220-221` to `:265-266`; `SoftDeletedUserMiddleware.cs` class `:37` to `:40`,
-marker honored `:105-112` to `:108-115`, never-cache comment `:133-135` to `:136-138`, class doc
-`:17-19` to `:20-22`, Identity fallback `:136-173` to `:136-176`, anonymous pass-through `:72-80` to
-`:75-83`, lazy validator `:114` to `:117`, no-validator pass-through `:115-122` to `:118-125`, write-back
-`:152-169` to `:155-172`; ADC validator registration `DependencyInjection.cs:43`; group-02 invariant
-`:642`.
+2026-10-08, 2026-10-22, 2026-10-29 and 2026-11-25; refreshed 2026-12-11 against MMCA.Common v1.344.0
+(`MMCA.Common/FACTS.md:14`), audit run wf_8bed0277-173). Anchors with no marker were reopened in source
+by the editor on 2026-12-11; anchors marked (earlier) were last read by a run before 2026-12-11.
+2026-12-11 REFRESH (Common v1.344.0):
+FIX (log redaction): `PiiRedactor` holds only `RedactedToken = "[REDACTED]"`
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Privacy/PiiRedactor.cs:22`) and `HasPii(Type)` (`:32`); it
+masks nothing at a log site. Log redaction comes from `PiiAttribute` being a `DataClassificationAttribute`
+(`Source/Core/MMCA.Common.Domain/Attributes/PiiAttribute.cs:37`, log duty `:19-22`), wired by
+`AddServiceDefaults` (`Source/Hosting/MMCA.Common.Aspire/Extensions.cs:52`) through
+`AddClassifiedLogRedaction` (`Source/Hosting/MMCA.Common.Aspire/Logging/LogRedactionExtensions.cs:39-43`:
+`EnableRedaction` `:41`, fallback `ErasingRedactor` `:42`, which writes nothing; rationale `:16-21`, provider
+list `:9-12`). Coverage is source-generated logging only (`PiiAttribute.cs:28-34`,
+`LogRedactionExtensions.cs:23-28`). The body drops "PiiRedactor masks every member before a structured
+log" and the "opt-in utility, consumer's job" caveat in favour of the source-generated-only caveat.
+FIX (fitness test): `PiiErasureContractFitnessTests`
+(`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/PiiErasureContractFitnessTests.cs:18`)
+asserts `PiiRedactor.HasPii` on the sample (`:21-23`) and idempotent `Anonymize()` erasure (`:25-41`);
+audit-trail masking is proven by the interceptor tests (class doc `:14-15`). The body drops "through both
+the redactor and Anonymize() end to end".
+FIX (ADC User [Pii]): eight `[Pii]` members, attribute lines in
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs`: `Email` `:57`, `FirstName` `:61`,
+`LastName` `:65`, `LinkedSpeakerId` `:88` (personal-data rationale `:84-86`), `LoginProvider` `:100`,
+`ProviderKey` `:104`, `AvatarUrl` `:118`, computed `FullName` `:181`. The body adds `LinkedSpeakerId`;
+`Anonymize()` clears it at `:701` (rationale `:697-700`), so "keeps none" holds.
+FIX (outbox dead letters): the window keys on `DeadLetteredOn` (`OutboxCleanupService.cs:168-174`,
+predicate `:189-191`; `OutboxSettings.cs:125-127`), which a replay clears and the next dead-lettering
+re-stamps; dead letters also include an unresolvable event type (`OutboxCleanupService.cs:25-26`,
+`:171-172`). The body drops "from the row's last failed attempt".
+FIX (export catch): the quoted block is verbatim `ExportUserDataHandlerBase.cs:215-230` (filter
+`when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)` at `:215`,
+comment `:217-222`, `ExportSectionUnavailable` call `:223`, declared `:234-235`). Only the caller's
+cancellation propagates; a section's own timeout degrades that section (class doc `:46-48`). The body's
+"Two details" paragraph says so.
+FIX (export subject): ADC `UserDataExportSubjectDTO.cs:16`, credential exclusion `:6-7` names password
+hash/salt and the opaque external-provider key; refresh tokens are not on `User` (`User.cs:15-18`, they
+live in the framework's `RefreshSessions` table). The body drops "refresh token" from the exclusion list.
+FIX (Conference section): it carries the feedback answers AND the speaker profile linked to the account
+(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:8-9`);
+registration order Engagement, Notification, Conference at
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-68`.
+RE-ANCHORED (behavior unchanged): scorecard section 30 row `:95` to `:94`; both convention registrations
+live in the partial `ApplicationDbContext.Model.cs` (`SoftDeleteUniqueIndexConvention` `:134`,
+`RestrictDeleteByDefaultConvention` `:141`), not `ApplicationDbContext.cs`; `DeleteUserHandlerBase.cs`
+session revoke `:172-179` to `:171-178`, marker write `:214` to `:207`, catch `:216-219` to `:209-212`,
+warning `:265-266` to `:258-259`; `SoftDeletedUserCache.cs` `MarkerDuration` `:41` to `:44`,
+`MarkerDurationFor` `:51-55` to `:54-58` (it takes an optional `clockSkew` parameter);
+`ISoftDeletedUserValidator.cs` `:7`/`:15` to `:8`/`:16`; middleware and pipeline anchors per LIVE SESSION.
 DOMAIN: `public virtual Result Delete()` at `MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:67`,
-guard `:69-75` returning `Error.AlreadyDeleted` (`:72`), `IsDeleted = true` at `:77` (audit). The body
+guard `:69-75` returning `Error.AlreadyDeleted` (`:72`), `IsDeleted = true` at `:77` (earlier). The body
 calls `Delete()` "guarded", not idempotent, because a second call fails. The "entities are never
 hard-deleted" invariant is documented at `Website/docs-src/onboarding/00-primer.md:193` and
-`group-02-domain-building-blocks.md:642`. `IAnonymizable` is `Domain/Interfaces/IAnonymizable.cs:22-31`,
+`group-02-domain-building-blocks.md:642` (earlier). `IAnonymizable` is `Domain/Interfaces/IAnonymizable.cs:22-31`,
 `Result Anonymize()` at `:30`, idempotency contract `:26-28`, `EncryptedStringConverter` mention
-`:17-18` (audit). ADC `User`: `User.cs:38-39` declares eight interfaces (`IPasswordChangeableUser`,
+`:17-18` (earlier). ADC `User`: `User.cs:39-41` declares nine interfaces (`IPasswordChangeableUser`,
 `IPasswordRehashableUser`, `IPasswordClearableUser`, `IUserPreferences`, `IErasableUser`,
-`IEmailConfirmableUser`, `ILegalAcceptingUser`, `IAuditedEntity`); `IErasableUser` extends
-`IAnonymizable` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:30`, earlier).
-`Anonymize()` `:662-696`, placeholder email `deleted-{Id}@anonymized.invalid` `:667`, idempotent early
-return `:674-677`, overwrites `:679-686` (email, names, hash, salt, both provider fields,
-`AvatarUrl = null` `:686`), `IsEmailConfirmed = false` `:690`, consent evidence (`AcceptedTermsVersion`,
-`TermsAcceptedOn`) deliberately kept `:692-694`; every stored `[Pii]` member is overwritten.
-ERASURE WORKFLOW: `DeleteUserHandlerBase.cs` ownership gate `:125-134`, aggregate lookup `:136-141`,
-`erasable.Delete()` `:152` (comment `:143-150`), `OnAfterSoftDeleteAsync` `:159`, `erasable.Anonymize()`
-`:166`, session revoke-and-anonymize `:177-179` (comment `:172-176`, which also states the soft-delete
-filter already stops an erased account's refresh), view-as grants `:185-188`, push installations
-`:195-204`, ONE `SaveChangesAsync` `:206`, marker write `:214` with its best-effort catch `:216-219`,
-then the `afterCommit` actions `:221-224`; the `SoftDeletedMarkerFailed` warning `:265-266` still says a
-host without the account-status query accepts the token until it expires. The `afterCommit` doc
-`:245-251` says the marker is written after the save and, under an `ITransactional` command, before
-the commit, so the body says "as it saves" rather than "after commit".
+`IEmailConfirmableUser`, `ILegalAcceptingUser`, `IEmailIdentifiedUser`, `IAuditedEntity`); the inherited
+soft-delete raises no domain event (class remarks `:28-30`); `IErasableUser` extends `IAnonymizable`
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:30`, earlier). `Anonymize()`
+`:671-711`, placeholder email `deleted-{Id}@anonymized.invalid` `:676`, idempotent early return
+`:683-686`, overwrites `:688-695` (email, names, hash, salt, both provider fields, `AvatarUrl = null`
+`:695`), `LinkedSpeakerId = null` `:701`, `IsEmailConfirmed = false` `:705`, consent evidence
+(`AcceptedTermsVersion`, `TermsAcceptedOn`) deliberately kept `:707-709`.
+ERASURE WORKFLOW: `DeleteUserHandlerBase.cs` session revoke-and-anonymize call `:176-178` (comment
+`:171-175`, which also states the soft-delete filter already stops an erased account's refresh), view-as
+grants blanked `:180-184` (ADR-137), push installations scheduled `:186-197` (a scheduling failure fails
+the erasure, `:194-197`), ONE `SaveChangesAsync` `:199`, marker write `:207` (comment `:201-204`, try
+`:205-208`) with its best-effort catch `:209-212`, then the `afterCommit` loop from `:214`; the
+`SoftDeletedMarkerFailed` warning `:258-259` still says a host without the account-status query accepts
+the token until it expires. The `afterCommit` doc `:238-245` says the marker is written after the save
+and, under an `ITransactional` command, before the commit, so the body says "as it saves" rather than
+"after commit". Not reopened this run (earlier): the ownership gate, aggregate lookup,
+`erasable.Delete()`, `OnAfterSoftDeleteAsync` and `erasable.Anonymize()` calls above `:168`;
 `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync` at
-`Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:69` (earlier). ADC
-`DeleteUserHandler.cs` (98 lines): declared `:36`, base call `:44`, `HasDeletePrivilege` `:50-51`,
-`OnAfterSoftDeleteAsync` `:54`, avatar blob name captured `:62`, `UserDeleted` `:70`, avatar-blob
-scheduling `:79-82`, `ScheduleAvatarBlobDeletionAsync` `:87`, failure mapping `:96`, class remarks
-`:21-35`; `DeleteUserCommand.cs:22` implements `ITransactional` (earlier).
+`Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:69`; ADC
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs`
+(base call `:44`, `OnAfterSoftDeleteAsync` `:54`, `UserDeleted` `:70`, rationale `:64-69`, avatar-blob
+scheduling `:79-82`, class remarks `:21-35`); `DeleteUserCommand.cs:22` implements `ITransactional`.
 UNIQUE INDEXES (ADR-095): `Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/SoftDeleteUniqueIndexConvention.cs:34`
 declares the convention; non-owned `IAuditableEntity` scope `:46-47`; unique-only `:61-64`; shared
 `SoftDeleteFilterSql.Build` `:55-57`; hand-authored filter extended with `AND` `:80`; existing
-soft-delete clause left alone `:73-76`; engine coverage `:29-30`; relational check `:43-44` (audit).
-Registered once at `Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:506`.
+soft-delete clause left alone `:73-76`; engine coverage `:29-30`; relational check `:43-44` (earlier).
+Registered once at `Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:134`.
 Per-engine predicate documented at `Persistence/SoftDeleteFilterSql.cs:31-32`; trade-offs in ADR-095
 from `:139` (earlier).
 RESTRICT BY DEFAULT (ADR-119): `RestrictDeleteByDefaultConvention.cs:42`, annotation
-`MMCA:DeleteBehaviorSource` `:48`, `Explicit` `:51`, `Convention` `:54`, `Ownership` `:57` (audit);
-registered at `ApplicationDbContext.cs:513`, the code block's first line verbatim.
+`MMCA:DeleteBehaviorSource` `:48`, `Explicit` `:51`, `Convention` `:54`, `Ownership` `:57` (earlier);
+registered at `ApplicationDbContext.Model.cs:141`, the code block's first line verbatim.
 `Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/DeleteBehaviorConventionTestsBase.cs:21`
-(audit).
-OUTBOX: `OutboxCleanupService` at
-`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:42`,
-disabled when `RetentionDays <= 0` (`:72`), processed purge `:104-105`, dead-letter sweep `:149`,
-fallback to `RetentionDays` `:154-156`, predicate `(m.LockedUntil ?? m.OccurredOn) < deadLetterCutoff`
-`:163`; `Outbox:RetentionDays` default 7 at `OutboxSettings.cs:66`, `DeadLetterRetentionDays` `:114`
-(earlier). The body paraphrases `Website/docs-src/adr/003-outbox-dual-dispatch.md:71` without quotation
-marks.
-PII: `PiiConventionTestsBase.cs:34` `EntitiesWithPiiProperties_ShouldImplement_IAnonymizable`;
-`Domain/Privacy/PiiRedactor.cs` token `RedactedToken = "[REDACTED]"` `:27`;
-`PiiErasureContractFitnessTests.cs:19`; the one production call site
-`AuditTrailSaveChangesInterceptor.cs:323` (`PiiRedactor.HasPii`), token into `OldValue`/`NewValue`
-`:347-348`; opt-in via `AuditTrailSettings.Enabled` `:26` (earlier). `EncryptedStringConverter`:
-AES-256-GCM `Infrastructure/Persistence/Encryption/EncryptedStringConverter.cs:10-11`, zero references
-in `MMCA.ADC/Source` or `MMCA.Store/Source` (earlier).
-SCORECARD: section 30 row `Website/docs-src/governance/common-ArchitectureScorecard.md:95`,
+(earlier).
+OUTBOX: `OutboxCleanupService` class at
+`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:50`,
+three independent sweeps (class doc `:18-33`), service enabled when any window is above 0 (`:101-108`),
+processed purge only when `RetentionDays > 0` (`:133-136`), dead-letter window falling back to
+`RetentionDays` (`:69-71`), dead-letter sweep `:138-141` keyed on `DeadLetteredOn` (`:189-191`).
+`Outbox:RetentionDays` default 7 at `OutboxSettings.cs:77`, `DeadLetterRetentionDays` `:130` (doc
+`:125-127`). The body paraphrases `Website/docs-src/adr/003-outbox-dual-dispatch.md:71` without quotation
+marks (earlier).
+PII: `PiiConventionTestsBase.cs:34` `EntitiesWithPiiProperties_ShouldImplement_IAnonymizable` (earlier);
+`PiiRedactor.cs:22`, `:32`; `PiiAttribute.cs:37`; `LogRedactionExtensions.cs:39-43`; `Extensions.cs:52`;
+`PiiErasureContractFitnessTests.cs:18`; the audit-trail call site `AuditTrailSaveChangesInterceptor.cs:323`
+(`PiiRedactor.HasPii`), token into `OldValue`/`NewValue` `:347-348`, opt-in via `AuditTrailSettings.Enabled`
+`:26` (earlier). `EncryptedStringConverter`: AES-256-GCM
+`Infrastructure/Persistence/Encryption/EncryptedStringConverter.cs:10-11`, zero references in
+`MMCA.ADC/Source` or `MMCA.Store/Source` (earlier).
+SCORECARD: section 30 row `Website/docs-src/governance/common-ArchitectureScorecard.md:94`,
 `| 30 | Compliance, Privacy & Governance | 2 | 3 | 8 | 6/16 |`, values unchanged. Indices: Maturity
-`:10` 319/328 = 97.3%, Implementation `:11` 698/820 = 85.1%; N/A bullet `:105` reads "none." with
-Sigma-weight 82; section 16 row `:81` is M4/I8. The original single-axis 1-out-of-4 snapshot (earlier):
-MMCA.Common git history at commit f5180991, `ArchitectureScorecard.md:42` and `:74`.
-LIVE SESSION: `Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs` class `:40`,
+`:9` 319/328 = 97.3%, Implementation `:10` 698/820 = 85.1% (the owned current figures). The N/A bullet
+and the section 16 row (M4/I8) were not reopened (earlier). The original single-axis 1-out-of-4 snapshot
+(earlier): MMCA.Common git history at commit f5180991, `ArchitectureScorecard.md:42` and `:74`.
+LIVE SESSION: `Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs` class `:41`,
 BR-133 `:11`, marker means "deleted or locked" `:13-14` (the body speaks only of deletion, this
-article's scope), class doc on every-host honoring and never caching "not deleted" `:15-22`, fail-open
-rationale `:25-39` (its remark that deletion already revoked the refresh token, `:35`, agrees with the
-handler `:177-179`), lazy-resolution rationale `:50-61`, anonymous pass-through `:75-83`, shared-store
-read `:94-96`, cache-read catch `:98-106`, marker 401 `:108-115`, lazy
-`GetService<ISoftDeletedUserValidator>()` `:117`, no-validator pass-through `:118-125`, legacy
-cached-false pass-through `:127-134` (left out of the body as an upgrade edge), never-cache comment
-`:136-138`, validator query `:142-144`, validator catch `:146-153`, write-back `:155-172` (duration
-`:163`), 401 `:174`. Pipeline steps in
+article's scope), class doc on every-host honoring and never caching "not deleted" `:15-22` (never-cache
+sentence `:20-22`), fail-open rationale `:25-40` (its remark that deletion already revoked the refresh
+token, `:36`, agrees with the handler `:171-178`), lazy-resolution rationale `:52-62`, anonymous
+pass-through `:76-84`, shared-store read `:95-97`, cache-read catch `:99-107`, marker 401 `:109-116`,
+lazy `GetService<ISoftDeletedUserValidator>()` `:118`, no-validator pass-through `:119-126`, never-cache
+comment `:128-130`, validator query `:134-136`, validator catch `:138-145`, deleted write-back `:147-168`
+(`SetAsync` with `MarkerDurationFor` `:154-155`), 401 `:166`, helper `MarkerDurationFor` `:178-181`;
+the Identity fallback as a whole `:128-168`. No cached-false pass-through branch remains. Pipeline steps in
 `Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs`: `UseAuthentication()`
-`:104`, `TenantResolution` `:107` (middleware `:112`), `UseRateLimiter()` `:120`, `SoftDeletedUserFilter`
-`:123-124`, `ViewAsGuard` `:126-133`, `UseAuthorization()` `:137`. `ISoftDeletedUserValidator.cs:7`,
-`IsUserSoftDeletedAsync` `:15`, `SoftDeletedUserValidator.cs:20` (audit); closed over ADC's `User` at
-`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:43`.
-EXPORT: `MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/UserDataExportDTO.cs:15`; ADC
-`UserDataExportSubjectDTO.cs:16`, credential exclusion `:6-7`; the quoted block is from
-`ExportUserDataHandlerBase.cs:185-198` (`ExportSectionUnavailable` declared `:201-202`); ADC registers
-Engagement, Notification, then Conference sections at `DependencyInjection.cs:63-65` (all earlier).
-HEADER: ADR cell and Status unchanged; scorecard anchor moved to `:95`; `00-primer.md:193` confirmed.
+`:95-97`, `TenantResolution` `:99-105`, `UseRateLimiter()` `:107-113`, `SoftDeletedUserFilter`
+`:115-117`, `ViewAsGuard` `:119-126`, `UseAuthorization()` `:128-130`. `ISoftDeletedUserValidator.cs:8`,
+`IsUserSoftDeletedAsync` `:16`; `SoftDeletedUserValidator.cs:20` (earlier); closed over ADC's `User` at
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:37`.
+`SoftDeletedUserCache.cs`: `DefaultClockSkew` `:25`, rationale `:31-43` (15-minute default lifetime plus
+the 5-minute library-default skew), `MarkerDuration` `:44`, `MarkerDurationFor` `:54-58`;
+`SoftDeletedUserMarkerWriter.cs:16-21`, `AccessTokenExpirationMinutes = 15` at `JwtSettings.cs:66`, and
+ADR-047's 20 minutes at `Website/docs-src/adr/047-soft-deleted-user-session-revocation.md:21-22`, `:110`
+(all earlier).
+EXPORT: `MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/UserDataExportDTO.cs:15` (earlier); ADC
+`UserDataExportSubjectDTO.cs:16`, credential exclusion `:6-7`; the quoted block is
+`ExportUserDataHandlerBase.cs:215-230`; sections registered at `DependencyInjection.cs:66-68`.
+HEADER: ADR cell and Status unchanged; scorecard anchor moved to `:94`; `00-primer.md:193` (earlier).
 Group G23 is the ADC Identity module, published as `group-24-identity-module.md` (earlier).*
 
 - Full series index: https://ivanball.github.io/writing.html

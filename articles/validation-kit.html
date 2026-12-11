@@ -183,28 +183,40 @@
           <h2 id="reusable-rule-fragments-composed-with-include">Reusable rule fragments, composed with Include</h2>
           <p>The core idea is a <em>rule fragment</em>: a tiny <code>AbstractValidator&lt;T&gt;</code> that owns exactly one field&#39;s contract,
           generic over the parent type <code>T</code> and configured with a selector expression. <code>CommonValidationRules.cs</code>
-          declares eleven of them: <code>RequiredStringRules&lt;T&gt;</code>, <code>OptionalStringRules&lt;T&gt;</code>, <code>EmailRules&lt;T&gt;</code>,
+          declares ten of them: <code>RequiredStringRules&lt;T&gt;</code>, <code>OptionalStringRules&lt;T&gt;</code>, <code>EmailRules&lt;T&gt;</code>,
           <code>AbsoluteUrlRules&lt;T&gt;</code>, <code>PositiveIntRules&lt;T&gt;</code>, <code>PositiveDecimalRules&lt;T&gt;</code>, <code>NonNegativeIntRules&lt;T&gt;</code>,
-          <code>RequiredIdRules&lt;T, TId&gt;</code>, <code>OptionalPositiveIdRules&lt;T, TId&gt;</code>, <code>PasswordRules&lt;T&gt;</code>, and
-          <code>StrongPasswordRules&lt;T&gt;</code>. Each constructor is a single expression body. <code>EmailRules&lt;T&gt;</code>, for example,
-          chains <code>NotEmpty()</code> + <code>EmailAddress()</code> + <code>MaximumLength(maxLength)</code>. <code>StrongPasswordRules&lt;T&gt;</code> declares
-          the same non-empty plus 8-to-128 length as <code>PasswordRules&lt;T&gt;</code> and adds four <code>Matches(...)</code> regexes for an
-          uppercase letter, a lowercase letter, a digit, and a special character. Its lengths and character classes
-          come from <code>PasswordComplexity</code> in <code>MMCA.Common.Shared</code>, the one Unicode-aware definition the client form
-          attribute evaluates too, so the server rule and the form cannot disagree.</p>
+          <code>RequiredIdRules&lt;T, TId&gt;</code>, <code>OptionalPositiveIdRules&lt;T, TId&gt;</code>, and <code>StrongPasswordRules&lt;T&gt;</code>. A
+          single-rule fragment is one expression-bodied constructor with an optional <code>errorCode</code>. The four that
+          declare more than one rule (<code>RequiredStringRules&lt;T&gt;</code>, <code>EmailRules&lt;T&gt;</code>, <code>AbsoluteUrlRules&lt;T&gt;</code>,
+          <code>StrongPasswordRules&lt;T&gt;</code>) also take an optional <code>codePrefix</code>, so each rule answers under its own
+          <code>{codePrefix}.{Rule}</code> code, and their constructors open with a guard that refuses both arguments at once.
+          <code>EmailRules&lt;T&gt;</code>, for example, chains <code>NotEmpty()</code> + <code>Must(...)</code> + <code>MaximumLength(...)</code>: the format check
+          delegates to <code>EmailInvariants.EnsureEmailIsValid</code>, the same check the <code>Email</code> value object&#39;s factory runs,
+          and the length cap is the smaller of the caller&#39;s limit and <code>EmailInvariants.MaxLength</code>, so the validator
+          cannot admit an address the domain refuses. <code>StrongPasswordRules&lt;T&gt;</code> declares non-empty, an 8-to-128
+          length, and four <code>Matches(...)</code> regexes for an uppercase letter, a lowercase letter, a digit, and a
+          special character. Its lengths and character classes come from <code>PasswordComplexity</code> in
+          <code>MMCA.Common.Shared</code>, the one Unicode-aware definition the client form attribute evaluates too, so the
+          server rule and the form cannot disagree.</p>
           <p>Two design choices make a fragment reusable across unrelated types. First, it is <strong>generic over <code>T</code></strong>, the
           type that contains the field. Second, it takes a <strong>selector expression</strong> (<code>Expression&lt;Func&lt;T, string&gt;&gt;</code>)
-          rather than inheriting from the parent. So the same <code>EmailRules&lt;T&gt;</code> validates ADC&#39;s <code>RegisterRequest</code>, a
-          speaker&#39;s email, and an event&#39;s organizer contact email, with zero inheritance coupling. A concrete
-          validator pulls fragments in with FluentValidation&#39;s <code>Include(...)</code>. This is ADC&#39;s registration validator:</p>
+          rather than inheriting from the parent. So the same <code>EmailRules&lt;T&gt;</code> validates the framework&#39;s
+          <code>RegisterRequest</code>, an ADC speaker&#39;s email, an ADC event&#39;s organizer contact email, and (as the base class
+          of Store&#39;s <code>CustomerEmailRules&lt;T&gt;</code>) a Store customer&#39;s email, with zero coupling between those types. A
+          concrete validator pulls fragments in with FluentValidation&#39;s <code>Include(...)</code>. This is the framework&#39;s own
+          registration validator, which <code>AddApplication()</code> registers for every host:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">RegisterRequestValidator</span> : <span class="hljs-title">AbstractValidator</span>&lt;<span class="hljs-title">RegisterRequest</span>&gt;
 {
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> EmailMaxLength = <span class="hljs-number">100</span>;
+
+    <span class="hljs-keyword">public</span> <span class="hljs-keyword">const</span> <span class="hljs-built_in">int</span> NameMaxLength = <span class="hljs-number">100</span>;
+
     <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">RegisterRequestValidator</span>()</span>
     {
-        Include(<span class="hljs-keyword">new</span> EmailRules&lt;RegisterRequest&gt;(x =&gt; x.Email, <span class="hljs-string">&quot;Email&quot;</span>, UserInvariants.EmailMaxLength));
-        Include(<span class="hljs-keyword">new</span> StrongPasswordRules&lt;RegisterRequest&gt;(x =&gt; x.Password));
-        Include(<span class="hljs-keyword">new</span> RequiredStringRules&lt;RegisterRequest&gt;(x =&gt; x.FirstName, <span class="hljs-string">&quot;First name&quot;</span>, UserInvariants.FirstNameMaxLength));
-        Include(<span class="hljs-keyword">new</span> RequiredStringRules&lt;RegisterRequest&gt;(x =&gt; x.LastName, <span class="hljs-string">&quot;Last name&quot;</span>, UserInvariants.LastNameMaxLength));
+        Include(<span class="hljs-keyword">new</span> EmailRules&lt;RegisterRequest&gt;(x =&gt; x.Email, <span class="hljs-string">&quot;Email&quot;</span>, EmailMaxLength, codePrefix: <span class="hljs-string">&quot;Register.Email&quot;</span>));
+        Include(<span class="hljs-keyword">new</span> StrongPasswordRules&lt;RegisterRequest&gt;(x =&gt; x.Password, codePrefix: <span class="hljs-string">&quot;Register.Password&quot;</span>));
+        Include(<span class="hljs-keyword">new</span> RequiredStringRules&lt;RegisterRequest&gt;(x =&gt; x.FirstName, <span class="hljs-string">&quot;First name&quot;</span>, NameMaxLength, codePrefix: <span class="hljs-string">&quot;Register.FirstName&quot;</span>));
+        Include(<span class="hljs-keyword">new</span> RequiredStringRules&lt;RegisterRequest&gt;(x =&gt; x.LastName, <span class="hljs-string">&quot;Last name&quot;</span>, NameMaxLength, codePrefix: <span class="hljs-string">&quot;Register.LastName&quot;</span>));
 
         RuleFor(x =&gt; x.Address)
             .SetValidator(<span class="hljs-keyword">new</span> AddressValidator()!)
@@ -212,9 +224,10 @@
     }
 }</code></pre>
           <p>Read that and the contract is obvious at a glance: a required, well-formed email, a strong password, and
-          required first and last names, each length cap taken from the <code>UserInvariants</code> constants the domain&#39;s own
-          <code>User</code> checks use, plus an optional address handed to the shared <code>AddressValidator</code>. The only <code>RuleFor</code>
-          left is the one that wires the nested validator. The &quot;non-empty plus valid format plus max length&quot; logic
+          required first and last names, each capped by one of the validator&#39;s own constants, plus an optional
+          address handed to the shared <code>AddressValidator</code>. Every rule answers under its own <code>Register.{Field}.{Rule}</code>
+          code (<code>Register.Email.Invalid</code>, <code>Register.Password.Uppercase</code>), so a host can localize each message by
+          code. The only <code>RuleFor</code> left is the one that wires the nested validator. The &quot;non-empty plus valid format plus max length&quot; logic
           lives in one place, and a security tweak (tighten a password character class, raise an email length cap)
           is a one-line edit that reaches every validator that includes the fragment on the next package bump
           instead of being missed in some forgotten validator.</p>
@@ -264,15 +277,22 @@
           <p>A validator that runs is useless unless its output flows into the rest of the system cleanly.
           FluentValidation speaks in <code>ValidationResult</code> and <code>ValidationFailure</code>. The rest of the codebase speaks in
           the <code>Result</code> railway (covered in the Result-pattern article). One static class bridges them:
-          <code>ValidationFailureExtensions</code>, a C# <code>extension(ValidationResult)</code> block exposing a single method,
-          <code>ToErrors(string source)</code>.</p>
-          <p><code>ToErrors</code> projects each <code>ValidationFailure</code> into an <code>Error.Validation(code, message, source, target)</code>,
-          tagged with the <code>ErrorType.Validation</code> kind. The mapping is exact: the failure&#39;s <code>ErrorCode</code> becomes the
-          error code, its <code>ErrorMessage</code> the message, the caller-supplied <code>source</code> the source, and its
-          <code>PropertyName</code> the <code>target</code> so the client learns <em>which</em> field failed. The <code>ValidatingCommandDecorator</code>
-          calls it with <code>typeof(TCommand).Name</code> as the source, so each error carries the name of the command that
-          produced it. On failure the decorator never calls the inner handler: it converts the failures to errors
-          and returns a <code>Result</code> failure immediately. The registration validator shown earlier takes the other
+          <code>ValidationFailureExtensions</code>, whose public surface is a C# <code>extension(ValidationResult)</code> block with a
+          single method, <code>ToErrors(string source)</code>, beside an internal <code>ToGateErrors</code> the command and query
+          pipelines call.</p>
+          <p>Both project each <code>ValidationFailure</code> into an <code>Error.Validation(code, message, source, target)</code>, tagged
+          with the <code>ErrorType.Validation</code> kind. The failure&#39;s <code>ErrorMessage</code> becomes the message, the
+          caller-supplied <code>source</code> the source, and its <code>PropertyName</code> the <code>target</code>, so the client learns <em>which</em>
+          field failed. The code follows one rule: a code the rule set explicitly passes through unchanged, while
+          FluentValidation&#39;s default (the validator&#39;s class name, such as <code>NotEmptyValidator</code>) or a missing code is
+          replaced by a synthesized <code>{PropertyPath}.{Rule}</code>, such as <code>Email.Required</code>, so an implementation class
+          name never reaches the wire. The <code>ValidatingCommandDecorator</code> hands its validators to a shared
+          <code>ValidationGate</code>, which calls <code>ToGateErrors</code> with <code>typeof(TCommand).Name</code> as the source, so each error
+          carries the name of the command that produced it. For a command that wraps a request
+          (<code>ICommandWithRequest&lt;TRequest&gt;</code>), the gate drops the leading <code>Request.</code> segment from a synthesized code,
+          so a rule answers under the same code whether its validator ran over the bare request or over the
+          command; the <code>target</code> keeps the full path. On failure the decorator never calls the inner handler: it
+          returns a <code>Result</code> failure carrying those errors immediately. The registration validator shown earlier takes the other
           route into the same bridge: registration is an authentication-service call, not a command, so
           <code>AuthenticationServiceBase.RegisterAsync</code> runs the validator itself and calls <code>ToErrors(nameof(RegisterAsync))</code>.
           The source names the method instead of a command, and the errors are the same <code>ErrorType.Validation</code> kind.
@@ -323,20 +343,21 @@
           <code>RuleFor(x =&gt; x.Title).NotEmpty().MaximumLength(200)</code>. The payoff is reuse, but a newcomer meets a small
           generic puzzle (what is <code>T</code>, what does the selector bind) before the first <code>Include</code> reads naturally.</li>
           <li><strong>Composition is opt-in, so adoption is uneven.</strong> Nothing forces a validator to include a fragment.
-          Store&#39;s registration validator hand-writes its email, password and name chains instead of including
-          the fragments. Its password chain reads the same <code>PasswordComplexity</code> lengths and four regexes the
-          fragment uses, and its email and name caps read the <code>CustomerInvariants</code> constants the domain&#39;s own
-          length checks use, every rule with its own error code. Common&#39;s own login and forgot-password
-          validators hand-write their email rule. The kit removes the reason to copy; it does not detect a copy.</li>
+          Common&#39;s own login, forgot-password and reset-password validators hand-write their
+          <code>RuleFor(x =&gt; x.Email)</code> chain instead of including <code>EmailRules&lt;T&gt;</code>. Where a module does adopt the kit
+          the result is short: Store&#39;s customer name and email rules are one-line subclasses of
+          <code>RequiredStringRules&lt;T&gt;</code> and <code>EmailRules&lt;T&gt;</code> over its <code>CustomerInvariants</code> constants. The kit removes
+          the reason to copy; it does not detect a copy.</li>
           <li><strong>This layer is structural only.</strong> A fragment validates shape, never cross-entity or stateful rules.
           That is correct (those belong in the domain factory), but it means the validator is not the whole
           story, and a reviewer must check both altitudes to know a command is fully guarded.</li>
           <li><strong>It overlaps the domain factory at the edges.</strong> &quot;Required&quot; and &quot;max length&quot; can be expressed both as a
           validator fragment and as a domain invariant. Where a shared constant exists the two agree by
-          construction: ADC&#39;s registration caps come from the <code>UserInvariants</code> constants the <code>User</code> checks use,
-          and address limits come from the <code>AddressInvariants</code> fields the EF column mapping also reads (the
-          <code>Address</code> factory checks only the first line). Where a field has no shared constant, keeping the two
-          in sync is a discipline, not a compiler guarantee.</li>
+          construction: address limits come from the <code>AddressInvariants</code> fields the EF column mapping also
+          reads (the <code>Address</code> factory checks only the first line). Where a field has no shared constant,
+          keeping the two in sync is a discipline, not a compiler guarantee: the framework&#39;s registration
+          validator caps email and names at its own 100, and ADC&#39;s <code>UserInvariants</code> caps the same <code>User</code> fields
+          at 100 too, equal because someone kept them equal.</li>
           </ul>
           <p>None of these argue for copy-pasting <code>RuleFor</code> chains. They argue for knowing which altitude a rule lives
           at and composing the structural ones deliberately.</p>

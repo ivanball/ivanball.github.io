@@ -120,7 +120,7 @@ later additions that round out the framework surface: managed file storage with 
 handling, and provable HTTP API versioning.
 
 - 34 · [Architecture fitness functions: rules that fail the build, not a wiki page](architecture-fitness-functions.md)
-- 35 · [The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker](test-pyramid.md)
+- 35 · [The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker](test-pyramid.md)
 - 36 · [Soft-delete vs the right to erasure: the GDPR conflict and the erasure pathway](soft-delete-vs-erasure.md)
 - 37 · [A list page in a few lines: a reusable Blazor UI framework with the same discipline as the backend](reusable-blazor-ui-framework.md)
 - 38 · [One preference, two switches: shipping i18n and dark mode on a single cookie-and-profile pipeline](i18n-and-theming.md)
@@ -152,39 +152,41 @@ then monthly evergreen.*
 
 *Tags: .NET, Software Architecture, C Sharp, Microservices, Programming*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:4,14`; 147 accepted
-ADRs 001-147, `Website/docs-src/adr/README.md:6`). Changed this run: the series grew from 54 to 57 and
-this hub moved from 54 to 57. Three deep-dives were inserted before the hub, each an append, so no
-earlier article renumbered, and each placed by its own header's Group: Article 54, borrowed and
-machine identities (`borrowed-and-machine-identities.md:3`, Group G08, ADR-137/140), joined "Auth, the
-API edge, and cross-cutting" after the identity completions; Article 55, the MCP endpoint
-(`app-as-mcp-server.md:3`, Group G28, the governed LLM boundary's group, Rubric §16, ADR-138), joined
-"Run, extract, and harden" after the cloud-neutral core; Article 56, outbound webhooks
-(`outbound-webhooks.md:3`, Group G04, the outbox group, ADR-142), joined "Core patterns" after durable
-internal commands. Each link text equals its target's line-1 H1 verbatim
-(`borrowed-and-machine-identities.md:1`, `app-as-mcp-server.md:1`, `outbound-webhooks.md:1`); no other
-hub entry carries a teaser, so none was added. The three group descriptions, the "Run, extract, and
-harden" reading-order sentence, the header, the intro's counts and the footer follow from it. The
-Article 35 entry re-set to its retitled H1, which carries the 13,000-test figure
-(`test-pyramid.md:1`). The intro's framework description changed from ".NET 10 framework" to .NET 10
-and .NET 11 from one tree: `TargetFrameworks` is `$(MmcaNetVersions)`
-(`MMCA.Common/Directory.Build.props:7`), set to `net10.0;net11.0` (`MMCA.Common/build/Frameworks.props:23`,
-ADR-141). The intro's Format split: `README.md` lists 46 deep-dive rows through row 53, four tutorials
-(`README.md:41,42,49,50`), two opinion pieces (`:11,13`), one case study (`:51`) and the index (`:64`);
-the three new rows are deep-dives (each file's line-3 header says `(deep-dive)`), so 49 + 4 + 2 + 1 +
-the hub = 57. The folder holds 57 slug-named article files plus `README.md` and `_ledger.md` (Glob this
-run). Body facts re-checked: Apache-2.0 (`MMCA.Common/Directory.Build.props:94`), repo URL
-(`Directory.Build.props:95`), the 34-category rubric (last category at
-`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:890`), `dotnet new mmca-app`
-(`MMCA.Helpdesk/.template.config/template.json:7`), `MMCA.Common.API` (package 9 of 30,
-`MMCA.Common/FACTS.md:31`). This hub asserts no test count, scorecard index, package count or
-fitness-method count of its own. Article 35 owns the test figure: about 13,190 tests per framework leg
-in the `build-and-test` jobs of Common's CI run 45693724979 (`test-pyramid.md:29,31`), from about
-10,400 `[Fact]`/`[Theory]` attributes (`test-pyramid.md:27`); FACTS.md defers test totals to the
-scorecard (`FACTS.md:10,11`), and the Common scorecard's Testability row (row 14, now at
-`Website/docs-src/governance/common-ArchitectureScorecard.md:79`) reads about 10,000
-`[Fact]`/`[Theory]`, which agrees with Article 35 in order of magnitude, closing the 2026-10-29
-mismatch (that row then read about 2,254). The header's "`n` 1 to 57" and "articles 50 to 56 site only" match `Website/assets/data/articles.js` after this run's reconciliation (rows n:54 to n:56 added with an empty Medium url, the hub at n:57). `Personal/Medium/` is retired (`Personal/Medium/README.md:3`). History: the 2026-10-29 refresh
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`; 149 accepted
+ADRs 001-149, `Website/docs-src/adr/README.md:6`). Changed this run: the series count stays 57 and the
+hub stays Article 57; the 2026-12-11 coverage audit added no article (it added sections to Articles 10,
+16 and 43), and this hub does not list per-article ADR coverage, so no entry changed for it. Every
+link text was re-compared with its target's line-1 H1 this run (Grep `^# ` over the folder); one
+differed and was re-set: the Article 35 entry now matches its retitled H1, which carries the
+15,000-test figure (`test-pyramid.md:1`). Article 35 owns that figure: about 15,440 tests per
+framework leg (15,444 `net11.0` and 15,441 `net10.0`) in the `build-and-test` jobs of Common's CI run
+48659996745 (`test-pyramid.md:30,31`), from about 11,900 `[Fact]`/`[Theory]` attributes
+(`test-pyramid.md:27`), above the `--minimum-expected-tests 11250` floor per leg
+(`MMCA.Common/.github/workflows/ci.yml:193`). FACTS.md defers test totals to the scorecard
+(`FACTS.md:10,11`); the Common scorecard's Testability row (row 14, at
+`Website/docs-src/governance/common-ArchitectureScorecard.md:78`) reads about 10,000
+`[Fact]`/`[Theory]`, the same order of magnitude as Article 35's attribute count. This hub asserts no
+test count, scorecard index, package count or fitness-method count of its own beyond that link text.
+Re-anchored this run: the README index row (`README.md:67`) and the scorecard row 14 (`:78`). Placement
+of Articles 54 to 56 follows each file's own header Group: Article 54
+(`borrowed-and-machine-identities.md:3`, Group G08, ADR-137/140) in "Auth, the API edge, and
+cross-cutting"; Article 55 (`app-as-mcp-server.md:3`, Group G28, ADR-138) in "Run, extract, and
+harden"; Article 56 (`outbound-webhooks.md:3`, Group G04, ADR-142) in "Core patterns". The intro's
+framework description (.NET 10 and .NET 11 from one tree): `TargetFrameworks` is `$(MmcaNetVersions)`
+(`MMCA.Common/Directory.Build.props:7`), set to `net10.0;net11.0`
+(`MMCA.Common/build/Frameworks.props:23`, ADR-141). The intro's Format split: `README.md` lists four
+tutorials (`README.md:41,42,49,50`), two opinion pieces (`:11,13`), one case study (`:51`), the index
+(`:67`) and 49 deep-dive rows, so 49 + 4 + 2 + 1 + the hub = 57. The folder holds 57 slug-named article
+files plus `README.md` and `_ledger.md` (Glob this run). Body facts re-checked: Apache-2.0
+(`MMCA.Common/Directory.Build.props:94`), repo URL (`Directory.Build.props:95`), the 34-category rubric
+(last category at `Website/docs-src/governance/ArchitectureEvaluationCriteria.md:890`), `dotnet new
+mmca-app` (`MMCA.Helpdesk/.template.config/template.json:7`), `MMCA.Common.API` (package 9 of 30,
+`MMCA.Common/FACTS.md:31`). The header's "`n` 1 to 57" and "articles 50 to 56 site only" match
+`Website/assets/data/articles.js:89-96` (rows n:50 to n:56 carry no Medium url, the hub at n:57 does).
+`Personal/Medium/` is retired (`Personal/Medium/README.md:3`). History: the 2026-11-25 refresh (v1.319.0,
+147 ADRs) grew the series from 54 to 57 by appending Articles 54 to 56 before the hub, re-set the
+Article 35 link text to the 13,000-test title of the time, and changed the intro from a ".NET 10
+framework" to .NET 10 and .NET 11 from one tree. The 2026-10-29 refresh
 (136 ADRs) grew the series from 53 to 54 by appending the cloud-neutral core (Article 53,
 ADR-134) to "Run, extract, and harden" after the governed LLM boundary, and re-set Article 17's link
 text to its retitled H1. The 2026-10-22 refresh ran at v1.250.0 with 132 ADRs and re-set the Article 35

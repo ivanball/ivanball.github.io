@@ -5,7 +5,8 @@
 > `Website/docs-src/adr/069-shared-data-protection-key-ring.md`,
 > `Website/docs-src/adr/131-same-origin-api-proxy.md`, `Website/docs-src/adr/139-passkeys-webauthn-opt-in-sign-in.md`,
 > the `MMCA.Common.API/SessionCookies`
-> source, the `MMCA.Common.UI.Web/SameOriginProxy` source, the `MMCA.Common.Azure.Startup` DataProtection
+> source, the `MMCA.Common.UI.Web/SameOriginProxy` and `MMCA.Common.UI.Web/Hosting` source, the
+> `MMCA.Common.Azure.Startup` DataProtection
 > extension and the `MMCA.Common.Aspire` startup tripwire, the `MMCA.Common.UI` auth companion, and both
 > apps' Web UI hosts.
 > No em dashes.
@@ -53,17 +54,18 @@ The mechanism ships in `MMCA.Common.API` (a `SessionCookies/` folder) with a `MM
 and a same-origin API proxy in `MMCA.Common.UI.Web`, and both apps' Web UI hosts wire all of it. It has
 five moving parts.
 
-**Two HttpOnly cookies, written by the server.** `mmca_auth_access` carries the JWT and
-`mmca_auth_refresh` carries the refresh token (the names are constants on `SessionCookieEndpoints`).
-`SessionCookieJar` is the one writer: both cookies are HttpOnly, `Secure` outside Development, and carry
-the `SameSite` mode from `SessionCookieSettings` (framework default `Lax`). Because they are HttpOnly, no
-script can read either one. On a host that runs the same-origin proxy (both apps do), the UI host writes
+**Two HttpOnly cookies, written only by the server.** `mmca_auth_access` carries the JWT, protected
+with ASP.NET Core DataProtection under its own purpose (`AccessTokenCookieProtectionPurpose`), and
+`mmca_auth_refresh` carries the refresh token as issued (the names are constants on
+`SessionCookieEndpoints`). `SessionCookieJar` is the one writer: both cookies are HttpOnly, `Secure`
+outside Development, and carry the `SameSite` mode from `SessionCookieSettings` (framework default
+`Lax`). Because they are HttpOnly, no script can read either one, and no endpoint takes a token from the
+browser. On a host that runs the same-origin proxy (both apps do), the UI host writes
 the cookies itself: a sign-in from the WebAssembly client passes through the proxy, which moves the issued
 pair into the cookies, and the Blazor Server circuit hands its tokens over as short-lived, data-protected
-handoffs. The proxy treats five gateway paths as token-issuing by default (`auth/login`, `auth/register`,
+handoffs (`POST /auth/session-cookie/handoff`). The proxy treats five gateway paths as token-issuing by default (`auth/login`, `auth/register`,
 `auth/oauth/exchange`, `auth/sign-in-link/redeem` and `auth/passkeys/signin`, the passkey sign-in of
-ADR-139), so a passkey sign-in opens the cookie session the same way a password sign-in does. The script-facing `POST /auth/session-cookie` therefore answers 204 without writing anything on
-those hosts, and logout DELETEs the cookies.
+ADR-139), so a passkey sign-in opens the cookie session the same way a password sign-in does. Logout clears them with `DELETE /auth/session-cookie`.
 
 **An SSR-time scheme reads the access cookie, and deliberately does not validate its signature.**
 `SessionCookieAuthenticationHandler` (scheme `"SessionCookie"`) reads `mmca_auth_access` during prerender,
@@ -95,9 +97,12 @@ return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(princ
 ```
 
 That missing signature check is the part that looks alarming and is actually the crux of the design. The
-handler calls `ReadJwtToken` (parse) rather than `ValidateToken` (verify). It is safe for exactly one
-reason: the cookie was minted by the UI host from a token the API already issued, and **every API call
-still fully validates the JWT** (the cross-service JWKS story from the auth article). The SSR handler only
+handler calls `ReadJwtToken` (parse) rather than `ValidateToken` (verify), because the UI host holds no
+signing keys. Two things keep that safe. Integrity comes from the cookie itself: only the server writes
+it, DataProtection-protected, and `CookieTokenReader` unprotects it on every read, so a value the browser
+planted or tampered with does not unprotect, reads as no cookie at all, and the handler answers
+`NoResult`. And **every API call still fully validates the JWT** (the cross-service JWKS story from the
+auth article). The SSR handler only
 needs the user's claims to render the first paint; it is explicitly not the security boundary.
 
 **The browser holds a claims copy, never a credential.** When the WebAssembly client starts, it calls
@@ -106,22 +111,21 @@ the proxy hosts the Blazor Server circuit's refresher calls `POST /auth/session/
 the handoffs described below).
 `CookieSessionRefresher.GetOrRefreshAsync` reads the HttpOnly refresh cookie server-side, refreshes the
 access token if it has expired, writes fresh cookies back, and returns the access token and its expiry.
-On a host where `SessionCookieSettings.ClaimsOnlyBrowserTokens` is set (the proxy sets it, so both apps
-run this way), the endpoint does not hand that token over either: it returns `SessionClaimsToken.Create`,
+The endpoint does not hand that token over either, on any host: it returns `SessionClaimsToken.Create`,
 the token's own payload under an `alg: none` header with an empty signature. The client can read the
 user's claims and the expiry to render its auth state, and no API accepts it, because every API checks
 signatures.
 
 ```csharp
-// POST /auth/session/token: the refresh token never leaves the server, and a claims-only host
-// never hands out the access token either.
+// POST /auth/session/token: neither the refresh token nor the access token leaves the server.
 endpoints.MapPost("/auth/session/token", async (
     HttpContext httpContext, ICookieSessionRefresher refresher,
-    IOptions<SessionCookieSettings> settings, CancellationToken cancellationToken) =>
+    IDataProtectionProvider dataProtectionProvider, [FromServices] TimeProvider timeProvider,
+    CancellationToken cancellationToken) =>
 {
     if (IsCrossSite(httpContext.Request))                       // Sec-Fetch-Site CSRF guard
     {
-        return Results.StatusCode(StatusCodes.Status403Forbidden);
+        return Forbidden(httpContext);                          // 403, with status-code pages switched off
     }
 
     // (elided: a live view-as overlay cookie, ADR-137, is answered here before the session is read)
@@ -132,23 +136,23 @@ endpoints.MapPost("/auth/session/token", async (
         return Results.Json(new { error = "no_session" }, statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    var browserToken = settings.Value.ClaimsOnlyBrowserTokens
-        ? SessionClaimsToken.Create(result.Value.AccessToken) ?? string.Empty   // unsigned claims copy
-        : result.Value.AccessToken;
-    return Results.Json(new SessionTokenResponse(browserToken, result.Value.AccessTokenExpiry));
+    // The browser gets an unsigned copy of the claims, never the credential.
+    return Results.Json(new SessionTokenResponse(
+        SessionClaimsToken.Create(result.Value.AccessToken) ?? string.Empty,
+        result.Value.AccessTokenExpiry));
 });
 ```
 
 The response is a `SessionTokenResponse(AccessToken, AccessTokenExpiry)`, and the refresh token is never
 serialized to the browser. On the UI side, `ITokenStorageService` keeps what the client holds in memory,
-never in `localStorage`; on these hosts that is the claims copy.
+never in `localStorage`, and what it holds is the claims copy.
 
 **A same-origin proxy carries every browser API call (ADR-131).** A claims copy cannot call the API, so
 the browser never calls the API directly. The WebAssembly client's API client and notification hub point
 at `/api/**` on the UI host's own origin, and the UI host forwards each call to the gateway server-side
 with the bearer it reads from the HttpOnly cookie. `AddCommonSameOriginApiProxy(IConfiguration)`
-registers it: it sets the session cookies' `SameSite` mode from the proxy settings and turns on
-claims-only browser tokens, registers YARP's forwarder, and replaces the Blazor Server circuit's
+registers it: it sets the session cookies' `SameSite` mode from the proxy settings, registers YARP's
+forwarder, and replaces the Blazor Server circuit's
 `ITokenRefresher` and `ISessionCookieSync` with handoff implementations, so the circuit keeps calling the
 gateway server-to-server and trades tokens with the cookies only as protected handoffs. Before anything
 is forwarded, the proxy endpoint refuses a cross-origin caller (403 `cross_origin_rejected`), requires an
@@ -157,8 +161,9 @@ handshake (an extended `CONNECT`, which a browser cannot add a header to, so the
 gate carries it instead), and validates or refreshes the
 session through `ICookieSessionRefresher.ValidateOrRefreshAsync`. When the identity endpoint is
 unreachable it answers 503 `session_refresh_unavailable` and keeps the cookies, rather than signing the
-user out over a blip. Both Web UI hosts register the proxy after their session-cookie wiring and map it
-next to `MapSessionCookieEndpoints`.
+user out over a blip. Neither app wires the proxy itself: the shared `AddMmcaBlazorWebHost` registers
+it after the session-cookie wiring (`AddServerAuthSessionCookie`), `UseMmcaBlazorWebPipeline` maps it
+next to `MapSessionCookieEndpoints`, and both Web UI hosts call that pair.
 
 **A refresh middleware closes the expiry race.** `CookieSessionRefreshMiddleware` runs *before*
 `UseAuthentication` and, only on GET requests that accept HTML, refreshes the access token server-side if it
@@ -178,8 +183,9 @@ can cause the browser to send your cookies. The framework pays that tax with def
 single control, at two layers. On the session endpoints, the cookies carry a `SameSite` mode (framework
 default `Lax`, so they are not sent on cross-site subrequests), the `/auth/session/token` refresh endpoint
 additionally rejects cross-site POSTs by checking the `Sec-Fetch-Site` header (`IsCrossSite`), and the
-cookie seed and clear endpoints (`POST` and `DELETE /auth/session-cookie`) disable antiforgery deliberately
-(they carry no antiforgery token and rest on the cookies' `SameSite` mode alone). On the proxied data path, the same-origin check and the `X-CSRF` header carry CSRF: a custom
+logout endpoint (`DELETE /auth/session-cookie`) disables antiforgery deliberately (it carries no
+antiforgery token) and refuses a cross-site request through the same `IsCrossSite` check, so another site
+cannot sign the user out. On the proxied data path, the same-origin check and the `X-CSRF` header carry CSRF: a custom
 header cannot be sent cross-origin without a preflight, and the proxy answers `OPTIONS` itself with no
 CORS grant. That makes `SameSite` a usability choice there rather than the CSRF control. The proxy
 defaults it to `Strict`; both apps choose `Lax`, so a signed-in user following a mailed deep link keeps
@@ -218,19 +224,20 @@ Adoption is per host, and the shape of it is worth saying plainly. MMCA.ADC call
 hosts that mint those payloads, its Identity service and its Web UI host. MMCA.Store calls it on three:
 its Web UI host, its Identity service and its Sales service, each persisting to its own blob in a storage
 account provisioned for this and nothing else, with one extra catch on the infrastructure side: the blob
-URI is injected only when a `dataProtectionStorageReady` parameter is true (it defaults to false), because
-`AddAzureDataProtection` gates on the *presence* of the URI and never on its reachability, so wiring the
-URI before the blob role assignment exists would fail the first protect call rather than degrade. That flag
-is true in production today, and each of those three container apps scales to two replicas (minimum one,
-maximum two).
+URI is wired unconditionally on all three, and the blob role assignment is granted out of band by a
+bootstrap script, so that grant is a prerequisite rather than an option. `AddAzureDataProtection` gates on
+the *presence* of the URI and never on its reachability, so a deploy that runs before the grant exists
+fails the first protect call rather than degrading. Each of those three container apps scales to two
+replicas (minimum one, maximum two).
 
 ## Trade-offs, honestly
 
 The pattern fixes a real gap, and the §26 review names what it costs.
 
-- **A non-validating auth scheme exists in your codebase.** `SessionCookieAuthenticationHandler` trusts a
-  cookie it does not cryptographically verify. That is sound only because the cookie is HttpOnly and
-  host-minted and the API independently validates every call. Authorize a sensitive action on the SSR
+- **A non-validating auth scheme exists in your codebase.** `SessionCookieAuthenticationHandler` never
+  verifies the JWT signature; it relies on the cookie's DataProtection envelope instead. That is sound
+  only because the cookie is HttpOnly, server-minted and protected, and the API independently validates
+  every call. Authorize a sensitive action on the SSR
   principal *without* an API round-trip and you have broken the safety argument. The rule "the API is the
   boundary" is not a nicety here, it is the whole proof.
 - **The UI host becomes part of the API path.** Every browser API call and hub frame passes through the UI
@@ -241,12 +248,13 @@ The pattern fixes a real gap, and the §26 review names what it costs.
   so it can still act as the user while the page is open; it just cannot carry a token away. Content
   Security Policy stays the control for that.
 - **CSRF surface a header-only design would not have.** `SameSite` on the session endpoints plus a
-  `Sec-Fetch-Site` check on the token endpoint, and an origin gate plus `X-CSRF` on the proxy, is solid,
+  `Sec-Fetch-Site` check on the token and logout endpoints, and an origin gate plus `X-CSRF` on the proxy, is solid,
   but it is a surface, and
   a reviewer has to understand both layers to trust it.
-- **Expiry is checked, not cryptographically enforced, at the SSR edge.** A tampered cookie produces claims
-  that fail at the API on the next call, but the one prerendered HTML pass is produced from unverified
-  claims. For rendering, that is acceptable; for a decision, it is not, which loops back to the first point.
+- **Expiry is checked, not cryptographically enforced, at the SSR edge.** A tampered or browser-planted
+  access cookie does not unprotect, so it yields no claims at all and the refresh cookie re-issues a
+  token; what reaches prerender is a server-minted token whose claims are read without a signature check.
+  For rendering, that is acceptable; for a decision, it is not, which loops back to the first point.
 - **Scaling out adds a shared-state dependency.** A cookie session is only as portable as the key ring
   behind it, so a multi-replica host has to persist that ring where every replica can read it (ADR-069):
   one more piece of infrastructure and one more credential that has to resolve at startup. It is also
@@ -292,9 +300,10 @@ fresh GET (no `Authorization` header, no server-readable token), how MMCA.Common
 HttpOnly cookies, a `SessionCookieAuthenticationHandler` that reads claims for prerender without validating
 the signature, a server-side `/auth/session/token` refresher that hands the browser only an unsigned
 claims copy, a same-origin API proxy (ADR-131) that attaches the real bearer server-side, and a pre-auth
-refresh middleware, why the design is safe only because the API stays the validation
-boundary, why a scaled-out cookie host also needs a shared DataProtection key ring (ADR-069, adopted by
-both apps, with Store's blob URI gated behind a readiness flag), and the CSRF and dual-path costs that buys.
+refresh middleware, why the design is safe because the access cookie is DataProtection-protected and the
+API stays the validation boundary, why a scaled-out cookie host also needs a shared DataProtection key
+ring (ADR-069, adopted by both apps, with Store's blob URI wired unconditionally behind an out-of-band
+role grant), and the CSRF and dual-path costs that buys.
 
 **Next in the series:** external OAuth login, adding Google, GitHub and Apple sign-in behind your own local
 JWTs (ADR-036), where an `OAuthControllerBase` swaps a single-use, short-lived cached code for the JWT
@@ -307,8 +316,8 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Blazor, Security, Authentication*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`; ADC and Store pin 1.319.0). Prior verification history (2026-06-30 through 2026-10-29) is in this file's git history.
-Changed this run: (1) the `/auth/session/token` snippet gains an elided-branch comment, because the real endpoint answers a live view-as overlay (ADR-137) between the `IsCrossSite` guard and the refresher (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:72-75` guard, `:77-85` overlay via `ViewAsOverlayCookie.TryRead`, `:87` refresher, `:94-97` claims-only branch). (2) `AddAzureDataProtection` lives in `MMCA.Common.Azure.Startup` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:54`), type-forwarded from `MMCA.Common.Azure` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/TypeForwards.cs:8`); header Status line updated to match. (3) With no blob URI the method returns at `AzureDataProtectionExtensions.cs:64-66` BEFORE the `HostIntegrationMarker` registration at `:71` (comment `:58-63`: "No receipt either"), so "always registers a marker" was wrong. (4) Store adoption: the Web UI host (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:50`), the Identity service (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:62`) and the Sales service (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:82`) all call it; bicep injects `DataProtection__BlobStorageUri` per host behind `dataProtectionStorageReady` (`MMCA.Store/infra/main.bicep:2148-2150` identity-keys.xml, `:2468-2470` sales-keys.xml, `:2696-2697` keys.xml; parameter default false `:131`), the flag is true in production (`MMCA.Store/.github/workflows/deploy.yml:1468`), and the three apps scale min 1 / max 2 (`main.bicep:2178`, `:2487`, `:2723-2724`). (5) Added the passkey token-issuing path (approved change): `SameOriginApiProxySettings.DefaultTokenIssuingPaths` lists `auth/login`, `auth/register`, `auth/oauth/exchange`, `auth/sign-in-link/redeem`, `auth/passkeys/signin` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:33`), matched in `SameOriginApiProxyEndpoint.cs:57-59,325-327`; `PasskeysControllerBase.cs:37-38` names it; ADR-139 added to the header.
-Re-confirmed unchanged this run: cookie constants `mmca_auth_access` / `mmca_auth_refresh` (`SessionCookieEndpoints.cs:18-19`), `MapSessionCookieEndpoints` (`:23`), POST/DELETE `/auth/session-cookie` with `DisableAntiforgery` and the claims-only 204 (`:32-62`), `IsCrossSite` Sec-Fetch-Site helper (`:110-112`), `SessionCookieRequest` (`:131`); `SessionCookieJar` HttpOnly, Secure outside Development, configured SameSite (`SessionCookieJar.cs:68-70`), framework default `Lax` (`SessionCookieSettings.cs:19`), `ClaimsOnlyBrowserTokens` (`SessionCookieSettings.cs:29`); scheme `"SessionCookie"` (`SessionCookieAuthenticationHandler.cs:32`), the first code block quoted from `:37-63` (try/catch trimmed), `ReadJwtToken` not `ValidateToken` (`:51`), injected-clock expiry check (`:55`); `SessionClaimsToken.Create` (`SessionClaimsToken.cs:25`); `SessionTokenResponse(AccessToken, AccessTokenExpiry)` (`CookieSessionRefresher.cs:22`), `GetOrRefreshAsync` (`:38,89-90`) and `ValidateOrRefreshAsync` (`:48,92`); `CookieSessionRefreshMiddleware` GET + `text/html` gate (`CookieSessionRefreshMiddleware.cs:29-31`), `UseCookieSessionRefresh` (`:43`); handoff path `/auth/session/handoff` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:17`); `AddCommonSameOriginApiProxy(IConfiguration)` setting SameSite and claims-only tokens (`SameOriginApiProxyServiceExtensions.cs:51,72-73`); proxy default `Strict` (`SameOriginApiProxySettings.cs:116`), both apps choose `Lax` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:87`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:65`); proxy errors `cross_origin_rejected` (`SameOriginApiProxyEndpoint.cs:257`), `csrf_header_required` (`:276`), `session_refresh_unavailable` 503 (`:306`), `ValidateOrRefreshAsync` call (`:103`); key-ring gate 2 `KeyVaultKeyUri` separate from gate 1 (`AzureDataProtectionExtensions.cs:83-99`); `HostIntegrationTripwire` (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:15`); ADC calls `AddAzureDataProtection` on its Web UI host and Identity service (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:47`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:106`). Left as stated: the Key Vault gate paragraph (the deployed value of the key-URI parameter is not readable from source).*
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC `MMCA.ADC/Directory.Packages.props:144` and Store `MMCA.Store/Directory.Packages.props:28` pin 1.344.0). Prior verification history (2026-06-30 through 2026-11-25) is in this file's git history.
+Changed this run: (1) No `POST /auth/session-cookie` exists: `MapSessionCookieEndpoints` maps only `DELETE /auth/session-cookie` (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:50`) and `POST /auth/session/token` (`:79`), and no endpoint takes a token from the browser (`:17-19`); `MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/mmca-auth-cookie.js:12-13` only DELETEs. The circuit's cookie handoff is `POST /auth/session-cookie/handoff` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:21`). (2) `ClaimsOnlyBrowserTokens` no longer exists: `SessionCookieSettings` holds `SameSite` (`SessionCookieSettings.cs:19`), `Lifetime` (`:28`) and `RefreshTimeout` (`:38-46`); `/auth/session/token` always answers `SessionClaimsToken.Create` (`SessionCookieEndpoints.cs:105-108`), and the proxy states the tokens stay claims-only "as on every host" (`SameOriginApiProxyServiceExtensions.cs:21-23`). (3) Second snippet re-quoted from `SessionCookieEndpoints.cs:79-109`: parameters `:80-84`, `Forbidden(httpContext)` `:86-89` (switches status-code pages off, `:122-130`), view-as overlay elided `:91-97`, refresher `:99`, 401 `:100-103`, unconditional claims copy `:105-108`. (4) `AddCommonSameOriginApiProxy` sets SameSite from `SessionCookieSameSite` (`SameOriginApiProxyServiceExtensions.cs:69-70`), registers `AddHttpForwarder` (`:72`) and replaces `ITokenRefresher` / `ISessionCookieSync` (`:79-80`); there is no claims-only switch. (5) Proxy wiring is framework-owned: `AddMmcaBlazorWebHost` calls `AddServerAuthSessionCookie` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:123`) then `AddCommonSameOriginApiProxy` (`:142`); `UseMmcaBlazorWebPipeline` maps `MapSessionCookieEndpoints` (`:212`) and `MapCommonSameOriginApiProxy` (`:213`); ADC (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27,120`) and Store (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30,86`) call the pair. (6) The access cookie is DataProtection-protected: purpose `AccessTokenCookieProtectionPurpose` (`SessionCookieEndpoints.cs:33`), written as `accessTokenProtector.Protect(accessToken)` (`SessionCookieJar.cs:45`), refresh cookie as issued (`:46`); `CookieTokenReader` unprotects (`CookieTokenReader.cs:58`), and a value that does not unprotect reads as null (`SessionCookieJar.cs:57-73`); handler remarks (`SessionCookieAuthenticationHandler.cs:18-24`), `NoResult` on no token (`:38-42`). The cookie paragraph, the safety paragraph, trade-off bullets 1 and 5 and the recap were rewritten to match. (7) `DELETE /auth/session-cookie` refuses a cross-site request (`SessionCookieEndpoints.cs:52-55`), ends the refresh session first (`:57-60`), and is `AllowAnonymous` + `DisableAntiforgery` (`:71-72`); the CSRF paragraph and trade-off bullet 4 updated. (8) Store: `dataProtectionStorageReady` no longer exists; the URI is unconditional on UI, Identity and Sales (`MMCA.Store/infra/main.bicep:2011-2015`, `:3081-3085`; env `:2550` identity-keys.xml, `:2879` sales-keys.xml, `:3104` keys.xml), and the blob RBAC grant is run by `scripts/security/bootstrap-identities.ps1` (`main.bicep:2004-2010`); min 1 / max 2 (`main.bicep:2578`, `:2896`, `:3130-3131`). Header Status adds `MMCA.Common.UI.Web/Hosting`.
+Re-confirmed this run (re-anchored): cookie constants (`SessionCookieEndpoints.cs:24-25`), `MapSessionCookieEndpoints` (`:37`), `IsCrossSite` (`:135-137`); `SessionCookieJar` HttpOnly, Secure outside Development, configured SameSite (`SessionCookieJar.cs:113-115`), default `Lax` (`SessionCookieSettings.cs:19`); scheme `"SessionCookie"` (`SessionCookieAuthenticationHandler.cs:33`), the first code block quoted from `:38-64` (try/catch trimmed), `ReadJwtToken` not `ValidateToken` (`:52`), injected-clock expiry check (`:56`); `SessionClaimsToken.Create` (`SessionClaimsToken.cs:25`); `SessionTokenResponse(AccessToken, AccessTokenExpiry)` (`CookieSessionRefresher.cs:26`), `GetOrRefreshAsync` (`:42,98-99`), `ValidateOrRefreshAsync` (`:52,101`); `CookieSessionRefreshMiddleware` GET + `text/html` gate (`CookieSessionRefreshMiddleware.cs:29-31`), `UseCookieSessionRefresh` (`:43`); handoff path `/auth/session/handoff` (`SessionHandoffEndpoints.cs:20`); `DefaultTokenIssuingPaths` (`SameOriginApiProxySettings.cs:33`), proxy default `Strict` (`:116`), both apps choose `Lax` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:87`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/appsettings.json:65`); proxy errors `cross_origin_rejected` (`SameOriginApiProxyEndpoint.cs:259`), `csrf_header_required` (`:278`), `session_refresh_unavailable` 503 (`:308`), `ValidateOrRefreshAsync` call (`:105`); `AddAzureDataProtection` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:54`), no-URI early return (`:66`) before the `HostIntegrationMarker` registration (`:71`), gate 2 `KeyVaultKeyUri` (`:90-101`); `HostIntegrationTripwire` (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:15`); ADC calls `AddAzureDataProtection` on its Web UI host and Identity service (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:48`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:103`), Store on three (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:50`, `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:63`, `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:83`). Left as stated: the Key Vault gate paragraph (the deployed value of the key-URI parameter is not readable from source) and the passkey sign-in path (in `DefaultTokenIssuingPaths`; `PasskeysControllerBase.cs` not re-read this run).*
 
 - Full series index: https://ivanball.github.io/writing.html
